@@ -370,12 +370,12 @@ export function V21EngineeringSuites({
           {/* 2×5 Browser Automation QA Coverage Checklist matching Reference Diagram #25 */}
           <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid rgba(148,163,184,0.25)" }}>
             <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
-              {tr("Playwright 真实浏览器自动化验收覆盖清单（2×5 矩阵）", "Playwright Real-Browser Automation QA Coverage (2×5)")}
+              {tr("浏览器验收范围清单（需独立实测，以下不代表已通过）", "Browser QA scope (requires independent verification; not a pass report)")}
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 5, fontSize: 11 }}>
               {TEN_AUTOMATED_QA_CHECKS.map((chk) => (
                 <div key={chk.en} style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  <span style={{ color: "#15803d", fontWeight: 700 }}>☑</span>
+                  <span aria-hidden="true" style={{ opacity: 0.65 }}>○</span>
                   <span>{tr(chk.zh, chk.en)}</span>
                 </div>
               ))}

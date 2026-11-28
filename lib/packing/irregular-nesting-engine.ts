@@ -92,7 +92,16 @@ export function solveCylindricalHexagonalPacking(
   const effW = Math.max(0, container.width - 2 * clearanceMm);
   const effH = Math.max(0, container.height - clearanceMm);
 
-  if (D <= 0 || L <= 0 || D > effW || D > effH) {
+  const validInput = [D, L, container.length, container.width, container.height, container.maxWeight, spec.weightKg, clearanceMm].every(Number.isFinite)
+    && D > 0 && L > 0 && container.maxWeight >= 0 && spec.weightKg >= 0 && clearanceMm >= 0;
+  const fitsAxis = spec.axis === "vertical"
+    ? D <= effL && D <= effW && L <= effH
+    : L <= effL && D <= effW && D <= effH;
+  // Bound explicit coordinates before entering the lattice loops.
+  const upperBound = spec.axis === "vertical"
+    ? Math.floor(effH / L) * Math.ceil(effW / (D * Math.sqrt(3) / 2)) * Math.floor(effL / D)
+    : Math.floor(effL / L) * Math.ceil(effH / (D * Math.sqrt(3) / 2)) * Math.floor(effW / D);
+  if (!validInput || !fitsAxis || upperBound > 20_000) {
     return {
       rectGridCount: 0,
       hcpCount: 0,
@@ -101,7 +110,7 @@ export function solveCylindricalHexagonalPacking(
       layers: 0,
       totalWeightKg: 0,
       weightLimited: false,
-      zeroPenetrationVerified: true,
+      zeroPenetrationVerified: validInput && fitsAxis && upperBound <= 20_000,
       minCenterDistanceMm: Infinity,
       placements: [],
     };
@@ -131,9 +140,9 @@ export function solveCylindricalHexagonalPacking(
           const cx = xOffset + D / 2 + c * D;
           placements.push({
             id: `cyl-v-${layer}-${r}-${c}`,
-            cx: Number(cx.toFixed(2)),
-            cy: Number(cy.toFixed(2)),
-            cz: Number(cz.toFixed(2)),
+            cx: cx,
+            cy: cy,
+            cz: cz,
             diameterMm: D,
             lengthMm: L,
           });
@@ -160,9 +169,9 @@ export function solveCylindricalHexagonalPacking(
           const cy = yOffset + D / 2 + c * D;
           placements.push({
             id: `cyl-h-${bay}-${r}-${c}`,
-            cx: Number(cx.toFixed(2)),
-            cy: Number(cy.toFixed(2)),
-            cz: Number(cz.toFixed(2)),
+            cx: cx,
+            cy: cy,
+            cz: cz,
             diameterMm: D,
             lengthMm: L,
           });
@@ -179,23 +188,23 @@ export function solveCylindricalHexagonalPacking(
   // Independent zero-penetration verification on same-layer / same-bay pairs
   let minCenterDistanceMm = Infinity;
   let zeroPenetrationVerified = true;
-  const checkLimit = Math.min(finalPlacements.length, 400);
-  for (let i = 0; i < checkLimit; i++) {
-    const a = finalPlacements[i];
-    for (let j = i + 1; j < checkLimit; j++) {
-      const b = finalPlacements[j];
-      if (spec.axis === "vertical") {
-        if (Math.abs(a.cz - b.cz) >= L - EPS) continue;
-        const dist = Math.hypot(a.cx - b.cx, a.cy - b.cy);
-        if (dist < minCenterDistanceMm) minCenterDistanceMm = dist;
-        if (dist < D - 0.1) zeroPenetrationVerified = false;
-      } else {
-        if (Math.abs(a.cx - b.cx) >= L - EPS) continue;
-        const dist = Math.hypot(a.cy - b.cy, a.cz - b.cz);
-        if (dist < minCenterDistanceMm) minCenterDistanceMm = dist;
-        if (dist < D - 0.1) zeroPenetrationVerified = false;
+  const buckets = new Map<string, CylinderPlacement[]>();
+  for (const a of finalPlacements) {
+    const axial = spec.axis === "vertical" ? a.cz : a.cx;
+    const u = spec.axis === "vertical" ? a.cx : a.cy;
+    const v = spec.axis === "vertical" ? a.cy : a.cz;
+    const bu = Math.floor(u / D), bv = Math.floor(v / D);
+    for (let du = -1; du <= 1; du++) for (let dv = -1; dv <= 1; dv++) {
+      for (const b of buckets.get(`${axial}:${bu + du}:${bv + dv}`) ?? []) {
+        const dist = spec.axis === "vertical" ? Math.hypot(a.cx - b.cx, a.cy - b.cy) : Math.hypot(a.cy - b.cy, a.cz - b.cz);
+        minCenterDistanceMm = Math.min(minCenterDistanceMm, dist);
+        if (dist < D - EPS) zeroPenetrationVerified = false;
       }
     }
+    const key = `${axial}:${bu}:${bv}`;
+    const bucket = buckets.get(key) ?? [];
+    bucket.push(a);
+    buckets.set(key, bucket);
   }
 
   const hcpCount = finalPlacements.length;
@@ -465,6 +474,7 @@ export interface UTProfileInterlockResult {
   pairEnvelopeMm: [number, number, number];
   zeroOverlapVerified: boolean;
   capabilityTier: "geometric-collision";
+  pairOffsetMm: [number, number];
 }
 
 export function solveUTProfileInterlock(
@@ -475,45 +485,56 @@ export function solveUTProfileInterlock(
   const L = spec.outerLengthMm;
   const W = spec.outerWidthMm;
   const H = spec.outerHeightMm;
-  const t = Math.min(spec.wallThicknessMm, Math.min(L, H) * 0.45);
+  const t = spec.wallThicknessMm;
   const effL = Math.max(0, container.length - 2 * clearanceMm);
   const effW = Math.max(0, container.width - 2 * clearanceMm);
   const effH = Math.max(0, container.height - clearanceMm);
+  const empty: UTProfileInterlockResult = {shape: spec.shape, naiveBoxCount: 0, interlockedCount: 0, gainUnits: 0, gainPct: 0,
+    pairEnvelopeMm: [L, W, H], pairOffsetMm: [0, 0], zeroOverlapVerified: false, capabilityTier: "geometric-collision"};
+  if (![L, W, H, t, spec.weightKg, effL, effW, effH, container.maxWeight, clearanceMm].every(Number.isFinite)
+    || Math.min(L, W, H, t) <= 0 || spec.weightKg < 0 || container.maxWeight < 0 || clearanceMm < 0
+    || t >= H || (spec.shape === "U" ? 2 * t >= L : t >= L)) return empty;
 
-  // U-shape: invert second U so legs nest inside cavity (pairH = H + t, pairL = L + t)
-  // T-shape: invert second T so stem nests beside flange (pairL = L + t, pairH = H + t)
-  const pairL = spec.shape === "U" ? L + t : L + t;
-  const pairW = W;
-  const pairH = spec.shape === "U" ? Math.round(H + t) : Math.round(H + t);
-
-  const fit = (bx: number, by: number, bz: number) =>
-    bx > 0 && by > 0 && bz > 0
-      ? Math.max(
-          Math.floor(effL / bx) * Math.floor(effW / by) * Math.floor(effH / bz),
-          Math.floor(effL / by) * Math.floor(effW / bx) * Math.floor(effH / bz),
-        )
-      : 0;
-
-  const naiveRaw = fit(L, W, H);
-  const pairCount = fit(pairL, pairW, pairH);
-  const interlockedRaw = pairCount * 2;
-  const maxByWeight = spec.weightKg > 0 ? Math.floor(container.maxWeight / spec.weightKg) : Math.max(naiveRaw, interlockedRaw);
-  const naiveBoxCount = Math.min(naiveRaw, maxByWeight);
-  const interlockedCount = Math.min(interlockedRaw, maxByWeight);
-  const gainUnits = interlockedCount - naiveBoxCount;
-  const gainPct = naiveBoxCount > 0 ? Number(((gainUnits / naiveBoxCount) * 100).toFixed(2)) : 0;
-
-  return {
-    shape: spec.shape,
-    naiveBoxCount,
-    interlockedCount,
-    gainUnits,
-    gainPct,
-    pairEnvelopeMm: [pairL, pairW, pairH],
-    zeroOverlapVerified: t > 0 && pairH >= H + t - EPS,
-    capabilityTier: "geometric-collision",
-  };
+  // Exact solid cross-sections, with the second item rotated 180 degrees.
+  type Rect = {x0: number; x1: number; z0: number; z1: number};
+  const first: Rect[] = spec.shape === "U" ? [
+    {x0: 0, x1: L, z0: 0, z1: t},
+    {x0: 0, x1: t, z0: t, z1: H},
+    {x0: L-t, x1: L, z0: t, z1: H},
+  ] : [
+    {x0: 0, x1: L, z0: H-t, z1: H},
+    {x0: (L-t)/2, x1: (L+t)/2, z0: 0, z1: H-t},
+  ];
+  const inverted = first.map(r => ({x0: L-r.x1, x1: L-r.x0, z0: H-r.z1, z1: H-r.z0}));
+  // Boundary alignments contain all translations where overlap status can change.
+  const xs = new Set([0, L]), zs = new Set([0, H]);
+  for (const a of first) for (const b of inverted) {
+    for (const x of [a.x0-b.x1, a.x1-b.x0]) if (x >= 0 && x <= L) xs.add(x);
+    for (const z of [a.z0-b.z1, a.z1-b.z0]) if (z >= 0 && z <= H) zs.add(z);
+  }
+  const fit = (bx: number, by: number, bz: number) => Math.max(
+    Math.floor(effL/bx)*Math.floor(effW/by)*Math.floor(effH/bz),
+    Math.floor(effL/by)*Math.floor(effW/bx)*Math.floor(effH/bz));
+  let bestCount = -1, bestArea = Infinity, dx = L, dz = 0;
+  for (const x of xs) for (const z of zs) {
+    const collision = first.some(a => inverted.some(b =>
+      Math.min(a.x1,b.x1+x)-Math.max(a.x0,b.x0+x)>EPS &&
+      Math.min(a.z1,b.z1+z)-Math.max(a.z0,b.z0+z)>EPS));
+    if (collision) continue;
+    const count = fit(L+x,W,H+z), area = (L+x)*(H+z);
+    if (count > bestCount || (count === bestCount && area < bestArea)) {
+      bestCount=count; bestArea=area; dx=x; dz=z;
+    }
+  }
+  const naiveRaw=fit(L,W,H), pairRaw=Math.max(0,bestCount)*2;
+  const maxByWeight=spec.weightKg>0 ? Math.floor(container.maxWeight/spec.weightKg) : Math.max(naiveRaw,pairRaw);
+  const naiveBoxCount=Math.min(naiveRaw,maxByWeight), interlockedCount=Math.min(pairRaw,maxByWeight);
+  const gainUnits=interlockedCount-naiveBoxCount;
+  return {shape: spec.shape, naiveBoxCount, interlockedCount, gainUnits,
+    gainPct: naiveBoxCount>0 ? Number((gainUnits/naiveBoxCount*100).toFixed(2)):0,
+    pairEnvelopeMm:[L+dx,W,H+dz], pairOffsetMm:[dx,dz], zeroOverlapVerified:bestCount>=0, capabilityTier:"geometric-collision"};
 }
+
 
 export interface StaggeredPanelSpec {
   panelLengthMm: number;

@@ -35,6 +35,7 @@ export interface FleetLegSummary {
   weightKg: number;
   freightUsd: number;
   valid: boolean;
+  geometryVerified: boolean;
 }
 
 export interface GlobalFleetPortfolio {
@@ -125,6 +126,7 @@ function simulatePortfolio(
         weightKg: Number(remWtKg.toFixed(1)),
         freightUsd: lclCost,
         valid: true,
+        geometryVerified: false,
       });
       remaining = [];
       break;
@@ -168,6 +170,7 @@ function simulatePortfolio(
           weightKg: Number(fbPlan.metrics.grossWeight.toFixed(1)),
           freightUsd: fb.freight,
           valid: fbPlan.validation.valid,
+          geometryVerified: fbPlan.validation.valid,
         });
         remaining = subtractLoaded(remaining, loadedMap);
         continue;
@@ -185,6 +188,7 @@ function simulatePortfolio(
       weightKg: Number(plan.metrics.grossWeight.toFixed(1)),
       freightUsd: chosen.freight,
       valid: plan.validation.valid,
+      geometryVerified: plan.validation.valid,
     });
     remaining = subtractLoaded(remaining, loadedMap);
   }
@@ -287,6 +291,7 @@ export interface LockedFleetContainer {
   type: "20GP" | "40GP" | "40HQ";
   /** Map of SKU -> locked quantity already loaded and sealed in this container. */
   lockedQuantitiesBySku: Record<string, number>;
+  lockedQuantitiesByProductId?: Record<string, number>;
   volumeUtilPct: number;
   weightKg: number;
 }
@@ -312,28 +317,44 @@ export function optimizeGlobalFleetWithLocks(
   rates: GlobalFleetRateCard = DEFAULT_GLOBAL_FLEET_RATES,
   strategy: PackingStrategy = "maximum",
 ): GlobalFleetLockedReport {
-  const lockedBySku = new Map<string, number>();
+  const byId = new Map(products.map(p => [p.id,p]));
+  const bySku = new Map<string, ProductInput[]>();
+  for (const p of products) bySku.set(p.sku,[...(bySku.get(p.sku) ?? []),p]);
+  const lockedById = new Map<string, number>();
+  const validQty = (q: number) => Number.isSafeInteger(q) && q >= 0;
   let totalLockedCartons = 0;
   for (const lc of lockedContainers) {
-    for (const [sku, qty] of Object.entries(lc.lockedQuantitiesBySku)) {
-      const q = Math.max(0, Math.floor(qty));
-      lockedBySku.set(sku, (lockedBySku.get(sku) ?? 0) + q);
-      totalLockedCartons += q;
+    const ids: Record<string, number> = {};
+    const skuTotals: Record<string, number> = {};
+    if (lc.lockedQuantitiesByProductId) {
+      for (const [id,q] of Object.entries(lc.lockedQuantitiesByProductId)) {
+        const p=byId.get(id);
+        if (!p || !validQty(q)) throw new Error("Invalid locked product quantity");
+        ids[id]=q; skuTotals[p.sku]=(skuTotals[p.sku] ?? 0)+q;
+      }
+      for (const sku of new Set([...Object.keys(skuTotals),...Object.keys(lc.lockedQuantitiesBySku)])) {
+        const q=lc.lockedQuantitiesBySku[sku] ?? 0;
+        if (!validQty(q) || q !== (skuTotals[sku] ?? 0)) throw new Error("Locked product/SKU totals disagree");
+      }
+    } else {
+      for (const [sku,q] of Object.entries(lc.lockedQuantitiesBySku)) {
+        const rows=bySku.get(sku);
+        if (!validQty(q) || !rows || rows.length !== 1) throw new Error("Locked SKU requires an unambiguous product ID");
+        ids[rows[0].id]=q;
+      }
+    }
+    for (const [id,q] of Object.entries(ids)) {
+      const total=(lockedById.get(id) ?? 0)+q;
+      if (total>byId.get(id)!.quantity) throw new Error("Locked quantity exceeds the order");
+      lockedById.set(id,total);totalLockedCartons+=q;
     }
   }
-
   const remainingProducts: ProductInput[] = [];
-  let totalOriginalCartons = 0;
-  let totalUnlockedCartons = 0;
-
+  let totalOriginalCartons = 0, totalUnlockedCartons = 0;
   for (const p of products) {
-    totalOriginalCartons += p.quantity;
-    const locked = lockedBySku.get(p.sku) ?? 0;
-    const rem = Math.max(0, p.quantity - locked);
-    if (rem > 0) {
-      remainingProducts.push({ ...p, quantity: rem });
-      totalUnlockedCartons += rem;
-    }
+    totalOriginalCartons+=p.quantity;
+    const rem=p.quantity-(lockedById.get(p.id) ?? 0);
+    if (rem>0) {remainingProducts.push({...p,quantity:rem});totalUnlockedCartons+=rem;}
   }
 
   const unlockedOptimization = runGlobalFleetOptimizer(remainingProducts, 0, rates, strategy);

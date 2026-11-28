@@ -160,7 +160,7 @@ export function V3VisualSuites({
   const [palletOverhang, setPalletOverhang] = useState<number>(0);
 
   // D09: Global Multi-Container Optimization with Locked Container protection
-  const [lockedContainers, setLockedContainers] = useState<number>(0);
+  const [lockCurrentPlan, setLockCurrentPlan] = useState(false);
 
   const baseReq = useMemo<PackingRequest>(
     () => ({
@@ -484,22 +484,21 @@ export function V3VisualSuites({
   // D08 4 Engineering Heatmaps (2x2 Grid matching diagram)
   const heatmaps = useMemo(() => computeEngineeringHeatmaps(result, products, 5, 4), [result, products]);
 
-  // D09 Global Fleet Optimization with REAL Locked Container quantities from current result
+  // A lock represents this one actual confirmed result, never duplicated copies of it.
+  const canLockCurrentPlan = ["20gp", "40gp", "40hq"].includes(result.container.id) && result.validation.valid && result.metrics.loadedCount > 0;
   const globalFleet = useMemo(() => {
-    const perCtnLockedMap: Record<string, number> = {};
-    for (const s of result.summaries) {
-      if (s.loaded > 0) perCtnLockedMap[s.sku] = s.loaded;
+    const bySku: Record<string, number> = {}, byId: Record<string, number> = {};
+    for (const row of result.summaries) if (row.loaded > 0) {
+      bySku[row.sku]=(bySku[row.sku] ?? 0)+row.loaded;
+      byId[row.productId]=(byId[row.productId] ?? 0)+row.loaded;
     }
-    const lockedList: LockedFleetContainer[] = Array.from({ length: lockedContainers }, (_, idx) => ({
-      label: `Locked-${idx + 1}`,
-      type: result.container.id === "20gp" ? "20GP" : result.container.id === "40gp" ? "40GP" : "40HQ",
-      lockedQuantitiesBySku: perCtnLockedMap,
-      volumeUtilPct: Number((result.metrics.volumeUtilization * 100).toFixed(1)),
-      weightKg: Number(result.metrics.grossWeight.toFixed(1)),
-      costUsd: result.container.id === "20gp" ? 2100 : 3500,
-    }));
+    const lockedList: LockedFleetContainer[] = lockCurrentPlan && canLockCurrentPlan ? [{
+      label: "Current confirmed plan", type: result.container.id === "20gp" ? "20GP" : result.container.id === "40gp" ? "40GP" : "40HQ",
+      lockedQuantitiesBySku: bySku, lockedQuantitiesByProductId: byId,
+      volumeUtilPct: Number((result.metrics.volumeUtilization * 100).toFixed(1)), weightKg: result.metrics.grossWeight,
+    }] : [];
     return optimizeGlobalFleetWithLocks([...products], lockedList);
-  }, [lockedContainers, products, result.container.id, result.metrics.grossWeight, result.metrics.volumeUtilization, result.summaries]);
+  }, [lockCurrentPlan, canLockCurrentPlan, products, result]);
 
   // D04 6-Level Hierarchy Metrics
   const level6Totals = useMemo(() => {
@@ -1211,15 +1210,10 @@ export function V3VisualSuites({
           <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <h4 style={{ margin: 0 }}>{tr("多柜全局联合优化与已装柜锁定保护", "Global Multi-Container Optimization & Lock Protection")}</h4>
             <label style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 6 }}>
-              {tr("已装柜锁定保护数", "Locked Containers")}
-              <input
-                type="number"
-                min={0}
-                max={10}
-                value={lockedContainers}
-                onChange={(e) => setLockedContainers(Math.max(0, Number(e.target.value) || 0))}
-                style={{ width: 54 }}
-              />
+              <input type="checkbox" checked={lockCurrentPlan && canLockCurrentPlan} disabled={!canLockCurrentPlan}
+                onChange={e => setLockCurrentPlan(e.target.checked)} />
+              {tr("锁定当前已确认装柜方案（1柜）", "Lock this confirmed container (1)")}
+
             </label>
           </header>
 
@@ -1227,7 +1221,7 @@ export function V3VisualSuites({
             <div style={{ padding: 8, borderRadius: 8, background: "rgba(148,163,184,0.08)" }}>
               <div style={{ fontWeight: 600, marginBottom: 6 }}>{tr("优化前：逐柜分别规划（均质柜型基准）", "Before: Single-Type Sequential Planning")}</div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {(globalFleet.unlockedOptimization.portfolios[globalFleet.unlockedOptimization.portfolios.length - 1]?.legs ?? []).map((leg, idx) => (
+                {(globalFleet.unlockedOptimization.portfolios.find(p => p.id === "pure-40hq")?.legs ?? []).map((leg, idx) => (
                   <div key={idx} style={{ flex: "1 1 120px" }}>
                     <div style={{ fontSize: 11 }}>{tr("柜", "Ctn")} {idx + 1} ({leg.type.toUpperCase()}) · {Math.round(leg.volumeUtilPct)}%</div>
                     <div style={{ height: 10, borderRadius: 5, background: "rgba(148,163,184,0.25)", overflow: "hidden" }}>
@@ -1242,7 +1236,7 @@ export function V3VisualSuites({
 
             <div style={{ padding: 8, borderRadius: 8, background: "rgba(37,99,235,0.06)", border: "1px solid rgba(37,99,235,0.25)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600, marginBottom: 6, flexWrap: "wrap", gap: 6 }}>
-                <span>{tr("优化后：推荐经济柜型组合", "After: Recommended Mixed-Container Plan")} ({globalFleet.unlockedOptimization.recommended?.labelZh ?? "-"})</span>
+                <span>{tr("优化后：推荐经济柜型组合", "After: Recommended Mixed-Container Plan")} ({tr(globalFleet.unlockedOptimization.recommended?.labelZh ?? "-", globalFleet.unlockedOptimization.recommended?.labelEn ?? "-")})</span>
                 <span style={{ color: "#15803d" }}>
                   {tr("总落地成本", "Total")} ${globalFleet.combinedBestCostUsd.toLocaleString()}
                   {(globalFleet.unlockedOptimization.recommended?.savingsVsNaive40HqUsd ?? 0) > 0 ? ` · ${tr("节省", "Saves")} $${globalFleet.unlockedOptimization.recommended.savingsVsNaive40HqUsd.toLocaleString()}` : ""}
@@ -1252,18 +1246,18 @@ export function V3VisualSuites({
                 {(globalFleet.unlockedOptimization.recommended?.legs ?? []).map((leg, idx) => (
                   <div key={idx} style={{ flex: "1 1 120px" }}>
                     <div style={{ fontSize: 11 }}>
-                      {idx < lockedContainers ? "🔒 " : ""}
                       {leg.type.toUpperCase()} · {Math.round(leg.volumeUtilPct)}% ({leg.loadedCartons} {tr("箱", "ctns")})
                     </div>
                     <div style={{ height: 10, borderRadius: 5, background: "rgba(148,163,184,0.25)", overflow: "hidden" }}>
-                      <div style={{ width: `${Math.min(100, leg.volumeUtilPct)}%`, height: "100%", background: idx < lockedContainers ? "#0d9488" : "#2563eb" }} />
+                      <div style={{ width: `${Math.min(100, leg.volumeUtilPct)}%`, height: "100%", background: "#2563eb" }} />
                     </div>
                   </div>
                 ))}
               </div>
             </div>
             <div style={{ fontSize: 11, opacity: 0.78 }}>
-              {tr("所有柜型替换均经过严格数量、几何与重量守恒校验。", "Every fleet substitution is strictly verified for quantity, geometry, and weight conservation.")}
+              {globalFleet.lockedContainers.map((lc, i) => <p key={i}>🔒 {lc.type} · {Object.values(lc.lockedQuantitiesBySku).reduce((a,b)=>a+b,0)} {tr("箱已锁定", "cartons locked")}</p>)}
+              {tr("仅比较散箱直装与参考运价；托盘/木箱方案需另行装柜复核。LCL为W/M报价估算，承运人尺寸与装载几何未核验。", "Direct-carton comparison with reference rates. Pallet/crate plans need separate packing verification. LCL is a W/M quote estimate; carrier dimensions and loading geometry are unverified.")}
             </div>
           </div>
         </section>

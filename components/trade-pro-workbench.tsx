@@ -843,7 +843,8 @@ export function TradeProWorkbench({
           </div>
         </div>
       )}
-      {tab === "analytics" && <EngineeringAnalyticsPanel plan={plan} products={products} onAdoptPlan={onAdoptPlan} onApplyQuantities={onApplyQuantities} onReplaceProducts={onReplaceProducts} onSelectContainerPreset={onSelectContainerPreset} />}
+      {tab === "analytics" && disabled && <p role="status">{tr("输入已变更，请重新计算后使用工程分析。", "Inputs changed. Recalculate before using engineering analysis.")}</p>}
+      {tab === "analytics" && !disabled && <EngineeringAnalyticsPanel plan={plan} products={products} onAdoptPlan={onAdoptPlan} onApplyQuantities={onApplyQuantities} onReplaceProducts={onReplaceProducts} onSelectContainerPreset={onSelectContainerPreset} />}
     </section>
   );
 }
