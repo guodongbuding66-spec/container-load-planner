@@ -3,13 +3,14 @@ import { estimateDunnageBom } from "./trade-compliance";
 import { calculateConsigneeFreightSplit, type FreightSplitMethod } from "./trade-optimizers";
 
 export interface PackingListLine {
+  productId: string;
   cartonNoRange: string;
   sku: string;
   productName: string;
   cartons: number;
-  unitNetWeightKg: number;
+  unitNetWeightKg: number | null;
   unitGrossWeightKg: number;
-  totalNetWeightKg: number;
+  totalNetWeightKg: number | null;
   totalGrossWeightKg: number;
   dimensionsMm: string;
   totalCbm: number;
@@ -61,20 +62,20 @@ export function buildPackingListLines(plan: PackingResult, products: readonly Pr
 
   let cursor = 1;
   const lines: PackingListLine[] = [];
-  for (const g of grouped.values()) {
+  for (const [productId, g] of grouped) {
     const start = cursor;
     const end = cursor + g.cartons - 1;
     cursor = end + 1;
-    // Standard trade estimate when net weight isn't separately recorded: 92% of gross weight
-    const unitNet = Number((g.unitGross * 0.92).toFixed(2));
+    // Net cargo weight is not part of the recorded product schema. Unknown stays blank.
     lines.push({
+      productId,
       cartonNoRange: start === end ? `${start}` : `${start}-${end}`,
       sku: g.sku,
       productName: g.name,
       cartons: g.cartons,
-      unitNetWeightKg: unitNet,
+      unitNetWeightKg: null,
       unitGrossWeightKg: Number(g.unitGross.toFixed(2)),
-      totalNetWeightKg: Number((unitNet * g.cartons).toFixed(2)),
+      totalNetWeightKg: null,
       totalGrossWeightKg: Number((g.unitGross * g.cartons).toFixed(2)),
       dimensionsMm: `${Math.round(g.length)} × ${Math.round(g.width)} × ${Math.round(g.height)}`,
       totalCbm: Number(g.totalCbm.toFixed(4)),
@@ -92,7 +93,7 @@ export async function createPackingListWorkbook(
 ): Promise<Uint8Array> {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
-  wb.creator = "CargoFit v1.0";
+  wb.creator = "CargoFit";
   wb.created = new Date();
 
   const ws = wb.addWorksheet("PACKING LIST");
@@ -134,13 +135,17 @@ export async function createPackingListWorkbook(
   if (lines.length > 0) {
     const totalRow = ws.addRow({
       cartonNoRange: "TOTAL / 合计",
-      cartons: { formula: `SUM(D${dataStartRow}:D${dataEndRow})` },
-      totalNetWeightKg: { formula: `SUM(H${dataStartRow}:H${dataEndRow})` },
-      totalGrossWeightKg: { formula: `SUM(I${dataStartRow}:I${dataEndRow})` },
-      totalCbm: { formula: `SUM(J${dataStartRow}:J${dataEndRow})` },
+      cartons: { formula: `SUM(D${dataStartRow}:D${dataEndRow})`, result: lines.reduce((n,l)=>n+l.cartons,0) },
+      totalNetWeightKg: null,
+      totalGrossWeightKg: { formula: `SUM(I${dataStartRow}:I${dataEndRow})`, result: lines.reduce((n,l)=>n+l.totalGrossWeightKg,0) },
+      totalCbm: { formula: `SUM(J${dataStartRow}:J${dataEndRow})`, result: lines.reduce((n,l)=>n+l.totalCbm,0) },
     });
     totalRow.font = { bold: true };
   }
+
+  ws.addRow(["N.W. not recorded / 未录入净重，留空待实测"]);
+  ws.addRow(["Carton CBM excludes transport packaging / 外箱体积不含托盘与围护包络"]);
+  appendShipmentMassSummary(wb, plan, lines);
 
   const buffer = await wb.xlsx.writeBuffer();
   return new Uint8Array(buffer as ArrayBuffer);
@@ -156,7 +161,7 @@ export async function createFreightSplitWorkbook(
 ): Promise<Uint8Array> {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
-  wb.creator = "CargoFit v1.0";
+  wb.creator = "CargoFit";
   wb.created = new Date();
 
   const report = calculateConsigneeFreightSplit(plan, products, totalFreight, currency, method);
@@ -231,11 +236,11 @@ export async function createTradeDocBundleWorkbook(
 ): Promise<Uint8Array> {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
-  wb.creator = "CargoFit v1.0";
+  wb.creator = "CargoFit";
   wb.created = new Date();
   const cur = options.currency || "USD";
   const lines = buildPackingListLines(plan, products);
-  const prodBySku = new Map(products.map((pr) => [pr.sku, pr]));
+  const prodById = new Map(products.map((pr) => [pr.id, pr]));
 
   // Sheet 1: Commercial Invoice (CI)
   const ci = wb.addWorksheet("COMMERCIAL INVOICE");
@@ -256,7 +261,7 @@ export async function createTradeDocBundleWorkbook(
   const ciStart = 5;
   lines.forEach((l, idx) => {
     const r = ciStart + idx;
-    const prod = prodBySku.get(l.sku);
+    const prod = prodById.get(l.productId);
     const price = prod ? (options.unitPrices?.[prod.id] ?? 0) : 0;
     ci.addRow({
       sku: l.sku,
@@ -301,10 +306,10 @@ export async function createTradeDocBundleWorkbook(
     const plEnd = plStart + lines.length - 1;
     const tot = pl.addRow({
       cartonNoRange: "TOTAL / 合计",
-      cartons: { formula: `SUM(D${plStart}:D${plEnd})` },
-      totalNetWeightKg: { formula: `SUM(F${plStart}:F${plEnd})` },
-      totalGrossWeightKg: { formula: `SUM(G${plStart}:G${plEnd})` },
-      totalCbm: { formula: `SUM(H${plStart}:H${plEnd})` },
+      cartons: { formula: `SUM(D${plStart}:D${plEnd})`, result: lines.reduce((n,l)=>n+l.cartons,0) },
+      totalNetWeightKg: null,
+      totalGrossWeightKg: { formula: `SUM(G${plStart}:G${plEnd})`, result: lines.reduce((n,l)=>n+l.totalGrossWeightKg,0) },
+      totalCbm: { formula: `SUM(H${plStart}:H${plEnd})`, result: lines.reduce((n,l)=>n+l.totalCbm,0) },
     });
     tot.font = { bold: true };
   }
@@ -328,6 +333,26 @@ export async function createTradeDocBundleWorkbook(
     { item: "Rear Door Void / 尾门预留净空", val: `${bom.rearVoidMm} mm` },
   ]);
 
+  pl.addRow(["N.W. not recorded / 未录入净重，留空待实测"]);
+  appendShipmentMassSummary(wb, plan, lines);
   const buffer = await wb.xlsx.writeBuffer();
   return new Uint8Array(buffer as ArrayBuffer);
+}
+
+function appendShipmentMassSummary(wb: import("exceljs").Workbook, plan: PackingResult, lines: PackingListLine[]): void {
+  const ws = wb.addWorksheet("SHIPMENT MASS");
+  ws.columns = [{header:"Item / 项目",key:"item",width:62},{header:"Value / 数值",key:"value",width:24}];
+  const cartonGross = lines.reduce((n,l)=>n+l.totalGrossWeightKg,0);
+  const palletTare = (plan.pallets ?? []).reduce((n,p)=>n+p.weight,0);
+  ws.addRows([
+    {item:"Loaded cartons / 已装外箱数",value:plan.metrics.loadedCount},
+    {item:"Carton gross weight / 外箱毛重 (kg)",value:cartonGross},
+    {item:"Actual pallets / 实际已装托盘数",value:plan.pallets?.length ?? 0},
+    {item:"Pallet tare / 实际托盘自重 (kg)",value:palletTare},
+    {item:"Other recorded loading mass / 其他已计入载重 (kg)",value:Math.round((plan.metrics.grossWeight-cartonGross-palletTare)*1e6)/1e6},
+    {item:"SHIPMENT GROSS / 整票毛重 (kg)",value:plan.metrics.grossWeight},
+    {item:"Loaded envelope / 已装含包装包络 (CBM)",value:plan.metrics.loadedVolume/1e9},
+    {item:"Net weight / 净重",value:"Not recorded; measure before issuing / 未录入，正式签发前实测"},
+  ]);
+  ws.getRow(1).font={bold:true};
 }

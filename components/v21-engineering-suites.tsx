@@ -333,13 +333,14 @@ export function V21EngineeringSuites({
             )}
           </div>
 
+          <p style={{fontSize: 12}}>{tr("当前合成批次按散箱流程求解；下列托盘、异形与多柜名称是研发分类，不代表已验证对应专项流程。记分卡仅评估本软件，未运行竞品。", "The synthetic batch currently solves direct cartons. Pallet, irregular and fleet labels are roadmap categories, not verified specialist workflows. The scorecard evaluates CargoFit only; competitors were not run.")}</p>
           {/* Horizontal Blue Progress Distribution Bars matching Reference Diagram #25 */}
           <div style={{ display: "grid", gap: 6, marginTop: 10, fontSize: 11 }}>
             {INDEPENDENT_CORPUS_ROADMAP.map((cat) => {
               const live = corpusReport?.categories.find((c) => c.id === cat.id);
               const barPct = Math.max(8, Math.round((cat.plannedTarget / maxCorpusCategoryTarget) * 100));
               return (
-                <div key={cat.id} style={{ display: "grid", gridTemplateColumns: "180px 1fr 125px", alignItems: "center", gap: 8 }}>
+                <div key={cat.id} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(24px, .8fr) minmax(70px, auto)", alignItems: "center", gap: 8 }}>
                   <strong>{tr(cat.labelZh, cat.id)}</strong>
                   <div style={{ height: 10, borderRadius: 5, background: "rgba(148,163,184,0.22)", overflow: "hidden" }}>
                     <div style={{ width: `${barPct}%`, height: "100%", background: "#2563eb" }} />
