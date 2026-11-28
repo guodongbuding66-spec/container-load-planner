@@ -1,10 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   analyzeCargoFeaturesAndDispatch,
   COMPUTE_MODE_DEFAULTS,
-  runHybridPackingOptimizerAsync,
   type ComputeBudgetMode,
   type HybridSolverProgress,
   type HybridSolverReport,
@@ -33,7 +32,8 @@ import { generate3dsMaxCargoFitBridgeScript, parseIgesCadEnvelope, parseStepCadE
 import { designEconomicalPallet, designWoodenCrateBom } from "../lib/packing/smart-pallet-designer";
 import { computeEngineeringHeatmaps, type HeatmapCell } from "../lib/packing/engineering-heatmaps";
 import { optimizeGlobalFleetWithLocks, type LockedFleetContainer } from "../lib/packing/global-fleet-optimizer";
-import type { PackingRequest, PackingResult, ProductInput } from "../lib/packing/types";
+import { assertPlanAdoption, optimizationRequestFromPlan } from "../lib/packing/optimization-source";
+import type { PackingResult, ProductInput } from "../lib/packing/types";
 
 export type RoleWorkbenchPreset = "quick" | "pro" | "packaging" | "field" | "enterprise" | "developer";
 
@@ -109,10 +109,10 @@ export function V3VisualSuites({
   // D01: Next-Gen Hybrid Solver interactive state (Pause / Resume / Seed / Progress / Adopt)
   const [computeMode, setComputeMode] = useState<ComputeBudgetMode>("standard");
   const [seed, setSeed] = useState<number>(20261128);
-  const [hybridRunning, setHybridRunning] = useState(false);
-  const [hybridPaused, setHybridPaused] = useState(false);
-  const pausedRef = useRef(false);
-  const cancelledRef = useRef(false);
+  const [runningSource, setRunningSource] = useState<string | null>(null);
+  const hybridWorkerRef = useRef<Worker | null>(null);
+  const [hybridError, setHybridError] = useState("");
+  const [reportSource, setReportSource] = useState("");
   const [hybridProgress, setHybridProgress] = useState<HybridSolverProgress | null>(null);
   const [hybridReport, setHybridReport] = useState<HybridSolverReport | null>(null);
   const [adoptedLabel, setAdoptedLabel] = useState<string>("");
@@ -162,46 +162,50 @@ export function V3VisualSuites({
   // D09: Global Multi-Container Optimization with Locked Container protection
   const [lockCurrentPlan, setLockCurrentPlan] = useState(false);
 
-  const baseReq = useMemo<PackingRequest>(
-    () => ({
-      mode: products.length <= 1 ? "single" : "mixed",
-      workflow: products.length <= 1 ? "single-capacity" : "direct",
-      strategy: result.strategy,
-      container: result.container,
-      products: [...products],
-      clearance: result.clearance,
-    }),
-    [products, result.clearance, result.container, result.strategy],
-  );
-
-  const featureProfile = useMemo(() => analyzeCargoFeaturesAndDispatch(baseReq), [baseReq]);
-
-  const handleRunHybrid = async () => {
-    pausedRef.current = false;
-    cancelledRef.current = false;
-    setHybridPaused(false);
-    setHybridRunning(true);
-    setAdoptedLabel("");
-    try {
-      const report = await runHybridPackingOptimizerAsync(
-        baseReq,
-        { computeMode, seed, weights: toEngineWeights(weights) },
-        {
-          isPaused: () => pausedRef.current,
-          isCancelled: () => cancelledRef.current,
-          onProgress: (p) => setHybridProgress(p),
-        },
-      );
-      setHybridReport(report);
-    } finally {
-      setHybridRunning(false);
-      setHybridPaused(false);
-    }
+  const source = useMemo(() => {
+    try { return { request: optimizationRequestFromPlan(result, products), error: "" }; }
+    catch (e) { return { request: null, error: e instanceof Error ? e.message : String(e) }; }
+  }, [result, products]);
+  const baseReq = source.request;
+  const sourceKey = JSON.stringify(baseReq);
+  const hybridRunning = runningSource === sourceKey;
+  const currentSourceRef = useRef(sourceKey);
+  useEffect(() => {
+    currentSourceRef.current = sourceKey;
+    hybridWorkerRef.current?.terminate();
+    hybridWorkerRef.current = null;
+    return () => { hybridWorkerRef.current?.terminate(); hybridWorkerRef.current = null; };
+  }, [sourceKey]);
+  const featureProfile = useMemo(() => analyzeCargoFeaturesAndDispatch(baseReq ?? {
+    mode: result.mode, container: result.container, clearance: result.clearance, products: [...products], workflow: result.workflow,
+  }), [baseReq, products, result]);
+  const currentReport = reportSource === sourceKey ? hybridReport : null;
+  const handleStopHybrid = () => {
+    hybridWorkerRef.current?.terminate();
+    hybridWorkerRef.current = null;
+    setRunningSource(null);
+    setHybridError(tr("已停止优化，当前装载方案保持不变。", "Optimization stopped. The current plan is retained."));
   };
-
-  const handleTogglePause = () => {
-    pausedRef.current = !pausedRef.current;
-    setHybridPaused(pausedRef.current);
+  const handleRunHybrid = () => {
+    if (!baseReq) return;
+    hybridWorkerRef.current?.terminate();
+    setRunningSource(sourceKey); setHybridReport(null); setHybridProgress(null);
+    setHybridError(""); setAdoptedLabel("");
+    const jobSource = sourceKey;
+    try {
+      const worker = new Worker(new URL("../lib/packing/hybrid-solver.worker.ts", import.meta.url));
+      hybridWorkerRef.current = worker;
+      const finish = () => { worker.terminate(); if (hybridWorkerRef.current === worker) hybridWorkerRef.current = null; setRunningSource(null); };
+      worker.onmessage = event => {
+        if (hybridWorkerRef.current !== worker || currentSourceRef.current !== jobSource) return;
+        if (event.data.type === "progress") setHybridProgress(event.data.progress);
+        else if (event.data.type === "result") {
+          setHybridReport(event.data.report); setReportSource(jobSource); finish();
+        } else if (event.data.type === "error") { setHybridError(event.data.message); finish(); }
+      };
+      worker.onerror = () => { setHybridError(tr("优化计算失败，请重试。", "Optimization failed. Please retry.")); finish(); };
+      worker.postMessage({ request: baseReq, options: { computeMode, seed, weights: toEngineWeights(weights) } });
+    } catch (e) { setHybridError(e instanceof Error ? e.message : String(e)); setRunningSource(null); }
   };
 
   const weightTotal = Math.max(
@@ -242,11 +246,11 @@ export function V3VisualSuites({
   };
 
   const paretoScores = useMemo(() => {
-    const plans = hybridReport
-      ? [hybridReport.pareto.maxQuantity, hybridReport.pareto.maxUtilization, hybridReport.pareto.mostStable]
+    const plans = currentReport
+      ? [currentReport.pareto.maxQuantity, currentReport.pareto.maxUtilization, currentReport.pareto.mostStable]
       : [result];
     return evaluateMultiObjectivePlans(plans, toEngineWeights(weights));
-  }, [hybridReport, result, weights]);
+  }, [currentReport, result, weights]);
 
   // D05 live calculations driven by editable user inputs
   const hcpSample = useMemo(
@@ -560,17 +564,18 @@ export function V3VisualSuites({
                   style={{ width: 112, fontSize: 12, padding: "4px 8px", fontVariantNumeric: "tabular-nums" }}
                 />
               </label>
-              <button type="button" className="button small primary" onClick={handleRunHybrid} disabled={hybridRunning}>
+              <button type="button" className="button small primary" onClick={handleRunHybrid} disabled={hybridRunning || !baseReq}>
                 {hybridRunning ? tr("求解中...", "Solving...") : tr("启动混合求解", "Run Hybrid Solver")}
               </button>
               {hybridRunning && (
-                <button type="button" className="button small ghost" onClick={handleTogglePause}>
-                  {hybridPaused ? tr("继续优化", "Resume") : tr("暂停", "Pause")}
+                <button type="button" className="button small ghost" onClick={handleStopHybrid}>
+                  {tr("停止优化", "Stop Optimization")}
                 </button>
               )}
             </div>
           </header>
 
+          {(hybridError || source.error) && <p role="status" style={{ fontSize: 12 }}>{hybridError || source.error}</p>}
           {/* 5-Layer Architecture Flow matching the diagram */}
           <div style={{ marginTop: 10, display: "grid", gap: 6, fontSize: 11 }}>
             <div style={{ padding: "6px 10px", borderRadius: 6, background: "rgba(37,99,235,0.08)", textAlign: "center", fontWeight: 600 }}>
@@ -582,7 +587,7 @@ export function V3VisualSuites({
             </div>
             <div style={{ textAlign: "center", opacity: 0.55 }}>↓</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: 6 }}>
-              {(hybridReport?.strategyNodes ?? [
+              {(currentReport?.strategyNodes ?? [
                 { id: "ep-skyline", labelZh: "快速求解", labelEn: "Fast Solver", algorithms: "EP / Skyline / MES", activated: true, runsExecuted: 0, reasonZh: "极点与最大空闲空间", reasonEn: "EP & MES" },
                 { id: "brkga-beam", labelZh: "高密度优化", labelEn: "High-Density", algorithms: "BRKGA / Beam Search", activated: products.length >= 2, runsExecuted: 0, reasonZh: "束搜索与遗传进化", reasonEn: "Beam & BRKGA" },
                 { id: "exact-cpsat", labelZh: "精确求解", labelEn: "Exact Verification", algorithms: "CP-SAT / MIP 分支定界", activated: featureProfile.isSmallExactEligible, runsExecuted: 0, reasonZh: "小规模最优性核验", reasonEn: "Exact B&B" },
@@ -627,24 +632,24 @@ export function V3VisualSuites({
             </div>
           )}
 
-          {hybridReport && (
+          {currentReport && (
             <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
               <div style={{ fontSize: 11, display: "flex", gap: 12, flexWrap: "wrap", opacity: 0.9 }}>
-                <span>{tr("总评估", "Runs")}: <strong>{hybridReport.totalRuns}</strong></span>
-                <span>{tr("束搜索", "Beam")}: <strong>{hybridReport.beamCandidatesEvaluated}</strong></span>
-                <span>{tr("分支定界", "Exact B&B")}: <strong>{hybridReport.exactNodesVisited}</strong></span>
-                <span>BRKGA: <strong>{hybridReport.brkgaGenerations} {tr("代", "gens")}</strong></span>
-                <span>SA: <strong>{hybridReport.saAcceptedMoves}</strong></span>
-                <span>Oracle: <strong style={{ color: "#15803d" }}>{hybridReport.oraclePassedCandidates}/{hybridReport.candidatesEvaluated}</strong></span>
+                <span>{tr("总评估", "Runs")}: <strong>{currentReport.totalRuns}</strong></span>
+                <span>{tr("束搜索", "Beam")}: <strong>{currentReport.beamCandidatesEvaluated}</strong></span>
+                <span>{tr("分支定界", "Exact B&B")}: <strong>{currentReport.exactNodesVisited}</strong></span>
+                <span>BRKGA: <strong>{currentReport.brkgaGenerations} {tr("代", "gens")}</strong></span>
+                <span>SA: <strong>{currentReport.saAcceptedMoves}</strong></span>
+                <span>Oracle: <strong style={{ color: "#15803d" }}>{currentReport.oraclePassedCandidates}/{currentReport.candidatesEvaluated}</strong></span>
               </div>
 
               {/* Actionable Pareto Frontier Cards -> One-click Apply to 3D Workspace */}
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 8 }}>
                 {(
                   [
-                    { key: "maxQty", titleZh: "最大装载数量解", titleEn: "Max Quantity Pareto", plan: hybridReport.pareto.maxQuantity },
-                    { key: "maxUtil", titleZh: "最高空间利用率解", titleEn: "Max Utilization Pareto", plan: hybridReport.pareto.maxUtilization },
-                    { key: "mostStable", titleZh: "最稳重心安全解", titleEn: "Most Stable Pareto", plan: hybridReport.pareto.mostStable },
+                    { key: "maxQty", titleZh: "最大装载数量解", titleEn: "Max Quantity Pareto", plan: currentReport.pareto.maxQuantity },
+                    { key: "maxUtil", titleZh: "最高空间利用率解", titleEn: "Max Utilization Pareto", plan: currentReport.pareto.maxUtilization },
+                    { key: "mostStable", titleZh: "最稳重心安全解", titleEn: "Most Stable Pareto", plan: currentReport.pareto.mostStable },
                   ] as const
                 ).map((item) => (
                   <div
@@ -670,8 +675,11 @@ export function V3VisualSuites({
                         type="button"
                         className="button small"
                         onClick={() => {
-                          onAdoptPlan(item.plan);
-                          setAdoptedLabel(tr(item.titleZh, item.titleEn));
+                          try {
+                            assertPlanAdoption(item.plan, products, result.workflow);
+                            onAdoptPlan(item.plan);
+                            setAdoptedLabel(tr(item.titleZh, item.titleEn));
+                          } catch (e) { setHybridError(e instanceof Error ? e.message : String(e)); }
                         }}
                       >
                         {tr("采用到 3D 视图", "Apply to 3D View")}

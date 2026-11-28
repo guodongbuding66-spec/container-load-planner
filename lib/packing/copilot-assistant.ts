@@ -3,7 +3,6 @@ import { auditCartonBct } from "./bct-estimator";
 import { recommendCatalogGapFill } from "./catalog-gap-recommender";
 import { optimizeKitCartonDimensions } from "./kit-dimension-optimizer";
 import { auditMultiStopLifo } from "./multi-stop-auditor";
-import { computePackingRoi } from "./multi-objective-roi";
 import { comparePackingPlans } from "./plan-comparator";
 import { analyzeSecuringVoids } from "./securing-void-analyzer";
 import { designEconomicalPallet } from "./smart-pallet-designer";
@@ -81,7 +80,8 @@ export const COPILOT_SUGGESTIONS: Array<{
 
 export function classifyCopilotIntent(query: string): CopilotIntent {
   const q = query.trim().toLowerCase();
-  if (/(未装|没装|装不下|剩|shortfall|unplaced|missing|why)/.test(q)) return "shortfall";
+  if (/(空隙|补货|补装|尾货|gap|void|fill|filler|remaining)/.test(q)) return "gap-fill";
+  if (/(未装|没装|装不下|剩余货物|shortfall|unplaced|missing|why)/.test(q)) return "shortfall";
   if (/(尺寸|改箱|多装一层|纸箱|resize|dimension|carton size|mm)/.test(q)) return "resize-carton";
   if (/(几个柜|高柜|划算|运费|成本|roi|container|cost|freight|save)/.test(q)) return "containers-roi";
   if (/(轴荷|压溃|承重|卸货|阻挡|充气袋|加固|安全|axle|bct|crush|lifo|securing|safety|dunnage)/.test(q)) {
@@ -156,36 +156,31 @@ export function askCargoFitCopilot(
   }
 
   if (intent === "containers-roi") {
-    const perCtnr = Math.max(1, loaded);
-    const minContainers = Math.max(1, Math.ceil(requested / perCtnr));
-    const baselinePerCtnr = Math.max(1, Math.round(perCtnr * 0.88));
-    const roi = computePackingRoi({
-      annualUnits: Math.max(requested, perCtnr * 25),
-      freightPerContainer,
-      baselineUnitsPerContainer: baselinePerCtnr,
-      optimizedUnitsPerContainer: perCtnr,
-    });
+    const complete = requested > 0 && unplaced === 0;
+    const confirmed = loaded > 0 ? 1 : 0;
+    const quote = Number.isFinite(freightPerContainer) && freightPerContainer >= 0 ? freightPerContainer : 0;
     return {
-      intent,
-      engineModules: ["engine.ts (PackingMetrics)", "multi-objective-roi.ts"],
-      summaryZh: `按当前单柜实装 ${perCtnr} 箱计算，发完本批 ${requested} 箱至少需 ${minContainers} 个「${plan.container.name}」（预估海运费 $${(minContainers * freightPerContainer).toLocaleString("en-US")}）。`,
-      summaryEn: `At ${perCtnr} cartons/container, shipping ${requested} cartons requires ${minContainers} × ${plan.container.name} (est. freight $${(minContainers * freightPerContainer).toLocaleString("en-US")}).`,
+      intent, engineModules: ["engine.ts (PackingMetrics)"],
+      summaryZh: complete
+        ? `当前「${plan.container.name}」方案已装完本批 ${requested} 箱，可用 1 柜运输。尚未比较其他柜型费用，无法判定最低成本。`
+        : `当前方案已装 ${loaded}/${requested} 箱，尚有 ${unplaced} 箱未装。需要对余货继续求解，才能确定整批柜数。`,
+      summaryEn: complete
+        ? `The current ${plan.container.name} plan fits all ${requested} cartons in one container. Other container costs have not been compared; minimum cost is unverified.`
+        : `The current plan loads ${loaded}/${requested} cartons, leaving ${unplaced}. Solve the remaining cargo to determine the fleet count.`,
       bulletsZh: [
-        `按年度 25 柜规模（${Math.max(requested, perCtnr * 25)} 箱）测算：相比常规 ${baselinePerCtnr} 箱/柜，年省 ${roi.containersSaved} 个柜子，净省运费 $${roi.netAnnualSavings.toLocaleString("en-US")}（降幅 ${roi.freightReductionPct.toFixed(1)}%）。`,
-        `单柜体积利用率 ${volPct}%，载重利用率 ${wtPct}%。`,
+        `当前已装 ${loaded} 箱不代表单柜最大容量；体积利用率 ${volPct}%，载重利用率 ${wtPct}%。`,
+        `按参考运价 $${quote.toLocaleString("en-US")}/柜，仅当前 ${confirmed} 个已计算柜对应 $${(confirmed * quote).toLocaleString("en-US")}；不是整批报价。`,
+        "未提供年度出货量、历史装量和实际运价，不计算年化节省。请在多柜优化及 ROI 面板填写实际数据。",
       ],
       bulletsEn: [
-        `At 25-container annual scale (${Math.max(requested, perCtnr * 25)} cartons): saves ${roi.containersSaved} containers/yr and $${roi.netAnnualSavings.toLocaleString("en-US")} freight (${roi.freightReductionPct.toFixed(1)}% reduction) vs ${baselinePerCtnr}/ctnr baseline.`,
-        `Current container utilization: ${volPct}% volume, ${wtPct}% weight.`,
+        `${loaded} loaded cartons is not a capacity ceiling (${volPct}% volume, ${wtPct}% weight).`,
+        `At the reference rate of $${quote.toLocaleString("en-US")}/container, only the ${confirmed} calculated container(s) correspond to $${(confirmed * quote).toLocaleString("en-US")}; this is not a full-order quote.`,
+        "Annual volume, historical capacity and actual freight were not supplied. Annual savings are not calculated; enter actual data in Fleet Optimization and ROI.",
       ],
       metrics: [
-        { labelZh: "本批需柜数", labelEn: "Containers Needed", value: `${minContainers}` },
-        { labelZh: "单柜装量", labelEn: "Cartons / Ctnr", value: `${perCtnr}` },
-        { labelZh: "年化省柜", labelEn: "Annual Saved", value: `${roi.containersSaved}` },
-        { labelZh: "年化省运费", labelEn: "Annual Savings", value: `$${roi.netAnnualSavings.toLocaleString("en-US")}` },
-      ],
-      disclaimerZh,
-      disclaimerEn,
+        { labelZh: "本批已装 / 需求", labelEn: "Loaded / Requested", value: `${loaded}/${requested}` },
+        { labelZh: "整批柜数", labelEn: "Fleet Count", value: complete ? "1" : "未核定 / Unverified" },
+      ], disclaimerZh, disclaimerEn,
     };
   }
 

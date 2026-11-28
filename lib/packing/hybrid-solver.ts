@@ -342,10 +342,10 @@ export function runHybridPackingOptimizer(
   const rng = mulberry32(seed);
   const weights = options.weights ?? DEFAULT_MULTI_OBJECTIVE_WEIGHTS;
 
-  const safeRequest: PackingRequest =
-    (baseRequest.workflow === "palletized" || baseRequest.workflow === "pallet-only") && !baseRequest.palletBuild
-      ? { ...baseRequest, workflow: baseRequest.mode === "single" ? "single-capacity" : "direct" }
-      : baseRequest;
+  if ((baseRequest.workflow === "palletized" || baseRequest.workflow === "pallet-only") && !baseRequest.palletBuild) {
+    throw new Error("Pallet workflow requires palletBuild; refusing to replace pallets with loose cartons.");
+  }
+  const safeRequest = baseRequest;
 
   const featureProfile = analyzeCargoFeaturesAndDispatch(safeRequest);
   const nodeRunCounts: Record<HybridStrategyNodeId, number> = {
@@ -601,7 +601,8 @@ export function runHybridPackingOptimizer(
 
   const validEntries = evaluated.filter((e) => e.result.validation.valid);
   const oracleEntries = validEntries.filter((e) => e.oraclePassed);
-  const pool = oracleEntries.length > 0 ? oracleEntries : validEntries.length > 0 ? validEntries : evaluated;
+  if (oracleEntries.length === 0) throw new Error("No candidate passed independent physical verification.");
+  const pool = oracleEntries;
 
   const scoreList = evaluateMultiObjectivePlans(
     pool.map((e) => e.result),
@@ -745,7 +746,8 @@ export function runHybridPackingOptimizer(
 }
 
 /**
- * Asynchronous non-blocking wrapper supporting Pause / Resume / Cancel and live progress streaming.
+ * Compatibility wrapper for non-UI callers. Search itself is synchronous.
+ * Interactive browser callers must run the optimizer in a dedicated worker.
  */
 export async function runHybridPackingOptimizerAsync(
   baseRequest: PackingRequest,
