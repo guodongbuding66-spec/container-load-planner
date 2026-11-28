@@ -2063,7 +2063,7 @@ export function PackingApp() {
       setSimpleMode(false);
       if(result){
         setWorkflowStep(7);
-        setResultPane("review");
+        setResultPane("exports");
       }else{
         startExpressCalculation();
       }
@@ -2071,14 +2071,13 @@ export function PackingApp() {
       setSimpleMode(false);
       if(result){
         setWorkflowStep(7);
-        setResultPane("review");
+        setResultPane("exports");
       }else{
         startExpressCalculation();
       }
     }else if(role==="developer"){
       setSimpleMode(false);
-      setToolsOpen(true);
-      setToolsVisited(true);
+      if(result){setWorkflowStep(7);setResultPane("exports");}else{startExpressCalculation();}
     }
   };
   const quickStartScenario=(presetId:string,nextWorkflow:"direct"|"palletized",targetStep:WorkflowStep)=>{
@@ -3072,7 +3071,7 @@ export function PackingApp() {
             </div>
             <div className="workbench-pane result-export-pane" hidden={resultPane!=="exports"}>
             <div className="feature-action-bar">{result&&<PalletOrderConsolidationButton plan={result} products={activeProducts} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors} onAdopt={adoptManualPlan}/>}<button className="button" disabled={!canExport} onClick={()=>setShowViewer(true)}><Layers3 size={16}/>{tr("方案查看器","Plan viewer")}</button><button className="button" disabled={!canExport||exportingPdf} onClick={()=>void downloadPdf()}><Download size={16}/>{tr("下载 PDF")}</button><button className="button primary" disabled={!canExport} onClick={()=>void downloadPackingListExcel()}><FileSpreadsheet size={16}/>{tr("导出外贸装箱单 (PL)","Export Packing List")}</button>{result && <CrewShareButton plan={result} disabled={!canExport} />}</div>
-            {result && <TradeProWorkbench plan={result} products={activeProducts} disabled={!canExport} onAdoptPlan={adoptManualPlan} onApplyQuantities={(updates) => {
+            {result && <TradeProWorkbench key={rolePreset} rolePreset={rolePreset} onRoleChange={setRolePreset} plan={result} products={activeProducts} disabled={!canExport} onAdoptPlan={adoptManualPlan} onApplyQuantities={(updates) => {
               const next = products.map((p) => updates[p.id] !== undefined ? { ...p, quantity: updates[p.id] } : p);
               replaceProductInputs(next);
               setMessage(tr("已应用补单数量，请重新计算装柜方案以做 3D 终验。", "Applied gap-fill quantities; recalculate to verify in 3D."), "done");

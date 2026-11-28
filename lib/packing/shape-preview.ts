@@ -78,8 +78,10 @@ export function previewAnnotationLayout(annotations:ReturnType<typeof previewDim
   return annotations.map(a=>{
     const start=project(a.a),end=project(a.b),mid={x:(start.x+end.x)/2,y:(start.y+end.y)/2};
     const cx=Math.max(24,Math.min(336,mid.x)),cy=Math.max(16,Math.min(224,mid.y)),candidates:Array<{x:number;y:number}>=[];
-    // The nearest free screen position wins; model depth never affects badge visibility.
-    for(let dy=-96;dy<=96;dy+=24)for(let dx=-108;dx<=108;dx+=36)candidates.push({x:Math.max(24,Math.min(336,cx+dx)),y:Math.max(16,Math.min(224,cy+dy-14))});
+    // Keep badges in a perimeter gutter rather than across curved model faces.
+    // Leader lines still point to the exact physical dimension segments.
+    for(let y=28;y<=196;y+=24){candidates.push({x:24,y},{x:336,y});}
+    for(let x=60;x<=276;x+=36){candidates.push({x,y:16},{x,y:224});}
     candidates.sort((a,b)=>Math.hypot(a.x-cx,a.y-(cy-14))-Math.hypot(b.x-cx,b.y-(cy-14)));
     const label=candidates.find(p=>!(p.x>288&&p.y>184)&&placed.every(q=>Math.abs(p.x-q.x)>=34||Math.abs(p.y-q.y)>=22))??{x:cx,y:cy};
     placed.push(label);return {...a,start,end,mid,label};

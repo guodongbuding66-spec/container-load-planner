@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { Activity, Sparkles, Ruler, Ship, ShieldCheck, Copy, Check, FileSpreadsheet, Scale } from "lucide-react";
+import type { RoleWorkbenchPreset } from "./v3-visual-suites";
 import { EngineeringAnalyticsPanel } from "./engineering-analytics-panel";
 import { buildShippingMarksHtml, buildVgmDeclarationHtml, computeCenterOfGravity } from "../lib/packing/vgm-cog";
 import { computeLandedCostBreakdown } from "../lib/packing/landed-cost";
@@ -47,7 +48,11 @@ export function TradeProWorkbench({
   onReplaceProducts,
   onSelectContainerPreset,
   disabled = false,
+  rolePreset,
+  onRoleChange,
 }: {
+  rolePreset?: RoleWorkbenchPreset;
+  onRoleChange?: (role: RoleWorkbenchPreset) => void;
   plan: PackingResult;
   products: readonly ProductInput[];
   onApplyQuantities?: (updates: Record<string, number>) => void;
@@ -58,7 +63,7 @@ export function TradeProWorkbench({
   disabled?: boolean;
 }) {
   useLanguage();
-  const [tab, setTab] = useState<TabId>("gapfill");
+  const [tab, setTab] = useState<TabId>(rolePreset && rolePreset !== "pro" ? "analytics" : "gapfill");
   const [strategy, setStrategy] = useState<"max_volume" | "max_value" | "balanced_ratio">("max_volume");
   const [targetPct, setTargetPct] = useState(94);
   const [skuPrices, setSkuPrices] = useState<Record<string, number>>({});
@@ -844,7 +849,7 @@ export function TradeProWorkbench({
         </div>
       )}
       {tab === "analytics" && disabled && <p role="status">{tr("输入已变更，请重新计算后使用工程分析。", "Inputs changed. Recalculate before using engineering analysis.")}</p>}
-      {tab === "analytics" && !disabled && <EngineeringAnalyticsPanel plan={plan} products={products} onAdoptPlan={onAdoptPlan} onApplyQuantities={onApplyQuantities} onReplaceProducts={onReplaceProducts} onSelectContainerPreset={onSelectContainerPreset} />}
+      {tab === "analytics" && !disabled && <EngineeringAnalyticsPanel controlledRole={rolePreset} onRoleChange={onRoleChange} plan={plan} products={products} onAdoptPlan={onAdoptPlan} onApplyQuantities={onApplyQuantities} onReplaceProducts={onReplaceProducts} onSelectContainerPreset={onSelectContainerPreset} />}
     </section>
   );
 }

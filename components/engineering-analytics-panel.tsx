@@ -68,7 +68,11 @@ export function EngineeringAnalyticsPanel({
   onApplyQuantities,
   onReplaceProducts,
   onSelectContainerPreset,
+  controlledRole,
+  onRoleChange,
 }: {
+  controlledRole?: RoleWorkbenchPreset;
+  onRoleChange?: (role: RoleWorkbenchPreset) => void;
   plan: PackingResult;
   products: readonly ProductInput[];
   onAdoptPlan?: (next: PackingResult) => void;
@@ -79,7 +83,7 @@ export function EngineeringAnalyticsPanel({
   useLanguage();
 
   // Hoisted 6-Role Workbench Preset (controls ALL sections cleanly — zero duplicate panels)
-  const [rolePreset, setRolePreset] = useState<RoleWorkbenchPreset>(() => {
+  const [internalRole, setInternalRole] = useState<RoleWorkbenchPreset>(() => {
     if (typeof window === "undefined") return "pro";
     try {
       const saved = window.localStorage.getItem(ROLE_STORAGE_KEY) as RoleWorkbenchPreset | null;
@@ -88,8 +92,10 @@ export function EngineeringAnalyticsPanel({
     return "pro";
   });
 
+  const rolePreset = controlledRole ?? internalRole;
   const handleRoleChange = (next: RoleWorkbenchPreset) => {
-    setRolePreset(next);
+    setInternalRole(next);
+    onRoleChange?.(next);
     try {
       window.localStorage.setItem(ROLE_STORAGE_KEY, next);
     } catch {}
