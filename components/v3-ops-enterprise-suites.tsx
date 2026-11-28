@@ -470,6 +470,7 @@ export function V3OpsEnterpriseSuites({
             </span>
           </header>
 
+          <p role="note" style={{fontSize:12}}>{tr("以下为本地审批状态机演示，使用示例身份；未连接服务端权限与持久审计，不构成正式审批或签发。", "Local approval state-machine demo with example identities. Server permissions and persistent audit are not connected; this is not a formal approval or issue.")}</p>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
             <button type="button" className="button small ghost" onClick={() => handleGovTransition("pending_review")}>{tr("提交审核", "Submit Review")}</button>
             <button type="button" className="button small" onClick={() => handleGovTransition("approved")}>{tr("审批通过", "Approve")}</button>
@@ -536,7 +537,7 @@ export function V3OpsEnterpriseSuites({
           <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <h4 style={{ margin: 0 }}>{tr("开发者中心：四层系统集成架构 · API / SDK / MCP 实时演练", "Developer Center: 4-Layer Architecture & Live API/SDK/MCP")}</h4>
             <button type="button" className="button small" onClick={handleRunLiveApi}>
-              {tr("实时试跑 API 输出三维坐标", "Run Live API & 3D Coords")}
+              {tr("运行本地 API 契约演练", "Run local API contract")}
             </button>
           </header>
 
@@ -550,6 +551,8 @@ export function V3OpsEnterpriseSuites({
             </div>
             <div style={{ textAlign: "center", opacity: 0.6 }}>↕</div>
             <div style={{ padding: "6px 10px", borderRadius: 6, background: "rgba(37,99,235,0.08)", textAlign: "center", fontWeight: 600 }}>
+              {tr("本地引擎契约演练，不发送网络请求。网络 API / SDK / MCP 需独立配置服务端与鉴权；下方代码为集成示例。", "Local engine contract exercise; no network request is sent. Network API / SDK / MCP require a configured server and authentication. Code below is an integration example.")}
+              <br />
               REST API ({API_SCHEMA_VERSION}) · TypeScript SDK · Python SDK · MCP Server · Webhook · Excel Plugin
             </div>
             <div style={{ textAlign: "center", opacity: 0.6 }}>↕</div>
