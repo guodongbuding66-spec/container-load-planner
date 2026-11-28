@@ -502,10 +502,10 @@ export function V3VisualSuites({
 
   // D04 6-Level Hierarchy Metrics
   const level6Totals = useMemo(() => {
-    const totalUnits = products.reduce((s, p) => s + Math.max(0, p.quantity), 0);
-    const totalCargoKg = products.reduce((s, p) => s + p.weight * Math.max(0, p.quantity), 0);
-    const palletCount = Math.max(1, result.pallets?.length ?? Math.ceil(totalUnits / 24));
-    const palletTareKg = palletCount * 22;
+    const totalUnits = result.metrics.loadedCount;
+    const totalCargoKg = result.placements.reduce((s, p) => s + p.weight, 0);
+    const palletCount = result.pallets?.length ?? 0;
+    const palletTareKg = (result.pallets ?? []).reduce((s,p) => s+p.weight,0);
     const innerPackKg = Number((totalUnits * 0.18).toFixed(1));
     const cartonTareKg = Number((totalUnits * 0.75).toFixed(1));
     const tareRatioPct =
@@ -513,7 +513,7 @@ export function V3VisualSuites({
         ? Number((((innerPackKg + cartonTareKg + palletTareKg) / (totalCargoKg + palletTareKg)) * 100).toFixed(1))
         : 0;
     return { totalUnits, totalCargoKg: Number(totalCargoKg.toFixed(1)), palletCount, palletTareKg, innerPackKg, cartonTareKg, tareRatioPct };
-  }, [products, result.pallets?.length]);
+  }, [result]);
 
   const handleDownload3dsMax = () => {
     const script = generate3dsMaxCargoFitBridgeScript();
@@ -780,11 +780,12 @@ export function V3VisualSuites({
       {showAll && (
         <section className="analytics-card" aria-label={tr("六级包装层级结构", "6-Level Packaging Hierarchy")}>
           <h4 style={{ margin: "0 0 8px" }}>{tr("六级多级包装抽象模型（产品 → 内包装 → 外箱 → 运输包装 → 载具 → 整单）", "6-Level Universal Packaging Hierarchy")}</h4>
+          <p style={{fontSize:12}}>{tr("内外包装为估算分摊，已包含在录入的外箱毛重中，不重复计入主方案与VGM。托盘数量与自重取实际已装方案。", "Inner/carton tare is an estimated breakdown already included in entered carton gross; it is not added again to the main plan or VGM. Pallet count and tare use the actual loaded plan.")}</p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8, fontSize: 11 }}>
             {[
-              { lv: "Level 1", tZh: "产品（单件/零部件）", tEn: "Product / Part", val: `${level6Totals.totalUnits} ${tr("件", "pcs")} · ${level6Totals.totalCargoKg} kg` },
+              { lv: "Level 1", tZh: "已装外箱毛重（含内外包装）", tEn: "Loaded carton gross (incl. packaging)", val: `${level6Totals.totalUnits} ${tr("件", "pcs")} · ${level6Totals.totalCargoKg} kg` },
               { lv: "Level 2", tZh: "内包装（内盒/袋/泡沫）", tEn: "Inner Pack", val: `${tr("估算皮重", "Est. Tare")} ${level6Totals.innerPackKg} kg` },
-              { lv: "Level 3", tZh: "外包装（纸箱/木箱/周转箱）", tEn: "Master Carton / Crate", val: `${tr("箱材皮重", "Carton Tare")} ${level6Totals.cartonTareKg} kg` },
+              { lv: "Level 3", tZh: "外包装（纸箱/木箱/周转箱）", tEn: "Master Carton / Crate", val: `${tr("估算箱材皮重", "Est. Carton Tare")} ${level6Totals.cartonTareKg} kg` },
               { lv: "Level 4", tZh: "运输包装（托盘/框架/笼车）", tEn: "Transport Unit", val: `${level6Totals.palletCount} ${tr("托", "pal")} · ${level6Totals.palletTareKg} kg` },
               { lv: "Level 5", tZh: "装载空间（柜/货车/ULD）", tEn: "Load Space", val: `${result.container.name} (${(result.metrics.volumeUtilization * 100).toFixed(1)}%)` },
               { lv: "Level 6", tZh: "整单运输（多柜/多目的地）", tEn: "Multi-Container Order", val: `${tr("包材皮重占比", "Tare Share")} ${level6Totals.tareRatioPct}%` },

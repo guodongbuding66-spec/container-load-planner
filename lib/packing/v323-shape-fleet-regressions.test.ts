@@ -17,10 +17,12 @@ describe('Independent shape geometry and locked order conservation',()=>{
  it('checks all generated cylinders beyond the previous 400 item sample',()=>{
   const r=solveCylindricalHexagonalPacking({...c,height:2000},{diameterMm:100,lengthMm:200,weightKg:0,axis:'vertical'});
   expect(r.hcpCount).toBeGreaterThan(400);expect(r.zeroPenetrationVerified).toBe(true);
+  let minDistance=Infinity;
   for(let i=0;i<r.placements.length;i++) for(let j=i+1;j<r.placements.length;j++){
    const a=r.placements[i],b=r.placements[j];
-   if(Math.abs(a.cz-b.cz)<200-1e-6)expect(Math.hypot(a.cx-b.cx,a.cy-b.cy)).toBeGreaterThanOrEqual(100-1e-6);
+   if(Math.abs(a.cz-b.cz)<200-1e-6)minDistance=Math.min(minDistance,Math.hypot(a.cx-b.cx,a.cy-b.cy));
   }
+  expect(minDistance).toBeGreaterThanOrEqual(100-1e-6);
  });
  it('proves actual U and T solids do not overlap across wall thicknesses',()=>{
   for(const shape of ['U','T'] as const)for(const t of [20,90,190,210]){

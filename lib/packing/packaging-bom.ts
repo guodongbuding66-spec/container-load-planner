@@ -97,7 +97,9 @@ export function computePackagingBom(
   const cartonTareKg = loadedCartons * pos(cfg.masterCartonTareKg, 0);
   const cartonCostUsd = loadedCartons * pos(cfg.masterCartonCostUsd, 0);
 
-  const palletTareKg = palletCount * pos(cfg.palletTareKg, 0);
+  // PackingResult.grossWeight already includes physical pallet/crate tare.
+  // Use the actual loaded structures, never substitute a catalog average.
+  const palletTareKg = (plan.pallets ?? []).reduce((sum,p) => sum + pos(p.weight, 0), 0);
   const palletAmortizedCostUsd = (palletCount * pos(cfg.palletUnitCostUsd, 0)) / reuseCycles;
 
   const dunnageTareKg = loadedCartons > 0 ? pos(cfg.containerDunnageWeightKg, 0) : 0;
@@ -105,8 +107,8 @@ export function computePackagingBom(
 
   const totalPackagingTareKg = Number((innerTareKg + cartonTareKg + palletTareKg + dunnageTareKg).toFixed(2));
   const grossCargoWeightKg = plan.metrics.grossWeight;
-  const netProductWeightKg = Number(Math.max(0, grossCargoWeightKg - innerTareKg - cartonTareKg).toFixed(2));
-  const grossShippedWeightKg = Number((grossCargoWeightKg + palletTareKg + dunnageTareKg).toFixed(2));
+  const netProductWeightKg = Number(Math.max(0, grossCargoWeightKg - palletTareKg - innerTareKg - cartonTareKg).toFixed(2));
+  const grossShippedWeightKg = Number((grossCargoWeightKg + dunnageTareKg).toFixed(2));
   const tareRatioPct =
     grossShippedWeightKg > 0 ? Number(((totalPackagingTareKg / grossShippedWeightKg) * 100).toFixed(2)) : 0;
 

@@ -531,6 +531,7 @@ export function EngineeringAnalyticsPanel({
               <Download size={14} /> {tr("导出 BOM CSV", "Export BOM CSV")}
             </button>
           </div>
+          <p>{tr("包材费用与内外箱皮重为参考预算；外箱皮重已含在录入毛重中，托盘采用主方案实际自重。另列耗材为额外预算，不修改主方案与VGM。", "Packaging costs and inner/carton tare are budget estimates. Carton tare is already included in entered gross; pallet tare comes from the actual plan. Extra dunnage is a budget allowance and does not change the main plan or VGM.")}</p>
           <div className="v1-grid-3" style={{ marginBottom: 10 }}>
             <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
               <span>{tr("外箱单价 (USD)", "Carton Cost ($)")}</span>
