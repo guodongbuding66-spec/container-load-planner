@@ -1219,6 +1219,15 @@ export function PackingApp() {
       description:tr("示例会替换当前箱规、柜型、打托设置和计算结果。需要保留当前工作时，可先备份工作区。","The example replaces the carton data, container, pallet settings and plan. Back up the workspace first if you want to keep your current work.")});
   };
 
+  const requestDemoCalculation=()=>{
+    restoreAttempt.current+=1;
+    setWorkspaceConfirmation({kind:"sample",apply:()=>{
+      loadSample();
+      setWorkflowStep(7);
+      setManualRun(v=>v+1);
+    },description:tr("示例会替换当前箱规、柜型、打托设置和计算结果，并立即计算。需要保留当前工作时，请先备份工作区。","The demo replaces the current cargo, container, pallet settings and result, then calculates. Back up the workspace first to keep your current work.")});
+  };
+
   const loadDimensionTest = () => {
     setRestoredLocalDraft(false);
     setPreparedPalletLayout(undefined);
@@ -2203,7 +2212,7 @@ export function PackingApp() {
           { id: "cmd-role-field", group: tr("角色工作台","Workbench"), label: tr("切换角色：现场执行（装柜指导与交付）","Role: Field Execution (Step 7 Guide)"), keywords: "role field warehouse guide 角色 现场", run: ()=>applyRoleWorkbench("field") },
           { id: "cmd-role-enterprise", group: tr("角色工作台","Workbench"), label: tr("切换角色：企业管理（成本 ROI 与历史交付审计）","Role: Enterprise Mgmt (ROI & Cost Audit)"), keywords: "role enterprise cost roi manager 角色 企业 管理", run: ()=>applyRoleWorkbench("enterprise") },
           { id: "cmd-role-developer", group: tr("角色工作台","Workbench"), label: tr("切换角色：开发者中心（API / MCP / 自动化集成）","Role: Developer Center (API / MCP / Integration)"), keywords: "role developer api mcp integration 角色 开发", run: ()=>applyRoleWorkbench("developer") },
-          { id: "cmd-demo", group: tr("快捷操作","Quick"), label: tr("一键示例出 3D 图","1-Click Demo 3D Plan"), keywords: "demo 3d example", run: startExpressCalculation },
+          { id: "cmd-demo", group: tr("快捷操作","Quick"), label: tr("一键示例出 3D 图","1-Click Demo 3D Plan"), keywords: "demo 3d example", run: requestDemoCalculation },
           { id: "cmd-step1", group: tr("向导步骤","Steps"), label: tr("前往步骤 1：选柜型","Go to Step 1: Container"), keywords: "container step 1", run: ()=>goToStep(1) },
           { id: "cmd-step2", group: tr("向导步骤","Steps"), label: tr("前往步骤 2：选包装","Go to Step 2: Packaging"), keywords: "packaging pallet step 2", disabled: maxUnlockedStep < 2, run: ()=>goToStep(2) },
           { id: "cmd-step3", group: tr("向导步骤","Steps"), label: tr("前往步骤 3：录入货物","Go to Step 3: Cargo"), keywords: "cargo sku step 3", disabled: maxUnlockedStep < 3, run: ()=>goToStep(3) },
@@ -2283,7 +2292,7 @@ export function PackingApp() {
               <button type="button" className="quick-start-pill" onClick={()=>quickStartScenario("40hq","direct",3)}><Box size={14} aria-hidden="true"/>{tr("40HQ 散箱直装（跳至录货）","40HQ Loose (Skip to Cargo)")}</button>
               <button type="button" className="quick-start-pill" onClick={()=>quickStartScenario("20gp","direct",3)}><Box size={14} aria-hidden="true"/>{tr("20GP 散箱直装（跳至录货）","20GP Loose (Skip to Cargo)")}</button>
               <button type="button" className="quick-start-pill" onClick={()=>quickStartScenario("40hq","palletized",2)}><Layers3 size={14} aria-hidden="true"/>{tr("40HQ 先打托再装柜","40HQ Palletized")}</button>
-              <button type="button" className="quick-start-pill is-accent" disabled={setupInvalid||invalidNumericFields.size>0||status==="working"} onClick={startExpressCalculation}><Play size={14} aria-hidden="true"/>{tr("一键示例出 3D 图","1-Click Demo 3D Plan")}</button>
+              <button type="button" className="quick-start-pill is-accent" disabled={setupInvalid||invalidNumericFields.size>0||status==="working"} onClick={requestDemoCalculation}><Play size={14} aria-hidden="true"/>{tr("一键示例出 3D 图","1-Click Demo 3D Plan")}</button>
             </div>
           </div>
           <WorkspaceDraftNotice visible={restoredLocalDraft&&!demoOrder} cartons={activeProducts.reduce((sum,p)=>sum+p.quantity,0)} demoCartons={DEMO_PRODUCTS.reduce((sum,p)=>sum+p.quantity,0)} disabled={hasPendingDimensionChanges||invalidNumericFields.size>0||status==="working"} onSample={requestLoadSample}/>
