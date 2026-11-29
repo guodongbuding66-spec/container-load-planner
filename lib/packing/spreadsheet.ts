@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { MAX_CSV_BYTES, MAX_CSV_ROWS, parseProductsCsv, parseOrderQuantityCsv, toCsvCell } from "./csv";
+import { MAX_CSV_BYTES, MAX_CSV_ROWS, buildOrderRowsCsv, parseCsvRecords, parseProductsCsv, parseOrderQuantityCsv, toCsvCell } from "./csv";
 export const SPREADSHEET_COLUMNS = ["sku", "name", "length", "width", "height", "lengthUnit", "weight", "weightUnit", "quantity", "priority", "setCode", "unitsPerSet", "rotationPolicy", "stackable", "maxStackLayers", "mustLoad", "bottomOnly", "color", "maxTopLoadKg", "topLoadLengthKg", "topLoadWidthKg", "topLoadHeightKg", "allowedAboveSkus", "cargoType", "allowedOrientations", "minimumSupportRatio", "palletBaseHeight", "cargoShape", "shapeAxis", "shapeTopRatio", "shapeWallRatio", "shapeWallHeightRatio", "shapeStepLengthRatio", "shapeStepHeightRatio","solidModel","protectionGap","longSupport","orderLineId","orderReference","orderLineReference","batch","customer","destination","unloadStop"];
 
 /** Validate ZIP directory sizes before ExcelJS inflates any entry. */
@@ -61,3 +61,24 @@ async function spreadsheetText(source: ArrayBuffer | Uint8Array) {
 
 export async function parseSpreadsheet(source:ArrayBuffer|Uint8Array,colors:readonly string[]){return parseProductsCsv(await spreadsheetText(source),colors);}
 export async function parseSpreadsheetQuantities(source:ArrayBuffer|Uint8Array){return parseOrderQuantityCsv(await spreadsheetText(source));}
+
+/** Canonical, lossless order data; independent of display language and selected UI units. */
+export async function createOrderSpreadsheet(products: readonly import("./types").ProductInput[]) {
+  const records = parseCsvRecords(buildOrderRowsCsv(products));
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet("Products");
+  const numeric = new Set(["length","width","height","weight","quantity","priority","unitsPerSet","maxStackLayers","maxTopLoadKg","topLoadLengthKg","topLoadWidthKg","topLoadHeightKg","minimumSupportRatio","palletBaseHeight","shapeTopRatio","shapeWallRatio","shapeWallHeightRatio","shapeStepLengthRatio","shapeStepHeightRatio","protectionGap","unloadStop"]);
+  sheet.addRow(records[0]);
+  for (const row of records.slice(1)) sheet.addRow(row.map((v,i)=>v!==""&&numeric.has(records[0][i])?Number(v):v));
+  sheet.views=[{state:"frozen",ySplit:1}];
+  sheet.columns.forEach(c=>{c.width=22;});sheet.getRow(1).font={bold:true};
+  const help=book.addWorksheet("Instructions");
+  help.addRows([
+    ["可直接导入 CargoFit / Import the Products sheet back into CargoFit."],
+    ["数据页长度始终为毫米 mm，重量始终为千克 kg；保留原始精度，不受界面显示单位影响。"],
+    ["Data length is always mm and mass is kg, retaining original precision regardless of display units."],
+    ["保留 orderLineId、套装比例、朝向、形状JSON及订单元数据；公式不作为输入。"],
+    ["Preserves orderLineId, kit ratios, orientations, solid geometry JSON and order metadata. No formulas."],
+  ]);help.getColumn(1).width=110;
+  return new Uint8Array(await book.xlsx.writeBuffer());
+}
