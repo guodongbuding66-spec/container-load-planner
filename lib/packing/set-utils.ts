@@ -35,6 +35,11 @@ export type SetInputSummary = {
   items: SetInputItem[];
 };
 
+/** Entering a kit code must materialize the ratio already displayed as 1 in the editor. */
+export function withSetCode(product: ProductInput, setCode: string): ProductInput {
+  return {...product, setCode: setCode.slice(0,80), ...(setCode.trim() && product.unitsPerSet === undefined ? {unitsPerSet:1} : {})};
+}
+
 export function normalizedSetCode(product: ProductInput) {
   return product.setCode?.trim() ?? "";
 }

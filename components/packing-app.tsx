@@ -161,6 +161,7 @@ import { PlacementManifest } from "./placement-manifest";
 import { LongSupportPanel } from "./long-support-panel";
 import { PlanReviewPanel, ResultAuditPanel } from "./result-audit-panel";
 import { reviewPlan } from "../lib/packing/plan-review";
+import { withSetCode } from "../lib/packing/set-utils";
 import { assertPlanAdoption } from "../lib/packing/optimization-source";
 import { auditPackingResult } from "../lib/packing/result-audit";
 import { WorkflowSteps, type WorkflowStep } from "./workflow-steps";
@@ -991,7 +992,7 @@ export function PackingApp() {
             nextValue = value.slice(0, 80);
           }
         }
-        const updated = { ...product, [field]: nextValue };
+        const updated = field === "setCode" ? withSetCode(product, String(nextValue)) : { ...product, [field]: nextValue };
         return ["length", "width", "height"].includes(field)
           ? { ...updated, declaredVolumeCbm: roundedCartonVolumeCbm(updated) }
           : updated;
