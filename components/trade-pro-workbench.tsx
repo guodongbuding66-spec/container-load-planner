@@ -113,6 +113,7 @@ export function TradeProWorkbench({
   const [portCustomsFee, setPortCustomsFee] = useState(380);
   const [insuranceFee, setInsuranceFee] = useState(120);
   const [dutyRatePct, setDutyRatePct] = useState(6.5);
+  const [fobBySku, setFobBySku] = useState<Record<string, number>>({});
   const cogReport = useMemo(() => computeCenterOfGravity(plan), [plan]);
   const oogReport = useMemo(() => analyzeOogCargo(plan.container, products), [plan.container, products]);
   const landedCost = useMemo(
@@ -129,8 +130,9 @@ export function TradeProWorkbench({
           dutyRatePercent: dutyRatePct,
           allocationBasis: splitMethod === "wm" ? "wm" : "cbm",
         },
+        fobBySku,
       ),
-    [plan, products, freightCurrency, freightTotal, truckingFee, portCustomsFee, insuranceFee, dutyRatePct, splitMethod],
+    [plan, products, freightCurrency, freightTotal, truckingFee, portCustomsFee, insuranceFee, dutyRatePct, splitMethod, fobBySku],
   );
   const openHtmlSheet = (html: string, _filename: string) => { void _filename;
     const blob = new Blob([html], { type: "text/html;charset=utf-8" });
@@ -564,19 +566,21 @@ export function TradeProWorkbench({
 
       {tab === "freight" && (
         <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--border-divider)" }}>
-          <h4 style={{ margin: "0 0 8px", fontSize: 14 }}>{tr("DDP / CIF 全链路落地成本分摊（含拖车、报关港杂、保费与关税）", "Full DDP / CIF Landed Cost Allocation")}</h4>
+          <h4 style={{ margin: "0 0 8px", fontSize: 14 }}>{tr("物流分摊与关税预算（填写货值后估算）", "Logistics Allocation & Duty Budget")}</h4>
           <div className="v1-grid-3" style={{ marginBottom: 10 }}>
             <label>{tr("拖车费", "Trucking")} ({freightCurrency})<input type="number" min={0} value={truckingFee} onChange={(e) => setTruckingFee(Number(e.target.value) || 0)} /></label>
             <label>{tr("报关 + 港杂 THC/VGM", "Customs & Port THC")} ({freightCurrency})<input type="number" min={0} value={portCustomsFee} onChange={(e) => setPortCustomsFee(Number(e.target.value) || 0)} /></label>
-            <label>{tr("保费 / 关税率 (%)", "Insurance / Duty %")}<div style={{ display: "flex", gap: 6 }}><input type="number" min={0} value={insuranceFee} onChange={(e) => setInsuranceFee(Number(e.target.value) || 0)} aria-label="Insurance" /><input type="number" min={0} step={0.5} value={dutyRatePct} onChange={(e) => setDutyRatePct(Number(e.target.value) || 0)} aria-label="Duty rate %" /></div></label>
+            <label>{tr("保费金额 / 关税率 (%)", "Insurance amount / Duty %")}<div style={{ display: "flex", gap: 6 }}><input type="number" min={0} value={insuranceFee} onChange={(e) => setInsuranceFee(Number(e.target.value) || 0)} aria-label="Insurance" /><input type="number" min={0} step={0.5} value={dutyRatePct} onChange={(e) => setDutyRatePct(Number(e.target.value) || 0)} aria-label="Duty rate %" /></div></label>
           </div>
           <div className="v1-kpi-row">
-            <div className="v1-kpi"><small>{tr("全链路物流总费用", "Total Landed Logistics")}</small><strong>{landedCost.currency} {landedCost.totalLogisticsCost.toLocaleString()}</strong></div>
+            <div className="v1-kpi"><small>{tr("物流费用合计（不含关税）", "Logistics total (excludes duty)")}</small><strong>{landedCost.currency} {landedCost.totalLogisticsCost.toLocaleString()}</strong></div>
             <div className="v1-kpi"><small>{tr("每立方米综合运费", "Landed Cost / CBM")}</small><strong>{landedCost.currency} {landedCost.costPerCbm.toFixed(2)}</strong></div>
-            <div className="v1-kpi"><small>{tr("分摊 SKU 数", "Allocated SKUs")}</small><strong>{landedCost.rows.length}</strong></div>
+            <div className="v1-kpi"><small>{tr("关税预算", "Estimated duty")}</small><strong>{landedCost.estimatedDutyTotal === null ? tr("待填全部货值", "Enter all goods values") : `${landedCost.currency} ${landedCost.estimatedDutyTotal.toFixed(2)}`}</strong></div>
+            <div className="v1-kpi"><small>{tr("物流与关税合计", "Logistics plus duty")}</small><strong>{landedCost.logisticsPlusDuty === null ? tr("未核定", "Unverified") : `${landedCost.currency} ${landedCost.logisticsPlusDuty.toFixed(2)}`}</strong></div>
           </div>
+          <p className="muted small">{tr("以下为预算：以单箱FOB货值加分摊物流作为示例税基乘输入税率；实际申报税基和税率须按运输业务资料核对。货值空白不推算关税。各金额均按当前币种录入，不自动换汇。", "Budget only: the illustrative duty base is unit FOB value plus allocated logistics, multiplied by the entered rate. Confirm the actual declaration basis and rate. Blank goods values leave duty unknown. Enter all amounts in the selected currency; no automatic FX conversion.")}</p>
           <div className="v1-table-scroll"><table className="v1-table">
-            <thead><tr><th>SKU</th><th className="num">{tr("箱数", "Ctns")}</th><th className="num">CBM</th><th className="num">{tr("占比", "Share")}</th><th className="num">{tr("分摊总物流费", "Allocated")}</th><th className="num">{tr("单箱物流费", "Per Carton")}</th></tr></thead>
+            <thead><tr><th>SKU</th><th className="num">{tr("箱数", "Ctns")}</th><th className="num">CBM</th><th className="num">{tr("占比", "Share")}</th><th className="num">{tr("分摊总物流费", "Allocated")}</th><th className="num">{tr("单箱物流费", "Per Carton")}</th><th>{tr("单箱FOB货值", "Unit FOB value")} ({freightCurrency})</th><th>{tr("单箱关税预算", "Duty per carton")}</th></tr></thead>
             <tbody>
               {landedCost.rows.map((r) => (
                 <tr key={r.sku}>
@@ -586,6 +590,8 @@ export function TradeProWorkbench({
                   <td className="num">{r.sharePct.toFixed(1)}%</td>
                   <td className="num">{landedCost.currency} {r.allocatedLogistics.toFixed(2)}</td>
                   <td className="num"><strong>{landedCost.currency} {r.logisticsPerCarton.toFixed(2)}</strong></td>
+                  <td><input type="number" min={0} step="0.01" style={{width:110}} aria-label={tr(`${r.sku} 单箱FOB货值`, `${r.sku} unit FOB value`)} value={fobBySku[r.sku] ?? ""} onChange={e=>setFobBySku(prev=>{const next={...prev};const value=e.target.valueAsNumber;if(e.target.value.trim()&&Number.isFinite(value)&&value>=0)next[r.sku]=value;else delete next[r.sku];return next;})}/></td>
+                  <td className="num">{r.estimatedDutyPerCarton === null ? tr("未核定", "Unverified") : r.estimatedDutyPerCarton.toFixed(2)}</td>
                 </tr>
               ))}
             </tbody>

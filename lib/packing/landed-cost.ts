@@ -18,7 +18,7 @@ export interface LandedCostSkuRow {
   sharePct: number;
   allocatedLogistics: number;
   logisticsPerCarton: number;
-  estimatedDutyPerCarton: number;
+  estimatedDutyPerCarton: number | null;
   landedUnitCost: number | null;
 }
 
@@ -28,6 +28,8 @@ export interface LandedCostReport {
   costPerCbm: number;
   totalCbm: number;
   totalWeightKg: number;
+  estimatedDutyTotal: number | null;
+  logisticsPlusDuty: number | null;
   rows: LandedCostSkuRow[];
 }
 
@@ -37,6 +39,7 @@ export function computeLandedCostBreakdown(
   input: LandedCostInput,
   fobBySku: Record<string, number> = {},
 ): LandedCostReport {
+  void products;
   const totalLogisticsCost =
     Math.max(0, input.oceanFreight) +
     Math.max(0, input.truckingFee) +
@@ -52,19 +55,6 @@ export function computeLandedCostBreakdown(
     bySku.set(box.sku, cur);
   }
 
-  // Fallback if products exist without placements
-  if (bySku.size === 0) {
-    for (const p of products) {
-      if (p.quantity <= 0) continue;
-      bySku.set(p.sku, {
-        sku: p.sku,
-        cartons: p.quantity,
-        cbm: (p.length * p.width * p.height * p.quantity) / 1e9,
-        weightKg: p.weight * p.quantity,
-      });
-    }
-  }
-
   const items = Array.from(bySku.values());
   const totalCbm = items.reduce((s, r) => s + r.cbm, 0);
   const totalWeightKg = items.reduce((s, r) => s + r.weightKg, 0);
@@ -73,15 +63,22 @@ export function computeLandedCostBreakdown(
   const totalBasis = Math.max(1e-6, items.reduce((s, r) => s + metricFor(r), 0));
   const dutyRate = Math.max(0, input.dutyRatePercent) / 100;
 
-  const rows: LandedCostSkuRow[] = items.map((r) => {
+  // Allocate integral cents by largest remainder, so displayed rows conserve the budget.
+  const cents = Math.round(totalLogisticsCost * 100);
+  const rawCents = items.map(r => cents * metricFor(r) / totalBasis);
+  const allocatedCents = rawCents.map(Math.floor);
+  const ranked = rawCents.map((v,i)=>({i,remainder:v-Math.floor(v)})).sort((a,b)=>b.remainder-a.remainder||a.i-b.i);
+  for(let left=cents-allocatedCents.reduce((a,b)=>a+b,0),i=0;left>0&&ranked.length;left--,i++)allocatedCents[ranked[i%ranked.length].i]++;
+
+  const rows: LandedCostSkuRow[] = items.map((r,index) => {
     const basis = metricFor(r);
     const share = basis / totalBasis;
-    const allocatedLogistics = totalLogisticsCost * share;
+    const allocatedLogistics = allocatedCents[index] / 100;
     const logisticsPerCarton = r.cartons > 0 ? allocatedLogistics / r.cartons : 0;
     const fob = fobBySku[r.sku];
-    const hasFob = typeof fob === "number" && fob > 0;
-    const estimatedDutyPerCarton = hasFob ? (fob + logisticsPerCarton) * dutyRate : 0;
-    const landedUnitCost = hasFob ? Math.round((fob + logisticsPerCarton + estimatedDutyPerCarton) * 100) / 100 : null;
+    const hasFob = typeof fob === "number" && Number.isFinite(fob) && fob >= 0;
+    const estimatedDutyPerCarton = hasFob ? (fob + logisticsPerCarton) * dutyRate : null;
+    const landedUnitCost = hasFob ? Math.round((fob + logisticsPerCarton + (estimatedDutyPerCarton ?? 0)) * 100) / 100 : null;
 
     return {
       sku: r.sku,
@@ -91,12 +88,16 @@ export function computeLandedCostBreakdown(
       sharePct: Math.round(share * 1000) / 10,
       allocatedLogistics: Math.round(allocatedLogistics * 100) / 100,
       logisticsPerCarton: Math.round(logisticsPerCarton * 100) / 100,
-      estimatedDutyPerCarton: Math.round(estimatedDutyPerCarton * 100) / 100,
+      estimatedDutyPerCarton,
       landedUnitCost,
     };
   });
 
+  const completeDuty = rows.length > 0 && rows.every(r=>r.estimatedDutyPerCarton !== null);
+  const estimatedDutyTotal = completeDuty ? Math.round(rows.reduce((n,r)=>n+(r.estimatedDutyPerCarton ?? 0)*r.cartons,0)*100)/100 : null;
   return {
+    estimatedDutyTotal,
+    logisticsPlusDuty: estimatedDutyTotal === null ? null : Math.round((totalLogisticsCost+estimatedDutyTotal)*100)/100,
     currency: input.currency || "USD",
     totalLogisticsCost: Math.round(totalLogisticsCost * 100) / 100,
     costPerCbm: totalCbm > 0 ? Math.round((totalLogisticsCost / totalCbm) * 100) / 100 : 0,
