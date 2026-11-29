@@ -1695,3 +1695,17 @@ body:has(.cargo-workbench) { background:#f4f6f8; }
     min-height: 40px;
   }
 }
+
+/* Analytics must stay within the sequential workbench at narrow widths. */
+.engineering-analytics-panel,
+.engineering-analytics-panel :where(section, header, div, figure, pre) {
+  min-width: 0;
+  max-width: 100%;
+}
+.engineering-analytics-panel { width: 100%; overflow-wrap: anywhere; }
+.engineering-analytics-panel pre { overflow-x: auto; }
+.engineering-analytics-panel svg { max-width: 100%; }
+@media (max-width: 600px) {
+  .engineering-analytics-panel .v1-panel { padding: 12px; }
+  .engineering-analytics-panel button { white-space: normal; overflow-wrap: anywhere; }
+}

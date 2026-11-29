@@ -586,7 +586,7 @@ export function V3VisualSuites({
               {tr("货物特征分析与算法调度", "Cargo Feature Analysis & Dynamic Algorithm Dispatch")}
             </div>
             <div style={{ textAlign: "center", opacity: 0.55 }}>↓</div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: 6 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 175px), 1fr))", gap: 6 }}>
               {(currentReport?.strategyNodes ?? [
                 { id: "ep-skyline", labelZh: "快速求解", labelEn: "Fast Solver", algorithms: "EP / Skyline / MES", activated: true, runsExecuted: 0, reasonZh: "极点与最大空闲空间", reasonEn: "EP & MES" },
                 { id: "brkga-beam", labelZh: "高密度优化", labelEn: "High-Density", algorithms: "BRKGA / Beam Search", activated: products.length >= 2, runsExecuted: 0, reasonZh: "束搜索与遗传进化", reasonEn: "Beam & BRKGA" },
@@ -644,7 +644,7 @@ export function V3VisualSuites({
               </div>
 
               {/* Actionable Pareto Frontier Cards -> One-click Apply to 3D Workspace */}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 8 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 8 }}>
                 {(
                   [
                     { key: "maxQty", titleZh: "最大装载数量解", titleEn: "Max Quantity Pareto", plan: currentReport.pareto.maxQuantity },
@@ -789,7 +789,7 @@ export function V3VisualSuites({
         <section className="analytics-card" aria-label={tr("六级包装层级结构", "6-Level Packaging Hierarchy")}>
           <h4 style={{ margin: "0 0 8px" }}>{tr("六级多级包装抽象模型（产品 → 内包装 → 外箱 → 运输包装 → 载具 → 整单）", "6-Level Universal Packaging Hierarchy")}</h4>
           <p style={{fontSize:12}}>{tr("内外包装为估算分摊，已包含在录入的外箱毛重中，不重复计入主方案与VGM。托盘数量与自重取实际已装方案。", "Inner/carton tare is an estimated breakdown already included in entered carton gross; it is not added again to the main plan or VGM. Pallet count and tare use the actual loaded plan.")}</p>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8, fontSize: 11 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))", gap: 8, fontSize: 11 }}>
             {[
               { lv: "Level 1", tZh: "已装外箱毛重（含内外包装）", tEn: "Loaded carton gross (incl. packaging)", val: `${level6Totals.totalUnits} ${tr("件", "pcs")} · ${level6Totals.totalCargoKg} kg` },
               { lv: "Level 2", tZh: "内包装（内盒/袋/泡沫）", tEn: "Inner Pack", val: `${tr("估算皮重", "Est. Tare")} ${level6Totals.innerPackKg} kg` },
@@ -941,7 +941,7 @@ export function V3VisualSuites({
             </div>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 6, marginTop: 8, fontSize: 11 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))", gap: 6, marginTop: 8, fontSize: 11 }}>
             {IRREGULAR_10_CATEGORY_REGISTRY.map((cat) => (
               <div key={cat.id} style={{ padding: "5px 8px", borderRadius: 6, border: "1px solid rgba(148,163,184,0.25)" }}>
                 <div style={{ fontWeight: 600 }}>{tr(cat.nameZh, cat.nameEn)}</div>
@@ -1076,7 +1076,7 @@ export function V3VisualSuites({
 
           <p className="helper-text">{tr("目录承重与价格为参考值；纸箱承压和运输固定仍须核验。40HQ托位为平面包络估算，须在主装柜方案复核。", "Catalog ratings and prices are references. Verify carton compression and securing. 40HQ floor slots are envelope estimates; recheck in the main load plan.")}</p>
           {activePalletOption ? <>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12, marginTop: 10 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: 12, marginTop: 10 }}>
             {/* Authentic 2D Top-Down Pallet Layer Pattern SVG driven by exact layerLayout coordinates */}
             <div>
               <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
@@ -1176,7 +1176,7 @@ export function V3VisualSuites({
               {tr("纸箱实测抗压 BCT：未核验（未导入实验室实测值时绝不自动判定安全）", "Lab BCT: UNVERIFIED (never auto-marked safe without test data)")}
             </span>
           </header>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10, marginTop: 10 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 10, marginTop: 10 }}>
             {[
               { id: "hm-top", titleZh: "1. 累计上压热力图", titleEn: "1. Top-Load Pressure", grid: heatmaps.topLoad },
               { id: "hm-floor", titleZh: "2. 地板载荷热力图", titleEn: "2. Floor Load Density", grid: heatmaps.floorLoad },

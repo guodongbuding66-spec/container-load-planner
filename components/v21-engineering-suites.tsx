@@ -204,7 +204,7 @@ export function V21EngineeringSuites({
             <h4 style={{ margin: 0 }}>{tr("六大角色工作台（按业务角色聚焦核心高频模块）", "Six Role-Based Workbenches (Complexity Isolation)")}</h4>
             <span className="pill-badge">{tr("当前视图", "Active View")}: <strong>{rolePreset.toUpperCase()}</strong></span>
           </header>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 8, marginTop: 10 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 210px), 1fr))", gap: 8, marginTop: 10 }}>
             {ROLE_WORKBENCH_CARDS.map((card) => {
               const active = rolePreset === card.id;
               return (
@@ -280,7 +280,7 @@ export function V21EngineeringSuites({
       {rolePreset === "enterprise" && (
         <section className="analytics-card" aria-label={tr("CargoFit 当前综合能力评估", "CargoFit 12-Capability Assessment")}>
           <h4 style={{ margin: "0 0 8px" }}>{tr("CargoFit 12 项综合能力成熟度评估（5 格分段状态）", "CargoFit 12-Capability Maturity Scorecard")}</h4>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 8, fontSize: 11 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 230px), 1fr))", gap: 8, fontSize: 11 }}>
             {TWELVE_CAPABILITY_SCORES.map((cap) => (
               <div key={cap.en} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "5px 8px", borderRadius: 6, border: "1px solid rgba(148,163,184,0.22)" }}>
                 <span>{tr(cap.zh, cap.en)}</span>
@@ -373,7 +373,7 @@ export function V21EngineeringSuites({
             <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
               {tr("浏览器验收范围清单（需独立实测，以下不代表已通过）", "Browser QA scope (requires independent verification; not a pass report)")}
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 5, fontSize: 11 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 5, fontSize: 11 }}>
               {TEN_AUTOMATED_QA_CHECKS.map((chk) => (
                 <div key={chk.en} style={{ display: "flex", gap: 6, alignItems: "center" }}>
                   <span aria-hidden="true" style={{ opacity: 0.65 }}>○</span>

@@ -267,7 +267,7 @@ export function V3OpsEnterpriseSuites({
             <h4 style={{ margin: 0 }}>{tr("全场景装载空间库（点击切换 3×3 海陆空/仓配载具与真实障碍边界）", "3×3 Transport Space Library (Click to Switch)")}</h4>
             {switchedNotice && <span style={{ fontSize: 11, color: "#15803d", fontWeight: 600 }}>✓ {switchedNotice}</span>}
           </header>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(195px, 1fr))", gap: 8, fontSize: 11 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 195px), 1fr))", gap: 8, fontSize: 11 }}>
             {NINE_TRANSPORT_CARDS.map((card) => {
               const spec = TRANSPORT_PRESETS.find((p) => p.id === card.id);
               const isCurrent = result.container.id === card.id;
@@ -318,7 +318,7 @@ export function V3OpsEnterpriseSuites({
 
       {/* D14 三轴半挂车轴荷分析图（实时投影当前真实货箱 + 分段卸货动态消失） + D15 多目的地卸货顺序图 */}
       {showLogistics && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(310px, 1fr))", gap: 12 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 310px), 1fr))", gap: 12 }}>
           <section className="analytics-card" aria-label={tr("三轴半挂车轴荷与动态配重", "3-Axle Tractor-Trailer Axle Load")}>
             <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <h4 style={{ margin: 0 }}>{tr("车辆轴荷与动态配重（前轴 / 驱动轴 / 挂车轴组）", "3-Axle Vehicle Load & Dynamic Balance")}</h4>
@@ -443,7 +443,7 @@ export function V3OpsEnterpriseSuites({
               </select>
             </div>
           </header>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))", gap: 8, marginTop: 8, fontSize: 11 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 135px), 1fr))", gap: 8, marginTop: 8, fontSize: 11 }}>
             <div>{tr("绑带 (LC 2000 daN)", "Lashing Straps")}: <strong>{ctuKit.strapsCount} {tr("根", "pcs")}</strong></div>
             <div>{tr("充气缓冲气袋", "Dunnage Airbags")}: <strong>{ctuKit.airbagsCount} {tr("个", "pcs")}</strong></div>
             <div>{tr("木方斜撑/垫木", "Timber Bracing")}: <strong>{ctuKit.woodenBracingBeamsCount} {tr("根", "beams")}</strong></div>
@@ -490,7 +490,7 @@ export function V3OpsEnterpriseSuites({
             ))}
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 6, marginTop: 10, fontSize: 11 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))", gap: 6, marginTop: 10, fontSize: 11 }}>
             {[
               { tier: tr("个人版", "Personal"), desc: tr("单人快速测算、全套核心算法与本地快照", "Core solver & local snapshots") },
               { tier: tr("专业版", "Pro"), desc: tr("反向改箱、多柜混配、CAD 桥接与自定义模板", "Reverse pack, multi-fleet & CAD") },
@@ -515,7 +515,7 @@ export function V3OpsEnterpriseSuites({
               {tr("全球智能装载与包装物流优化平台", "Global Intelligent Loading & Packaging Optimization Platform")}
             </div>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))", gap: 8, marginTop: 10 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 185px), 1fr))", gap: 8, marginTop: 10 }}>
             {EIGHT_PLATFORM_MODULES.map((m) => (
               <div key={m.name} style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(37,99,235,0.25)", background: "rgba(37,99,235,0.03)" }}>
                 <div style={{ fontWeight: 700, fontSize: 12, color: "#1d4ed8" }}>{m.name}</div>
@@ -540,7 +540,7 @@ export function V3OpsEnterpriseSuites({
           </header>
 
           <div style={{ marginTop: 10, display: "grid", gap: 6, fontSize: 11 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(90px, 1fr))", gap: 6 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 90px), 1fr))", gap: 6 }}>
               {["ERP", "WMS", "TMS", "CRM", tr("电商平台", "E-Commerce"), tr("CAD 系统", "CAD Systems")].map((sys) => (
                 <div key={sys} style={{ padding: "5px 8px", borderRadius: 6, border: "1px solid rgba(148,163,184,0.35)", textAlign: "center", fontWeight: 600 }}>
                   {sys}
@@ -558,7 +558,7 @@ export function V3OpsEnterpriseSuites({
               CargoFit Engine（{tr("统一装载计算与独立合法性校验服务", "Unified Loading Solver & Independent Validator")}）
             </div>
             <div style={{ textAlign: "center", opacity: 0.6 }}>↓</div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
               {[tr("装载方案", "Loading Plan"), tr("成本报告", "Cost Report"), tr("三维坐标", "3D Coordinates")].map((out) => (
                 <div key={out} style={{ padding: "5px 8px", borderRadius: 6, background: "rgba(21,128,61,0.1)", color: "#166534", textAlign: "center", fontWeight: 600 }}>
                   {out}
@@ -591,7 +591,7 @@ export function V3OpsEnterpriseSuites({
 
       {/* D23: 五节点顺时针持续校准闭环飞轮图 + D24: 高保真装柜优化经济收益计算器 */}
       {(showFlywheel || showRoi) && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(310px, 1fr))", gap: 12 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 310px), 1fr))", gap: 12 }}>
           {showFlywheel && (
             <section className="analytics-card" aria-label={tr("历史数据持续自我校准闭环", "Continuous Self-Calibration Flywheel")}>
               <h4 style={{ margin: "0 0 8px" }}>{tr("历史数据与持续自我校准闭环（70% 校准 / 30% 独立回测隔离）", "Continuous Self-Calibration Flywheel (70/30 Split)")}</h4>

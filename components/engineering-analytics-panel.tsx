@@ -230,7 +230,7 @@ export function EngineeringAnalyticsPanel({
   const showFieldCal = rolePreset === "pro" || rolePreset === "field" || rolePreset === "enterprise";
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
+    <div className="engineering-analytics-panel" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}>
       {/* Top 6-Role Workbench Selector (Master Complexity Isolation) */}
       <section className="v1-panel" style={{ marginTop: 0 }} aria-label={tr("六大角色专业工作台矩阵", "6 Role Workbench Matrix")}>
         <div className="v1-panel-head" style={{ flexWrap: "wrap", gap: 8 }}>
@@ -239,7 +239,7 @@ export function EngineeringAnalyticsPanel({
             {tr("当前角色", "Active Role")}: <strong>{rolePreset.toUpperCase()}</strong>
           </span>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 8 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: 8 }}>
           {ROLE_WORKBENCH_CARDS.map((card) => {
             const active = rolePreset === card.id;
             return (
@@ -321,7 +321,7 @@ export function EngineeringAnalyticsPanel({
               {tr("零大模型猜测 · 100% 离线实时算得", "Zero LLM guessing · 100% deterministic")}
             </span>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 6, marginBottom: 10 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 6, marginBottom: 10 }}>
             {COPILOT_SUGGESTIONS.map((s) => (
               <button
                 key={s.intent}
@@ -369,7 +369,7 @@ export function EngineeringAnalyticsPanel({
               <p style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 600 }}>
                 {tr(copilotAnswer.summaryZh, copilotAnswer.summaryEn)}
               </p>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 8, marginBottom: 8 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 120px), 1fr))", gap: 8, marginBottom: 8 }}>
                 {copilotAnswer.metrics.map((m, idx) => (
                   <div key={idx} style={{ padding: "6px 8px", borderRadius: 6, background: "var(--bg-surface)", border: "1px solid var(--border-subtle)" }}>
                     <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{tr(m.labelZh, m.labelEn)}</div>
@@ -739,7 +739,7 @@ export function EngineeringAnalyticsPanel({
 
       {/* D23: Field Actuals Feedback, 70/30 Calibration Backtest & Local Snapshots */}
       {showFieldCal && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(310px, 1fr))", gap: 12 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 310px), 1fr))", gap: 12 }}>
           <section className="v1-panel" style={{ marginTop: 0 }} aria-label={tr("现场实装偏差回流与经验余量校准", "Field Actuals Feedback & Calibration Loop")}>
             <div className="v1-panel-head" style={{ flexWrap: "wrap", gap: 8 }}>
               <h3 style={{ display: "flex", alignItems: "center", gap: 6 }}>
