@@ -1029,6 +1029,8 @@ export const ENGLISH: Record<string, string> = {
   "云端归档.json": "CargoFit_cloud_archive.json",
   "已在原因面板突出 {0}；三维保留其他货物，避免把隐藏箱位误认为空闲空间。": "Highlighted {0} in the diagnostic panel. Other cargo stays visible in 3D so hidden cartons are not mistaken for free space.",
   "当前 SKU": "Current SKU",
+  "标准外贸装箱单（Packing List）已导出。": "Commercial Packing List exported.",
+  "正在生成标准外贸装箱单 Excel…": "Generating commercial Packing List Excel…",
   "已采用手动方案，三维、指标和导出已同步；自动重算已暂停。": "Manual plan adopted. 3D, metrics and exports updated; automatic recalculation paused.",
   "计算方案后，可诊断余货并手动调整箱位。": "Calculate a plan to diagnose unloaded cargo and adjust positions.",
   "先完成一次装柜计算，再生成客户报告和现场指导书。": "Calculate a plan first, then generate customer reports and warehouse instructions.",

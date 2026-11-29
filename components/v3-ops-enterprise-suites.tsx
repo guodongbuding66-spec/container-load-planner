@@ -20,7 +20,7 @@ import {
   type GovernedPlanRecord,
 } from "../lib/packing/enterprise-governance";
 import { API_SCHEMA_VERSION, executeCargoFitApiV1 } from "../lib/packing/api-contract";
-import { CargoFitClient } from "../lib/sdk/cargofit-sdk";
+import { optimizationRequestFromPlan } from "../lib/packing/optimization-source";
 import { computePackingRoi } from "../lib/packing/multi-objective-roi";
 import type { ContainerSpec, PackingResult, ProductInput } from "../lib/packing/types";
 import type { RoleWorkbenchPreset } from "./v3-visual-suites";
@@ -205,23 +205,20 @@ export function V3OpsEnterpriseSuites({
 
   // D22: Live API Playground execution using real api-contract + SDK class verification
   const handleRunLiveApi = () => {
-    const sdkRef = new CargoFitClient({ baseUrl: "https://container-load-planner.pages.dev", apiKey: "cf_live_demo" });
+    try {
     const resp = executeCargoFitApiV1({
       schema: API_SCHEMA_VERSION,
       requestId: `req-${Date.now().toString(36)}`,
       computeMode: "fast",
       includeEngineeringAudit: true,
-      request: {
-        mode: products.length <= 1 ? "single" : "mixed",
-        workflow: products.length <= 1 ? "single-capacity" : "direct",
-        strategy: result.strategy,
-        container: result.container,
-        products: [...products],
-        clearance: result.clearance,
-      },
+      request: optimizationRequestFromPlan(result, products),
     });
     const preview = {
-      sdkReady: Boolean(sdkRef),
+      localContractExercise: true,
+      networkRequestSent: false,
+      workflow: resp.result?.workflow,
+      grossWeightKg: resp.result?.metrics.grossWeight,
+      palletCount: resp.result?.pallets?.length ?? 0,
       schema: resp.schema,
       engineVersion: resp.engineVersion,
       ok: resp.ok,
@@ -239,6 +236,7 @@ export function V3OpsEnterpriseSuites({
       })),
     };
     setApiJsonOutput(JSON.stringify(preview, null, 2));
+    } catch (e) { setApiJsonOutput(JSON.stringify({ok:false,localContractExercise:true,error:e instanceof Error?e.message:String(e)},null,2)); }
   };
 
   // D24: Live ROI

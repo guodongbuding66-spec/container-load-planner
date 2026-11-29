@@ -114,8 +114,8 @@ export function askCargoFitCopilot(
   const wtPct = (plan.metrics.weightUtilization * 100).toFixed(1);
   const remainingKg = Math.max(0, plan.container.maxWeight - plan.metrics.grossWeight);
 
-  const disclaimerZh = "所有数值均由 CargoFit 确定性 3D 求解与工程校验引擎实时算得，无语言模型估算或臆造坐标。";
-  const disclaimerEn = "All figures are computed live by CargoFit's deterministic 3D solver and physics auditors—zero LLM-guessed coordinates or quantities.";
+  const disclaimerZh = "结果来自所列计算模块；参考价格、空隙补货与工程建议含估算。补单须应用并重算，承重、固定和实际出货资料另行复核。";
+  const disclaimerEn = "Results come from the listed modules. Reference prices, gap-fill and engineering advice include estimates. Recalculate additions; review bearing, securing and actual shipment data separately.";
 
   if (intent === "shortfall") {
     const securing = analyzeSecuringVoids(plan);
@@ -319,17 +319,17 @@ export function askCargoFitCopilot(
       intent,
       engineModules: ["free-space.ts", "catalog-gap-recommender.ts"],
       summaryZh: top
-        ? `基于柜内 ${gap.usableZones.length} 个实测 3D 残余空隙块与 ${gap.remainingPayloadKg} kg 载重余量，首推补装「${top.sku}」最多 +${top.maxAdditionalUnits} 箱（预计提升体积利用率 +${top.utilizationGainPct}%）。`
-        : `当前柜内 ${gap.usableZones.length} 个残余空隙块（剩余载重 ${gap.remainingPayloadKg} kg）无法再装入任何整箱候选 SKU，空间已接近饱和。`,
+        ? `基于方案坐标估算的 ${gap.usableZones.length} 个 3D 空隙块与 ${gap.remainingPayloadKg} kg 载重余量，首推候选「${top.sku}」包络估算 +${top.maxAdditionalUnits} 箱（预计提升体积利用率 +${top.utilizationGainPct}%）。`
+        : `当前柜内 ${gap.usableZones.length} 个残余空隙块（剩余载重 ${gap.remainingPayloadKg} kg）当前候选库没有包络适配结果；不代表其他货物也无法补装。`,
       summaryEn: top
-        ? `Based on ${gap.usableZones.length} real 3D residual void cuboids and ${gap.remainingPayloadKg} kg payload headroom, top filler is ${top.sku}: up to +${top.maxAdditionalUnits} cartons (+${top.utilizationGainPct}% volume util).`
-        : `None of the candidate SKUs fit cleanly into the ${gap.usableZones.length} residual 3D voids (${gap.remainingPayloadKg} kg payload left). Container is near geometric saturation.`,
-      bulletsZh: gap.recommendations.slice(0, 3).map(
+        ? `Based on ${gap.usableZones.length} estimated 3D void cuboids from plan coordinates and ${gap.remainingPayloadKg} kg payload headroom, candidate ${top.sku}: envelope estimate +${top.maxAdditionalUnits} cartons (+${top.utilizationGainPct}% volume util).`
+        : `None of the candidate SKUs fit cleanly into the ${gap.usableZones.length} residual 3D voids (${gap.remainingPayloadKg} kg payload left). This does not prove other products cannot fit.`,
+      bulletsZh: ["各 SKU 为独立候选，不能相加；未验证新增货物的朝向、承压、整套比例与打托自重。应用后必须重新计算。", ...gap.recommendations.slice(0, 3).map(
         (r) => `${r.sku}（${r.name}）：最多补入 +${r.maxAdditionalUnits} 箱（+${r.addedWeightKg} kg，+${r.utilizationGainPct}% 利用率，受限于${r.limitingFactor === "weight" ? "载重" : "几何空间"}）。`,
-      ),
-      bulletsEn: gap.recommendations.slice(0, 3).map(
+      )],
+      bulletsEn: ["SKUs are independent alternatives, not additive. Added cargo orientation, bearing, kit ratios and pallet tare are not verified. Apply and recalculate.", ...gap.recommendations.slice(0, 3).map(
         (r) => `${r.sku} (${r.name}): up to +${r.maxAdditionalUnits} cartons (+${r.addedWeightKg} kg, +${r.utilizationGainPct}% util, limited by ${r.limitingFactor}).`,
-      ),
+      )],
       metrics: [
         { labelZh: "可用空隙块", labelEn: "Usable Voids", value: `${gap.usableZones.length}` },
         { labelZh: "剩余载重", labelEn: "Payload Left", value: `${gap.remainingPayloadKg} kg` },
