@@ -19,3 +19,11 @@ it('clamps progress and hides references for an invalid plan',()=>{
   const html=renderToStaticMarkup(<RemainingCapacity result={{...result,validation:{valid:false,errors:['collision']}}} visibleCount={1}/>);
   expect(html).toContain('未通过校验');expect(html).not.toContain('90 <small>kg');
 });
+
+it('keeps complete-plan cargo and pallet capacity invariant during playback',()=>{
+  const r={...result,pallets:[{dx:1000,dy:1000,dz:100,weight:5}]} as PackingResult;
+  const full=renderToStaticMarkup(<RemainingCapacity result={r} fullPlan visibleCount={2}/>);
+  for(const visibleCount of [0,1]) expect(renderToStaticMarkup(<RemainingCapacity result={r} fullPlan visibleCount={visibleCount}/>)).toBe(full);
+  expect(full).toContain('0.35 / 1.00');expect(full).toContain('0.65');expect(full).toContain('75 <small>kg');
+  expect(full).toContain('完整方案');expect(full).toContain('播放、隐藏或剖切仅改变预览');
+});

@@ -2895,7 +2895,7 @@ export function PackingApp() {
                     </button>
                   ))}
                 </div>
-                <RemainingCapacity result={result} visibleCount={packingProgress} pending={hasPendingDimensionChanges} />
+                <RemainingCapacity result={result} fullPlan pending={hasPendingDimensionChanges} />
                 <details className="stage-options solver-comparison"><summary>{tr("两种算法对比","Compare solver results")}</summary>
                 <section className="viewer-decision-grid" aria-label={tr("现场与极限方案统一对比")}>
                   <article className="current"><span>{tr("当前可视方案")}</span><strong>{formatNumber(resultLoadedDisplay)} {resultDisplayUnit === "set" ? tr("套") : tr("箱")}</strong><small>{formatNumber(result.metrics.loadedCount)}{tr(" 箱 · 体积 ")}{formatPercent(result.metrics.volumeUtilization)}</small></article>
