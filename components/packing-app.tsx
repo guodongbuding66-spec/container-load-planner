@@ -402,6 +402,8 @@ export function PackingApp() {
   const [loadingRules, setLoadingRules] = useState<LoadingRules>({...DEFAULT_LOADING_RULES});
   const [activeOrderLine,setActiveOrderLine]=useState<string|null>(null);
   const orderImportRevisionRef=useRef(0);
+  const orderImportActive = useRef(false);
+  const [importingOrder, setImportingOrder] = useState(false);
   const [orderImportMode,setOrderImportMode]=useState<"replace"|"append"|"quantity">("replace");
   const [activeCargo, setActiveCargo] = useState<string | null>(null);
   const [showRules, setShowRules] = useState(false);
@@ -1554,6 +1556,7 @@ export function PackingApp() {
   }, [acceptResult, calculationBudget, clearActiveCalculation, discardObsoleteCalculation, presentPlan, setMessage]);
 
   const calculate = useCallback(() => {
+    if (orderImportActive.current) return;
     if (isEditingDimensions || hasPendingDimensionChanges) {
       setMessage(tr("尺寸尚未提交；完成所有长、宽、高并离开尺寸输入区后再统一计算"));
       return;
@@ -1589,19 +1592,19 @@ export function PackingApp() {
   }, [workflow,palletBuild,preparedPalletLayout,isPalletWorkflow,floorPallets,loadingRules, activeProducts, demoOrder, clearance, clearActiveCalculation, container, hasPendingDimensionChanges, isEditingDimensions, mode, practicalTargetPercent, reversePlan, submitPacking, validateInputs, setStatus, setMessage]);
 
   useEffect(() => {
-    if (workflowStep !== 7 || manualRun || status === "working" || !autoCalculate || !hydrated || isEditingDimensions || hasPendingDimensionChanges) return;
+    if (workflowStep !== 7 || manualRun || importingOrder || status === "working" || !autoCalculate || !hydrated || isEditingDimensions || hasPendingDimensionChanges) return;
     if (!dirty && resultBundle) return;
     const timer = window.setTimeout(calculate, AUTO_CALCULATE_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [workflowStep, manualRun, status, autoCalculate, calculate, dirty, hasPendingDimensionChanges, hydrated, isEditingDimensions, resultBundle]);
+  }, [workflowStep, manualRun, status, autoCalculate, calculate, dirty, hasPendingDimensionChanges, importingOrder, hydrated, isEditingDimensions, resultBundle]);
 
   useEffect(()=>{
-    if (!manualRun || isEditingDimensions || hasPendingDimensionChanges) return;
+    if (!manualRun || importingOrder || isEditingDimensions || hasPendingDimensionChanges) return;
     // Run after the step-2 draft transaction has committed, so workers receive
     // the complete configuration rather than the previous render's payload.
     const timer=window.setTimeout(()=>{setManualRun(0);calculate();},0);
     return ()=>window.clearTimeout(timer);
-  },[manualRun,isEditingDimensions,hasPendingDimensionChanges,calculate]);
+  },[manualRun,importingOrder,isEditingDimensions,hasPendingDimensionChanges,calculate]);
 
   const applyReversePlan = () => {
     if (reversePlan.recommendedTotal <= 0) {
@@ -1781,10 +1784,14 @@ export function PackingApp() {
   };
 
   const importCsv = async (file: File) => {
+    if (orderImportActive.current) return;
     if (file.size > MAX_CSV_BYTES) {
       setMessage(tt`CSV / Excel 文件不能超过 ${Math.round(MAX_CSV_BYTES / 1024 / 1024)} MB。`, "error");
       return;
     }
+    orderImportActive.current = true;
+    setImportingOrder(true);
+    setMessage(tr("正在导入订单…","Importing order…"));
     try {
       const importRevision = inputRevisionRef.current,importActionRevision=orderImportRevisionRef.current;
       const excel=file.name.toLowerCase().endsWith(".xlsx");
@@ -1807,6 +1814,9 @@ export function PackingApp() {
         : tt`已导入 ${next.length} 个 SKU，请检查后计算`, "done");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : tr("CSV 读取失败，请检查文件后重试。"), "error");
+    } finally {
+      orderImportActive.current = false;
+      setImportingOrder(false);
     }
   };
 
@@ -1903,7 +1913,7 @@ export function PackingApp() {
     markDirty();
   };
   const workspaceBackup = useMemo(() => serializeWorkspaceBackup({palletLayerTemplates,workflow,palletBuild,preparedPalletLayout,floorPallets,loadingRules,mode,strategy,practicalTargetPercent,container,clearance,products,customContainers,targetVolumePercent,targetWeightPercent,lengthUnit,weightUnit},ENGINE_VERSION,dirty?null:result,resultBundle?.strategyPlans), [palletLayerTemplates,workflow,palletBuild,preparedPalletLayout,floorPallets,loadingRules,mode,strategy,practicalTargetPercent,container,clearance,products,customContainers,targetVolumePercent,targetWeightPercent,lengthUnit,weightUnit,dirty,result,resultBundle?.strategyPlans]);
-  const upgradesDisabled = hasPendingDimensionChanges || isEditingDimensions || invalidNumericFields.size > 0 || status === "working";
+  const upgradesDisabled = importingOrder || hasPendingDimensionChanges || isEditingDimensions || invalidNumericFields.size > 0 || status === "working";
   const capacityRequest: PackingRequest = {workflow,palletBuild:isPalletWorkflow?palletBuild:undefined,floorPallets:isPalletWorkflow?undefined:floorPallets,loadingRules,mode,strategy,practicalTargetUtilization:practicalTargetPercent/100,container,clearance,products:activeProducts};
   const applyCapacityStock=(next:ProductInput[])=>{if(result?.deliveryIdentity||hasManualPreparation)return;clearActiveCalculation();setAutoCalculate(false);setProducts(next);clearNumericDraftErrors();rulesDraftRef.current=null;markDirty();setToolsOpen(false);setResultPane("view");setWorkflowStep(7);setManualRun(value=>value+1);};
   const applyPalletBuildTrial=(next:PalletBuildOptions)=>{if(result?.deliveryIdentity||hasManualPreparation)return;clearActiveCalculation();setAutoCalculate(false);setPalletBuild(next);persistDraft({palletBuild:next});clearNumericDraftErrors();palletDraftRef.current=null;rulesDraftRef.current=null;markDirty();setToolsOpen(false);setResultPane("view");setWorkflowStep(7);setManualRun(value=>value+1);};
@@ -1998,6 +2008,7 @@ export function PackingApp() {
   };
   const maxUnlockedStep = Math.max(workflowStep, maxReachedStep, result ? 7 : 1) as WorkflowStep;
   const goToStep=(step:WorkflowStep,anchor?:string,focusDestination=false)=>{
+    if (orderImportActive.current) return false;
     setToolsOpen(false);
     const maxAllowedStep = Math.max(maxUnlockedStep, simpleMode && workflowStep === 1 ? 3 : workflowStep + 1);
     if(step>maxAllowedStep){
@@ -2094,6 +2105,7 @@ export function PackingApp() {
     if(!goToStep(step,anchor,true)) return tr("请先完成工作区内待修正的输入。","Complete the highlighted workspace inputs first.");
   };
   const startExpressCalculation=()=>{
+    if (orderImportActive.current) return;
     if(palletRecipePending){setMessage(tr("请先采用或取消本次打托预览。","Apply or cancel the pending pallet preview first."));return;}
     if(!commitSetup())return;
     const error=validateInputs();
@@ -2145,7 +2157,7 @@ export function PackingApp() {
     setWorkflowStep(targetStep);
   };
   const startConfiguredCalculation=()=>{
-    if(workflowStep!==6)return;
+    if(workflowStep!==6||orderImportActive.current)return;
     if(palletRecipePending){setMessage(tr("请先采用或取消本次打托预览。","Apply or cancel the pending pallet preview first."));return;}
     if(!commitSetup())return;
     const error=validateInputs();
@@ -2153,8 +2165,9 @@ export function PackingApp() {
     setResultPane("view");setWorkflowStep(7);setAutoCalculate(false);setManualRun(v=>v+1);
     window.requestAnimationFrame(()=>document.getElementById("workflow-navigation")?.scrollIntoView({behavior:"smooth",block:"start"}));
   };
-  const canExport = Boolean(result?.validation.valid && result.metrics.loadedCount > 0 && !resultAudit?.hasErrors && !dirty && !hasPendingDimensionChanges);
+  const canExport = Boolean(!importingOrder && result?.validation.valid && result.metrics.loadedCount > 0 && !resultAudit?.hasErrors && !dirty && !hasPendingDimensionChanges);
   const planDownloadBlock = canExport ? undefined
+    : importingOrder ? tr("订单正在导入，完成后可重新计算。","Wait for the order to finish importing before calculating again.")
     : status==="working" ? tr("方案正在计算，完成后可打印或导出。", "The plan is calculating. Print and export become available when it is ready.")
     : !result ? tr("先计算装柜方案，即可打印或导出。", "Calculate a load plan to print or export it.")
     : dirty || hasPendingDimensionChanges ? tr("输入已修改，重新计算后可导出。", "Recalculate after editing to export the plan.")
@@ -2218,8 +2231,8 @@ export function PackingApp() {
           <div className={`top-actions${mobileMenuOpen ? " is-mobile-open" : ""}`}>
             <span className={`save-state ${dirty || hasPendingDimensionChanges ? "is-dirty" : ""} ${storageState === "error" ? "is-error" : ""}`} title={storageState === "error" ? tr("草稿未能保存","Draft could not be saved") : hasPendingDimensionChanges ? tr("尺寸录入中 · 尚未提交","Dimensions pending commit") : dirty ? tr("草稿自动保存 · 待重算","Draft saved · Recalculation pending") : tr("本机草稿已保存","Draft saved locally")}><Save size={15} />{storageState === "error" ? tr("草稿未能保存") : hasPendingDimensionChanges ? tr("尺寸录入中 · 尚未提交") : dirty ? tr("草稿自动保存 · 待重算") : tr("本机草稿已保存")}</span>
             <WorkspaceFileMenu menuRef={fileMenu}
-              backupBlocked={hasPendingDimensionChanges || invalidNumericFields.size > 0}
-              restoreBlocked={hasPendingDimensionChanges}
+              backupBlocked={importingOrder || hasPendingDimensionChanges || invalidNumericFields.size > 0}
+              restoreBlocked={importingOrder || hasPendingDimensionChanges}
               planBlockReason={planDownloadBlock}
               onBackUp={backupWorkspace}
               onRestore={()=>workspaceInputRef.current?.click()}
@@ -2444,12 +2457,12 @@ export function PackingApp() {
             <h3>{tr("订单箱规","Order cartons")}</h3>
             <div className="panel-actions">
               <input ref={fileInputRef} hidden type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importCsv(file); event.currentTarget.value = ""; }} />
-                <button className="button small" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={() => fileInputRef.current?.click()}><Upload size={15} />{tr("导入 CSV / Excel")}</button>
+                <button className="button small" disabled={importingOrder||hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={() => fileInputRef.current?.click()}><Upload size={15} />{tr("导入 CSV / Excel")}</button>
               {mode === "mixed" && <button className="button small" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={addProduct}><Plus size={15} />{tr("添加 SKU")}</button>}
               <details className="product-files-menu" name="order-menus">
                 <summary className="button small"><FileSpreadsheet size={15}/>{tr("表格选项","Spreadsheet options")}</summary>
                 <div className="product-files-panel">
-                  <label className="spreadsheet-import-mode">{tr("导入时处理现有订单","When importing into the current order")}<select aria-label={tr("订单行导入方式","Order-row import action")} value={orderImportMode} onChange={e=>{setOrderImportMode(e.target.value as typeof orderImportMode);orderImportRevisionRef.current+=1;}}><option value="replace">{tr("替换订单","Replace order")}</option><option value="append">{tr("追加为新行","Append as new rows")}</option><option value="quantity">{tr("按 ID 只更新数量","Update quantities by ID")}</option></select></label>
+                  <label className="spreadsheet-import-mode">{tr("导入时处理现有订单","When importing into the current order")}<select aria-label={tr("订单行导入方式","Order-row import action")} value={orderImportMode} disabled={importingOrder} onChange={e=>{setOrderImportMode(e.target.value as typeof orderImportMode);orderImportRevisionRef.current+=1;}}><option value="replace">{tr("替换订单","Replace order")}</option><option value="append">{tr("追加为新行","Append as new rows")}</option><option value="quantity">{tr("按 ID 只更新数量","Update quantities by ID")}</option></select></label>
                   <button className="button ghost small" disabled={!hydrated} onClick={() => void downloadExcelTemplate()}><FileSpreadsheet size={15}/>{tr("下载 Excel 模板")}</button>
                   <button className="button ghost small" onClick={downloadTemplate}><Download size={15} />{tr("下载模板")}</button>
                   <button className="button ghost small" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={()=>downloadFile("order-rows.csv","\uFEFF"+buildOrderRowsCsv(inheritOrderDelivery(products,result?.delivery)),"text/csv;charset=utf-8")}>{tr("导出订单行 CSV","Export order-row CSV")}</button>
@@ -3135,14 +3148,14 @@ export function PackingApp() {
           <span className="stage-context">{workflow==="pallet-only"?tr("只打托","Palletize only"):tr(container.name)}
             {workflowStep===3&&` · ${formatNumber(activeProducts.length)} ${tr("个箱型","carton types")}`}</span>
           {workflowStep===6?
-            <button type="button" className="button primary" disabled={setupInvalid||invalidNumericFields.size>0||hasPendingDimensionChanges||palletRecipePending} onClick={startConfiguredCalculation}>
+            <button type="button" className="button primary" disabled={importingOrder||setupInvalid||invalidNumericFields.size>0||hasPendingDimensionChanges||palletRecipePending} onClick={startConfiguredCalculation}>
               {workflow==="pallet-only"?tr("计算打托","Calculate pallets"):tr("计算装柜","Calculate loading")}<ChevronRight size={17}/>
             </button>:
             <div className="stage-action-group">
-            {!simpleMode&&workflowStep>=3&&workflowStep<=5&&<button type="button" className="button ghost" disabled={setupInvalid||invalidNumericFields.size>0||hasPendingDimensionChanges||palletRecipePending||status==="working"} onClick={startExpressCalculation}>
+            {!simpleMode&&workflowStep>=3&&workflowStep<=5&&<button type="button" className="button ghost" disabled={importingOrder||setupInvalid||invalidNumericFields.size>0||hasPendingDimensionChanges||palletRecipePending||status==="working"} onClick={startExpressCalculation}>
               <Play size={15} aria-hidden="true"/>{tr("快捷直算","Quick calculate")}
             </button>}
-            <button type="button" className="button primary" disabled={(workflowStep===4&&isPalletWorkflow&&(!palletPreviewReady||palletRecipePending))||(simpleMode&&workflowStep===3&&(setupInvalid||invalidNumericFields.size>0||hasPendingDimensionChanges||status==="working"))}
+            <button type="button" className="button primary" disabled={importingOrder||(workflowStep===4&&isPalletWorkflow&&(!palletPreviewReady||palletRecipePending))||(simpleMode&&workflowStep===3&&(setupInvalid||invalidNumericFields.size>0||hasPendingDimensionChanges||status==="working"))}
               onClick={()=>{ if(simpleMode&&workflowStep===1){ goToStep(3); } else if(simpleMode&&workflowStep===3){ startExpressCalculation(); } else { goToStep((workflowStep+1) as WorkflowStep); } }}>
               {simpleMode&&workflowStep===1
                 ? tr("下一步 · 录入货物","Next · Cargo")

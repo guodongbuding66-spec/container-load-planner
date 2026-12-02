@@ -18,3 +18,5 @@ Base: uploaded container-load-planner-v4.1.19-source.zip. Source candidate, not 
 ## Follow-up verification and repairs
 
 The source snapshot was checked in real Chrome against the production export, including desktop and mobile layouts, six-face editing, download and import, WebGL2 and forced SVG fallback. The follow-up restores mobile dimension commits and v4.0 API compatibility, prevents duplicate benchmark execution during hydration, runs interactive benchmark workloads off the UI thread, and connects the public tool routes to their corresponding inputs and calculations. The Windows static export now also produces the segment filenames expected by the browser. Code 128 and QR PNG exports were decoded independently. Physical transport, field measurements and live accounts are separate scopes for the release record.
+
+The file import flow now prevents a pending CSV/Excel read from racing a new calculation. The Node engine range is constrained to 22.x so hosted builds use the same major version as the verification workflow.
