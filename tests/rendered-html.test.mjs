@@ -51,7 +51,7 @@ test("blocks stale or invalid exports and discards obsolete worker results", asy
   const source = await readFile(new URL("../components/packing-app.tsx", import.meta.url), "utf8");
   const calculationState = await readFile(new URL("../lib/packing/calculation-state.ts", import.meta.url), "utf8");
 
-  assert.match(source, /const canExport = Boolean\(result\?\.validation\.valid && result\.metrics\.loadedCount > 0 && !resultAudit\?\.hasErrors && !dirty && !hasPendingDimensionChanges\)/);
+  assert.match(source, /const canExport = Boolean\(!importingOrder && result\?\.validation\.valid && result\.metrics\.loadedCount > 0 && !resultAudit\?\.hasErrors && !dirty && !hasPendingDimensionChanges\)/);
   assert.match(source, /disabled=\{!canExport\}/);
   assert.match(source, /discardObsoleteCalculation/);
   assert.match(source, /旧结果已安全丢弃/);
@@ -106,7 +106,7 @@ test("batches all dimension fields into one committed recalculation", async () =
   assert.match(source, /stageProductDimension\(product\.id, "width"/);
   assert.match(source, /stageProductDimension\(product\.id, "height"/);
   assert.match(source, /onFocusChange=\{handleDimensionFocusChange\}/);
-  assert.match(source, /workflowStep !== 7 \|\| manualRun \|\| status === "working" \|\| !autoCalculate \|\| !hydrated \|\| isEditingDimensions \|\| hasPendingDimensionChanges/);
+  assert.match(source, /workflowStep !== 7 \|\| manualRun \|\| importingOrder \|\| status === "working" \|\| !autoCalculate \|\| !hydrated \|\| isEditingDimensions \|\| hasPendingDimensionChanges/);
   assert.match(source, /if \(!dirty && resultBundle\) return/);
   assert.match(source, /完成所有长、宽、高并离开尺寸输入区后，统一提交完整箱规/);
   assert.match(source, /离开尺寸字段后统一提交长、宽、高，再确认托内布置和计算/);
