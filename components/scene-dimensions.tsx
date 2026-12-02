@@ -29,7 +29,7 @@ export function SceneDimensions({bounds,values,container,unit,fontSize,style="di
   },[]);
   const layerRef=useRef(layer);
   const previous=useRef<{key:string;outer:DimensionAnnotation[];inner:DimensionAnnotation[]}>({key:"",outer:[],inner:[]});
-  useEffect(()=>()=>{layer.texture.dispose();layer.material.dispose();},[layer]);
+  useEffect(()=>()=>{layerRef.current.texture.dispose();layerRef.current.material.dispose();},[layer]);
   useFrame(state=>{
     if(!mesh.current||state.size.width<40||state.size.height<40)return;
     const drawingLayer=layerRef.current;
@@ -44,7 +44,18 @@ export function SceneDimensions({bounds,values,container,unit,fontSize,style="di
       const outer=container?projectDimensions(container.bounds,container.values,project,viewport,{...options,previousEdges:edgeIds(previous.current.outer)}):[];
       const dimensions=projectDimensions(bounds,values,project,viewport,{...options,previousEdges:edgeIds(previous.current.inner),...(container?{style:"dimensions",occupied:[...occupied,...outer.flatMap(d=>[d.label,...d.ticks.map(t=>t.label)])]}:{})});
       const canvas=drawingLayer.canvas,width=Math.max(1,Math.round(viewport.width*ratio)),height=Math.max(1,Math.round(viewport.height*ratio));
-      if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+      if(canvas.width!==width||canvas.height!==height){
+        canvas.width=width;canvas.height=height;
+        drawingLayer.texture.dispose();
+        const nextTexture=new THREE.CanvasTexture(canvas);
+        nextTexture.colorSpace=THREE.SRGBColorSpace;
+        nextTexture.generateMipmaps=false;
+        nextTexture.minFilter=THREE.LinearFilter;
+        nextTexture.magFilter=THREE.LinearFilter;
+        drawingLayer.texture=nextTexture;
+        drawingLayer.material.map=nextTexture;
+        drawingLayer.material.needsUpdate=true;
+      }
       const ctx=canvas.getContext("2d")!;ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,viewport.width,viewport.height);
       if(outer.length)paintDimensions(ctx,outer,fontSize,{lineColor,textColor});
       paintDimensions(ctx,dimensions,fontSize,container?{lineColor:"#b57925",textColor:"#825515"}:{lineColor,textColor});

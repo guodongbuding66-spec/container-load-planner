@@ -1,0 +1,100 @@
+
+> container-load-planner@4.1.12 test:workflow-navigation
+> node --experimental-strip-types --test tests/workflow-navigation.test.mjs
+
+TAP version 13
+# (node:3223) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: expert keeps seven workflow steps; simple uses three original IDs
+ok 1 - expert keeps seven workflow steps; simple uses three original IDs
+  ---
+  duration_ms: 2.074084
+  type: 'test'
+  ...
+# Subtest: simple mode is never shown if current step is hidden
+ok 2 - simple mode is never shown if current step is hidden
+  ---
+  duration_ms: 0.205098
+  type: 'test'
+  ...
+# Subtest: expert mode never hides a step
+ok 3 - expert mode never hides a step
+  ---
+  duration_ms: 0.352554
+  type: 'test'
+  ...
+# Subtest: switching to simple while on a shared step preserves it
+ok 4 - switching to simple while on a shared step preserves it
+  ---
+  duration_ms: 0.180727
+  type: 'test'
+  ...
+# Subtest: switching to simple from a detailed step requires cargo transition
+ok 5 - switching to simple from a detailed step requires cargo transition
+  ---
+  duration_ms: 0.191722
+  type: 'test'
+  ...
+# Subtest: switching to expert preserves every current step
+ok 6 - switching to expert preserves every current step
+  ---
+  duration_ms: 0.10914
+  type: 'test'
+  ...
+# Subtest: all step states are consistent, with one current and no fake completion
+ok 7 - all step states are consistent, with one current and no fake completion
+  ---
+  duration_ms: 0.352112
+  type: 'test'
+  ...
+# Subtest: steps skipped by simple mode remain available, not verified completed
+ok 8 - steps skipped by simple mode remain available, not verified completed
+  ---
+  duration_ms: 0.193175
+  type: 'test'
+  ...
+# Subtest: every simple step is part of the expert sequence
+ok 9 - every simple step is part of the expert sequence
+  ---
+  duration_ms: 0.656839
+  type: 'test'
+  ...
+# Subtest: all UI mode switch entrypoints share transition and protect pending edits (source integration)
+ok 10 - all UI mode switch entrypoints share transition and protect pending edits (source integration)
+  ---
+  duration_ms: 2.885658
+  type: 'test'
+  ...
+# Subtest: hidden expert step destinations restore expert navigation; scroll anchor visible on both layouts (source integration)
+ok 11 - hidden expert step destinations restore expert navigation; scroll anchor visible on both layouts (source integration)
+  ---
+  duration_ms: 2.763967
+  type: 'test'
+  ...
+# Subtest: mobile and desktop both expose toggle and active step; disclosure has keyboard close (source integration)
+ok 12 - mobile and desktop both expose toggle and active step; disclosure has keyboard close (source integration)
+  ---
+  duration_ms: 0.284774
+  type: 'test'
+  ...
+# Subtest: compact grid has three columns and mobile toggle remains reachable (CSS source)
+ok 13 - compact grid has three columns and mobile toggle remains reachable (CSS source)
+  ---
+  duration_ms: 0.228497
+  type: 'test'
+  ...
+# Subtest: real release gate checks actual mode controls and mobile disclosure (source integration)
+ok 14 - real release gate checks actual mode controls and mobile disclosure (source integration)
+  ---
+  duration_ms: 0.161636
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 176.894457

@@ -1,0 +1,6 @@
+components/container-scene.tsx PASS
+components/scene-details.tsx PASS
+components/packaging-render.test.tsx PASS
+lib/packing/embedded-pallet-geometry.ts PASS
+lib/packing/packaging-render-batches.ts PASS
+lib/packing/version-meta.ts PASS

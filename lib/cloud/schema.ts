@@ -122,6 +122,17 @@ CREATE TABLE IF NOT EXISTS cargofit_cloud.cf_order (
   UNIQUE (org_id, buyer_id, request_key)
 );
 CREATE INDEX IF NOT EXISTS cf_order_org ON cargofit_cloud.cf_order (org_id, created_at DESC);
+-- Composite uniqueness binds alias keys to the exact buyer and tenant, not only an order ID.
+CREATE UNIQUE INDEX IF NOT EXISTS cf_order_scope_id ON cargofit_cloud.cf_order (org_id,buyer_id,id);
+CREATE TABLE IF NOT EXISTS cargofit_cloud.cf_order_request (
+  org_id uuid NOT NULL,
+  buyer_id text NOT NULL,
+  request_key uuid NOT NULL,
+  order_id uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (org_id,buyer_id,request_key),
+  FOREIGN KEY (org_id,buyer_id,order_id) REFERENCES cargofit_cloud.cf_order(org_id,buyer_id,id)
+);
 CREATE TABLE IF NOT EXISTS cargofit_cloud.cf_payment_event (
   event_id text PRIMARY KEY,
   order_id uuid NOT NULL REFERENCES cargofit_cloud.cf_order(id),
@@ -137,4 +148,5 @@ CREATE TABLE IF NOT EXISTS cargofit_cloud.cf_entitlement_event (
   created_at timestamptz NOT NULL DEFAULT now(),
   detail jsonb NOT NULL DEFAULT '{}'
 );
+CREATE INDEX IF NOT EXISTS cf_entitlement_event_org_cursor ON cargofit_cloud.cf_entitlement_event (org_id, created_at DESC, id DESC);
 `;

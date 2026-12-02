@@ -1,0 +1,677 @@
+{
+  "scope": "Actual runtime dictionary + static equivalent markup + project CSS; not React/application/browser end-to-end",
+  "cases": [
+    {
+      "id": "320-zh-expert-light-open",
+      "controls": 9,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-zh-expert-dark-open",
+      "controls": 9,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-zh-simple-light-open",
+      "controls": 5,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-zh-simple-dark-open",
+      "controls": 5,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-zh-TW-expert-light-open",
+      "controls": 9,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-zh-TW-expert-dark-open",
+      "controls": 9,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-zh-TW-simple-light-open",
+      "controls": 5,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-zh-TW-simple-dark-open",
+      "controls": 5,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-en-expert-light-open",
+      "controls": 9,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-en-expert-dark-open",
+      "controls": 9,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-en-simple-light-open",
+      "controls": 5,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-en-simple-dark-open",
+      "controls": 5,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-de-expert-light-open",
+      "controls": 9,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-de-expert-dark-open",
+      "controls": 9,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-de-simple-light-open",
+      "controls": 5,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-de-simple-dark-open",
+      "controls": 5,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-fr-expert-light-open",
+      "controls": 9,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-fr-expert-dark-open",
+      "controls": 9,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-fr-simple-light-open",
+      "controls": 5,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-fr-simple-dark-open",
+      "controls": 5,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-es-expert-light-open",
+      "controls": 9,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-es-expert-dark-open",
+      "controls": 9,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-es-simple-light-open",
+      "controls": 5,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-es-simple-dark-open",
+      "controls": 5,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-pt-expert-light-open",
+      "controls": 9,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-pt-expert-dark-open",
+      "controls": 9,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-pt-simple-light-open",
+      "controls": 5,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-pt-simple-dark-open",
+      "controls": 5,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-ja-expert-light-open",
+      "controls": 9,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-ja-expert-dark-open",
+      "controls": 9,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-ja-simple-light-open",
+      "controls": 5,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-ja-simple-dark-open",
+      "controls": 5,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-ko-expert-light-open",
+      "controls": 9,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-ko-expert-dark-open",
+      "controls": 9,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-ko-simple-light-open",
+      "controls": 5,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-ko-simple-dark-open",
+      "controls": 5,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-ar-expert-light-open",
+      "controls": 9,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-ar-expert-dark-open",
+      "controls": 9,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-ar-simple-light-open",
+      "controls": 5,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-ar-simple-dark-open",
+      "controls": 5,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-ru-expert-light-open",
+      "controls": 9,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-ru-expert-dark-open",
+      "controls": 9,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-ru-simple-light-open",
+      "controls": 5,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-ru-simple-dark-open",
+      "controls": 5,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-it-expert-light-open",
+      "controls": 9,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-it-expert-dark-open",
+      "controls": 9,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-it-simple-light-open",
+      "controls": 5,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-it-simple-dark-open",
+      "controls": 5,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-pl-expert-light-open",
+      "controls": 9,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-pl-expert-dark-open",
+      "controls": 9,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-pl-simple-light-open",
+      "controls": 5,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-pl-simple-dark-open",
+      "controls": 5,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-nl-expert-light-open",
+      "controls": 9,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-nl-expert-dark-open",
+      "controls": 9,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "320-nl-simple-light-open",
+      "controls": 5,
+      "contrast": 4.8381253848237655,
+      "issues": []
+    },
+    {
+      "id": "320-nl-simple-dark-open",
+      "controls": 5,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-zh-expert-light-closed",
+      "controls": 8,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-zh-expert-dark-closed",
+      "controls": 8,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-zh-simple-light-closed",
+      "controls": 4,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-zh-simple-dark-closed",
+      "controls": 4,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-zh-TW-expert-light-closed",
+      "controls": 8,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-zh-TW-expert-dark-closed",
+      "controls": 8,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-zh-TW-simple-light-closed",
+      "controls": 4,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-zh-TW-simple-dark-closed",
+      "controls": 4,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-en-expert-light-closed",
+      "controls": 8,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-en-expert-dark-closed",
+      "controls": 8,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-en-simple-light-closed",
+      "controls": 4,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-en-simple-dark-closed",
+      "controls": 4,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-de-expert-light-closed",
+      "controls": 8,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-de-expert-dark-closed",
+      "controls": 8,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-de-simple-light-closed",
+      "controls": 4,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-de-simple-dark-closed",
+      "controls": 4,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-fr-expert-light-closed",
+      "controls": 8,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-fr-expert-dark-closed",
+      "controls": 8,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-fr-simple-light-closed",
+      "controls": 4,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-fr-simple-dark-closed",
+      "controls": 4,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-es-expert-light-closed",
+      "controls": 8,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-es-expert-dark-closed",
+      "controls": 8,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-es-simple-light-closed",
+      "controls": 4,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-es-simple-dark-closed",
+      "controls": 4,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-pt-expert-light-closed",
+      "controls": 8,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-pt-expert-dark-closed",
+      "controls": 8,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-pt-simple-light-closed",
+      "controls": 4,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-pt-simple-dark-closed",
+      "controls": 4,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-ja-expert-light-closed",
+      "controls": 8,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-ja-expert-dark-closed",
+      "controls": 8,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-ja-simple-light-closed",
+      "controls": 4,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-ja-simple-dark-closed",
+      "controls": 4,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-ko-expert-light-closed",
+      "controls": 8,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-ko-expert-dark-closed",
+      "controls": 8,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-ko-simple-light-closed",
+      "controls": 4,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-ko-simple-dark-closed",
+      "controls": 4,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-ar-expert-light-closed",
+      "controls": 8,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-ar-expert-dark-closed",
+      "controls": 8,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-ar-simple-light-closed",
+      "controls": 4,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-ar-simple-dark-closed",
+      "controls": 4,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-ru-expert-light-closed",
+      "controls": 8,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-ru-expert-dark-closed",
+      "controls": 8,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-ru-simple-light-closed",
+      "controls": 4,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-ru-simple-dark-closed",
+      "controls": 4,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-it-expert-light-closed",
+      "controls": 8,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-it-expert-dark-closed",
+      "controls": 8,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-it-simple-light-closed",
+      "controls": 4,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-it-simple-dark-closed",
+      "controls": 4,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-pl-expert-light-closed",
+      "controls": 8,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-pl-expert-dark-closed",
+      "controls": 8,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-pl-simple-light-closed",
+      "controls": 4,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-pl-simple-dark-closed",
+      "controls": 4,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-nl-expert-light-closed",
+      "controls": 8,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-nl-expert-dark-closed",
+      "controls": 8,
+      "contrast": 9.757491438640676,
+      "issues": []
+    },
+    {
+      "id": "1440-nl-simple-light-closed",
+      "controls": 4,
+      "contrast": 6.703499910918558,
+      "issues": []
+    },
+    {
+      "id": "1440-nl-simple-dark-closed",
+      "controls": 4,
+      "contrast": 9.757491438640676,
+      "issues": []
+    }
+  ]
+}

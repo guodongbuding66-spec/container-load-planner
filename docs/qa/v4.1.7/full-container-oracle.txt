@@ -1,0 +1,100 @@
+
+> container-load-planner@4.1.7 test:full-container-oracle
+> node --experimental-transform-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/full-container-oracle.test.mjs
+
+TAP version 13
+# (node:8600) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: result cannot enlarge the requested container
+ok 1 - result cannot enlarge the requested container
+  ---
+  duration_ms: 1.584887
+  type: 'test'
+  ...
+# Subtest: result cannot inflate payload
+ok 2 - result cannot inflate payload
+  ---
+  duration_ms: 0.268826
+  type: 'test'
+  ...
+# Subtest: source unit weights prevent falsified payload
+ok 3 - source unit weights prevent falsified payload
+  ---
+  duration_ms: 0.193615
+  type: 'test'
+  ...
+# Subtest: effective internal bounds reserve both side gaps and rear clearance
+ok 4 - effective internal bounds reserve both side gaps and rear clearance
+  ---
+  duration_ms: 0.563131
+  type: 'test'
+  ...
+# Subtest: 2 mm airborne floor box fails
+ok 5 - 2 mm airborne floor box fails
+  ---
+  duration_ms: 0.233864
+  type: 'test'
+  ...
+# Subtest: 5 mm interlayer air gap fails
+ok 6 - 5 mm interlayer air gap fails
+  ---
+  duration_ms: 0.13575
+  type: 'test'
+  ...
+# Subtest: contact tolerance permits a 0.4 mm mismatch
+ok 7 - contact tolerance permits a 0.4 mm mismatch
+  ---
+  duration_ms: 0.281976
+  type: 'test'
+  ...
+# Subtest: unknown cargo and duplicate identifiers fail
+ok 8 - unknown cargo and duplicate identifiers fail
+  ---
+  duration_ms: 0.172134
+  type: 'test'
+  ...
+# Subtest: unknown and duplicate summary records fail
+ok 9 - unknown and duplicate summary records fail
+  ---
+  duration_ms: 0.292932
+  type: 'test'
+  ...
+# Subtest: support height lookup agrees with exhaustive contact check across bin boundaries
+ok 10 - support height lookup agrees with exhaustive contact check across bin boundaries
+  ---
+  duration_ms: 4.784628
+  type: 'test'
+  ...
+# Subtest: sweep collision count equals exhaustive calculation on 80 seeded mixed geometries
+ok 11 - sweep collision count equals exhaustive calculation on 80 seeded mixed geometries
+  ---
+  duration_ms: 18.225424
+  type: 'test'
+  ...
+# Subtest: external door clearance applies to the effective opening; open access uses interior
+ok 12 - external door clearance applies to the effective opening; open access uses interior
+  ---
+  duration_ms: 1.012894
+  type: 'test'
+  ...
+# Subtest: package, lockfile and visible metadata agree
+ok 13 - package, lockfile and visible metadata agree
+  ---
+  duration_ms: 3.184247
+  type: 'test'
+  ...
+# Subtest: spatial support lookup equals exhaustive X and height contact candidates
+ok 14 - spatial support lookup equals exhaustive X and height contact candidates
+  ---
+  duration_ms: 2.499557
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 251.365872

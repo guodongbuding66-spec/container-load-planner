@@ -1,6 +1,9 @@
 "use client";
+import Link from "next/link";
+import { BUILD_METADATA } from "../lib/packing/version-meta";
 import { CenterOfGravityMap } from "./center-of-gravity-map";
 import { CommandPalette, type CommandItem } from "./command-palette";
+import { isCommandShortcut } from "../lib/packing/command-search";
 import { auditOrderInputs } from "../lib/packing/order-data-auditor";
 import { computeCenterOfGravity } from "../lib/packing/vgm-cog";
 import {ExcelDataGrid} from "./ui/excel-data-grid";
@@ -91,7 +94,7 @@ import {
   recommendedPracticalTarget,
   validateContainerInput,
 } from "../lib/packing/engine";
-import { summarizePackingProgress } from "../lib/packing/progress";
+import { buildPalletPlaybackSteps, palletStepIndexForCount, summarizePackingProgress, playbackSlider } from "../lib/packing/progress";
 import { detectRuntimePolicy, type SolverSchedule } from "../lib/packing/runtime-policy";
 import {
   CONTAINER_PRESETS,
@@ -161,10 +164,13 @@ import { PlacementManifest } from "./placement-manifest";
 import { LongSupportPanel } from "./long-support-panel";
 import { PlanReviewPanel, ResultAuditPanel } from "./result-audit-panel";
 import { reviewPlan } from "../lib/packing/plan-review";
+import {ResultOverview} from "./result-overview";
+import {SkuResultSummary} from "./sku-result-summary";
 import { withSetCode } from "../lib/packing/set-utils";
 import { assertPlanAdoption } from "../lib/packing/optimization-source";
 import { auditPackingResult } from "../lib/packing/result-audit";
 import { WorkflowSteps, type WorkflowStep } from "./workflow-steps";
+import { isSimpleStep, modeSwitchTarget, navigationMode } from "../lib/packing/workflow-navigation";
 import { palletOnlyDefaults } from "../lib/packing/packaging-presets";
 import { MAX_WORKSPACE_BYTES, parseWorkspaceBackup, restoreWorkspacePlans, serializeWorkspaceBackup, type WorkspaceInputs } from "../lib/packing/workspace-file";
 import { PlanViews } from "./plan-views";
@@ -387,20 +393,6 @@ function Field({ label, unit, children }: { label: string; unit?: string; childr
   );
 }
 
-function MetricCard({ icon, label, value, detail, tone = "teal" }: { icon: React.ReactNode; label: string; value: string; detail: string; tone?: string }) {
-  useLanguage();
-  return (
-    <article className={`metric-card tone-${tone}`}>
-      <div className="metric-icon">{icon}</div>
-      <div>
-        <span>{tr(label)}</span>
-        <strong>{value}</strong>
-        <small>{detail}</small>
-      </div>
-    </article>
-  );
-}
-
 export function PackingApp() {
   useLanguage();
   const [floorPallets, setFloorPallets] = useState<FloorPalletConfig | undefined>();
@@ -466,13 +458,14 @@ export function PackingApp() {
       return resolved;
     });
   }, []);
-  const [simpleMode,setSimpleMode]=useState(false);
+  const [simpleModePreference,setSimpleMode]=useState(false);
+  const simpleMode=navigationMode(simpleModePreference,workflowStep);
   const [rolePreset,setRolePreset]=useState<"quick"|"pro"|"packaging"|"field"|"enterprise"|"developer">("pro");
   const [mobileMenuOpen,setMobileMenuOpen]=useState(false);
   const [commandOpen,setCommandOpen]=useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      if (isCommandShortcut(e)) {
         e.preventDefault();
         setCommandOpen((v) => !v);
       }
@@ -744,6 +737,22 @@ export function PackingApp() {
   useEffect(() => {
     if (!isPlaying || !result?.placements.length) return;
     const total = result.placements.length;
+    const pb = buildPalletPlaybackSteps(result);
+    if (pb.isPalletMode && pb.steps.length > 0) {
+      const intervalMs = Math.max(180, Math.round(640 / Math.max(1, playbackSpeed)));
+      const timer = window.setInterval(() => {
+        const curStep = palletStepIndexForCount(pb, packingProgressRef.current);
+        const nextStep = Math.min(pb.steps.length, curStep + 1);
+        const nextCount = nextStep > 0 ? pb.steps[nextStep - 1].visibleCount : 0;
+        packingProgressRef.current = nextCount;
+        setPackingProgress(nextCount);
+        if (nextStep >= pb.steps.length || nextCount >= total) {
+          window.clearInterval(timer);
+          setIsPlaying(false);
+        }
+      }, intervalMs);
+      return () => window.clearInterval(timer);
+    }
     const step = Math.max(1, Math.ceil(total / 120)) * playbackSpeed;
     const timer = window.setInterval(() => {
       const next = Math.min(total, packingProgressRef.current + step);
@@ -822,6 +831,7 @@ export function PackingApp() {
 
   const activeProducts = useMemo(() => selectProductsForMode(products, mode), [mode, products]);
   const resultAudit = useMemo(() => result ? auditPackingResult(result, activeProducts) : null, [result, activeProducts]);
+  const centerOfGravityReport = useMemo(()=>result?computeCenterOfGravity(result):null,[result]);
   const planReview = useMemo(() => result && resultAudit ? reviewPlan(result, activeProducts, resultAudit) : null, [result, activeProducts, resultAudit]);
   const demoOrder=isDemoOrder(activeProducts);
   const exampleOrder=demoOrder||activeProducts.length===SAMPLE_PRODUCTS.length&&activeProducts.every((p,i)=>{
@@ -869,6 +879,22 @@ export function PackingApp() {
   const progressSummary = useMemo(
     () => result ? summarizePackingProgress(result, packingProgress) : null,
     [packingProgress, result],
+  );
+  const palletPlayback = useMemo(
+    () => result ? buildPalletPlaybackSteps(result) : { isPalletMode: false, steps: [], totalPallets: 0 },
+    [result],
+  );
+  const timelineProgress=playbackSlider(palletPlayback,packingProgress,result?.placements.length??0);
+  const currentPalletStepIndex = useMemo(
+    () => palletStepIndexForCount(palletPlayback, packingProgress),
+    [palletPlayback, packingProgress],
+  );
+  const currentPalletStep = currentPalletStepIndex > 0 ? palletPlayback.steps[currentPalletStepIndex - 1] : undefined;
+  const loadedPalletsCount = useMemo(
+    () => palletPlayback.isPalletMode
+      ? palletPlayback.steps.slice(0, currentPalletStepIndex).filter((s) => s.kind === "pallet").length
+      : 0,
+    [palletPlayback, currentPalletStepIndex],
   );
   const cachedPracticalPlan = !dirty ? resultBundle?.strategyPlans?.practical : undefined;
   const cachedMaximumPlan = !dirty ? resultBundle?.strategyPlans?.maximum : undefined;
@@ -1615,6 +1641,14 @@ export function PackingApp() {
     const total = result?.placements.length ?? 0;
     if (!total) return;
     setIsPlaying(false);
+    if (palletPlayback.isPalletMode && palletPlayback.steps.length > 0) {
+      setPackingProgress((current) => {
+        const curStep = palletStepIndexForCount(palletPlayback, current);
+        const nextStep = Math.min(palletPlayback.steps.length, Math.max(0, curStep + delta));
+        return nextStep > 0 ? palletPlayback.steps[nextStep - 1].visibleCount : 0;
+      });
+      return;
+    }
     setPackingProgress((current) => Math.min(total, Math.max(0, current + delta)));
   };
 
@@ -2000,12 +2034,24 @@ export function PackingApp() {
     palletDraftRef.current=null;rulesDraftRef.current=null;setSetupInvalid(false);setPreviewRuleDraft(null);
     if(step===4)setPalletPreviewReady(false);
     if(workflowStep===3)setKitRows(null);
+    if(simpleMode&&!isSimpleStep(step))setSimpleMode(false);
     setWorkflowStep(step);
     window.requestAnimationFrame(()=>{
       if(anchor) scrollTo(anchor,focusDestination);
-      else document.querySelector(".wizard-steps")?.scrollIntoView({behavior:"smooth",block:"start"});
+      else document.getElementById("workflow-navigation")?.scrollIntoView({behavior:"smooth",block:"start"});
     });
     return true;
+  };
+  const toggleSimpleMode=()=>{
+    if(simpleMode){setSimpleMode(false);return;}
+    const target=modeSwitchTarget(simpleMode,workflowStep);
+    if(target!==workflowStep){
+      if(invalidNumericFields.size||hasPendingDimensionChanges||setupInvalid||palletRecipePending||palletDraftRef.current?.invalid){
+        setMessage(tr("请先完成当前输入或打托预览，再切换模式。","Finish the current inputs or pallet preview before switching modes."));return;
+      }
+      if(!goToStep(target))return;
+    }
+    setSimpleMode(true);
   };
   const tutorialAction = (target: GuideTarget): string|undefined => {
     if(target==="files"||target==="account"){
@@ -2053,7 +2099,7 @@ export function PackingApp() {
     const error=validateInputs();
     if(error){setStatus("error");setMessage(error);return;}
     setResultPane("view");setWorkflowStep(7);setAutoCalculate(false);setManualRun(v=>v+1);
-    window.requestAnimationFrame(()=>document.querySelector('.wizard-steps')?.scrollIntoView({behavior:"smooth",block:"start"}));
+    window.requestAnimationFrame(()=>document.getElementById("workflow-navigation")?.scrollIntoView({behavior:"smooth",block:"start"}));
   };
   const applyRoleWorkbench=(role:"quick"|"pro"|"packaging"|"field"|"enterprise"|"developer")=>{
     setRolePreset(role);
@@ -2095,6 +2141,7 @@ export function PackingApp() {
     const preset=TRANSPORT_PRESETS.find(item=>item.id===presetId);
     if(preset){selectPreset(preset.id);}
     selectWorkflow(nextWorkflow);
+    if(!isSimpleStep(targetStep))setSimpleMode(false);
     setWorkflowStep(targetStep);
   };
   const startConfiguredCalculation=()=>{
@@ -2104,7 +2151,7 @@ export function PackingApp() {
     const error=validateInputs();
     if(error){setStatus("error");setMessage(error);return;}
     setResultPane("view");setWorkflowStep(7);setAutoCalculate(false);setManualRun(v=>v+1);
-    window.requestAnimationFrame(()=>document.querySelector('.wizard-steps')?.scrollIntoView({behavior:"smooth",block:"start"}));
+    window.requestAnimationFrame(()=>document.getElementById("workflow-navigation")?.scrollIntoView({behavior:"smooth",block:"start"}));
   };
   const canExport = Boolean(result?.validation.valid && result.metrics.loadedCount > 0 && !resultAudit?.hasErrors && !dirty && !hasPendingDimensionChanges);
   const planDownloadBlock = canExport ? undefined
@@ -2188,7 +2235,7 @@ export function PackingApp() {
             <CloudAccount buttonRef={accountButton} backup={workspaceBackup} disabled={upgradesDisabled} onRestore={payload => {
               void restoreWorkspace(new File([payload], "CargoFit-cloud-workspace.json", { type: "application/json" }));
             }}/>
-            <button type="button" className="button ghost topbar-cmd-btn" aria-label={tr("打开命令搜索 (Ctrl+K)","Open command palette (Ctrl+K)")} title="Ctrl+K / ⌘K" onClick={()=>setCommandOpen(true)}><Search size={14} aria-hidden="true"/><span>⌘K</span></button>
+            <button type="button" className="button ghost topbar-cmd-btn" aria-haspopup="dialog" aria-expanded={commandOpen} aria-label={tr("打开命令搜索 (Ctrl+K)","Open command palette (Ctrl+K)")} title="Ctrl+K / ⌘K" onClick={()=>setCommandOpen(true)}><Search size={14} aria-hidden="true"/><span>Ctrl+K</span></button>
             <button type="button" className="button ghost workspace-tools-entry" aria-expanded={toolsOpen} onClick={()=>{
               setToolsOpen(!toolsOpen);
               if(!toolsOpen){setToolsVisited(true);scrollTo("workflow-tools");}
@@ -2212,19 +2259,19 @@ export function PackingApp() {
           { id: "cmd-role-field", group: tr("角色工作台","Workbench"), label: tr("切换角色：现场执行（装柜指导与交付）","Role: Field Execution (Step 7 Guide)"), keywords: "role field warehouse guide 角色 现场", run: ()=>applyRoleWorkbench("field") },
           { id: "cmd-role-enterprise", group: tr("角色工作台","Workbench"), label: tr("切换角色：企业管理（成本 ROI 与历史交付审计）","Role: Enterprise Mgmt (ROI & Cost Audit)"), keywords: "role enterprise cost roi manager 角色 企业 管理", run: ()=>applyRoleWorkbench("enterprise") },
           { id: "cmd-role-developer", group: tr("角色工作台","Workbench"), label: tr("切换角色：开发者中心（API / MCP / 自动化集成）","Role: Developer Center (API / MCP / Integration)"), keywords: "role developer api mcp integration 角色 开发", run: ()=>applyRoleWorkbench("developer") },
-          { id: "cmd-demo", group: tr("快捷操作","Quick"), label: tr("一键示例出 3D 图","1-Click Demo 3D Plan"), keywords: "demo 3d example", run: requestDemoCalculation },
-          { id: "cmd-step1", group: tr("向导步骤","Steps"), label: tr("前往步骤 1：选柜型","Go to Step 1: Container"), keywords: "container step 1", run: ()=>goToStep(1) },
-          { id: "cmd-step2", group: tr("向导步骤","Steps"), label: tr("前往步骤 2：选包装","Go to Step 2: Packaging"), keywords: "packaging pallet step 2", disabled: maxUnlockedStep < 2, run: ()=>goToStep(2) },
-          { id: "cmd-step3", group: tr("向导步骤","Steps"), label: tr("前往步骤 3：录入货物","Go to Step 3: Cargo"), keywords: "cargo sku step 3", disabled: maxUnlockedStep < 3, run: ()=>goToStep(3) },
-          { id: "cmd-step7", group: tr("向导步骤","Steps"), label: tr("前往步骤 7：查看方案","Go to Step 7: Results"), keywords: "results plan step 7", disabled: !result, run: ()=>goToStep(7) },
-          { id: "cmd-space", group: tr("工具与设置","Tools"), label: tr("打开装载空间库","Open Space Library"), keywords: "space library 40hq 20gp", run: ()=>setShowTransport(true) },
-          { id: "cmd-tools", group: tr("工具与设置","Tools"), label: tr("打开方案工具与算法基准","Open Plan Tools & Benchmarks"), keywords: "tools benchmark", run: ()=>{ setToolsOpen(true); setToolsVisited(true); } },
-          { id: "cmd-theme", group: tr("工具与设置","Tools"), label: theme==="dark"?tr("切换浅色模式","Switch to Light Mode"):tr("切换深色模式","Switch to Dark Mode"), keywords: "theme dark light", run: toggleTheme },
-          { id: "cmd-simple", group: tr("工具与设置","Tools"), label: simpleMode?tr("切换至专家 7 步模式","Switch to Expert 7-Step"):tr("切换至极简 3 步模式","Switch to Simple 3-Step"), keywords: "simple expert mode", run: ()=>setSimpleMode(v=>!v) },
-          { id: "cmd-mm", group: tr("全局单位制","Units"), label: tr("切换单位为 mm / kg","Set Units: mm / kg"), keywords: "unit mm kg", run: ()=>applyGlobalUnitPreset("mm_kg") },
-          { id: "cmd-cm", group: tr("全局单位制","Units"), label: tr("切换单位为 cm / kg","Set Units: cm / kg"), keywords: "unit cm kg", run: ()=>applyGlobalUnitPreset("cm_kg") },
-          { id: "cmd-in", group: tr("全局单位制","Units"), label: tr("切换单位为 in / lb（英制）","Set Units: in / lb (Imperial)"), keywords: "unit imperial in lb", run: ()=>applyGlobalUnitPreset("imperial") },
-          { id: "cmd-export", group: tr("文件与导出","Export"), label: tr("导出方案 JSON","Export Plan JSON"), keywords: "export json", disabled: !result, run: exportJson },
+          { id: "cmd-demo", group: tr("快捷操作","Quick"), label: tr("一键示例出 3D 图","1-Click Demo 3D Plan"), keywords: "demo 3d example 示例 演示", run: requestDemoCalculation },
+          { id: "cmd-step1", group: tr("向导步骤","Steps"), label: tr("前往步骤 1：选柜型","Go to Step 1: Container"), keywords: "container step 1 柜型 选柜", run: ()=>goToStep(1) },
+          { id: "cmd-step2", group: tr("向导步骤","Steps"), label: tr("前往步骤 2：选包装","Go to Step 2: Packaging"), keywords: "packaging pallet step 2 包装 打托", disabled: maxUnlockedStep < 2, run: ()=>goToStep(2) },
+          { id: "cmd-step3", group: tr("向导步骤","Steps"), label: tr("前往步骤 3：录入货物","Go to Step 3: Cargo"), keywords: "cargo sku step 3 货物 录入", disabled: maxUnlockedStep < 3, run: ()=>goToStep(3) },
+          { id: "cmd-step7", group: tr("向导步骤","Steps"), label: tr("前往步骤 7：查看方案","Go to Step 7: Results"), keywords: "results plan step 7 结果 方案", disabled: !result, run: ()=>goToStep(7) },
+          { id: "cmd-space", group: tr("工具与设置","Tools"), label: tr("打开装载空间库","Open Space Library"), keywords: "space library 40hq 20gp 空间 库", run: ()=>setShowTransport(true) },
+          { id: "cmd-tools", group: tr("工具与设置","Tools"), label: tr("打开方案工具与算法基准","Open Plan Tools & Benchmarks"), keywords: "tools benchmark 工具 基准", run: ()=>{ setToolsOpen(true); setToolsVisited(true); } },
+          { id: "cmd-theme", group: tr("工具与设置","Tools"), label: theme==="dark"?tr("切换浅色模式","Switch to Light Mode"):tr("切换深色模式","Switch to Dark Mode"), keywords: "theme dark light 深色 浅色 主题", run: toggleTheme },
+          { id: "cmd-simple", group: tr("工具与设置","Tools"), label: simpleMode?tr("切换至专家 7 步模式","Switch to Expert 7-Step"):tr("切换至极简 3 步模式","Switch to Simple 3-Step"), keywords: "simple expert mode 极简 专家 模式", run: toggleSimpleMode },
+          { id: "cmd-mm", group: tr("全局单位制","Units"), label: tr("切换单位为 mm / kg","Set Units: mm / kg"), keywords: "unit mm kg 单位 毫米 千克", run: ()=>applyGlobalUnitPreset("mm_kg") },
+          { id: "cmd-cm", group: tr("全局单位制","Units"), label: tr("切换单位为 cm / kg","Set Units: cm / kg"), keywords: "unit cm kg 单位 厘米 千克", run: ()=>applyGlobalUnitPreset("cm_kg") },
+          { id: "cmd-in", group: tr("全局单位制","Units"), label: tr("切换单位为 in / lb（英制）","Set Units: in / lb (Imperial)"), keywords: "unit imperial in lb 单位 英制 英寸 磅", run: ()=>applyGlobalUnitPreset("imperial") },
+          { id: "cmd-export", group: tr("文件与导出","Export"), label: tr("导出方案 JSON","Export Plan JSON"), keywords: "export json 导出 方案", disabled: !result, run: exportJson },
         ] as CommandItem[]} />
         {showTransport && <TransportPicker selected={container} customContainers={customContainers} onCustomChange={spaces=>{setCustomContainers(spaces);persistDraft({customContainers:spaces});}} onSelect={space=>{persistDraft({container:space,practicalTargetPercent:recommendedPracticalTarget(space)*100});clearNumericDraftErrors();setContainer(space);setPracticalTargetPercent(recommendedPracticalTarget(space)*100);markDirty();}} onClose={()=>setShowTransport(false)}/>}
         {showFloorPallets && <FloorPalletSettings config={floorPallets} container={container} clearance={clearance} customSpaces={customContainers} onClose={()=>setShowFloorPallets(false)} onSave={next=>{persistDraft({floorPallets:next});setFloorPallets(next);markDirty();}}/>}
@@ -2240,13 +2287,7 @@ export function PackingApp() {
           maxUnlocked={maxUnlockedStep}
           onSelect={goToStep}
           simpleMode={simpleMode}
-          onToggleSimpleMode={()=>{
-            setSimpleMode(prev=>{
-              const next=!prev;
-              if(next&&workflowStep>1&&workflowStep<7) setWorkflowStep(3);
-              return next;
-            });
-          }}
+          onToggleSimpleMode={toggleSimpleMode}
         />
 
         <div className="role-workbench-bar" role="region" aria-label={tr("角色工作台快捷切换","Role workbench presets")}>
@@ -2594,14 +2635,14 @@ export function PackingApp() {
                 </summary>
                 <div className="mobile-cargo-card-body">
                   <div className="v1-grid-2">
-                    <label>{tr("外箱长","Length")} ({lengthUnit})<NumericInput ariaLabel={`${product.sku} ${tr("外箱长","Length")}`} resetToken={numericResetVersion} value={fromMillimeters(product.length, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(v) => stageProductDimension(product.id, "length", toMillimeters(v, lengthUnit))} /></label>
-                    <label>{tr("外箱宽","Width")} ({lengthUnit})<NumericInput ariaLabel={`${product.sku} ${tr("外箱宽","Width")}`} resetToken={numericResetVersion} value={fromMillimeters(product.width, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(v) => stageProductDimension(product.id, "width", toMillimeters(v, lengthUnit))} /></label>
-                    <label>{tr("外箱高","Height")} ({lengthUnit})<NumericInput ariaLabel={`${product.sku} ${tr("外箱高","Height")}`} resetToken={numericResetVersion} value={fromMillimeters(product.height, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(v) => stageProductDimension(product.id, "height", toMillimeters(v, lengthUnit))} /></label>
+                    <label>{tr("外箱长","Length")} ({lengthUnit})<NumericInput ariaLabel={`${product.sku} ${tr("外箱长","Length")}`} resetToken={numericResetVersion} showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} onValidityChange={valid => setDimensionFieldValidity(product.id, "length", valid)} onFocusChange={handleDimensionFocusChange} value={fromMillimeters(product.length, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(v) => stageProductDimension(product.id, "length", toMillimeters(v, lengthUnit))} /></label>
+                    <label>{tr("外箱宽","Width")} ({lengthUnit})<NumericInput ariaLabel={`${product.sku} ${tr("外箱宽","Width")}`} resetToken={numericResetVersion} showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} onValidityChange={valid => setDimensionFieldValidity(product.id, "width", valid)} onFocusChange={handleDimensionFocusChange} value={fromMillimeters(product.width, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(v) => stageProductDimension(product.id, "width", toMillimeters(v, lengthUnit))} /></label>
+                    <label>{tr("外箱高","Height")} ({lengthUnit})<NumericInput ariaLabel={`${product.sku} ${tr("外箱高","Height")}`} resetToken={numericResetVersion} showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} onValidityChange={valid => setDimensionFieldValidity(product.id, "height", valid)} onFocusChange={handleDimensionFocusChange} value={fromMillimeters(product.height, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(v) => stageProductDimension(product.id, "height", toMillimeters(v, lengthUnit))} /></label>
                     <label>{tr("毛重","Gross")} ({weightUnit})<NumericInput ariaLabel={`${product.sku} ${tr("毛重","Gross")}`} resetToken={numericResetVersion} value={fromKilograms(product.weight, weightUnit)} precision={weightUnitPrecision(weightUnit)} onValueChange={(v) => updateProduct(product.id, "weight", toKilograms(v, weightUnit))} /></label>
                     {mode === "mixed" && <label>{tr("需求箱数","Cartons")}<NumericInput ariaLabel={`${product.sku} ${tr("需求箱数","Cartons")}`} resetToken={numericResetVersion} value={product.quantity} integer max={1_000_000} onValueChange={(v) => updateProduct(product.id, "quantity", v)} /></label>}
                   </div>
                   <div className="v1-actions">
-                    <button type="button" className="button small" onClick={() => setActiveCargo(product.id)}><Box size={14} />{tr("外形与规则设置","Shape & Rules")}</button>
+                    <button type="button" className="button small" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={() => setActiveCargo(product.id)}><Box size={14} />{tr("外形与规则设置","Shape & Rules")}</button>
                     {mode === "mixed" && activeProducts.length > 1 && <button type="button" className="button ghost small" onClick={() => removeProduct(product.id)}><Trash2 size={14} />{tr("删除","Delete")}</button>}
                   </div>
                 </div>
@@ -2791,25 +2832,7 @@ export function PackingApp() {
           <div className="plan-command-actions"><details className="plan-calculation-menu"><summary className="button"><Settings2 size={15}/>{tr("计算设置", "Calculation settings")}</summary><div className="plan-calculation-panel">          <section className="calculation-controls" aria-label={tr("计算控制")}><label><input type="checkbox" checked={autoCalculate} onChange={e=>setAutoCalculate(e.target.checked)}/>{tr("方案阶段自动更新")}</label><label>{tr("计算时限")}<select aria-label={tr("计算时限")} value={calculationBudget} onChange={e=>setCalculationBudget(Number(e.target.value))}><option value={0}>{tr("按设备自动")}</option><option value={15}>{tr("15 秒")}</option><option value={35}>{tr("35 秒")}</option><option value={60}>{tr("60 秒")}</option><option value={120}>{tr("120 秒")}</option></select></label></section></div></details><button className="button primary" disabled={status==="working"||hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={recalculatePlan}>{tr("重新计算方案")}</button>{status==="working"&&<button className="button" onClick={stopCalculation}>{tr("停止并保留已完成方案")}</button>}</div>
 
           </div>
-          {result&&<div className="metrics-grid result-overview" aria-label={tr("装载结果摘要","Load result summary")}>
-              <MetricCard
-                icon={<PackageOpen size={21} />}
-                label={result.mode === "single"
-                  ? resultPlanLimitDisplay !== null
-                    ? result.setSummaries.length ? tr("计划装载套数") : tr("计划装载箱数")
-                    : result.setSummaries.length ? tr("最大可装套数") : tr("最大可装")
-                  : tr("已装件数")}
-                value={result.mode === "single" && result.setSummaries.length
-                  ? tt`${formatNumber(result.setSummaries[0].loadedSets)} 套`
-                  : tt`${formatNumber(result.metrics.loadedCount)} 件`}
-                detail={result.mode === "single"
-                  ? result.setSummaries.length ? tt`完整装入 ${formatNumber(result.metrics.loadedCount)} 箱` : tr("规则排布可执行数量")
-                  : tt`需求 ${formatNumber(result.metrics.requestedCount)} 件`}
-              />
-              <MetricCard icon={<Layers3 size={21} />} label={tr("体积利用率")} value={formatPercent(result.metrics.volumeUtilization)} detail={`${(result.metrics.loadedVolume / 1_000_000_000).toFixed(2)} CBM`} tone="blue" />
-              <MetricCard icon={<Weight size={21} />} label={tr("已装毛重")} value={`${formatNumber(result.metrics.grossWeight, 1)} kg`} detail={tt`载重利用 ${formatPercent(result.metrics.weightUtilization)}`} tone="amber" />
-              <MetricCard icon={<ShieldCheck size={21} />} label={tr("方案复核", "Plan review")} value={planReview?.failed ? `${planReview.failed} ${tr("项不通过", "failed")}` : `${planReview?.unverified ?? 0} ${tr("项未核验", "unverified")}`} detail={tr("数据 · 几何 · 承重 · 路径 · 固定", "Data · Geometry · Bearing · Access · Securing")} tone={planReview?.failed ? "red" : "amber"} />
-            </div>}
+          {result&&<ResultOverview plan={result} review={planReview} pending={hasPendingDimensionChanges} auditError={!!resultAudit?.hasErrors} onReview={()=>scrollTo("plan-review",true)} onSummary={()=>scrollTo("load-summary",true)}/>}
           {result&&<WorkbenchTabs label={tr("装柜结果","Loading results")} value={resultPane} onChange={setResultPane} items={[
             ["view",workflow==="pallet-only"?tr("打托预览","Pallet preview"):tr("装柜预览","Load preview")],["review",tr("装载明细与复核","Breakdown & review")],["exports",tr("清单与导出","Manifests & exports")],
           ]}/>}
@@ -2826,8 +2849,8 @@ export function PackingApp() {
             {result?.metrics.loadedCount === 0 && <ZeroLoadNotice result={result} products={activeProducts} unit={lengthUnit} onEdit={id=>{goToStep(3);if(id)setActiveCargo(id);}}/>}
             {result ? (
               <PlanViews result={result} visibleProducts={visibleProducts} visibleCount={packingProgress}
-                primaryCountLabel={progressSummary?.isSetMode ? tt`${formatNumber(progressSummary.completedSets)} 套` : tt`${formatNumber(packingProgress)} 箱`}
-                secondaryCountLabel={progressSummary?.isSetMode ? tt`${formatNumber(progressSummary.visibleCartons)} 箱` : undefined}
+                primaryCountLabel={palletPlayback.isPalletMode ? tt`${formatNumber(loadedPalletsCount)} 托` : progressSummary?.isSetMode ? tt`${formatNumber(progressSummary.completedSets)} 套` : tt`${formatNumber(packingProgress)} 箱`}
+                secondaryCountLabel={palletPlayback.isPalletMode ? tt`${formatNumber(packingProgress)} 箱` : progressSummary?.isSetMode ? tt`${formatNumber(progressSummary.visibleCartons)} 箱` : undefined}
                 renderPrintSvg={renderPrintViews} activeView={cameraProjection==="orthographic"?cameraView:"free"} onViewSelect={selectOrthographicView}
                 viewRevision={viewRevision}
                 scene={              <SceneErrorBoundary resetKey={result.id}>
@@ -2859,11 +2882,16 @@ export function PackingApp() {
               <>
                 <div className="packing-timeline">
                   <button className="timeline-play" onClick={togglePackingPlayback} disabled={!result.placements.length} aria-label={isPlaying ? tr("暂停码垛动画") : tr("播放码垛动画")}>{isPlaying ? <Pause size={15} /> : <Play size={15} />}</button>
-                  <div className="timeline-count">{progressSummary?.isSetMode
+                  <div className="timeline-count">{palletPlayback.isPalletMode
+                    ? <><strong>{tt`整托 ${formatNumber(loadedPalletsCount)} / ${formatNumber(palletPlayback.totalPallets)} 托`}</strong><span>{tt`逐托装柜 · 含 ${formatNumber(packingProgress)} / ${formatNumber(result.placements.length)} 箱 · ${palletPlayback.steps.length ? Math.round((currentPalletStepIndex / palletPlayback.steps.length) * 100) : 0}% · 柜内 → 箱门`}</span></>
+                    : progressSummary?.isSetMode
                     ? <><strong>{tr("整套 ")}{formatNumber(progressSummary.completedSets)} / {formatNumber(progressSummary.totalSets)}{tr(" 套")}</strong><span>{tr("箱级进度 ")}{formatNumber(progressSummary.visibleCartons)} / {formatNumber(progressSummary.totalCartons)}{tr(" 箱 · ")}{result.placements.length ? Math.round((packingProgress / result.placements.length) * 100) : 0}{tr("% · 柜内 → 箱门")}</span></>
                     : <><strong>{formatNumber(packingProgress)} / {formatNumber(result.placements.length)}{tr(" 箱")}</strong><span>{tr("动画进度，非整柜容量 · ","Playback, not container capacity · ")}{result.placements.length ? Math.round((packingProgress / result.placements.length) * 100) : 0}{tr("% · 柜内 → 箱门")}</span></>}</div>
-                  <input aria-label={progressSummary?.isSetMode ? tr("套装箱级码垛进度") : tr("码垛进度")} type="range" min="0" max={Math.max(1, result.placements.length)} value={packingProgress} onChange={(event) => { setIsPlaying(false); setPackingProgress(numberValue(event.target.value)); }} />
-                  <div className="timeline-step-controls" aria-label={tr("逐箱码垛控制")}>
+                  <input aria-label={palletPlayback.isPalletMode ? tr("逐托装柜进度", "Pallet-by-pallet loading progress") : progressSummary?.isSetMode ? tr("套装箱级码垛进度") : tr("码垛进度")} type="range" min="0" max={timelineProgress.max} value={timelineProgress.value} disabled={!timelineProgress.max} onChange={(event) => {
+                    setIsPlaying(false);
+                    setPackingProgress(timelineProgress.toCartonCount(numberValue(event.target.value)));
+                  }} />
+                  <div className="timeline-step-controls" aria-label={palletPlayback.isPalletMode ? tr("逐托装柜控制", "Pallet-by-pallet controls") : tr("逐箱码垛控制")}>
                     <button onClick={() => movePackingProgress(-1)} disabled={packingProgress <= 0} aria-label={tr("上一步")}><ChevronLeft size={14} /></button>
                     <select aria-label={tr("播放速度")} value={playbackSpeed} onChange={(event) => setPlaybackSpeed(numberValue(event.target.value))}>
                       <option value={1}>1×</option>
@@ -2875,11 +2903,15 @@ export function PackingApp() {
                   <button className="timeline-all" onClick={() => { setIsPlaying(false); setPackingProgress(result.placements.length); }}>{tr("显示全部")}</button>
                 </div>
                 <div className="timeline-current" aria-live="polite">
-                  {progressSummary?.currentPlacement
+                  {palletPlayback.isPalletMode && currentPalletStep
+                    ? currentPalletStep.kind === "pallet"
+                      ? <><span>{tt`当前第 ${formatNumber(currentPalletStep.palletNumber ?? 1)} / ${formatNumber(palletPlayback.totalPallets)} 托`}</span><strong>{currentPalletStep.palletName} · {tt`本托 ${formatNumber(currentPalletStep.cartonCount)} 箱`}</strong><b>{tt`托盘坐标 ${formatNumber(currentPalletStep.x)} / ${formatNumber(currentPalletStep.y)} / ${formatNumber(currentPalletStep.z)} mm · 累计 ${formatNumber(currentPalletStep.visibleCount)} 箱`}</b></>
+                      : <><span>{tt`散箱补装 · 第 ${formatNumber(currentPalletStep.visibleCount)} 箱`}</span><strong>{currentPalletStep.sku ?? ""}</strong><b>{tt`坐标 ${formatNumber(currentPalletStep.x)} / ${formatNumber(currentPalletStep.y)} / ${formatNumber(currentPalletStep.z)} mm`}</b></>
+                    : progressSummary?.currentPlacement
                     ? <><span>{progressSummary.isSetMode && progressSummary.currentSetNumber
                       ? tt`已完成 ${formatNumber(progressSummary.completedSets)}/${formatNumber(progressSummary.totalSets)} 套 · 当前箱归属套号 ${formatNumber(progressSummary.currentSetNumber)} · 套内 ${formatNumber(progressSummary.currentSetItemNumber ?? 1)}/${formatNumber(progressSummary.currentSetCartons ?? 1)} 箱`
                       : tt`当前第 ${formatNumber(progressSummary.visibleCartons)} 箱`}</span><strong>{progressSummary.currentPlacement.sku}{progressSummary.currentPlacement.setCode ? ` · ${progressSummary.currentPlacement.setCode}` : ""}</strong><b>{tt`坐标 ${formatNumber(progressSummary.currentPlacement.x)} / ${formatNumber(progressSummary.currentPlacement.y)} / ${formatNumber(progressSummary.currentPlacement.z)} mm · 第 ${progressSummary.currentPlacement.layer} 层`}</b></>
-                    : <><span>{result.metrics.loadedCount === 0 ? tr("装载为空", "Empty load") : tr("准备开始")}</span><strong>{tr("尚未装入箱体")}</strong><b>{result.metrics.loadedCount === 0 ? tr("请查看上方零装载原因。", "Review the zero-load diagnosis above.") : tr("点击播放或下一步查看装柜顺序")}</b></>}
+                    : <><span>{result.metrics.loadedCount === 0 ? tr("装载为空", "Empty load") : tr("准备开始")}</span><strong>{palletPlayback.isPalletMode ? tr("尚未装入托盘", "No pallets loaded yet") : tr("尚未装入箱体")}</strong><b>{result.metrics.loadedCount === 0 ? tr("请查看上方零装载原因。", "Review the zero-load diagnosis above.") : palletPlayback.isPalletMode ? tr("点击播放或下一步逐托查看装柜顺序", "Press play or step forward to load pallet by pallet") : tr("点击播放或下一步查看装柜顺序")}</b></>}
                 </div>
 
               </>
@@ -3012,23 +3044,7 @@ export function PackingApp() {
 
             <div id="load-summary" className="result-grid">
               <div className="result-cargo-summary">
-                <article className="panel summary-panel">
-                  <div className="panel-head"><div><h3>{tr("SKU 装载明细")}</h3><span>{tr("已装、未装和装载完成率")}</span></div></div>
-                  <div className="summary-list">
-                    {result.summaries.map((item) => {
-                      const completion = item.requested > 0 ? item.loaded / item.requested : 1;
-                      return (
-                        <div className="summary-item" key={item.productId}>
-                          <i style={{ background: item.color }} />
-                          <div className="summary-name"><strong>{item.sku}</strong><span>{tr(item.name)}</span></div>
-                          <div className="progress"><span style={{ width: `${Math.min(100, completion * 100)}%`, background: item.color }} /></div>
-                          <div className="summary-count"><strong>{item.loaded}</strong><span> / {item.requested}</span></div>
-                          <div className={`unloaded ${item.unloaded ? "has-unloaded" : ""}`}>{item.unloaded ? tt`未装 ${item.unloaded}` : tr("已装完")}</div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </article>
+                <SkuResultSummary key={result.id} plan={result} printing={renderPrintViews}/>
               {result.setSummaries.length ? (
                 <section className="set-summary-panel" aria-label={tr("成套装载结果")}>
                   <div className="set-summary-heading"><div><span className="section-kicker">SET LOADING</span><strong>{tr("完整套数校验")}</strong></div><small>{tr("原子批次装载 · 放不下时整套回滚")}</small></div>
@@ -3053,7 +3069,7 @@ export function PackingApp() {
                     <Crosshair size={17} />
                     <div><strong>{tr("重心分布")}</strong><span>{tr("长向 ")}{(result.metrics.centerOfGravity.longitudinalRatio * 100).toFixed(1)}{tr("% · 横向 ")}{(result.metrics.centerOfGravity.lateralRatio * 100).toFixed(1)}{tr("% · 高度 ")}{(result.metrics.centerOfGravity.heightRatio * 100).toFixed(1)}%</span></div>
                   </div>
-                  <CenterOfGravityMap report={computeCenterOfGravity(result)}/>
+                  {centerOfGravityReport&&<CenterOfGravityMap report={centerOfGravityReport}/>}
                   <b>{result.metrics.centerOfGravity.balanced ? tr("重心位于建议区间") : tr("重心偏离建议区间，请复核配重")}</b>
                 </div>
                 <div className={`validation-box ${result.metrics.loadedCount === 0 ? "incomplete" : result.validation.valid ? "valid" : "invalid"}`}>
@@ -3180,7 +3196,7 @@ export function PackingApp() {
         />
 
         </section>}
-        <footer className="app-footer"><span className="workspace-version">CargoFit · v{ENGINE_VERSION}</span><span>{tr("尺寸与柜型预设仅供测算，正式出货请复核实际数据")}</span></footer>
+        <footer className="app-footer"><span className="workspace-version">CargoFit · v{ENGINE_VERSION} · {BUILD_METADATA.gitCommitRef} · {BUILD_METADATA.buildTimestamp.slice(0, 10)}</span><span><Link href="/tools" style={{ marginInlineEnd: 12, textDecoration: "underline" }}>{tr("12 个免费装柜工具", "12 Free Load Tools")}</Link><Link href="/benchmarks" style={{ marginInlineEnd: 12, textDecoration: "underline" }}>{tr("公开基准中心", "Public Benchmarks")}</Link>{tr("尺寸与柜型预设仅供测算，正式出货请复核实际数据")}</span></footer>
       </div>
     </main>
   );

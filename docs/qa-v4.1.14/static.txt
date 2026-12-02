@@ -1,0 +1,142 @@
+TAP version 13
+# Subtest: declares preview metadata without relying on a stale local build
+ok 1 - declares preview metadata without relying on a stale local build
+  ---
+  duration_ms: 7.872093
+  type: 'test'
+  ...
+# Subtest: includes result-only progress and three-view interfaces
+ok 2 - includes result-only progress and three-view interfaces
+  ---
+  duration_ms: 3.28335
+  type: 'test'
+  ...
+# Subtest: prints three-view diagrams as undistorted vector artwork
+ok 3 - prints three-view diagrams as undistorted vector artwork
+  ---
+  duration_ms: 3.050445
+  type: 'test'
+  ...
+# Subtest: includes arbitrary multi-carton set creation and traceability
+ok 4 - includes arbitrary multi-carton set creation and traceability
+  ---
+  duration_ms: 4.413684
+  type: 'test'
+  ...
+# Subtest: blocks stale or invalid exports and discards obsolete worker results
+ok 5 - blocks stale or invalid exports and discards obsolete worker results
+  ---
+  duration_ms: 1.924099
+  type: 'test'
+  ...
+# Subtest: keeps every prediction label on the selected immutable coordinate plan
+ok 6 - keeps every prediction label on the selected immutable coordinate plan
+  ---
+  duration_ms: 1.357159
+  type: 'test'
+  ...
+# Subtest: only auto-recalculates in the result step and hides stale visual data
+ok 7 - only auto-recalculates in the result step and hides stale visual data
+  ---
+  duration_ms: 2.556475
+  type: 'test'
+  ...
+# Subtest: batches all dimension fields into one committed recalculation
+ok 8 - batches all dimension fields into one committed recalculation
+  ---
+  duration_ms: 2.139838
+  type: 'test'
+  ...
+# Subtest: debounces draft persistence and recognizes a one-code multi-carton CSV as one product
+ok 9 - debounces draft persistence and recognizes a one-code multi-carton CSV as one product
+  ---
+  duration_ms: 3.102984
+  type: 'test'
+  ...
+# Subtest: defers the heavy 3D bundle until a result exists and isolates render failures
+ok 10 - defers the heavy 3D bundle until a result exists and isolates render failures
+  ---
+  duration_ms: 2.520181
+  type: 'test'
+  ...
+# Subtest: provides accessible names for mode, ranges, and product data fields
+ok 11 - provides accessible names for mode, ranges, and product data fields
+  ---
+  duration_ms: 2.045418
+  type: 'test'
+  ...
+# Subtest: keeps unit switching canonical and removes implicit layer caps and leading-zero coercion
+ok 12 - keeps unit switching canonical and removes implicit layer caps and leading-zero coercion
+  ---
+  duration_ms: 3.614751
+  type: 'test'
+  ...
+# Subtest: keeps a multi-carton product in single-product mode without carton demand input
+ok 13 - keeps a multi-carton product in single-product mode without carton demand input
+  ---
+  duration_ms: 2.636233
+  type: 'test'
+  ...
+# Subtest: keeps the two-column workspace contained and provides Liquid Glass fallbacks
+ok 14 - keeps the two-column workspace contained and provides Liquid Glass fallbacks
+  ---
+  duration_ms: 1.163102
+  type: 'test'
+  ...
+# Subtest: offers a worker-executable strategy and a unit-safe real loading benchmark
+ok 15 - offers a worker-executable strategy and a unit-safe real loading benchmark
+  ---
+  duration_ms: 5.420615
+  type: 'test'
+  ...
+# Subtest: runs two independent solvers and exposes actionable strategy guidance
+ok 16 - runs two independent solvers and exposes actionable strategy guidance
+  ---
+  duration_ms: 3.856008
+  type: 'test'
+  ...
+# Subtest: protects mobile calculations and enforces a readable typography floor
+ok 17 - protects mobile calculations and enforces a readable typography floor
+  ---
+  duration_ms: 6.691196
+  type: 'test'
+  ...
+# Subtest: separates utilization planning from the selected strategy capacity ceiling
+ok 18 - separates utilization planning from the selected strategy capacity ceiling
+  ---
+  duration_ms: 2.961794
+  type: 'test'
+  ...
+# Subtest: uses sets as the primary visualization unit for a single multi-carton product
+ok 19 - uses sets as the primary visualization unit for a single multi-carton product
+  ---
+  duration_ms: 3.611716
+  type: 'test'
+  ...
+# Subtest: ships Cloudflare security headers without blocking the static Next bootstrap or packing worker
+ok 20 - ships Cloudflare security headers without blocking the static Next bootstrap or packing worker
+  ---
+  duration_ms: 6.648191
+  type: 'test'
+  ...
+# Subtest: auto-calculates CBM and displays complete sets before carton details
+ok 21 - auto-calculates CBM and displays complete sets before carton details
+  ---
+  duration_ms: 3.471019
+  type: 'test'
+  ...
+# Subtest: shares one bounded playback slider contract in normal and fullscreen viewers
+ok 22 - shares one bounded playback slider contract in normal and fullscreen viewers
+  ---
+  duration_ms: 1.536635
+  type: 'test'
+  ...
+1..22
+# tests 22
+# suites 0
+# pass 22
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 132.40638

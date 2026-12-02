@@ -1,0 +1,42 @@
+{
+  "base": "container-load-planner-v4.1.4-source.zip",
+  "version": "4.1.5",
+  "unchanged": 1629,
+  "modified": [
+    "README.md",
+    "app/scene-workbench.css",
+    "components/container-scene.tsx",
+    "components/loading-scene-fallback.tsx",
+    "components/packing-app.tsx",
+    "components/scene-details.tsx",
+    "components/scene-workbench.tsx",
+    "components/section-geometry.tsx",
+    "components/use-scene-inspection.ts",
+    "lib/packing/inspection.ts",
+    "lib/packing/prebuilt-pallets.ts",
+    "lib/packing/progress.ts",
+    "lib/packing/scene-view-scope.ts",
+    "lib/packing/version-meta.ts",
+    "package-lock.json",
+    "package.json",
+    "tests/rendered-html.test.mjs"
+  ],
+  "added": [
+    "lib/packing/scene-layout.ts",
+    "tests/scene-workbench-integrity.test.mjs",
+    "scripts/run-scene-index-scale.mjs",
+    "docs/upgrade-v4.1.5.md",
+    "docs/qa/v4.1.5/advanced-workflows-tests.txt",
+    "docs/qa/v4.1.5/benchmark-integrity-tests.txt",
+    "docs/qa/v4.1.5/chromium-probe-stderr.txt",
+    "docs/qa/v4.1.5/full-container-oracle-tests.txt",
+    "docs/qa/v4.1.5/npm-offline-install.txt",
+    "docs/qa/v4.1.5/scene-index-scale.json",
+    "docs/qa/v4.1.5/scene-workbench-tests.txt",
+    "docs/qa/v4.1.5/static-source-tests.txt",
+    "docs/qa/v4.1.5/syntax-check.txt",
+    "docs/qa/v4.1.5/archive-manifest.json"
+  ],
+  "deleted": [],
+  "totalFiles": 1660
+}

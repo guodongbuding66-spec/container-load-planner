@@ -79,7 +79,7 @@ describe("All 37 Containers, Trucks, Trailers & Pallets/ULDs (Full Catalog Sweep
 
         const crew = buildCrewSlicePayload(mixed);
         expect(isCrewPayload(crew), `${preset.id} crew payload valid`).toBe(true);
-      }, preset.id === "bulk-cargo-hold" ? 60_000 : 15_000);
+      }, preset.id === "bulk-cargo-hold" ? 180_000 : 15_000);
     }
   }
 

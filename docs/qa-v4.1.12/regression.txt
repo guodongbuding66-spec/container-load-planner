@@ -1,0 +1,618 @@
+TAP version 13
+# (node:3544) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: empty history returns empty page without phantom cursor
+ok 1 - empty history returns empty page without phantom cursor
+  ---
+  duration_ms: 2.169681
+  type: 'test'
+  ...
+# Subtest: 50 records no next page; 51 returns exact continuation
+ok 2 - 50 records no next page; 51 returns exact continuation
+  ---
+  duration_ms: 11.970652
+  type: 'test'
+  ...
+# Subtest: cursor pagination does not repeat tied-timestamp rows
+ok 3 - cursor pagination does not repeat tied-timestamp rows
+  ---
+  duration_ms: 0.942407
+  type: 'test'
+  ...
+# Subtest: category limits both cursor lookup and result set
+ok 4 - category limits both cursor lookup and result set
+  ---
+  duration_ms: 0.937028
+  type: 'test'
+  ...
+# Subtest: foreign organization cursor is rejected; foreign rows are absent
+ok 5 - foreign organization cursor is rejected; foreign rows are absent
+  ---
+  duration_ms: 0.361888
+  type: 'test'
+  ...
+# Subtest: malformed categories and cursors rejected before query
+ok 6 - malformed categories and cursors rejected before query
+  ---
+  duration_ms: 2.426031
+  type: 'test'
+  ...
+# Subtest: public details discard token, payload, raw payment metadata and invalid values
+ok 7 - public details discard token, payload, raw payment metadata and invalid values
+  ---
+  duration_ms: 0.502292
+  type: 'test'
+  ...
+# Subtest: page response does not copy unexpected SQL columns or raw details
+ok 8 - page response does not copy unexpected SQL columns or raw details
+  ---
+  duration_ms: 0.197707
+  type: 'test'
+  ...
+# Subtest: invalid detail types and negative monetary values omitted
+ok 9 - invalid detail types and negative monetary values omitted
+  ---
+  duration_ms: 0.466287
+  type: 'test'
+  ...
+# Subtest: revision approval is bound to exact project and head
+ok 10 - revision approval is bound to exact project and head
+  ---
+  duration_ms: 0.592991
+  type: 'test'
+  ...
+# Subtest: no target or missing approval cannot authorize append
+ok 11 - no target or missing approval cannot authorize append
+  ---
+  duration_ms: 0.157988
+  type: 'test'
+  ...
+# Subtest: server gates audit history by tenant and owner, includes cursor index
+ok 12 - server gates audit history by tenant and owner, includes cursor index
+  ---
+  duration_ms: 0.607514
+  type: 'test'
+  ...
+# Subtest: write audit events are recorded after idempotent replay and share revocation is audited only once
+ok 13 - write audit events are recorded after idempotent replay and share revocation is audited only once
+  ---
+  duration_ms: 0.344921
+  type: 'test'
+  ...
+# Subtest: UI clears review on conflict and on new stage, clears acknowledged write before refreshing
+ok 14 - UI clears review on conflict and on new stage, clears acknowledged write before refreshing
+  ---
+  duration_ms: 0.353651
+  type: 'test'
+  ...
+# (node:3545) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: payment request survives refresh and retries
+ok 15 - payment request survives refresh and retries
+  ---
+  duration_ms: 1.314014
+  type: 'test'
+  ...
+# Subtest: scope separates accounts, organizations and offers without raw email
+ok 16 - scope separates accounts, organizations and offers without raw email
+  ---
+  duration_ms: 7.431027
+  type: 'test'
+  ...
+# Subtest: storage failure and corrupted keys block checkout
+ok 17 - storage failure and corrupted keys block checkout
+  ---
+  duration_ms: 0.91207
+  type: 'test'
+  ...
+# Subtest: unknown and pending receipts cannot authorize a fresh attempt
+ok 18 - unknown and pending receipts cannot authorize a fresh attempt
+  ---
+  duration_ms: 0.345368
+  type: 'test'
+  ...
+# Subtest: terminal receipt allows explicit reset but not stale key reset
+ok 19 - terminal receipt allows explicit reset but not stale key reset
+  ---
+  duration_ms: 0.20618
+  type: 'test'
+  ...
+# Subtest: storage removal failure cannot acknowledge a new purchase
+ok 20 - storage removal failure cannot acknowledge a new purchase
+  ---
+  duration_ms: 0.147051
+  type: 'test'
+  ...
+# Subtest: receipt query is scoped to org and buyer for both direct and alias keys
+ok 21 - receipt query is scoped to org and buyer for both direct and alias keys
+  ---
+  duration_ms: 0.690278
+  type: 'test'
+  ...
+# Subtest: missing receipt is read-only and invalid key rejected before querying
+ok 22 - missing receipt is read-only and invalid key rejected before querying
+  ---
+  duration_ms: 0.313669
+  type: 'test'
+  ...
+# Subtest: receipt endpoint is sandbox and owner-only; UI confirms new purchase and clears stale URL (source integration)
+ok 23 - receipt endpoint is sandbox and owner-only; UI confirms new purchase and clears stale URL (source integration)
+  ---
+  duration_ms: 0.77682
+  type: 'test'
+  ...
+# Subtest: longer team trial is preserved when paid team expires sooner
+ok 24 - longer team trial is preserved when paid team expires sooner
+  ---
+  duration_ms: 0.749282
+  type: 'test'
+  ...
+# Subtest: longer paid team wins, including equal expiry
+ok 25 - longer paid team wins, including equal expiry
+  ---
+  duration_ms: 0.154656
+  type: 'test'
+  ...
+# Subtest: trial takes precedence over lower paid pro; after trial pro is retained
+ok 26 - trial takes precedence over lower paid pro; after trial pro is retained
+  ---
+  duration_ms: 0.087838
+  type: 'test'
+  ...
+# Subtest: expired and boundary-equal windows do not grant paid access
+ok 27 - expired and boundary-equal windows do not grant paid access
+  ---
+  duration_ms: 0.09195
+  type: 'test'
+  ...
+# Subtest: no paid window or trial yields free, a standalone trial is active
+ok 28 - no paid window or trial yields free, a standalone trial is active
+  ---
+  duration_ms: 0.137919
+  type: 'test'
+  ...
+# (node:3546) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: first reservation persists server offer and original origin
+ok 29 - first reservation persists server offer and original origin
+  ---
+  duration_ms: 2.986469
+  type: 'test'
+  ...
+# Subtest: same key retries do not create new orders
+ok 30 - same key retries do not create new orders
+  ---
+  duration_ms: 0.368211
+  type: 'test'
+  ...
+# Subtest: different key coalesces pending order and is permanently recorded
+ok 31 - different key coalesces pending order and is permanently recorded
+  ---
+  duration_ms: 0.550395
+  type: 'test'
+  ...
+# Subtest: alias retry after paid never opens a second order
+ok 32 - alias retry after paid never opens a second order
+  ---
+  duration_ms: 0.639837
+  type: 'test'
+  ...
+# Subtest: alias retry after expired never opens a second order
+ok 33 - alias retry after expired never opens a second order
+  ---
+  duration_ms: 0.29339
+  type: 'test'
+  ...
+# Subtest: alias retry after failed never opens a second order
+ok 34 - alias retry after failed never opens a second order
+  ---
+  duration_ms: 1.779376
+  type: 'test'
+  ...
+# Subtest: alias retry after refunded never opens a second order
+ok 35 - alias retry after refunded never opens a second order
+  ---
+  duration_ms: 0.398439
+  type: 'test'
+  ...
+# Subtest: alias retry after disputed never opens a second order
+ok 36 - alias retry after disputed never opens a second order
+  ---
+  duration_ms: 0.399227
+  type: 'test'
+  ...
+# Subtest: unseen key after completion can intentionally create a new order
+ok 37 - unseen key after completion can intentionally create a new order
+  ---
+  duration_ms: 0.830672
+  type: 'test'
+  ...
+# Subtest: expired pending order cannot absorb new key, but old key still resolves
+ok 38 - expired pending order cannot absorb new key, but old key still resolves
+  ---
+  duration_ms: 1.396878
+  type: 'test'
+  ...
+# Subtest: original and alias keys reject plan changes even after payment
+ok 39 - original and alias keys reject plan changes even after payment
+  ---
+  duration_ms: 2.455258
+  type: 'test'
+  ...
+# Subtest: organization and buyer scopes keep identical keys isolated
+ok 40 - organization and buyer scopes keep identical keys isolated
+  ---
+  duration_ms: 0.544786
+  type: 'test'
+  ...
+# Subtest: cross-origin retry keeps the original checkout origin
+ok 41 - cross-origin retry keeps the original checkout origin
+  ---
+  duration_ms: 0.403033
+  type: 'test'
+  ...
+# Subtest: schema creates tenant-bound alias FK and primary key idempotently (static)
+ok 42 - schema creates tenant-bound alias FK and primary key idempotently (static)
+  ---
+  duration_ms: 0.291665
+  type: 'test'
+  ...
+# (node:3580) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 128-bit capability IDs unique in 1000 generated samples and legacy IDs readable
+ok 43 - 128-bit capability IDs unique in 1000 generated samples and legacy IDs readable
+  ---
+  duration_ms: 47.369866
+  type: 'test'
+  ...
+# Subtest: new short link roundtrip and expiry with no-store policy
+ok 44 - new short link roundtrip and expiry with no-store policy
+  ---
+  duration_ms: 48.019436
+  type: 'test'
+  ...
+# Subtest: legacy link returns identical existing payload
+ok 45 - legacy link returns identical existing payload
+  ---
+  duration_ms: 0.879078
+  type: 'test'
+  ...
+# Subtest: missing, invalid and unbound links do not disclose payloads
+ok 46 - missing, invalid and unbound links do not disclose payloads
+  ---
+  duration_ms: 1.570412
+  type: 'test'
+  ...
+# Subtest: oversized byte length rejected before KV write, even with multibyte payload
+ok 47 - oversized byte length rejected before KV write, even with multibyte payload
+  ---
+  duration_ms: 2.045826
+  type: 'test'
+  ...
+# Subtest: streamed oversize cancels without reading subsequent chunks
+ok 48 - streamed oversize cancels without reading subsequent chunks
+  ---
+  duration_ms: 1.548847
+  type: 'test'
+  ...
+# Subtest: declared oversize, malformed length, invalid UTF8 and content type rejected
+ok 49 - declared oversize, malformed length, invalid UTF8 and content type rejected
+  ---
+  duration_ms: 2.465661
+  type: 'test'
+  ...
+# Subtest: valid split UTF-8 decoding at exact byte limit
+ok 50 - valid split UTF-8 decoding at exact byte limit
+  ---
+  duration_ms: 0.677973
+  type: 'test'
+  ...
+# Subtest: invalid geometry, quantity and malformed JSON rejected without storing
+ok 51 - invalid geometry, quantity and malformed JSON rejected without storing
+  ---
+  duration_ms: 2.069228
+  type: 'test'
+  ...
+# Subtest: corrupted stored plan fails closed, no raw data returned
+ok 52 - corrupted stored plan fails closed, no raw data returned
+  ---
+  duration_ms: 3.582512
+  type: 'test'
+  ...
+# Subtest: KV failures return generic unavailable and no-store
+ok 53 - KV failures return generic unavailable and no-store
+  ---
+  duration_ms: 1.485288
+  type: 'test'
+  ...
+# Subtest: privacy gate classifies cargo writes, preserves account operations and reads
+ok 54 - privacy gate classifies cargo writes, preserves account operations and reads
+  ---
+  duration_ms: 0.267576
+  type: 'test'
+  ...
+# Subtest: all response paths mark no-store including OPTIONS
+ok 55 - all response paths mark no-store including OPTIONS
+  ---
+  duration_ms: 0.25288
+  type: 'test'
+  ...
+# Subtest: client source gates upload and uses fragment, legacy lookup preserved (static wiring only)
+ok 56 - client source gates upload and uses fragment, legacy lookup preserved (static wiring only)
+  ---
+  duration_ms: 0.831387
+  type: 'test'
+  ...
+# (node:3581) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: result cannot enlarge the requested container
+ok 57 - result cannot enlarge the requested container
+  ---
+  duration_ms: 1.575162
+  type: 'test'
+  ...
+# Subtest: result cannot inflate payload
+ok 58 - result cannot inflate payload
+  ---
+  duration_ms: 0.272916
+  type: 'test'
+  ...
+# Subtest: source unit weights prevent falsified payload
+ok 59 - source unit weights prevent falsified payload
+  ---
+  duration_ms: 0.216488
+  type: 'test'
+  ...
+# Subtest: effective internal bounds reserve both side gaps and rear clearance
+ok 60 - effective internal bounds reserve both side gaps and rear clearance
+  ---
+  duration_ms: 0.622858
+  type: 'test'
+  ...
+# Subtest: 2 mm airborne floor box fails
+ok 61 - 2 mm airborne floor box fails
+  ---
+  duration_ms: 0.262777
+  type: 'test'
+  ...
+# Subtest: 5 mm interlayer air gap fails
+ok 62 - 5 mm interlayer air gap fails
+  ---
+  duration_ms: 0.13466
+  type: 'test'
+  ...
+# Subtest: contact tolerance permits a 0.4 mm mismatch
+ok 63 - contact tolerance permits a 0.4 mm mismatch
+  ---
+  duration_ms: 0.238065
+  type: 'test'
+  ...
+# Subtest: unknown cargo and duplicate identifiers fail
+ok 64 - unknown cargo and duplicate identifiers fail
+  ---
+  duration_ms: 0.380727
+  type: 'test'
+  ...
+# Subtest: unknown and duplicate summary records fail
+ok 65 - unknown and duplicate summary records fail
+  ---
+  duration_ms: 0.387495
+  type: 'test'
+  ...
+# Subtest: support height lookup agrees with exhaustive contact check across bin boundaries
+ok 66 - support height lookup agrees with exhaustive contact check across bin boundaries
+  ---
+  duration_ms: 3.873649
+  type: 'test'
+  ...
+# Subtest: sweep collision count equals exhaustive calculation on 80 seeded mixed geometries
+ok 67 - sweep collision count equals exhaustive calculation on 80 seeded mixed geometries
+  ---
+  duration_ms: 68.241709
+  type: 'test'
+  ...
+# Subtest: external door clearance applies to the effective opening; open access uses interior
+ok 68 - external door clearance applies to the effective opening; open access uses interior
+  ---
+  duration_ms: 1.32843
+  type: 'test'
+  ...
+# Subtest: package, lockfile and visible metadata agree
+ok 69 - package, lockfile and visible metadata agree
+  ---
+  duration_ms: 10.324895
+  type: 'test'
+  ...
+# Subtest: spatial support lookup equals exhaustive X and height contact candidates
+ok 70 - spatial support lookup equals exhaustive X and height contact candidates
+  ---
+  duration_ms: 5.178235
+  type: 'test'
+  ...
+# (node:3604) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: first write persists only bounded recovery metadata
+ok 71 - first write persists only bounded recovery metadata
+  ---
+  duration_ms: 4.141049
+  type: 'test'
+  ...
+# Subtest: reload uses same request ID even if generator changes
+ok 72 - reload uses same request ID even if generator changes
+  ---
+  duration_ms: 0.484085
+  type: 'test'
+  ...
+# Subtest: content changes with identical file name and size get different hashes
+ok 73 - content changes with identical file name and size get different hashes
+  ---
+  duration_ms: 8.5418
+  type: 'test'
+  ...
+# Subtest: different contents cannot silently replace unresolved operation
+ok 74 - different contents cannot silently replace unresolved operation
+  ---
+  duration_ms: 0.565578
+  type: 'test'
+  ...
+# Subtest: different action is blocked
+ok 75 - different action is blocked
+  ---
+  duration_ms: 0.220634
+  type: 'test'
+  ...
+# Subtest: different org and account use distinct scopes; email case normalized
+ok 76 - different org and account use distinct scopes; email case normalized
+  ---
+  duration_ms: 2.327869
+  type: 'test'
+  ...
+# Subtest: corrupt or malformed session record fails closed
+ok 77 - corrupt or malformed session record fails closed
+  ---
+  duration_ms: 0.420873
+  type: 'test'
+  ...
+# Subtest: storage unavailable or silently ignoring writes fails closed
+ok 78 - storage unavailable or silently ignoring writes fails closed
+  ---
+  duration_ms: 0.354985
+  type: 'test'
+  ...
+# Subtest: wrong acknowledgement cannot clear a newer key
+ok 79 - wrong acknowledgement cannot clear a newer key
+  ---
+  duration_ms: 0.29535
+  type: 'test'
+  ...
+# Subtest: acknowledgement clears journal and permits deliberate next operation
+ok 80 - acknowledgement clears journal and permits deliberate next operation
+  ---
+  duration_ms: 0.332903
+  type: 'test'
+  ...
+# Subtest: receipt query scoped by organization, actor, task UUID, returns minimal metadata
+ok 81 - receipt query scoped by organization, actor, task UUID, returns minimal metadata
+  ---
+  duration_ms: 0.52095
+  type: 'test'
+  ...
+# Subtest: missing receipt is not a commitment or permission to automatically retry with new ID
+ok 82 - missing receipt is not a commitment or permission to automatically retry with new ID
+  ---
+  duration_ms: 0.174637
+  type: 'test'
+  ...
+# Subtest: invalid receipt key rejected before query
+ok 83 - invalid receipt key rejected before query
+  ---
+  duration_ms: 0.318619
+  type: 'test'
+  ...
+# Subtest: receipt query still requires tenant membership; UI checks journal before upload and clears before refresh
+ok 84 - receipt query still requires tenant membership; UI checks journal before upload and clears before refresh
+  ---
+  duration_ms: 0.70609
+  type: 'test'
+  ...
+# Subtest: silently failing removal retains unresolved journal
+ok 85 - silently failing removal retains unresolved journal
+  ---
+  duration_ms: 0.183281
+  type: 'test'
+  ...
+# (node:3616) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 12 clustered labels fit 320x245 without collision
+ok 86 - 12 clustered labels fit 320x245 without collision
+  ---
+  duration_ms: 2.528132
+  type: 'test'
+  ...
+# Subtest: 12 clustered labels fit 1920x800 without collision
+ok 87 - 12 clustered labels fit 1920x800 without collision
+  ---
+  duration_ms: 1.49514
+  type: 'test'
+  ...
+# Subtest: fully occupied viewport hides excess annotation
+ok 88 - fully occupied viewport hides excess annotation
+  ---
+  duration_ms: 0.239847
+  type: 'test'
+  ...
+# Subtest: wide label scales uniformly instead of distorting its text
+ok 89 - wide label scales uniformly instead of distorting its text
+  ---
+  duration_ms: 0.272341
+  type: 'test'
+  ...
+# Subtest: invalid or unreadably small viewport hides label
+ok 90 - invalid or unreadably small viewport hides label
+  ---
+  duration_ms: 0.340352
+  type: 'test'
+  ...
+# Subtest: crowded labels stay disjoint or are omitted, never forcibly placed
+ok 91 - crowded labels stay disjoint or are omitted, never forcibly placed
+  ---
+  duration_ms: 16.666101
+  type: 'test'
+  ...
+# Subtest: label placement deterministic and does not mutate input
+ok 92 - label placement deterministic and does not mutate input
+  ---
+  duration_ms: 1.406027
+  type: 'test'
+  ...
+# Subtest: WebGL1-only device is rejected without probing unsupported renderer
+ok 93 - WebGL1-only device is rejected without probing unsupported renderer
+  ---
+  duration_ms: 18.073085
+  type: 'test'
+  ...
+# Subtest: WebGL2 device accepted and probe releases its context
+ok 94 - WebGL2 device accepted and probe releases its context
+  ---
+  duration_ms: 4.436211
+  type: 'test'
+  ...
+# Subtest: graphics initialization exception falls back
+ok 95 - graphics initialization exception falls back
+  ---
+  duration_ms: 4.843528
+  type: 'test'
+  ...
+# Subtest: small batches preserve full texture resolution
+ok 96 - small batches preserve full texture resolution
+  ---
+  duration_ms: 0.365299
+  type: 'test'
+  ...
+# Subtest: dense batch face resolution stays within estimated budget until minimum edge
+ok 97 - dense batch face resolution stays within estimated budget until minimum edge
+  ---
+  duration_ms: 0.304309
+  type: 'test'
+  ...
+# Subtest: texture resolution decreases monotonically as batch count rises
+ok 98 - texture resolution decreases monotonically as batch count rises
+  ---
+  duration_ms: 4.346042
+  type: 'test'
+  ...
+# Subtest: static release server resolves Next export routes, assets and errors without SPA substitution
+ok 99 - static release server resolves Next export routes, assets and errors without SPA substitution
+  ---
+  duration_ms: 95.277478
+  type: 'test'
+  ...
+1..99
+# tests 99
+# suites 0
+# pass 99
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1501.915849

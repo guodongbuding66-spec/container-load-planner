@@ -1,0 +1,31 @@
+{
+  "base": "container-load-planner-v4.1.15-source.zip",
+  "added": [
+    "docs/qa-v4.1.16/embedded-pallet-missing-dependency.txt",
+    "docs/qa-v4.1.16/embedded-pallet.txt",
+    "docs/qa-v4.1.16/npm-network.txt",
+    "docs/qa-v4.1.16/npm-offline.txt",
+    "docs/qa-v4.1.16/regression.txt",
+    "docs/qa-v4.1.16/static.txt",
+    "docs/qa-v4.1.16/strict-batches.txt",
+    "docs/qa-v4.1.16/syntax.txt",
+    "docs/qa-v4.1.16/types-probe.txt",
+    "docs/upgrade-v4.1.16.md",
+    "lib/packing/embedded-pallet-geometry.ts",
+    "lib/packing/packaging-render-batches.ts",
+    "tests/embedded-pallet-render.test.mjs",
+    "docs/qa-v4.1.16/change-manifest.json"
+  ],
+  "changed": [
+    "README.md",
+    "components/container-scene.tsx",
+    "components/packaging-render.test.tsx",
+    "components/scene-details.tsx",
+    "lib/packing/version-meta.ts",
+    "package-lock.json",
+    "package.json"
+  ],
+  "removed": [],
+  "unchanged": 1832,
+  "files": 1853
+}

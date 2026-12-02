@@ -1,0 +1,96 @@
+TAP version 13
+# (node:4215) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: LWH: four proper rotations × six faces preserve original height and handedness
+ok 1 - LWH: four proper rotations × six faces preserve original height and handedness
+  ---
+  duration_ms: 1.811111
+  type: 'test'
+  ...
+# Subtest: LHW: four proper rotations × six faces preserve original height and handedness
+ok 2 - LHW: four proper rotations × six faces preserve original height and handedness
+  ---
+  duration_ms: 0.250923
+  type: 'test'
+  ...
+# Subtest: WLH: four proper rotations × six faces preserve original height and handedness
+ok 3 - WLH: four proper rotations × six faces preserve original height and handedness
+  ---
+  duration_ms: 0.99615
+  type: 'test'
+  ...
+# Subtest: WHL: four proper rotations × six faces preserve original height and handedness
+ok 4 - WHL: four proper rotations × six faces preserve original height and handedness
+  ---
+  duration_ms: 0.12073
+  type: 'test'
+  ...
+# Subtest: HLW: four proper rotations × six faces preserve original height and handedness
+ok 5 - HLW: four proper rotations × six faces preserve original height and handedness
+  ---
+  duration_ms: 0.147489
+  type: 'test'
+  ...
+# Subtest: HWL: four proper rotations × six faces preserve original height and handedness
+ok 6 - HWL: four proper rotations × six faces preserve original height and handedness
+  ---
+  duration_ms: 0.114
+  type: 'test'
+  ...
+# Subtest: default orientations match canonical signed permutation
+ok 7 - default orientations match canonical signed permutation
+  ---
+  duration_ms: 0.277231
+  type: 'test'
+  ...
+# Subtest: opposite faces respect their actual UV horizontal directions
+ok 8 - opposite faces respect their actual UV horizontal directions
+  ---
+  duration_ms: 0.132697
+  type: 'test'
+  ...
+# Subtest: exact-size board no longer shrinks two percent in any rotation
+ok 9 - exact-size board no longer shrinks two percent in any rotation
+  ---
+  duration_ms: 0.276821
+  type: 'test'
+  ...
+# Subtest: oversize artwork fits uniformly and centered on both axes
+ok 10 - oversize artwork fits uniformly and centered on both axes
+  ---
+  duration_ms: 0.464721
+  type: 'test'
+  ...
+# Subtest: extreme aspect and rounded raster keep independent pixel/mm scales
+ok 11 - extreme aspect and rounded raster keep independent pixel/mm scales
+  ---
+  duration_ms: 0.172176
+  type: 'test'
+  ...
+# Subtest: invalid numeric inputs and face index rejected
+ok 12 - invalid numeric inputs and face index rejected
+  ---
+  duration_ms: 0.171505
+  type: 'test'
+  ...
+# Subtest: six-map estimate doubles old three-map estimate and honors soft budget
+ok 13 - six-map estimate doubles old three-map estimate and honors soft budget
+  ---
+  duration_ms: 0.158515
+  type: 'test'
+  ...
+# Subtest: actual scene uses six maps with signed orientation, physical transform and full original body
+ok 14 - actual scene uses six maps with signed orientation, physical transform and full original body
+  ---
+  duration_ms: 0.516347
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 120.852735

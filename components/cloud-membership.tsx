@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import type { CloudEntitlement, CloudOrder, CloudOrg, Role, SandboxOffer } from "../lib/cloud/protocol";
+import type { CloudCheckoutReceipt, CloudEntitlement, CloudOrder, CloudOrg, Role, SandboxOffer } from "../lib/cloud/protocol";
 import type { CloudAction, CloudCommand } from "./cloud-org-workspace";
 import { tr } from "./language";
+import { canStartNewCheckout, checkoutScope, clearCheckoutKey, readCheckoutKey, reserveCheckoutKey } from "../lib/cloud/checkout-recovery";
 
 type Share = { id: string; revisionId: string; expiresAt: string; revokedAt: string | null };
 type Member = { id: string; email: string; role: Role };
@@ -42,16 +43,50 @@ export function CloudSharing({ command, run, disabled, projectId, revisionId }: 
   </details>;
 }
 
-export function CloudMembership({ org, access, sandbox, command, run, disabled, refresh, onJoin }:
-  Common & { org: CloudOrg; access?: CloudEntitlement; sandbox: boolean; refresh: () => Promise<void>; onJoin: (orgId: string) => Promise<void> }) {
+export function CloudMembership({ org, actorEmail, access, sandbox, command, run, disabled, refresh, onJoin }:
+  Common & { org: CloudOrg; actorEmail: string; access?: CloudEntitlement; sandbox: boolean; refresh: () => Promise<void>; onJoin: (orgId: string) => Promise<void> }) {
   const [invite, setInvite] = useState("");
   const [members, setMembers] = useState<Member[]>([]);
   const [billing, setBilling] = useState<{ offers: SandboxOffer[]; orders: CloudOrder[] }>();
-  const [checkout, setCheckout] = useState<string>();
-  const [keys] = useState(() => new Map<string, string>());
+  const [checkout, setCheckout] = useState<{ id: string; url: string }>();
+  const [receipts, setReceipts] = useState<Partial<Record<SandboxOffer["code"], CloudCheckoutReceipt>>>({});
   const owner = org.role === "owner";
   async function listMembers() { setMembers(await command("members")); }
-  async function listOrders() { setBilling(await command("billing")); }
+  async function listOrders() {
+    setCheckout(undefined);
+    const next = await command<{ offers: SandboxOffer[]; orders: CloudOrder[] }>("billing");
+    setBilling(next);
+    const restored: Partial<Record<SandboxOffer["code"], CloudCheckoutReceipt>> = {};
+    for (const offer of next.offers) {
+      const scope = await checkoutScope(org.id, actorEmail, offer.code);
+      const key = readCheckoutKey(sessionStorage, scope);
+      if (key) restored[offer.code] = await command<CloudCheckoutReceipt>("checkout-receipt", { key });
+    }
+    setReceipts(restored);
+    return restored;
+  }
+  async function startCheckout(offer: SandboxOffer) {
+    setCheckout(undefined);
+    const scope = await checkoutScope(org.id, actorEmail, offer.code);
+    const key = reserveCheckoutKey(sessionStorage, scope);
+    const result = await command<{ id: string; url: string | null }>("checkout", { key, plan: offer.code });
+    const restored = await listOrders();
+    if (!result.url) { await refresh(); return; }
+    if (new URL(result.url).origin !== "https://checkout.stripe.com") throw Error("Invalid checkout");
+    const receipt = restored[offer.code];
+    if (receipt?.state === "found" && receipt.order.id === result.id && receipt.order.state === "pending") setCheckout({ id: result.id, url: result.url });
+  }
+  async function prepareNewCheckout(offer: SandboxOffer) {
+    setCheckout(undefined);
+    const scope = await checkoutScope(org.id, actorEmail, offer.code);
+    const key = readCheckoutKey(sessionStorage, scope);
+    if (!key) { await listOrders(); return; }
+    const receipt = await command<CloudCheckoutReceipt>("checkout-receipt", { key });
+    if (canStartNewCheckout(receipt) && window.confirm(tr("原订单已非待付款状态。确定允许下一次点击创建新的测试购买请求？", "The previous order is no longer pending. Allow a new test purchase on your next click?"))) {
+      clearCheckoutKey(sessionStorage, scope, key, receipt);
+    }
+    await listOrders();
+  }
   function submit(event: FormEvent<HTMLFormElement>, action: "invite" | "join") {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -110,15 +145,16 @@ export function CloudMembership({ org, access, sandbox, command, run, disabled, 
       <h3>{tr("支付沙箱", "Payment sandbox")}</h3>
       <p>{tr("测试权益按单次通行期计算。返回页面后，核对付款与退款状态。", "Test passes have a fixed term. Check payment and refund status after returning.")}</p>
       <button className="button" disabled={disabled} onClick={() => void run(async () => { await listOrders(); await refresh(); })}>{tr("查询测试套餐和订单", "Check test offers and orders")}</button>
-      <div className="feature-toolbar">{billing?.offers.map(offer => <button key={offer.code} className="button" disabled={disabled} onClick={() => void run(async () => {
-        const key = keys.get(offer.code) ?? crypto.randomUUID();
-        keys.set(offer.code, key);
-        const result = await command<{ url: string | null }>("checkout", { key, plan: offer.code });
-        if (!result.url) { keys.delete(offer.code); setCheckout(undefined); await listOrders(); return; }
-        if (new URL(result.url).origin !== "https://checkout.stripe.com") throw Error("Invalid checkout");
-        setCheckout(result.url);
-      })}>{tr(plans[offer.code][0], plans[offer.code][1])} · ${(offer.amount / 100).toFixed(2)} USD · {offer.days} {tr("天（测试）", "days (test)")}</button>)}</div>
-      {checkout && <p><a className="button primary" href={checkout} rel="noreferrer">{tr("打开 Stripe 沙箱支付", "Open Stripe test checkout")}</a></p>}
+      <div className="feature-toolbar">{billing?.offers.map(offer => <button key={offer.code} className="button" disabled={disabled || !!(receipts[offer.code] && canStartNewCheckout(receipts[offer.code]!))} onClick={() => void run(() => startCheckout(offer))}>{tr(plans[offer.code][0], plans[offer.code][1])} · ${(offer.amount / 100).toFixed(2)} USD · {offer.days} {tr("天（测试）", "days (test)")}</button>)}</div>
+      {billing?.offers.map(offer => {
+        const receipt = receipts[offer.code];
+        return receipt && <div key={offer.code} className="feature-toolbar">
+          <span>{tr(plans[offer.code][0], plans[offer.code][1])} · {receipt.state === "found" ? tr(states[receipt.order.state][0], states[receipt.order.state][1]) : tr("暂未找到回执；请使用原请求重试", "Receipt not found; retry with the original request")}</span>
+          {canStartNewCheckout(receipt) && <button className="button small" disabled={disabled} onClick={() => void run(() => prepareNewCheckout(offer))}>{tr("准备新的测试购买", "Prepare another test purchase")}</button>}
+        </div>;
+      })}
+      {checkout && <p><a className="button primary" href={checkout.url} rel="noreferrer">{tr("打开 Stripe 沙箱支付", "Open Stripe test checkout")}</a></p>}
+      <p>{tr("同一标签页刷新后可恢复请求。未找到回执不代表付款失败；不要另开请求重复购买。测试通行期不自动续费。", "The same tab can recover a request after refresh. A missing receipt is not proof of payment failure; do not start another request to retry. Test passes do not auto-renew.")}</p>
       <ul>{billing?.orders.map(order => <li key={order.id}>{tr(plans[order.plan][0], plans[order.plan][1])} · {tr(states[order.state][0], states[order.state][1])} · {(order.amount / 100).toFixed(2)} {order.currency.toUpperCase()}
         {!!order.refunded && <> · {tr("已退", "Refunded")} {(order.refunded / 100).toFixed(2)}</>}
         {order.validUntil && <> · {tr("到期", "Expires")} {date(order.validUntil)}</>}

@@ -1,0 +1,90 @@
+TAP version 13
+# (node:9809) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: negative, fractional, non-finite and oversized cursors are bounded
+ok 1 - negative, fractional, non-finite and oversized cursors are bounded
+  ---
+  duration_ms: 0.889651
+  type: 'test'
+  ...
+# Subtest: whole-pallet playback shares complete steps and loose carton boundaries
+ok 2 - whole-pallet playback shares complete steps and loose carton boundaries
+  ---
+  duration_ms: 0.767652
+  type: 'test'
+  ...
+# Subtest: ordinary plans retain carton-level control
+ok 3 - ordinary plans retain carton-level control
+  ---
+  duration_ms: 0.095641
+  type: 'test'
+  ...
+# Subtest: binary step lookup matches linear lookup over 20,000 steps
+ok 4 - binary step lookup matches linear lookup over 20,000 steps
+  ---
+  duration_ms: 90.753816
+  type: 'test'
+  ...
+# Subtest: section pick rejects hidden x hits in both directions
+ok 5 - section pick rejects hidden x hits in both directions
+  ---
+  duration_ms: 0.27164
+  type: 'test'
+  ...
+# Subtest: section pick rejects hidden y hits in both directions
+ok 6 - section pick rejects hidden y hits in both directions
+  ---
+  duration_ms: 0.089972
+  type: 'test'
+  ...
+# Subtest: section pick rejects hidden z hits in both directions
+ok 7 - section pick rejects hidden z hits in both directions
+  ---
+  duration_ms: 0.145815
+  type: 'test'
+  ...
+# Subtest: invalid coordinates never select a hidden object
+ok 8 - invalid coordinates never select a hidden object
+  ---
+  duration_ms: 0.083523
+  type: 'test'
+  ...
+# Subtest: indexed pallet members match exhaustive membership including multiple supports and duplicate IDs
+ok 9 - indexed pallet members match exhaustive membership including multiple supports and duplicate IDs
+  ---
+  duration_ms: 0.336977
+  type: 'test'
+  ...
+# Subtest: indexed measured envelope matches original full-cargo calculation and isolation
+ok 10 - indexed measured envelope matches original full-cargo calculation and isolation
+  ---
+  duration_ms: 1.905449
+  type: 'test'
+  ...
+# Subtest: edited empty deck appears only at full load while ordinary empty decks remain hidden
+ok 11 - edited empty deck appears only at full load while ordinary empty decks remain hidden
+  ---
+  duration_ms: 0.234215
+  type: 'test'
+  ...
+# Subtest: display operations never mutate solver coordinates or metrics
+ok 12 - display operations never mutate solver coordinates or metrics
+  ---
+  duration_ms: 0.216079
+  type: 'test'
+  ...
+# Subtest: wide docks trigger compact layout before the central view becomes too narrow
+ok 13 - wide docks trigger compact layout before the central view becomes too narrow
+  ---
+  duration_ms: 0.205993
+  type: 'test'
+  ...
+1..13
+# tests 13
+# suites 0
+# pass 13
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1674.559108

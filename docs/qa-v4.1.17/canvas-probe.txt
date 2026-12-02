@@ -1,0 +1,7 @@
+{
+  "scope": "Source placement helper + Chromium Canvas2D; not Three.js, actual labels, or full app",
+  "total": 288,
+  "pixelChecked": 240,
+  "quadrants": 960,
+  "issues": []
+}

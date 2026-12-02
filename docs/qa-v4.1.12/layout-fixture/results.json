@@ -1,0 +1,285 @@
+{
+  "scope": "Static markup + original CSS; not React/application/browser end-to-end",
+  "cases": [
+    {
+      "id": "320-zh-expert-light-closed",
+      "controls": 2,
+      "issues": []
+    },
+    {
+      "id": "320-zh-expert-light-open",
+      "controls": 9,
+      "issues": []
+    },
+    {
+      "id": "320-zh-expert-dark-closed",
+      "controls": 2,
+      "issues": []
+    },
+    {
+      "id": "320-zh-expert-dark-open",
+      "controls": 9,
+      "issues": []
+    },
+    {
+      "id": "320-zh-simple-light-closed",
+      "controls": 2,
+      "issues": []
+    },
+    {
+      "id": "320-zh-simple-light-open",
+      "controls": 5,
+      "issues": []
+    },
+    {
+      "id": "320-zh-simple-dark-closed",
+      "controls": 2,
+      "issues": []
+    },
+    {
+      "id": "320-zh-simple-dark-open",
+      "controls": 5,
+      "issues": []
+    },
+    {
+      "id": "320-en-expert-light-closed",
+      "controls": 2,
+      "issues": []
+    },
+    {
+      "id": "320-en-expert-light-open",
+      "controls": 9,
+      "issues": []
+    },
+    {
+      "id": "320-en-expert-dark-closed",
+      "controls": 2,
+      "issues": []
+    },
+    {
+      "id": "320-en-expert-dark-open",
+      "controls": 9,
+      "issues": []
+    },
+    {
+      "id": "320-en-simple-light-closed",
+      "controls": 2,
+      "issues": []
+    },
+    {
+      "id": "320-en-simple-light-open",
+      "controls": 5,
+      "issues": []
+    },
+    {
+      "id": "320-en-simple-dark-closed",
+      "controls": 2,
+      "issues": []
+    },
+    {
+      "id": "320-en-simple-dark-open",
+      "controls": 5,
+      "issues": []
+    },
+    {
+      "id": "390-zh-expert-light-closed",
+      "controls": 2,
+      "issues": []
+    },
+    {
+      "id": "390-zh-expert-light-open",
+      "controls": 9,
+      "issues": []
+    },
+    {
+      "id": "390-zh-expert-dark-closed",
+      "controls": 2,
+      "issues": []
+    },
+    {
+      "id": "390-zh-expert-dark-open",
+      "controls": 9,
+      "issues": []
+    },
+    {
+      "id": "390-zh-simple-light-closed",
+      "controls": 2,
+      "issues": []
+    },
+    {
+      "id": "390-zh-simple-light-open",
+      "controls": 5,
+      "issues": []
+    },
+    {
+      "id": "390-zh-simple-dark-closed",
+      "controls": 2,
+      "issues": []
+    },
+    {
+      "id": "390-zh-simple-dark-open",
+      "controls": 5,
+      "issues": []
+    },
+    {
+      "id": "390-en-expert-light-closed",
+      "controls": 2,
+      "issues": []
+    },
+    {
+      "id": "390-en-expert-light-open",
+      "controls": 9,
+      "issues": []
+    },
+    {
+      "id": "390-en-expert-dark-closed",
+      "controls": 2,
+      "issues": []
+    },
+    {
+      "id": "390-en-expert-dark-open",
+      "controls": 9,
+      "issues": []
+    },
+    {
+      "id": "390-en-simple-light-closed",
+      "controls": 2,
+      "issues": []
+    },
+    {
+      "id": "390-en-simple-light-open",
+      "controls": 5,
+      "issues": []
+    },
+    {
+      "id": "390-en-simple-dark-closed",
+      "controls": 2,
+      "issues": []
+    },
+    {
+      "id": "390-en-simple-dark-open",
+      "controls": 5,
+      "issues": []
+    },
+    {
+      "id": "768-zh-expert-light-closed",
+      "controls": 8,
+      "issues": []
+    },
+    {
+      "id": "768-zh-expert-dark-closed",
+      "controls": 8,
+      "issues": []
+    },
+    {
+      "id": "768-zh-simple-light-closed",
+      "controls": 4,
+      "issues": []
+    },
+    {
+      "id": "768-zh-simple-dark-closed",
+      "controls": 4,
+      "issues": []
+    },
+    {
+      "id": "768-en-expert-light-closed",
+      "controls": 8,
+      "issues": []
+    },
+    {
+      "id": "768-en-expert-dark-closed",
+      "controls": 8,
+      "issues": []
+    },
+    {
+      "id": "768-en-simple-light-closed",
+      "controls": 4,
+      "issues": []
+    },
+    {
+      "id": "768-en-simple-dark-closed",
+      "controls": 4,
+      "issues": []
+    },
+    {
+      "id": "1024-zh-expert-light-closed",
+      "controls": 8,
+      "issues": []
+    },
+    {
+      "id": "1024-zh-expert-dark-closed",
+      "controls": 8,
+      "issues": []
+    },
+    {
+      "id": "1024-zh-simple-light-closed",
+      "controls": 4,
+      "issues": []
+    },
+    {
+      "id": "1024-zh-simple-dark-closed",
+      "controls": 4,
+      "issues": []
+    },
+    {
+      "id": "1024-en-expert-light-closed",
+      "controls": 8,
+      "issues": []
+    },
+    {
+      "id": "1024-en-expert-dark-closed",
+      "controls": 8,
+      "issues": []
+    },
+    {
+      "id": "1024-en-simple-light-closed",
+      "controls": 4,
+      "issues": []
+    },
+    {
+      "id": "1024-en-simple-dark-closed",
+      "controls": 4,
+      "issues": []
+    },
+    {
+      "id": "1440-zh-expert-light-closed",
+      "controls": 8,
+      "issues": []
+    },
+    {
+      "id": "1440-zh-expert-dark-closed",
+      "controls": 8,
+      "issues": []
+    },
+    {
+      "id": "1440-zh-simple-light-closed",
+      "controls": 4,
+      "issues": []
+    },
+    {
+      "id": "1440-zh-simple-dark-closed",
+      "controls": 4,
+      "issues": []
+    },
+    {
+      "id": "1440-en-expert-light-closed",
+      "controls": 8,
+      "issues": []
+    },
+    {
+      "id": "1440-en-expert-dark-closed",
+      "controls": 8,
+      "issues": []
+    },
+    {
+      "id": "1440-en-simple-light-closed",
+      "controls": 4,
+      "issues": []
+    },
+    {
+      "id": "1440-en-simple-dark-closed",
+      "controls": 4,
+      "issues": []
+    }
+  ]
+}

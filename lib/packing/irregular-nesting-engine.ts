@@ -77,6 +77,9 @@ export interface LProfileInterlockResult {
 }
 
 const EPS = 1e-3;
+function validGeometry(c: Pick<ContainerSpec,"length"|"width"|"height"|"maxWeight">, clearance: number) {
+  return [c.length,c.width,c.height,c.maxWeight,clearance].every(Number.isFinite) && Math.min(c.length,c.width,c.height)>0 && c.maxWeight>=0 && clearance>=0;
+}
 
 /**
  * Pillar 3A: Exact Cylindrical Hexagonal Close Packing (HCP) with Zero-Penetration Verification.
@@ -86,99 +89,31 @@ export function solveCylindricalHexagonalPacking(
   spec: CylinderHcpSpec,
   clearanceMm = 10,
 ): CylinderHcpResult {
-  const D = spec.diameterMm;
-  const L = spec.lengthMm;
+  const D = spec.diameterMm, L = spec.lengthMm;
   const effL = Math.max(0, container.length - 2 * clearanceMm);
   const effW = Math.max(0, container.width - 2 * clearanceMm);
   const effH = Math.max(0, container.height - clearanceMm);
-
-  const validInput = [D, L, container.length, container.width, container.height, container.maxWeight, spec.weightKg, clearanceMm].every(Number.isFinite)
-    && D > 0 && L > 0 && container.maxWeight >= 0 && spec.weightKg >= 0 && clearanceMm >= 0;
-  const fitsAxis = spec.axis === "vertical"
-    ? D <= effL && D <= effW && L <= effH
-    : L <= effL && D <= effW && D <= effH;
-  // Bound explicit coordinates before entering the lattice loops.
-  const upperBound = spec.axis === "vertical"
-    ? Math.floor(effH / L) * Math.ceil(effW / (D * Math.sqrt(3) / 2)) * Math.floor(effL / D)
-    : Math.floor(effL / L) * Math.ceil(effH / (D * Math.sqrt(3) / 2)) * Math.floor(effW / D);
-  if (!validInput || !fitsAxis || upperBound > 20_000) {
-    return {
-      rectGridCount: 0,
-      hcpCount: 0,
-      gainUnits: 0,
-      gainPct: 0,
-      layers: 0,
-      totalWeightKg: 0,
-      weightLimited: false,
-      zeroPenetrationVerified: validInput && fitsAxis && upperBound <= 20_000,
-      minCenterDistanceMm: Infinity,
-      placements: [],
-    };
+  const empty: CylinderHcpResult = {rectGridCount:0,hcpCount:0,gainUnits:0,gainPct:0,layers:0,totalWeightKg:0,weightLimited:false,zeroPenetrationVerified:false,minCenterDistanceMm:0,placements:[]};
+  if (!validGeometry(container, clearanceMm) || ![D,L,spec.weightKg].every(Number.isFinite) || D<=0 || L<=0 || spec.weightKg<0 || !["vertical","horizontal"].includes(spec.axis)) return empty;
+  const vertical=spec.axis==="vertical";
+  const u=vertical?effL:effW, v=vertical?effW:effH, axial=vertical?effH:effL;
+  if(u<D || v<D || axial<L) return empty;
+  const bays=Math.floor(axial/L), rectGridCount=Math.floor(u/D)*Math.floor(v/D)*bays;
+  // Compare rectangular and both staggered lattice orientations before allocating coordinates.
+  const candidates=[{swap:false,stagger:false},{swap:false,stagger:true},{swap:true,stagger:true}].map(({swap,stagger})=>{
+    const a=swap?v:u,b=swap?u:v,pitch=stagger?D*Math.sqrt(3)/2:D;
+    const rows=1+Math.floor((b-D)/pitch), even=Math.floor(a/D), odd=stagger?Math.max(0,Math.floor((a-D/2)/D)):even;
+    return {swap,stagger,pitch,rows,even,odd,count:(Math.ceil(rows/2)*even+Math.floor(rows/2)*odd)*bays};
+  }).sort((a,b)=>b.count-a.count);
+  const best=candidates[0];
+  if(!Number.isSafeInteger(best.count)||best.count>20_000)return empty;
+  const placements: CylinderPlacement[]=[];
+  for(let bay=0;bay<bays;bay++)for(let r=0;r<best.rows;r++)for(let c=0;c<(r%2?best.odd:best.even);c++){
+    const a=D/2+c*D+(best.stagger&&r%2?D/2:0), b=D/2+r*best.pitch;
+    const pu=best.swap?b:a,pv=best.swap?a:b, pa=L/2+bay*L;
+    placements.push({id:`cyl-${bay}-${r}-${c}`,cx:(vertical?pu:pa)+clearanceMm,cy:(vertical?pv:pu)+clearanceMm,cz:vertical?pa:pv,diameterMm:D,lengthMm:L});
   }
-
-  const placements: CylinderPlacement[] = [];
-  let rectGridCount = 0;
-  let layers = 0;
-
-  if (spec.axis === "vertical") {
-    // Standing drums: hex grid in X-Y plane, stacked along Z
-    layers = Math.floor(effH / L);
-    const rectCols = Math.floor(effL / D);
-    const rectRows = Math.floor(effW / D);
-    rectGridCount = rectCols * rectRows * layers;
-
-    const rowPitchY = (D * Math.sqrt(3)) / 2;
-    const maxRows = effW >= D ? 1 + Math.floor((effW - D) / rowPitchY) : 0;
-
-    for (let layer = 0; layer < layers; layer++) {
-      const cz = layer * L + L / 2;
-      for (let r = 0; r < maxRows; r++) {
-        const cy = D / 2 + r * rowPitchY;
-        const xOffset = r % 2 === 1 ? D / 2 : 0;
-        const cols = effL >= D + xOffset ? Math.floor((effL - xOffset) / D) : 0;
-        for (let c = 0; c < cols; c++) {
-          const cx = xOffset + D / 2 + c * D;
-          placements.push({
-            id: `cyl-v-${layer}-${r}-${c}`,
-            cx: cx,
-            cy: cy,
-            cz: cz,
-            diameterMm: D,
-            lengthMm: L,
-          });
-        }
-      }
-    }
-  } else {
-    // Horizontal pipes/rolls laid along container X: hex grid in Y-Z cross-section, bays along X
-    const bays = Math.floor(effL / L);
-    const rectY = Math.floor(effW / D);
-    const rectZ = Math.floor(effH / D);
-    rectGridCount = bays * rectY * rectZ;
-
-    const zPitch = (D * Math.sqrt(3)) / 2;
-    layers = effH >= D ? 1 + Math.floor((effH - D) / zPitch) : 0;
-
-    for (let bay = 0; bay < bays; bay++) {
-      const cx = bay * L + L / 2;
-      for (let r = 0; r < layers; r++) {
-        const cz = D / 2 + r * zPitch;
-        const yOffset = r % 2 === 1 ? D / 2 : 0;
-        const cols = effW >= D + yOffset ? Math.floor((effW - yOffset) / D) : 0;
-        for (let c = 0; c < cols; c++) {
-          const cy = yOffset + D / 2 + c * D;
-          placements.push({
-            id: `cyl-h-${bay}-${r}-${c}`,
-            cx: cx,
-            cy: cy,
-            cz: cz,
-            diameterMm: D,
-            lengthMm: L,
-          });
-        }
-      }
-    }
-  }
+  const layers=vertical?bays:new Set(placements.map(p=>p.cz)).size;
 
   // Enforce container maxWeight cap
   const maxByWeight = spec.weightKg > 0 ? Math.floor(container.maxWeight / spec.weightKg) : placements.length;
@@ -187,7 +122,10 @@ export function solveCylindricalHexagonalPacking(
 
   // Independent zero-penetration verification on same-layer / same-bay pairs
   let minCenterDistanceMm = Infinity;
-  let zeroPenetrationVerified = true;
+  let zeroPenetrationVerified = finalPlacements.length>0 && finalPlacements.every(p=>{
+    const rx=vertical?D/2:L/2, rz=vertical?L/2:D/2;
+    return p.cx-rx>=clearanceMm-EPS && p.cx+rx<=container.length-clearanceMm+EPS && p.cy-D/2>=clearanceMm-EPS && p.cy+D/2<=container.width-clearanceMm+EPS && p.cz-rz>=-EPS && p.cz+rz<=container.height-clearanceMm+EPS;
+  });
   const buckets = new Map<string, CylinderPlacement[]>();
   for (const a of finalPlacements) {
     const axial = spec.axis === "vertical" ? a.cz : a.cx;
@@ -217,7 +155,7 @@ export function solveCylindricalHexagonalPacking(
     hcpCount,
     gainUnits,
     gainPct,
-    layers,
+    layers:finalPlacements.length?Math.min(layers,new Set(finalPlacements.map(p=>p.cz)).size):0,
     totalWeightKg: Number((hcpCount * spec.weightKg).toFixed(2)),
     weightLimited,
     zeroPenetrationVerified,
@@ -239,7 +177,7 @@ export function solveConicalTelescopingNesting(
   const effW = Math.max(0, container.width - 2 * clearanceMm);
   const effH = Math.max(0, container.height - clearanceMm);
 
-  if (maxD <= 0 || spec.singleHeightMm <= 0 || spec.singleHeightMm > effH || maxD > effW) {
+  if (!validGeometry(container,clearanceMm) || ![spec.topDiameterMm,spec.bottomDiameterMm,spec.singleHeightMm,spec.nestingStepMm,spec.maxStackItems,spec.weightKg].every(Number.isFinite) || Math.min(spec.topDiameterMm,spec.bottomDiameterMm,spec.singleHeightMm,spec.nestingStepMm)<=0 || spec.nestingStepMm>spec.singleHeightMm || !Number.isSafeInteger(spec.maxStackItems) || spec.maxStackItems<1 || spec.weightKg<0 || spec.singleHeightMm > effH || maxD > effW || maxD>effL) {
     return {
       nonNestedCount: 0,
       nestedCount: 0,
@@ -253,16 +191,13 @@ export function solveConicalTelescopingNesting(
     };
   }
 
-  // Use hexagonal close packing for base footprints too
-  const rowPitchY = (maxD * Math.sqrt(3)) / 2;
-  const maxRows = effW >= maxD ? 1 + Math.floor((effW - maxD) / rowPitchY) : 0;
-  let stacksPerContainer = 0;
-  for (let r = 0; r < maxRows; r++) {
-    const xOff = r % 2 === 1 ? maxD / 2 : 0;
-    if (effL >= maxD + xOff) stacksPerContainer += Math.floor((effL - xOff) / maxD);
-  }
-
-  const step = Math.max(1, Math.min(spec.singleHeightMm, spec.nestingStepMm));
+  // Count both stagger directions and the rectangular baseline without iterating over rows.
+  const hexCount=(a:number,b:number)=>{
+    const rows=1+Math.floor((b-maxD)/(maxD*Math.sqrt(3)/2));
+    return Math.ceil(rows/2)*Math.floor(a/maxD)+Math.floor(rows/2)*Math.max(0,Math.floor((a-maxD/2)/maxD));
+  };
+  const stacksPerContainer=Math.max(Math.floor(effL/maxD)*Math.floor(effW/maxD),hexCount(effL,effW),hexCount(effW,effL));
+  const step=spec.nestingStepMm;
   const maxByHeight = 1 + Math.floor((effH - spec.singleHeightMm) / step);
   const itemsPerStack = Math.max(1, Math.min(spec.maxStackItems, maxByHeight));
   const stackHeightMm = Number((spec.singleHeightMm + (itemsPerStack - 1) * step).toFixed(1));
@@ -271,7 +206,7 @@ export function solveConicalTelescopingNesting(
   const rawNonNested = stacksPerContainer * nonNestedPerStack;
   const rawNested = stacksPerContainer * itemsPerStack;
 
-  const maxByWeight = spec.weightKg > 0 ? Math.floor(container.maxWeight / spec.weightKg) : rawNested;
+  const maxByWeight = spec.weightKg > 0 ? Math.floor(container.maxWeight / spec.weightKg) : Infinity;
   const weightLimited = rawNested > maxByWeight;
   const nestedCount = Math.min(rawNested, maxByWeight);
   const nonNestedCount = Math.min(rawNonNested, maxByWeight);
@@ -304,7 +239,7 @@ export function solveLProfileInterlocking(
   const effW = Math.max(0, container.width - 2 * clearanceMm);
   const effH = Math.max(0, container.height - clearanceMm);
 
-  if (L <= 0 || W <= 0 || H <= 0 || tL <= 0 || tL >= L || tH <= 0 || tH >= H) {
+  if (!validGeometry(container,clearanceMm) || ![L,W,H,tL,tH,spec.weightKg].every(Number.isFinite) || spec.weightKg<0 || L <= 0 || W <= 0 || H <= 0 || tL <= 0 || tL >= L || tH <= 0 || tH >= H) {
     return {
       naiveBoxCount: 0,
       interlockedCount: 0,
@@ -399,11 +334,12 @@ export function solveFlexibleCompressionPacking(
   measuredCompressionPct: number,
   compressAxis: "height" | "all" = "height",
 ): FlexibleCompressionResult {
-  const pct = Math.max(0, Math.min(18, Number.isFinite(measuredCompressionPct) ? measuredCompressionPct : 0));
+  if (![container.length,container.width,container.height,item.length,item.width,item.height,measuredCompressionPct].every(Number.isFinite) || Math.min(container.length,container.width,container.height,item.length,item.width,item.height)<=0 || !["height","all"].includes(compressAxis)) throw new Error("Invalid flexible compression geometry");
+  const pct = Math.max(0, Math.min(18, measuredCompressionPct));
   const factor = 1 - pct / 100;
-  const cL = compressAxis === "all" ? Math.max(10, Math.round(item.length * factor)) : item.length;
-  const cW = compressAxis === "all" ? Math.max(10, Math.round(item.width * factor)) : item.width;
-  const cH = Math.max(10, Math.round(item.height * factor));
+  const cL = compressAxis === "all" ? item.length * factor : item.length;
+  const cW = compressAxis === "all" ? item.width * factor : item.width;
+  const cH = item.height * factor;
 
   const fit = (l: number, w: number, h: number) =>
     Math.max(
@@ -491,7 +427,7 @@ export function solveUTProfileInterlock(
   const effH = Math.max(0, container.height - clearanceMm);
   const empty: UTProfileInterlockResult = {shape: spec.shape, naiveBoxCount: 0, interlockedCount: 0, gainUnits: 0, gainPct: 0,
     pairEnvelopeMm: [L, W, H], pairOffsetMm: [0, 0], zeroOverlapVerified: false, capabilityTier: "geometric-collision"};
-  if (![L, W, H, t, spec.weightKg, effL, effW, effH, container.maxWeight, clearanceMm].every(Number.isFinite)
+  if (!validGeometry(container,clearanceMm) || !["U","T"].includes(spec.shape) || ![L, W, H, t, spec.weightKg, effL, effW, effH, container.maxWeight, clearanceMm].every(Number.isFinite)
     || Math.min(L, W, H, t) <= 0 || spec.weightKg < 0 || container.maxWeight < 0 || clearanceMm < 0
     || t >= H || (spec.shape === "U" ? 2 * t >= L : t >= L)) return empty;
 
@@ -561,11 +497,12 @@ export function solveStaggeredSlatsAndProfiles(
   const effL = Math.max(0, container.length - 2 * clearanceMm);
   const effW = Math.max(0, container.width - 2 * clearanceMm);
   const effH = Math.max(0, container.height - clearanceMm);
-  const effPitch = Math.max(5, spec.panelThicknessMm - Math.min(spec.lipOverlapMm, spec.panelThicknessMm * 0.45));
+  if(!validGeometry(container,clearanceMm) || ![spec.panelLengthMm,spec.panelWidthMm,spec.panelThicknessMm,spec.lipOverlapMm,spec.weightKg].every(Number.isFinite) || Math.min(spec.panelLengthMm,spec.panelWidthMm,spec.panelThicknessMm)<=0 || spec.lipOverlapMm<0 || spec.lipOverlapMm>=spec.panelThicknessMm || spec.weightKg<0) return {naiveCount:0,staggeredCount:0,gainUnits:0,gainPct:0,effectivePitchMm:0,capabilityTier:"geometric-collision"};
+  const effPitch = spec.panelThicknessMm - Math.min(spec.lipOverlapMm, spec.panelThicknessMm * 0.45);
 
-  const cols = Math.floor(effL / Math.max(1, spec.panelLengthMm));
-  const stacksAcross = Math.floor(effW / Math.max(1, spec.panelWidthMm));
-  const naivePerStack = Math.floor(effH / Math.max(1, spec.panelThicknessMm));
+  const cols = Math.floor(effL / spec.panelLengthMm);
+  const stacksAcross = Math.floor(effW / spec.panelWidthMm);
+  const naivePerStack = Math.floor(effH / spec.panelThicknessMm);
   const staggeredPerStack =
     effH >= spec.panelThicknessMm ? 1 + Math.floor((effH - spec.panelThicknessMm) / effPitch) : 0;
 
@@ -605,6 +542,7 @@ export function verifyObbBvhZeroCollision(boxes: readonly ObbBox3D[]): {
   collisions: Array<{ a: string; b: string }>;
 } {
   const collisions: Array<{ a: string; b: string }> = [];
+  if(boxes.some(b=>!b.id || ![b.cx,b.cy,b.cz,b.hx,b.hy,b.hz,b.yawRad??0].every(Number.isFinite) || Math.min(b.hx,b.hy,b.hz)<=0) || new Set(boxes.map(b=>b.id)).size!==boxes.length) return {collisionFree:false,checkedPairs:0,collisions};
   let checkedPairs = 0;
 
   // Precompute broadphase AABB for fast BVH-style pruning
@@ -652,10 +590,12 @@ export function verifyObbBvhZeroCollision(boxes: readonly ObbBox3D[]): {
     return true;
   };
 
-  for (let i = 0; i < boxes.length; i++) {
-    for (let j = i + 1; j < boxes.length; j++) {
-      const ba = aabbs[i];
-      const bb = aabbs[j];
+  const indices=boxes.map((_,i)=>i).sort((a,b)=>aabbs[a].minX-aabbs[b].minX);
+  for (let ii=0;ii<indices.length;ii++) {
+    const i=indices[ii],ba=aabbs[i];
+    for(let jj=ii+1;jj<indices.length;jj++){
+      const j=indices[jj],bb=aabbs[j];
+      if(bb.minX>=ba.maxX-EPS)break;
       if (
         ba.maxX <= bb.minX + EPS ||
         bb.maxX <= ba.minX + EPS ||

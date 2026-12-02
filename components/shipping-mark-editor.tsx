@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { ArrowDown, ArrowUp, Barcode, Box, Copy, Download, ExternalLink, Frame, ImagePlus, Package, Pencil, QrCode, Redo2, Trash2, Type, Undo2, Upload } from "lucide-react";
-import { MARK_FACES, MARK_IMAGE_LIMIT, MARK_MAX_ELEMENTS, MARK_SAFE_AREA, isCode39, keepMarkOnBoard, markArtworkUrl, markBoardSvg, markElement, outsideMarkSafeArea, parseMarkArtwork, type MarkArtwork, type MarkBoard, type MarkElement, type MarkFace, type MarkKind } from "../lib/packing/shipping-mark-artwork";
+import { MARK_FACES, MARK_IMAGE_LIMIT, MARK_MAX_ELEMENTS, MARK_SAFE_AREA, isCode39, keepMarkOnBoard, markArtworkUrl, markBoardSvg, markElement, outsideMarkSafeArea, parseMarkArtwork, resolveMarkBoard, markFaceDimensions, markProjectText, parseMarkProject, MARK_PROJECT_LIMIT, type MarkArtwork, type MarkBoard, type MarkElement, type MarkFace, type MarkKind } from "../lib/packing/shipping-mark-artwork";
 import { SHIPPING_MARK_SYMBOLS } from "../lib/packing/shipping-mark-symbols";
 import { parseShippingMark, type ShippingMark } from "../lib/packing/shipping-mark";
 import type { ProductInput } from "../lib/packing/types";
@@ -12,16 +12,15 @@ import { tr, useLanguage } from "./language";
 import {CodeGeneratorDialog} from "./code-generator-dialog";
 import {codeLayout,type CodeConfig,type CodeType} from "../lib/packing/code-generator";
 import {codePlacement,markCodeIssues} from "../lib/packing/shipping-mark-artwork";
-import {withPngDpi} from "../lib/packing/png-print";
+import {withPngPhysicalSize} from "../lib/packing/png-print";
 
 const BOXSTUDIO_MARKS = "https://boxstudio-sigma.vercel.app/marks";
-const ARTWORK_FORMAT = "cargofit-shipping-mark-v1";
 type Bounds = Pick<ProductInput,"sku"|"length"|"width"|"height"|"weight">;
 type History = { past: MarkArtwork[]; current: MarkArtwork; future: MarkArtwork[] };
 type Drag = { face: MarkFace; id: string; startX: number; startY: number; original: MarkElement; mode:"move"|"resize" };
 
 function faceLabel(face: MarkFace) {
-  return face==="front" ? tr("正唛","Front mark") : tr("侧唛","Side mark");
+  return {front:tr("正唛","Front (+W)"),side:tr("侧唛","Side (+L)"),back:tr("背面","Back (−W)"),oppositeSide:tr("另一侧","Opposite side (−L)"),top:tr("顶面","Top (+H)"),bottom:tr("底面","Bottom (−H)")}[face];
 }
 function kindLabel(kind: MarkKind) {
   return {text:tr("文字","Text"),image:tr("图片","Image"),qr:tr("二维码","QR code"),barcode:tr("条码","Barcode"),code:tr("编码","Code"),symbol:tr("搬运图标","Handling symbol"),frame:tr("边框","Frame")}[kind];
@@ -90,15 +89,17 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
   const [codeDialog,setCodeDialog]=useState<{element?:MarkElement;type?:CodeType}>();
   const imageInput=useRef<HTMLInputElement>(null), projectInput=useRef<HTMLInputElement>(null);
   const svg=useRef<SVGSVGElement>(null),drag=useRef<Drag>(null);
-  const board=history.current[face];
+  const artwork=history.current;
+  const boards=useMemo(()=>Object.fromEntries(MARK_FACES.map(f=>{const dims=markFaceDimensions(f,product);return [f,resolveMarkBoard(artwork,f)??emptyBoard(dims.width,dims.height)];})) as Record<MarkFace,MarkBoard>,[artwork,product]);
+  const board=boards[face];
   const current=draft??board.elements.find(e=>e.id===selected);
   const visualBoard=useMemo(()=>draft?{...board,elements:board.elements.map(e=>e.id===draft.id?draft:e)}:board,[board,draft]);
   const source=useMemo(()=>markArtworkUrl(visualBoard),[visualBoard]);
-  const faceWidth=face==="front"?product.length:product.width;
-  const oversized=board.width>faceWidth||board.height>product.height;
+  const faceDimensions=markFaceDimensions(face,product);
+  const oversized=board.width>faceDimensions.width||board.height>faceDimensions.height;
   const warnings=board.elements.filter(e=>outsideMarkSafeArea(e,board));
   const full=board.elements.length>=MARK_MAX_ELEMENTS;
-  const codeIssues=MARK_FACES.flatMap(f=>markCodeIssues(history.current[f]).map(issue=>`${faceLabel(f)} · ${tr(...issue.split(" / ") as [string,string])}`));
+  const codeIssues=MARK_FACES.flatMap(f=>markCodeIssues(boards[f]).map(issue=>`${faceLabel(f)} · ${tr(...issue.split(" / ") as [string,string])}`));
   const codeVariables=useMemo(()=>({sku:product.sku,weight:product.weight,length:product.length,width:product.width,height:product.height}),[product]);
 
   const record=(next:MarkArtwork)=>{
@@ -153,7 +154,7 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
       return current?{past:h.past.slice(0,-1),current,future:[h.current,...h.future]}:h;
     });
   };
-  const switchFace=(next:MarkFace)=>{setFace(next);setSelected("");setDraft(undefined);setError("");};
+  const switchFace=(next:MarkFace)=>{if(busy||invalidFields.size||drag.current)return;setFace(next);setSelected("");setDraft(undefined);setError("");};
   const addTemplate=(kind:"shipping"|"code")=>{
     if(board.elements.length>MARK_MAX_ELEMENTS-2)return;
     const width=board.width-12,height=board.height-12;
@@ -207,11 +208,9 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
     if(!file)return;
     setBusy(true);setError("");
     try{
-      if(file.size>650000)throw new Error();
-      const data=JSON.parse(await file.text());
-      if(data.format!==ARTWORK_FORMAT)throw new Error();
-      if(record(parseMarkArtwork(data.artwork)))setSelected("");
-    }catch{setError(tr("请选择 CargoFit 唛头 JSON。BoxStudio 文件请先导出 SVG 或 PNG，再导入到对应的正唛或侧唛。","Choose a CargoFit mark JSON. For BoxStudio, export an SVG or PNG and import it into the desired front or side artboard."));}
+      if(file.size>MARK_PROJECT_LIMIT)throw new Error();
+      if(record(parseMarkProject(await file.text())))setSelected("");
+    }catch{setError(tr("请选择 CargoFit 唛头 JSON。BoxStudio 文件请先导出 SVG 或 PNG，再导入到对应画板。","Choose a CargoFit mark JSON. For BoxStudio, export an SVG or PNG and import it into the desired artboard."));}
     finally{setBusy(false);}
   };
   const exportAs=async(format:"svg"|"png"|"json")=>{
@@ -219,8 +218,8 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
     const stem=`${name}-${face}`;
     setBusy(true);setError("");
     try {
-      if(format!=="json"&&MARK_FACES.some(f=>markCodeIssues(history.current[f]).length))throw Error(tr("请先移开覆盖编码的图层，并保留安全边距。","Clear overlapping layers and preserve the code safe margin before export."));
-      if(format==="json")downloadMark(new Blob([JSON.stringify({format:ARTWORK_FORMAT,artwork:history.current},null,2)],{type:"application/json"}),`${name}-marks.json`);
+      if(format!=="json"&&MARK_FACES.some(f=>markCodeIssues(boards[f]).length))throw Error(tr("请先移开覆盖编码的图层，并保留安全边距。","Clear overlapping layers and preserve the code safe margin before export."));
+      if(format==="json")downloadMark(new Blob([markProjectText(history.current)],{type:"application/json"}),`${name}-marks.json`);
       if(format==="svg")downloadMark(new Blob([markBoardSvg(board)],{type:"image/svg+xml"}),`${stem}.svg`);
       if(format==="png"){
         const pixels=Math.min(8192,Math.round(Math.max(board.width,board.height)*300/25.4));
@@ -230,7 +229,7 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
           const canvas=document.createElement("canvas");canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
           canvas.getContext("2d")!.drawImage(image,0,0);
           const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error()),"image/png"));
-          downloadMark(new Blob([withPngDpi(new Uint8Array(await blob.arrayBuffer())) as BlobPart],{type:"image/png"}),`${stem}.png`);
+          downloadMark(new Blob([withPngPhysicalSize(new Uint8Array(await blob.arrayBuffer()),board.width,board.height) as BlobPart],{type:"image/png"}),`${stem}.png`);
         }finally{URL.revokeObjectURL(url);}
       }
     }catch{setError(tr("导出失败，请重试或改用 SVG。","Export failed. Retry or choose SVG."));}
@@ -240,19 +239,21 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
   const safe=MARK_SAFE_AREA;
 
   return <FeatureDialog wide fullscreen title={tr("唛头设计工作台","Shipping mark studio")} subtitle={product.sku} onClose={onClose}
-    footer={<><p role="status">{error||codeIssues[0]||(invalidFields.size?tr("请修正当前标红的数字。","Correct the highlighted numbers."):tr("应用后仍需在货物设置中保存。SVG 保留毫米尺寸。","Apply the marks, then save Cargo settings. SVG retains physical dimensions."))}</p><button type="button" className="button" onClick={onClose}>{tr("取消","Cancel")}</button><button type="button" className="button primary" disabled={busy||invalidFields.size>0||MARK_FACES.some(f=>markCodeIssues(history.current[f]).length)} onClick={apply}>{tr("应用到当前 SKU","Apply to SKU")}</button></>}>
+    footer={<><p role="status">{error||codeIssues[0]||(invalidFields.size?tr("请修正当前标红的数字。","Correct the highlighted numbers."):tr("应用后仍需在货物设置中保存。SVG 保留毫米尺寸。","Apply the marks, then save Cargo settings. SVG retains physical dimensions."))}</p><button type="button" className="button" onClick={onClose}>{tr("取消","Cancel")}</button><button type="button" className="button primary" disabled={busy||invalidFields.size>0||MARK_FACES.some(f=>markCodeIssues(boards[f]).length)} onClick={apply}>{tr("应用到当前 SKU","Apply to SKU")}</button></>}>
     <div className="mark-studio" aria-busy={busy}>
       <div className="mark-studio-top">
         <div className="mark-face-switch" role="group" aria-label={tr("唛头画板","Mark artboards")}>
-          {MARK_FACES.map(f=><button type="button" key={f} className="button" aria-pressed={face===f} disabled={busy} onClick={()=>switchFace(f)}><Box size={15}/><span>{faceLabel(f)}<small>{history.current[f].width} × {history.current[f].height} mm</small></span></button>)}
+          {MARK_FACES.map(f=><button type="button" key={f} className="button" aria-pressed={face===f} disabled={busy||invalidFields.size>0} onClick={()=>switchFace(f)}><Box size={15}/><span>{faceLabel(f)}<small>{boards[f].width} × {boards[f].height} mm</small></span></button>)}
         </div>
         <div className="mark-actions">
+          {(face==="back"||face==="oppositeSide")&&history.current[face]!==undefined&&<button type="button" className="button small" disabled={busy||invalidFields.size>0} onClick={()=>{const next={...history.current};delete next[face];if(record(next))setSelected("");}}>{tr("恢复相对面继承","Restore opposite-face inheritance")}</button>}
           <button type="button" className="button small" disabled={busy} onClick={()=>projectInput.current?.click()}><Upload size={14}/>{tr("载入 JSON","Import JSON")}</button>
           <details className="mark-export"><summary className="button small"><Download size={14}/>{tr("导出","Export")}</summary>
-            <div>{(["svg","png","json"] as const).map(format=><button key={format} type="button" className="button small" disabled={busy} onClick={event=>{event.currentTarget.closest("details")!.open=false;void exportAs(format);}}>{format.toUpperCase()} · {format==="json"?tr("双面项目","Both faces"):faceLabel(face)}</button>)}</div>
+            <div>{(["svg","png","json"] as const).map(format=><button key={format} type="button" className="button small" disabled={busy} onClick={event=>{event.currentTarget.closest("details")!.open=false;void exportAs(format);}}>{format.toUpperCase()} · {format==="json"?tr("全部画板","All artboards"):faceLabel(face)}</button>)}</div>
           </details>
         </div>
       </div>
+      <p className="mark-face-note">{tr("背面与另一侧默认继承正唛与侧唛；编辑后独立保存。空画板显示默认 SKU。顶底面独立。六面精确贴标仅适用于普通矩形箱。","Back and opposite side inherit front and side until edited. Empty artboards show the default SKU. Top and bottom are independent. Exact six-face placement applies to rectangular cartons only.")}</p>
       <input ref={imageInput} hidden type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";void addImage(file);}}/>
       <input ref={projectInput} hidden type="file" accept="application/json,.json" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";void importProject(file);}}/>
       <div className="mark-workgrid">
@@ -318,7 +319,7 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
               <button className="button small" type="button" disabled={busy||board.elements.length>MARK_MAX_ELEMENTS-2} onClick={()=>addTemplate("shipping")}>{tr("运输字段","Shipping fields")}</button>
               <button className="button small" type="button" disabled={busy||board.elements.length>MARK_MAX_ELEMENTS-2} onClick={()=>addTemplate("code")}>{tr("SKU + QR","SKU + QR")}</button>
             </div>
-            {oversized&&<p className="mark-warning">{tr("画板大于当前箱面。装柜视图会等比缩小，导出仍按画板尺寸。","The artboard exceeds this carton face. The load view scales it down; export retains artboard dimensions.")}</p>}
+            {oversized&&<p className="mark-warning">{tr("画板大于当前箱面。普通箱体三维预览会等比缩小，导出仍按画板尺寸；请核对实际贴标空间。","The artboard exceeds this carton face. The rectangular 3D preview scales it down; export retains artboard dimensions. Verify the actual label space.")}</p>}
             {warnings.length>0&&<p className="mark-warning">{warnings.length} {tr("个图层超出安全边距","layers cross the safe margin")}</p>}
           </section>
           <section>
@@ -356,7 +357,7 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
           </section>
           <section className="mark-studio-bridge">
             <a className="button small" href={BOXSTUDIO_MARKS} target="_blank" rel="noopener noreferrer"><ExternalLink size={14}/>{tr("在 BoxStudio 做印刷排版","Open BoxStudio for print design")}</a>
-            <p>{tr("在 BoxStudio 排条码、符号或批量唛头后，导出 SVG 或 PNG，分别上传到正唛和侧唛。","Design barcodes, symbols or batch marks in BoxStudio, then import its SVG or PNG into the matching artboard.")}</p>
+            <p>{tr("在 BoxStudio 排条码、符号或批量唛头后，导出 SVG 或 PNG，上传到对应画板。","Design barcodes, symbols or batch marks in BoxStudio, then import its SVG or PNG into the matching artboard.")}</p>
           </section>
         </aside>
       </div>
@@ -368,14 +369,14 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
 export function ShippingMarkEditor({mark,product,onChange}:{mark?:ShippingMark;product:Bounds;onChange:(mark?:ShippingMark)=>void}) {
   useLanguage();
   const [open,setOpen]=useState(false);
-  const faces=mark?.artwork?MARK_FACES.filter(f=>mark.artwork![f].elements.length):[];
+  const faces=mark?.artwork?MARK_FACES.filter(f=>!!resolveMarkBoard(mark.artwork,f)?.elements.length):[];
   return <section className="mark-entry" aria-label={tr("自定义箱标与唛头","Custom carton label and shipping mark")}>
     <div><h3>{tr("箱标与唛头","Carton shipping marks")}</h3>
       <p>{faces.length?faces.map(faceLabel).join(" · "):mark?.text||mark?.image?tr("已保存自定义唛头","Custom mark saved"):tr("当前箱面显示 SKU","Carton faces display the SKU")}</p>
     </div>
     <div className="mark-actions">
       {mark&&<button type="button" className="button small" onClick={()=>onChange(undefined)}>{tr("恢复默认 SKU","Restore default SKU")}</button>}
-      <button type="button" className="button small" onClick={()=>setOpen(true)}><Pencil size={14}/>{tr("设计正唛与侧唛","Design front and side marks")}</button>
+      <button type="button" className="button small" onClick={()=>setOpen(true)}><Pencil size={14}/>{tr("设计六面唛头","Design six-face marks")}</button>
     </div>
     {open&&<ShippingMarkStudio mark={mark} product={product} onClose={()=>setOpen(false)} onApply={next=>{onChange(next);setOpen(false);}}/>}
   </section>;

@@ -15,7 +15,12 @@ export function useSceneInspection(result:PackingResult|null,visibleProducts:Set
   const saved=useSavedMeasurements();
   const [state,setState]=useState<{plan:PackingResult|null;value:Inspection}>(()=>({plan:result,value:empty()}));
   const value=useMemo(()=>state.plan===result?state.value:empty(),[state,result]);
-  const update=(patch:Partial<Inspection>)=>setState(previous=>({plan:result,value:{...(previous.plan===result?previous.value:empty()),...patch}}));
+  const update=(patch:Partial<Inspection>)=>setState(previous=>{
+    const base=previous.plan===result?previous.value:empty();
+    // A changed section invalidates temporary picks on the old cut surface.
+    const cutChanged=patch.section&&JSON.stringify(patch.section)!==JSON.stringify(base.section);
+    return {plan:result,value:{...base,...(cutChanged?{points:[],snaps:[],captures:[],boxes:[],locked:false}:{}),...patch}};
+  });
   const displayBoxes=useMemo(()=>result?inspectBoxes(result,visibleProducts,visibleCount,value.section):[],[result,visibleProducts,visibleCount,value.section]);
   const displayPallets=useMemo(()=>result?inspectionPallets(result,visibleCount,value.section,displayBoxes):[],[result,visibleCount,value.section,displayBoxes]);
   const validBoxes=value.boxes.filter(box=>box.supportOnly?displayPallets.some(p=>p.id===box.id)&&!!sectionBox(box,result!,value.section):displayBoxes.some(b=>b.id===box.id));

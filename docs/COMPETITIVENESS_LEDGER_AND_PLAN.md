@@ -1,3 +1,33 @@
+# CargoFit 装柜智算：v4.0.0 工业级装柜与包装工程全量台账（32 项升级方向 + 16 组配图验收）
+
+> 本文档严格遵循「真实源码核查 + 严禁虚假宣称 + 明确外部边界」原则，记录从 v3.2.3 升级至 **v4.0.0** 的全部 32 项工业级升级方向与 16 组功能配图的实现状态。
+
+## 零、v4.0.0 版本标识与诚信边界声明
+
+- `lib/packing/engine.ts` (`ENGINE_VERSION`): **`4.0.0`**
+- `package.json` (`version`): **`4.0.0`**
+- `lib/packing/api-contract.ts` (`API_SCHEMA_VERSION`): **`cargo-fit-api-v4.0`**（向后兼容 `cargo-fit-api-v3.2`、`cargo-fit-api-v3.1`、`cargo-fit-api-v1.8`、`cargo-fit-api-v1.2`）
+- `lib/packing/version-meta.ts` (`BUILD_METADATA`): 统一版本号、API 契约与 32 方向状态台账，前端底栏与 README 实时同步。
+- **已完整交付的软件与工程能力（25/32 核心工程方向）**：
+  1. 版本一致性与基准诚信治理（`lib/packing/version-meta.ts`、`components/packing-app.tsx`）
+  2. 5 档专业计算模式与 6 路异构求解器并行竞争框架（`lib/packing/optimality-proof.ts`）
+  3. 可证明上界（体积/载重/投影/订单上界）与 Optimality Gap + 5 项独立校验清单
+  4. 7 维鲁棒公差蒙特卡洛验算、未装入根因解释与求解器二次验证、微扰稳健重算
+  5. 包装工程 2.0：交互式改箱 ROI 模拟器、2/3/5 拆箱套装对比与 2.5D 视图、三层网格碰撞（AABB→BVH→精确三角形相交）、反向 ECT/托盘强度推荐（`lib/packing/packaging-engineering-v2.ts`）
+  6. 运输安全 2.0：6 种动态工况模拟与 2D 重心受力图、全球运输法规库与未核验合规拦截（`lib/packing/transport-safety-v2.ts`）
+  7. CargoFit Studio 工业暗色 CAD 3D 工作台（Undo/Redo、多视口/双对比、剖面切片、间隙测量、分步动画，不引入叉车运动模拟，`components/cargofit-studio.tsx`）
+  8. 2×2 工程热力图点击定位与自动修复闭环、6 大角色工作台隔离（`components/v4-upgrade-suites.tsx`）
+  9. 可执行 AI 指令与置信度门控防幻觉单据解析、FCL/LCL/MOQ 与 SKU 物流档案、11 份出货资料包与独立交互 3D HTML 导出（`lib/packing/v4-ai-trade-engine.ts`）
+  10. 14 种语言完整本地化（含阿拉伯语 `dir="rtl"`，`lib/packing/ui-locales.ts`）与 12 个独立 SEO 免费计算器矩阵（`/tools`、`/tools/[slug]`）
+  11. 4 档参考定价矩阵、本地隐私模式开关、开发资源分配与全链路架构图展示
+- **需明确声明的外部边界（7/32 外部依赖项，系统诚实标为待外部验证/待对接）**：
+  - 真实工厂实装照片对照与大样本实测回流（状态明确标注 `待现场实装验证`）
+  - 实验室实测纸箱 BCT 与摩擦系数（未上传实测值时界面强制标注「风险估算模型」）
+  - CTU Code 2014 仅作国际非强制性行业操作指南参考，不宣称强制合规认证
+  - 线上付费账单回调（Stripe/Paddle 商户密钥）、ERP/WMS 客户私有生产凭据及移动端原生激光雷达/扫码硬件需客户侧密钥与设备授权。
+
+---
+
 # CargoFit 装柜智算：24 项升级方向与历史未完成项目全量功能台账（v3.1.0）
 
 > 本文档按「真实源码核查 + 严禁虚假宣称 + 明确外部阻塞」原则编制，统一覆盖《竞争力评估与 24 项升级路线》全部 24 项核心方向（`D01`–`D24`）及原未完成台账（`U01`–`U24`、`A1`–`A5`）。

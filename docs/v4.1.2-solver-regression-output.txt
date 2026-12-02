@@ -1,0 +1,102 @@
+(node:2268) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:2268) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+PASS: stress case 422; complete 36 cartons, 12 kits, valid after repair
+PASS: supplied corrupt layer still rejected by unchanged validator
+PASS: exact corpus counts for seven batch sizes
+PASS: 18 unique embedded example requests, no cycling to 160
+PASS: 60/60 original-format corpus solve+audit
+{
+  "plannedTotalTarget": 10000,
+  "executedTotal": 60,
+  "passedTotal": 60,
+  "totalPhysicalViolations": 0,
+  "failedTotal": 0,
+  "executionErrors": 0,
+  "engineOrAuditFailures": 0,
+  "failureCases": [],
+  "overallMeanVolUtilPct": 39.7,
+  "p50Ms": 52.41,
+  "p95Ms": 385.43,
+  "p99Ms": 463.73,
+  "categories": [
+    {
+      "id": "public-standard",
+      "labelZh": "学术格式内置示例（非原始全量数据集）",
+      "plannedTarget": 1600,
+      "executedCount": 10,
+      "passedCount": 10,
+      "violationCount": 0,
+      "meanVolUtilPct": 76.19,
+      "p50Ms": 141.97,
+      "p95Ms": 358.69,
+      "completionPctOfTarget": 0.63
+    },
+    {
+      "id": "random-extreme",
+      "labelZh": "随机及极端几何案例",
+      "plannedTarget": 4000,
+      "executedCount": 24,
+      "passedCount": 24,
+      "violationCount": 0,
+      "meanVolUtilPct": 30.92,
+      "p50Ms": 12.66,
+      "p95Ms": 131.23,
+      "completionPctOfTarget": 0.6
+    },
+    {
+      "id": "unpack-kit",
+      "labelZh": "拆箱与多箱套装案例",
+      "plannedTarget": 1500,
+      "executedCount": 9,
+      "passedCount": 9,
+      "violationCount": 0,
+      "meanVolUtilPct": 28.22,
+      "p50Ms": 342.88,
+      "p95Ms": 463.73,
+      "completionPctOfTarget": 0.6
+    },
+    {
+      "id": "pallet-crate",
+      "labelZh": "托盘候选纸箱（仅散箱代理场景）",
+      "plannedTarget": 1000,
+      "executedCount": 6,
+      "passedCount": 6,
+      "violationCount": 0,
+      "meanVolUtilPct": 32.95,
+      "p50Ms": 74.75,
+      "p95Ms": 209.82,
+      "completionPctOfTarget": 0.6
+    },
+    {
+      "id": "engineering-irregular",
+      "labelZh": "工程约束纸箱（非异形）",
+      "plannedTarget": 1000,
+      "executedCount": 6,
+      "passedCount": 6,
+      "violationCount": 0,
+      "meanVolUtilPct": 39.56,
+      "p50Ms": 8.49,
+      "p95Ms": 22.73,
+      "completionPctOfTarget": 0.6
+    },
+    {
+      "id": "multi-container-cost",
+      "labelZh": "溢出订单（仅单柜代理场景）",
+      "plannedTarget": 900,
+      "executedCount": 5,
+      "passedCount": 5,
+      "violationCount": 0,
+      "meanVolUtilPct": 37.83,
+      "p50Ms": 105.87,
+      "p95Ms": 128.32,
+      "completionPctOfTarget": 0.56
+    }
+  ],
+  "factoryCasesVerifiedCount": 0,
+  "factoryRecordsFormatPassed": 0,
+  "factoryCasesTarget": 100,
+  "honestStatusNoteZh": "本批次尝试 60 组，通过 60，失败 0；基础物理违规 0 项，运行异常 0 项。工厂记录格式合格 0，尚无独立证据核验。",
+  "honestStatusNoteEn": "Attempted 60; passed 60, failed 0; 0 basic physical violations, 0 execution errors. 0 factory records passed format checks only; independent evidence not verified."
+}

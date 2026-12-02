@@ -1,0 +1,8 @@
+app/crew/page.tsx PASS
+components/crew-share-panel.tsx PASS
+components/cloud-client.ts PASS
+functions/api/crew-share.ts PASS
+lib/packing/crew-share-contract.ts PASS
+lib/packing/crew-payload.ts PASS
+lib/packing/crew-share-hardening.test.ts PASS
+lib/packing/version-meta.ts PASS

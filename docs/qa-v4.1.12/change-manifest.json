@@ -1,0 +1,41 @@
+{
+  "base": "container-load-planner-v4.1.11-source.zip",
+  "changed": [
+    "README.md",
+    "package.json",
+    "package-lock.json",
+    "lib/packing/version-meta.ts",
+    "components/workflow-steps.tsx",
+    "components/packing-app.tsx",
+    "app/workbench-layout.css",
+    "scripts/browser-release-gate.mjs"
+  ],
+  "added": [
+    "lib/packing/workflow-navigation.ts",
+    "tests/workflow-navigation.test.mjs",
+    "scripts/probe-workflow-layout.py",
+    "docs/upgrade-v4.1.12.md",
+    "docs/qa-v4.1.12/browser-probe.txt",
+    "docs/qa-v4.1.12/guarded-regression.txt",
+    "docs/qa-v4.1.12/layout-fixture/1440-en-simple-light-closed.png",
+    "docs/qa-v4.1.12/layout-fixture/320-en-expert-light-open.png",
+    "docs/qa-v4.1.12/layout-fixture/390-zh-simple-dark-open.png",
+    "docs/qa-v4.1.12/layout-fixture/768-en-expert-light-closed.png",
+    "docs/qa-v4.1.12/layout-fixture/results.json",
+    "docs/qa-v4.1.12/layout-probe.txt",
+    "docs/qa-v4.1.12/npm-network.txt",
+    "docs/qa-v4.1.12/npm-offline.txt",
+    "docs/qa-v4.1.12/regression-initial-missing-label.txt",
+    "docs/qa-v4.1.12/regression.txt",
+    "docs/qa-v4.1.12/scene-guarded.txt",
+    "docs/qa-v4.1.12/static.txt",
+    "docs/qa-v4.1.12/syntax.txt",
+    "docs/qa-v4.1.12/typecheck.txt",
+    "docs/qa-v4.1.12/workflow-navigation.txt",
+    "docs/qa-v4.1.12/change-manifest.json"
+  ],
+  "removed": [],
+  "unchanged_count": 1758,
+  "base_file_count": 1766,
+  "output_file_count": 1788
+}

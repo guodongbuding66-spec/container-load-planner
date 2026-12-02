@@ -1,0 +1,38 @@
+{
+  "base": "container-load-planner-v4.1.14-source.zip",
+  "added": [
+    "docs/qa-v4.1.15/browser-script-syntax.txt",
+    "docs/qa-v4.1.15/command-layout/1440x900-de-light.png",
+    "docs/qa-v4.1.15/command-layout/320x568-en-light.png",
+    "docs/qa-v4.1.15/command-layout/390x844-ar-dark.png",
+    "docs/qa-v4.1.15/command-layout/640x300-zh-dark.png",
+    "docs/qa-v4.1.15/command-layout/results.json",
+    "docs/qa-v4.1.15/command-palette.txt",
+    "docs/qa-v4.1.15/layout-probe-initial-fixture-error.txt",
+    "docs/qa-v4.1.15/layout-probe.txt",
+    "docs/qa-v4.1.15/npm-network.txt",
+    "docs/qa-v4.1.15/npm-offline.txt",
+    "docs/qa-v4.1.15/regression.txt",
+    "docs/qa-v4.1.15/static.txt",
+    "docs/qa-v4.1.15/strict-types.txt",
+    "docs/qa-v4.1.15/syntax.txt",
+    "docs/upgrade-v4.1.15.md",
+    "lib/packing/command-search.ts",
+    "scripts/probe-command-layout.py",
+    "tests/command-palette.test.mjs",
+    "docs/qa-v4.1.15/change-manifest.json"
+  ],
+  "changed": [
+    "README.md",
+    "app/cargo-workbench.css",
+    "components/command-palette.tsx",
+    "components/packing-app.tsx",
+    "lib/packing/ui-locales.ts",
+    "lib/packing/version-meta.ts",
+    "package-lock.json",
+    "package.json",
+    "scripts/browser-release-gate.mjs"
+  ],
+  "removed": [],
+  "unchanged": 1810
+}

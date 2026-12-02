@@ -4,7 +4,7 @@ import {palletLoadEnvelope} from "../lib/packing/unit-envelope";
 import type {MeasurementOverlay} from "../lib/packing/saved-measurements";
 import {siteExclusionBoxes} from "../lib/packing/site-exclusions";
 import { packagingReservations } from "../lib/packing/packaging";
-import { inspectionPallets, isolatedBounds, selectedBounds } from "../lib/packing/scene-view-scope";
+import { inspectionPallets, isolatedBounds, selectedBounds, indexPalletCargo } from "../lib/packing/scene-view-scope";
 import { MARK_ASPECT, markLines } from "../lib/packing/shipping-mark";
 import { cargoShapeOf } from "../lib/packing/cargo-shape";
 import {cargoFootprintLabel} from "../lib/packing/cargo-surface-labels";
@@ -23,12 +23,12 @@ import { useModelViewport } from "./use-model-viewport";
 import { useTransportAppearance } from "./transport-appearance";
 import { tr, useLanguage } from "./language";
 import { transportOpacity, TRANSPORT_COLORS } from "../lib/packing/transport-model";
-import { EMPTY_SECTION, formatMeasure, inspectBoxes, sectionBox, type Point3, type Section } from "../lib/packing/inspection";
+import { EMPTY_SECTION, formatMeasure, inspectBoxes, sectionBox, visibleCartonCount, type Point3, type Section } from "../lib/packing/inspection";
 
 /** All visible footprints are retained; exact stacked duplicates collapse to their top box. */
 export function topViewFootprints(placements:PlacedBox[],visibleProducts:Set<string>,visibleCount:number) {
   const map=new Map<string,PlacedBox>();
-  for(const b of placements.slice(0,visibleCount))if(visibleProducts.has(b.productId)){
+  for(const b of placements.slice(0,visibleCartonCount(visibleCount,placements.length)))if(visibleProducts.has(b.productId)){
     const key=[b.x,b.y,b.dx,b.dy].join(":"),previous=map.get(key);
     if(!previous||b.z+b.dz>=previous.z+previous.dz)map.set(key,b);
   }
@@ -45,9 +45,10 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
   const isolated = section.isolation !== "all";
   const cartons = useMemo(() => inspectBoxes(result, visibleProducts, visibleCount, section), [result, visibleProducts, visibleCount, section]);
   const pallets = useMemo(() => inspectionPallets(result, visibleCount, section, cartons), [result, visibleCount, section, cartons]);
-  const target = isolatedBounds(result, section, cartons, pallets);
+  const palletCargo=useMemo(()=>indexPalletCargo(result.placements),[result.placements]);
+  const target = isolatedBounds(result, section, cartons, pallets,palletCargo);
   const outer = sceneMeasurement(space, result.clearance);
-  const measurement = sceneMeasurement(space, result.clearance, target ?? selectedBounds(result, selected));
+  const measurement = sceneMeasurement(space, result.clearance, target ?? selectedBounds(result, selected,palletCargo));
   const bounds = target ? measurement.bounds : outer.bounds;
   const size = bounds.max.map((value, axis) => value - bounds.min[axis]) as [number,number,number];
   const origin = new THREE.Vector3((bounds.min[0] + bounds.max[0]) / 2, bounds.min[1], (bounds.min[2] + bounds.max[2]) / 2);
@@ -106,7 +107,7 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
     <g className="fallback-cargo-shapes" pointerEvents="none">{footprints.map((b,i)=>{const source=originalBoxes.get(b.id)??b,meta=result.cargoDetails?.[b.productId]??{},shape=cargoShapeOf(meta),points=silhouettes.get(`${b.productId}/${b.orientation}/${b.orientationSigns?.join("/")??""}`);if((shape==="box"||shape==="irregular")&&!meta.solidModel||!points)return null;const id=`${clipId}-${i}`,polygons=points.map(outline=>outline.map(([x,y])=>{const p=project([(source.x+(x+.5)*source.dx)*scale+offset[0],source.z*scale+offset[1],(source.y+(y+.5)*source.dy)*scale+offset[2]]);return `${p.x},${p.y}`;}).join(" "));return <g key={b.id} data-cargo-shape={shape}><defs><clipPath id={id}><rect {...rectFor(b)}/></clipPath></defs><path clipPath={`url(#${id})`} d={polygons.map(polygon=>`M${polygon.split(" ").join("L")}Z`).join(" ")} fillRule="nonzero" fill={heatColors?.get(b.id)??b.color}/></g>;})}</g>
     <g className="fallback-site-regions" pointerEvents="none">{!isolated&&siteExclusionBoxes(result.container,result.clearance).flatMap(b=>{const display=sectionBox(b,result,section);return display?[<rect key={b.id} {...rectFor(display)} fill={b.color} fillOpacity={.4} stroke={b.color} strokeDasharray="6 3"><title>{`${tr("柜内障碍或禁占区","Site exclusion")} · ${b.name}`}</title></rect>]:[];})}</g>
     <g className="fallback-packaging-walls" pointerEvents="none">{pallets.filter(p=>p.enclosureHeight).flatMap(p=>packagingReservations(p).filter(b=>b.kind==="wall").map((b,i)=><rect key={p.id+"-wall-"+i} {...rectFor(b)} fill={p.packaging?.color} fillOpacity={p.packaging?.opacity??.65} stroke={p.packaging?.color} strokeWidth={1}/>))}</g>
-    <g className="fallback-measured-envelopes" pointerEvents="none">{pallets.filter(p=>p.measuredEnvelope).flatMap(p=>{const e=sectionBox(palletLoadEnvelope(p,result.placements.filter(b=>b.palletIds?.includes(p.id))),result,section);return e?[<rect key={p.id} {...rectFor(e)} fill="none" stroke="#b87522" strokeWidth={2} strokeDasharray="7 4"><title>{`${tr("实测保守装载包络","Measured conservative loading envelope")} · ${p.id}`}</title></rect>]:[];})}</g>
+    <g className="fallback-measured-envelopes" pointerEvents="none">{pallets.filter(p=>p.measuredEnvelope).flatMap(p=>{const e=sectionBox(palletLoadEnvelope(p,palletCargo.get(p.id)??[]),result,section);return e?[<rect key={p.id} {...rectFor(e)} fill="none" stroke="#b87522" strokeWidth={2} strokeDasharray="7 4"><title>{`${tr("实测保守装载包络","Measured conservative loading envelope")} · ${p.id}`}</title></rect>]:[];})}</g>
     <g className="fallback-analysis-overlay" pointerEvents="none">{!isolated&&regions.map(b=><rect key={b.id} {...rectFor(b)} fill={b.color} fillOpacity={.16} stroke={b.color} strokeDasharray="6 4" strokeWidth={2}><title>{`${b.id} · ${b.dx.toFixed(1)} × ${b.dy.toFixed(1)} × ${b.dz.toFixed(1)} mm · Z ${b.z.toFixed(1)}`}</title></rect>)}</g>
     <g className="fallback-sku-labels" pointerEvents="none">{labels.map(({id,lines,image,label})=>{
       const imageHeight = image ? label.height * (lines.length ? .48 : .92) : 0;
@@ -119,6 +120,6 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
     })}</g>
     {!!outerDimensions.length&&<DimensionSvg dimensions={outerDimensions} fontSize={appearance.dimensionFontSize} lineColor={appearance.dimensionLineColor} textColor={appearance.dimensionTextColor}/>}
     {appearance.dimensions&&<DimensionSvg dimensions={dimensions} fontSize={appearance.dimensionFontSize} lineColor={outerDimensions.length?"#b57925":appearance.dimensionLineColor} textColor={outerDimensions.length?"#825515":appearance.dimensionTextColor}/>}
-    {appearance.dimensions&&measuredItems.map(({measured,text,rect},i)=><g key={i} className="manual-measurement" pointerEvents="none"><title>{text}</title><line x1={measured.a.x} y1={measured.a.y} x2={measured.b.x} y2={measured.b.y} stroke={appearance.dimensionLineColor} strokeWidth={2}/>{[measured.a,measured.b].map((p,i)=><circle key={i} cx={p.x} cy={p.y} r={4} fill={appearance.dimensionLineColor}/>)}{rect&&<><rect {...rect} rx={4} fill="#f7fbfbef"/><text x={rect.x+rect.width/2} y={rect.y+17} fontSize={16} textAnchor="middle" fill={appearance.dimensionTextColor}>{text}</text></>}</g>)}
+    {appearance.dimensions&&measuredItems.map(({measured,text,rect},i)=><g key={i} className="manual-measurement" pointerEvents="none"><title>{text}</title><line x1={measured.a.x} y1={measured.a.y} x2={measured.b.x} y2={measured.b.y} stroke={appearance.dimensionLineColor} strokeWidth={2}/>{[measured.a,measured.b].map((p,i)=><circle key={i} cx={p.x} cy={p.y} r={4} fill={appearance.dimensionLineColor}/>)}{rect&&<><rect {...rect} rx={4} fill="#f7fbfbef"/><text x={rect.x+rect.width/2} y={rect.y+rect.height*.7} fontSize={Math.min(16,rect.height*.67,rect.width/Math.max(1,text.length*.65))} textAnchor="middle" fill={appearance.dimensionTextColor}>{text}</text></>}</g>)}
   </svg></div><strong>{tr("当前浏览器无法使用 WebGL","WebGL is unavailable in this browser")}</strong><span>{tr("俯视图按方案中的实际箱位绘制。","The top view uses the carton coordinates from the plan.")}</span></div>;
 }

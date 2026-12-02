@@ -1,0 +1,13 @@
+lib/packing/benchmark-oracle.ts PASS
+lib/packing/benchmark-integrity.ts PASS
+lib/packing/competitor-benchmark-harness.ts PASS
+lib/packing/public-benchmarks.ts PASS
+components/benchmarks-client.tsx PASS
+components/v21-engineering-suites.tsx PASS
+lib/packing/engine.ts PASS
+lib/packing/version-meta.ts PASS
+lib/packing/v40-industrial-upgrade.test.ts PASS
+lib/packing/v41-deep-upgrade.test.ts PASS
+lib/packing/field-holdout.ts PASS
+components/field-holdout-panel.tsx PASS
+TOTAL 12 ERRORS 0

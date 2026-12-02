@@ -1,0 +1,89 @@
+
+> container-load-planner@4.1.19 audit:localization
+> node --experimental-strip-types scripts/audit-localization.mjs docs/qa-v4.1.19/localization-after.json
+
+(node:1309) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+{
+  "scannedFiles": 174,
+  "literalOccurrences": 5378,
+  "distinctEnglishKeys": 4556,
+  "missingEnglish": 0,
+  "placeholderIssues": 0,
+  "dynamicCalls": 451,
+  "rawJsxCandidates": 479,
+  "locales": {
+    "zh-TW": {
+      "translated": 126,
+      "missing": 4430,
+      "sameAsEnglish": 0,
+      "placeholderIssues": 0
+    },
+    "de": {
+      "translated": 213,
+      "missing": 4343,
+      "sameAsEnglish": 3,
+      "placeholderIssues": 0
+    },
+    "fr": {
+      "translated": 213,
+      "missing": 4343,
+      "sameAsEnglish": 4,
+      "placeholderIssues": 0
+    },
+    "es": {
+      "translated": 213,
+      "missing": 4343,
+      "sameAsEnglish": 2,
+      "placeholderIssues": 0
+    },
+    "pt": {
+      "translated": 213,
+      "missing": 4343,
+      "sameAsEnglish": 1,
+      "placeholderIssues": 0
+    },
+    "ja": {
+      "translated": 213,
+      "missing": 4343,
+      "sameAsEnglish": 1,
+      "placeholderIssues": 0
+    },
+    "ko": {
+      "translated": 213,
+      "missing": 4343,
+      "sameAsEnglish": 1,
+      "placeholderIssues": 0
+    },
+    "ar": {
+      "translated": 126,
+      "missing": 4430,
+      "sameAsEnglish": 1,
+      "placeholderIssues": 0
+    },
+    "ru": {
+      "translated": 126,
+      "missing": 4430,
+      "sameAsEnglish": 1,
+      "placeholderIssues": 0
+    },
+    "it": {
+      "translated": 126,
+      "missing": 4430,
+      "sameAsEnglish": 2,
+      "placeholderIssues": 0
+    },
+    "pl": {
+      "translated": 126,
+      "missing": 4430,
+      "sameAsEnglish": 1,
+      "placeholderIssues": 0
+    },
+    "nl": {
+      "translated": 126,
+      "missing": 4430,
+      "sameAsEnglish": 4,
+      "placeholderIssues": 0
+    }
+  }
+}

@@ -4,23 +4,9 @@ export const LABEL_RENDER_ORDER = 10000;
 export function createSceneLabelMaterial(map: THREE.Texture) {
   return new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
 }
-export type LabelRect = { x: number; y: number; width: number; height: number };
-export function labelsOverlap(a: LabelRect, b: LabelRect, gap = 4) {
-  return a.x < b.x + b.width + gap && a.x + a.width + gap > b.x && a.y < b.y + b.height + gap && a.y + a.height + gap > b.y;
-}
-/** Keep annotations inside the viewport, then find the nearest unoccupied spot. */
-export function layoutSceneLabel(desired: LabelRect, viewport: { width: number; height: number }, occupied: LabelRect[]): LabelRect {
-  const margin = 8;
-  const width = Math.min(desired.width, Math.max(1, viewport.width - margin * 2));
-  const height = Math.min(desired.height, Math.max(1, viewport.height - margin * 2));
-  const clamp = (x: number, y: number): LabelRect => ({ x: Math.max(margin, Math.min(viewport.width - margin - width, x)), y: Math.max(margin, Math.min(viewport.height - margin - height, y)), width, height });
-  const first = clamp(desired.x, desired.y);
-  if (!occupied.some(r => labelsOverlap(first, r))) return first;
-  const candidates: LabelRect[] = [];
-  for (let row = -8; row <= 8; row++) for (let col = -2; col <= 2; col++) candidates.push(clamp(first.x + col * (width + 6), first.y + row * (height + 6)));
-  candidates.sort((a, b) => (a.x - first.x) ** 2 + (a.y - first.y) ** 2 - (b.x - first.x) ** 2 - (b.y - first.y) ** 2);
-  return candidates.find(r => !occupied.some(o => labelsOverlap(r, o))) ?? first;
-}
+import type { LabelRect } from "./scene-label-layout";
+export { tryLayoutSceneLabel, labelsOverlap, type LabelRect } from "./scene-label-layout";
+export { tryLayoutSceneLabel as layoutSceneLabel } from "./scene-label-layout";
 
 const frames = new WeakMap<THREE.Camera, { time: number; occupied: LabelRect[] }>();
 export function sceneLabelFrame(camera: THREE.Camera, time: number) {

@@ -1,4 +1,6 @@
 import { CLOUD_BASE } from "../lib/cloud/protocol";
+import { isCargoCloudUpload } from "../lib/packing/crew-share-contract";
+import { isLocalPrivacyModeEnabled } from "../lib/packing/version-meta";
 import { tr } from "./language";
 
 export class CloudClientError extends Error {
@@ -6,6 +8,9 @@ export class CloudClientError extends Error {
 }
 
 const errors: Record<string, [string, string]> = {
+  "pending-write-conflict": ["有一笔尚未确认的云端保存。请先核对回执，或用完全相同的资料重试。", "A cloud write is unresolved. Check its receipt or retry with identical data."],
+  "pending-write-storage": ["无法安全保存本次请求编号。请保留本机备份并检查浏览器会话存储。", "Cannot safely store the request ID. Keep a local backup and check browser session storage."],
+  "local-privacy": ["纯本地隐私模式已阻止订单或现场资料上传。关闭该模式后才可写入云端。", "Local-only privacy mode blocked cargo or field uploads. Turn it off to write to the cloud."],
   "invalid-input": ["请检查输入和文件类型。", "Check the form and file type."],
   "invalid-workspace": ["请选择有效的装柜工作区备份。", "Select a valid CargoFit workspace backup."],
   "sign-in-required": ["会话已结束，请重新登录。", "Your session ended. Sign in again."],
@@ -31,6 +36,7 @@ export function cloudMessage(error: unknown) {
 }
 
 export async function cargoRequest<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
+  if (isCargoCloudUpload(path, body) && isLocalPrivacyModeEnabled()) throw new CloudClientError("local-privacy", 403);
   const response = await fetch(CLOUD_BASE + path, {
     method: body ? "POST" : "GET", credentials: "same-origin", cache: "no-store", signal,
     ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),

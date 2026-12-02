@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,7 +12,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,3 +21,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:pages
+      - name: Install release browser
+        run: npx playwright install --with-deps chromium
+      - name: Verify actual static export in Chromium (WebGL2 and fallback)
+        run: npm run test:browser-release
+      - name: Upload browser evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cargofit-browser-release-evidence
+          path: outputs/browser-release/
+          if-no-files-found: warn
+          retention-days: 14

@@ -1,0 +1,1627 @@
+TAP version 13
+# (node:3190) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3190) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: global pallet total smaller than primary inventory leaves unmet order rather than throwing
+ok 1 - global pallet total smaller than primary inventory leaves unmet order rather than throwing
+  ---
+  duration_ms: 54.143241
+  type: 'test'
+  ...
+# Subtest: global total exhaustion still permits reserved loose cargo
+ok 2 - global total exhaustion still permits reserved loose cargo
+  ---
+  duration_ms: 32.056465
+  type: 'test'
+  ...
+# Subtest: global limit disables every additional packaging specification
+ok 3 - global limit disables every additional packaging specification
+  ---
+  duration_ms: 9.443215
+  type: 'test'
+  ...
+# Subtest: cost mode retains inventory and source conservation with multiple vehicles
+ok 4 - cost mode retains inventory and source conservation with multiple vehicles
+  ---
+  duration_ms: 47.432577
+  type: 'test'
+  ...
+# Subtest: palletized pallet source audit and restore
+ok 5 - palletized pallet source audit and restore
+  ---
+  duration_ms: 31.767865
+  type: 'test'
+  ...
+# Subtest: palletized crate source audit and restore
+ok 6 - palletized crate source audit and restore
+  ---
+  duration_ms: 31.073923
+  type: 'test'
+  ...
+# Subtest: pallet-only pallet source audit and restore
+ok 7 - pallet-only pallet source audit and restore
+  ---
+  duration_ms: 15.34712
+  type: 'test'
+  ...
+# Subtest: pallet-only crate source audit and restore
+ok 8 - pallet-only crate source audit and restore
+  ---
+  duration_ms: 14.162989
+  type: 'test'
+  ...
+# Subtest: actual solver and field-report version agree
+ok 9 - actual solver and field-report version agree
+  ---
+  duration_ms: 8.685629
+  type: 'test'
+  ...
+# (node:3191) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3191) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: rectangular lattice is preserved when staggered rows lose capacity
+ok 10 - rectangular lattice is preserved when staggered rows lose capacity
+  ---
+  duration_ms: 1.723241
+  type: 'test'
+  ...
+# Subtest: both stagger directions are evaluated
+ok 11 - both stagger directions are evaluated
+  ---
+  duration_ms: 0.346955
+  type: 'test'
+  ...
+# Subtest: cylinder placement coordinates reserve both wall clearances
+ok 12 - cylinder placement coordinates reserve both wall clearances
+  ---
+  duration_ms: 7.135836
+  type: 'test'
+  ...
+# Subtest: zero payload cannot create positive-weight drums
+ok 13 - zero payload cannot create positive-weight drums
+  ---
+  duration_ms: 0.344652
+  type: 'test'
+  ...
+# Subtest: cylinder invalid axis and nonfinite input fail
+ok 14 - cylinder invalid axis and nonfinite input fail
+  ---
+  duration_ms: 0.18857
+  type: 'test'
+  ...
+# Subtest: cylinder coordinate cap prevents excessive allocation
+ok 15 - cylinder coordinate cap prevents excessive allocation
+  ---
+  duration_ms: 0.099198
+  type: 'test'
+  ...
+# Subtest: cone zero weight does not artificially cap nonnested count
+ok 16 - cone zero weight does not artificially cap nonnested count
+  ---
+  duration_ms: 0.31625
+  type: 'test'
+  ...
+# Subtest: cone rejects invalid measured step, stack count and mass
+ok 17 - cone rejects invalid measured step, stack count and mass
+  ---
+  duration_ms: 0.178936
+  type: 'test'
+  ...
+# Subtest: cone preserves submillimeter measured step
+ok 18 - cone preserves submillimeter measured step
+  ---
+  duration_ms: 0.25561
+  type: 'test'
+  ...
+# Subtest: L and U/T invalid input is not verified
+ok 19 - L and U/T invalid input is not verified
+  ---
+  duration_ms: 0.595966
+  type: 'test'
+  ...
+# Subtest: thin panel zero overlap does not increase layer pitch
+ok 20 - thin panel zero overlap does not increase layer pitch
+  ---
+  duration_ms: 0.209522
+  type: 'test'
+  ...
+# Subtest: panel rejects negative overlap or NaN mass
+ok 21 - panel rejects negative overlap or NaN mass
+  ---
+  duration_ms: 0.131115
+  type: 'test'
+  ...
+# Subtest: fractional flexible dimensions are not silently enlarged
+ok 22 - fractional flexible dimensions are not silently enlarged
+  ---
+  duration_ms: 0.204193
+  type: 'test'
+  ...
+# Subtest: invalid flexible geometry rejects rather than reporting infinity
+ok 23 - invalid flexible geometry rejects rather than reporting infinity
+  ---
+  duration_ms: 0.19497
+  type: 'test'
+  ...
+# Subtest: OBB nonfinite/duplicate/negative geometry is not collision-free
+ok 24 - OBB nonfinite/duplicate/negative geometry is not collision-free
+  ---
+  duration_ms: 0.234348
+  type: 'test'
+  ...
+# Subtest: OBB sweep retains rotated collisions and permits face contact
+ok 25 - OBB sweep retains rotated collisions and permits face contact
+  ---
+  duration_ms: 0.37642
+  type: 'test'
+  ...
+# (node:3192) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3192) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: empty history returns empty page without phantom cursor
+ok 26 - empty history returns empty page without phantom cursor
+  ---
+  duration_ms: 1.5068
+  type: 'test'
+  ...
+# Subtest: 50 records no next page; 51 returns exact continuation
+ok 27 - 50 records no next page; 51 returns exact continuation
+  ---
+  duration_ms: 7.264977
+  type: 'test'
+  ...
+# Subtest: cursor pagination does not repeat tied-timestamp rows
+ok 28 - cursor pagination does not repeat tied-timestamp rows
+  ---
+  duration_ms: 0.601895
+  type: 'test'
+  ...
+# Subtest: category limits both cursor lookup and result set
+ok 29 - category limits both cursor lookup and result set
+  ---
+  duration_ms: 1.182577
+  type: 'test'
+  ...
+# Subtest: foreign organization cursor is rejected; foreign rows are absent
+ok 30 - foreign organization cursor is rejected; foreign rows are absent
+  ---
+  duration_ms: 0.187709
+  type: 'test'
+  ...
+# Subtest: malformed categories and cursors rejected before query
+ok 31 - malformed categories and cursors rejected before query
+  ---
+  duration_ms: 0.303271
+  type: 'test'
+  ...
+# Subtest: public details discard token, payload, raw payment metadata and invalid values
+ok 32 - public details discard token, payload, raw payment metadata and invalid values
+  ---
+  duration_ms: 0.220517
+  type: 'test'
+  ...
+# Subtest: page response does not copy unexpected SQL columns or raw details
+ok 33 - page response does not copy unexpected SQL columns or raw details
+  ---
+  duration_ms: 0.157414
+  type: 'test'
+  ...
+# Subtest: invalid detail types and negative monetary values omitted
+ok 34 - invalid detail types and negative monetary values omitted
+  ---
+  duration_ms: 0.303641
+  type: 'test'
+  ...
+# Subtest: revision approval is bound to exact project and head
+ok 35 - revision approval is bound to exact project and head
+  ---
+  duration_ms: 0.433955
+  type: 'test'
+  ...
+# Subtest: no target or missing approval cannot authorize append
+ok 36 - no target or missing approval cannot authorize append
+  ---
+  duration_ms: 0.110364
+  type: 'test'
+  ...
+# Subtest: server gates audit history by tenant and owner, includes cursor index
+ok 37 - server gates audit history by tenant and owner, includes cursor index
+  ---
+  duration_ms: 0.323761
+  type: 'test'
+  ...
+# Subtest: write audit events are recorded after idempotent replay and share revocation is audited only once
+ok 38 - write audit events are recorded after idempotent replay and share revocation is audited only once
+  ---
+  duration_ms: 0.26944
+  type: 'test'
+  ...
+# Subtest: UI clears review on conflict and on new stage, clears acknowledged write before refreshing
+ok 39 - UI clears review on conflict and on new stage, clears acknowledged write before refreshing
+  ---
+  duration_ms: 0.240678
+  type: 'test'
+  ...
+# (node:3226) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3226) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: valid multi-SKU summary uses imported placements
+ok 40 - valid multi-SKU summary uses imported placements
+  ---
+  duration_ms: 2.134282
+  type: 'test'
+  ...
+# Subtest: floating carton fails
+ok 41 - floating carton fails
+  ---
+  duration_ms: 0.31586
+  type: 'test'
+  ...
+# Subtest: overweight imported result fails
+ok 42 - overweight imported result fails
+  ---
+  duration_ms: 0.39007
+  type: 'test'
+  ...
+# Subtest: false claimed weight fails even below payload
+ok 43 - false claimed weight fails even below payload
+  ---
+  duration_ms: 0.173738
+  type: 'test'
+  ...
+# Subtest: shrunken carton fails
+ok 44 - shrunken carton fails
+  ---
+  duration_ms: 0.400926
+  type: 'test'
+  ...
+# Subtest: disallowed tipping fails
+ok 45 - disallowed tipping fails
+  ---
+  duration_ms: 0.28891
+  type: 'test'
+  ...
+# Subtest: allowed horizontal turn passes
+ok 46 - allowed horizontal turn passes
+  ---
+  duration_ms: 0.254669
+  type: 'test'
+  ...
+# Subtest: overlap fails
+ok 47 - overlap fails
+  ---
+  duration_ms: 0.130344
+  type: 'test'
+  ...
+# Subtest: out of bounds fails
+ok 48 - out of bounds fails
+  ---
+  duration_ms: 0.231514
+  type: 'test'
+  ...
+# Subtest: unknown SKU throws
+ok 49 - unknown SKU throws
+  ---
+  duration_ms: 0.496107
+  type: 'test'
+  ...
+# Subtest: duplicate placement ID throws
+ok 50 - duplicate placement ID throws
+  ---
+  duration_ms: 0.16827
+  type: 'test'
+  ...
+# Subtest: non-finite coordinate throws
+ok 51 - non-finite coordinate throws
+  ---
+  duration_ms: 0.125055
+  type: 'test'
+  ...
+# Subtest: negative dimensions throw
+ok 52 - negative dimensions throw
+  ---
+  duration_ms: 0.095261
+  type: 'test'
+  ...
+# Subtest: wrong scenario identity throws
+ok 53 - wrong scenario identity throws
+  ---
+  duration_ms: 0.08107
+  type: 'test'
+  ...
+# Subtest: negative duration throws
+ok 54 - negative duration throws
+  ---
+  duration_ms: 0.103614
+  type: 'test'
+  ...
+# Subtest: time budget uses actual requested limit
+ok 55 - time budget uses actual requested limit
+  ---
+  duration_ms: 0.143804
+  type: 'test'
+  ...
+# Subtest: single run does not claim stability or p95/p99
+ok 56 - single run does not claim stability or p95/p99
+  ---
+  duration_ms: 0.098866
+  type: 'test'
+  ...
+# Subtest: volume upper bound ratio is relative to the order volume
+ok 57 - volume upper bound ratio is relative to the order volume
+  ---
+  duration_ms: 0.079479
+  type: 'test'
+  ...
+# Subtest: prohibited stacking fails
+ok 58 - prohibited stacking fails
+  ---
+  duration_ms: 0.134329
+  type: 'test'
+  ...
+# Subtest: valid stack passes
+ok 59 - valid stack passes
+  ---
+  duration_ms: 0.832067
+  type: 'test'
+  ...
+# Subtest: short support fails requested minimum
+ok 60 - short support fails requested minimum
+  ---
+  duration_ms: 0.154901
+  type: 'test'
+  ...
+# Subtest: reserved door clearance respected
+ok 61 - reserved door clearance respected
+  ---
+  duration_ms: 0.111015
+  type: 'test'
+  ...
+# Subtest: unsupported pallet evidence rejected
+ok 62 - unsupported pallet evidence rejected
+  ---
+  duration_ms: 0.104285
+  type: 'test'
+  ...
+# Subtest: oversupplied SKU fails conservation
+ok 63 - oversupplied SKU fails conservation
+  ---
+  duration_ms: 0.231724
+  type: 'test'
+  ...
+# Subtest: later pass does not hide earlier failure
+ok 64 - later pass does not hide earlier failure
+  ---
+  duration_ms: 0.157334
+  type: 'test'
+  ...
+# Subtest: oracle checks sum of cargo weights even if cached gross weight is too low
+ok 65 - oracle checks sum of cargo weights even if cached gross weight is too low
+  ---
+  duration_ms: 0.107089
+  type: 'test'
+  ...
+# Subtest: oracle rejects NaN geometry
+ok 66 - oracle rejects NaN geometry
+  ---
+  duration_ms: 0.089783
+  type: 'test'
+  ...
+# (node:3238) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3238) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: payment request survives refresh and retries
+ok 67 - payment request survives refresh and retries
+  ---
+  duration_ms: 1.190509
+  type: 'test'
+  ...
+# Subtest: scope separates accounts, organizations and offers without raw email
+ok 68 - scope separates accounts, organizations and offers without raw email
+  ---
+  duration_ms: 8.068502
+  type: 'test'
+  ...
+# Subtest: storage failure and corrupted keys block checkout
+ok 69 - storage failure and corrupted keys block checkout
+  ---
+  duration_ms: 0.717486
+  type: 'test'
+  ...
+# Subtest: unknown and pending receipts cannot authorize a fresh attempt
+ok 70 - unknown and pending receipts cannot authorize a fresh attempt
+  ---
+  duration_ms: 0.178966
+  type: 'test'
+  ...
+# Subtest: terminal receipt allows explicit reset but not stale key reset
+ok 71 - terminal receipt allows explicit reset but not stale key reset
+  ---
+  duration_ms: 0.12126
+  type: 'test'
+  ...
+# Subtest: storage removal failure cannot acknowledge a new purchase
+ok 72 - storage removal failure cannot acknowledge a new purchase
+  ---
+  duration_ms: 0.176913
+  type: 'test'
+  ...
+# Subtest: receipt query is scoped to org and buyer for both direct and alias keys
+ok 73 - receipt query is scoped to org and buyer for both direct and alias keys
+  ---
+  duration_ms: 0.612881
+  type: 'test'
+  ...
+# Subtest: missing receipt is read-only and invalid key rejected before querying
+ok 74 - missing receipt is read-only and invalid key rejected before querying
+  ---
+  duration_ms: 0.333055
+  type: 'test'
+  ...
+# Subtest: receipt endpoint is sandbox and owner-only; UI confirms new purchase and clears stale URL (source integration)
+ok 75 - receipt endpoint is sandbox and owner-only; UI confirms new purchase and clears stale URL (source integration)
+  ---
+  duration_ms: 0.509948
+  type: 'test'
+  ...
+# Subtest: longer team trial is preserved when paid team expires sooner
+ok 76 - longer team trial is preserved when paid team expires sooner
+  ---
+  duration_ms: 0.88786
+  type: 'test'
+  ...
+# Subtest: longer paid team wins, including equal expiry
+ok 77 - longer paid team wins, including equal expiry
+  ---
+  duration_ms: 0.189272
+  type: 'test'
+  ...
+# Subtest: trial takes precedence over lower paid pro; after trial pro is retained
+ok 78 - trial takes precedence over lower paid pro; after trial pro is retained
+  ---
+  duration_ms: 0.164515
+  type: 'test'
+  ...
+# Subtest: expired and boundary-equal windows do not grant paid access
+ok 79 - expired and boundary-equal windows do not grant paid access
+  ---
+  duration_ms: 0.138736
+  type: 'test'
+  ...
+# Subtest: no paid window or trial yields free, a standalone trial is active
+ok 80 - no paid window or trial yields free, a standalone trial is active
+  ---
+  duration_ms: 0.158555
+  type: 'test'
+  ...
+# (node:3250) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3250) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: first reservation persists server offer and original origin
+ok 81 - first reservation persists server offer and original origin
+  ---
+  duration_ms: 1.788398
+  type: 'test'
+  ...
+# Subtest: same key retries do not create new orders
+ok 82 - same key retries do not create new orders
+  ---
+  duration_ms: 0.237553
+  type: 'test'
+  ...
+# Subtest: different key coalesces pending order and is permanently recorded
+ok 83 - different key coalesces pending order and is permanently recorded
+  ---
+  duration_ms: 0.312634
+  type: 'test'
+  ...
+# Subtest: alias retry after paid never opens a second order
+ok 84 - alias retry after paid never opens a second order
+  ---
+  duration_ms: 0.379734
+  type: 'test'
+  ...
+# Subtest: alias retry after expired never opens a second order
+ok 85 - alias retry after expired never opens a second order
+  ---
+  duration_ms: 0.219255
+  type: 'test'
+  ...
+# Subtest: alias retry after failed never opens a second order
+ok 86 - alias retry after failed never opens a second order
+  ---
+  duration_ms: 0.246286
+  type: 'test'
+  ...
+# Subtest: alias retry after refunded never opens a second order
+ok 87 - alias retry after refunded never opens a second order
+  ---
+  duration_ms: 0.155741
+  type: 'test'
+  ...
+# Subtest: alias retry after disputed never opens a second order
+ok 88 - alias retry after disputed never opens a second order
+  ---
+  duration_ms: 0.169071
+  type: 'test'
+  ...
+# Subtest: unseen key after completion can intentionally create a new order
+ok 89 - unseen key after completion can intentionally create a new order
+  ---
+  duration_ms: 0.456057
+  type: 'test'
+  ...
+# Subtest: expired pending order cannot absorb new key, but old key still resolves
+ok 90 - expired pending order cannot absorb new key, but old key still resolves
+  ---
+  duration_ms: 0.724046
+  type: 'test'
+  ...
+# Subtest: original and alias keys reject plan changes even after payment
+ok 91 - original and alias keys reject plan changes even after payment
+  ---
+  duration_ms: 3.228869
+  type: 'test'
+  ...
+# Subtest: organization and buyer scopes keep identical keys isolated
+ok 92 - organization and buyer scopes keep identical keys isolated
+  ---
+  duration_ms: 0.254698
+  type: 'test'
+  ...
+# Subtest: cross-origin retry keeps the original checkout origin
+ok 93 - cross-origin retry keeps the original checkout origin
+  ---
+  duration_ms: 0.129022
+  type: 'test'
+  ...
+# Subtest: schema creates tenant-bound alias FK and primary key idempotently (static)
+ok 94 - schema creates tenant-bound alias FK and primary key idempotently (static)
+  ---
+  duration_ms: 0.209922
+  type: 'test'
+  ...
+# (node:3262) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3262) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: 128-bit capability IDs unique in 1000 generated samples and legacy IDs readable
+ok 95 - 128-bit capability IDs unique in 1000 generated samples and legacy IDs readable
+  ---
+  duration_ms: 10.90616
+  type: 'test'
+  ...
+# Subtest: new short link roundtrip and expiry with no-store policy
+ok 96 - new short link roundtrip and expiry with no-store policy
+  ---
+  duration_ms: 24.203492
+  type: 'test'
+  ...
+# Subtest: legacy link returns identical existing payload
+ok 97 - legacy link returns identical existing payload
+  ---
+  duration_ms: 0.489247
+  type: 'test'
+  ...
+# Subtest: missing, invalid and unbound links do not disclose payloads
+ok 98 - missing, invalid and unbound links do not disclose payloads
+  ---
+  duration_ms: 0.839658
+  type: 'test'
+  ...
+# Subtest: oversized byte length rejected before KV write, even with multibyte payload
+ok 99 - oversized byte length rejected before KV write, even with multibyte payload
+  ---
+  duration_ms: 1.208156
+  type: 'test'
+  ...
+# Subtest: streamed oversize cancels without reading subsequent chunks
+ok 100 - streamed oversize cancels without reading subsequent chunks
+  ---
+  duration_ms: 0.991584
+  type: 'test'
+  ...
+# Subtest: declared oversize, malformed length, invalid UTF8 and content type rejected
+ok 101 - declared oversize, malformed length, invalid UTF8 and content type rejected
+  ---
+  duration_ms: 1.36606
+  type: 'test'
+  ...
+# Subtest: valid split UTF-8 decoding at exact byte limit
+ok 102 - valid split UTF-8 decoding at exact byte limit
+  ---
+  duration_ms: 0.360666
+  type: 'test'
+  ...
+# Subtest: invalid geometry, quantity and malformed JSON rejected without storing
+ok 103 - invalid geometry, quantity and malformed JSON rejected without storing
+  ---
+  duration_ms: 1.875919
+  type: 'test'
+  ...
+# Subtest: corrupted stored plan fails closed, no raw data returned
+ok 104 - corrupted stored plan fails closed, no raw data returned
+  ---
+  duration_ms: 1.083821
+  type: 'test'
+  ...
+# Subtest: KV failures return generic unavailable and no-store
+ok 105 - KV failures return generic unavailable and no-store
+  ---
+  duration_ms: 0.788262
+  type: 'test'
+  ...
+# Subtest: privacy gate classifies cargo writes, preserves account operations and reads
+ok 106 - privacy gate classifies cargo writes, preserves account operations and reads
+  ---
+  duration_ms: 0.239666
+  type: 'test'
+  ...
+# Subtest: all response paths mark no-store including OPTIONS
+ok 107 - all response paths mark no-store including OPTIONS
+  ---
+  duration_ms: 0.146568
+  type: 'test'
+  ...
+# Subtest: client source gates upload and uses fragment, legacy lookup preserved (static wiring only)
+ok 108 - client source gates upload and uses fragment, legacy lookup preserved (static wiring only)
+  ---
+  duration_ms: 0.394346
+  type: 'test'
+  ...
+# (node:3274) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3274) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: blank search shows enabled commands in original order
+ok 109 - blank search shows enabled commands in original order
+  ---
+  duration_ms: 3.401635
+  type: 'test'
+  ...
+# Subtest: multiple nonadjacent words and reordered words match one command
+ok 110 - multiple nonadjacent words and reordered words match one command
+  ---
+  duration_ms: 0.283231
+  type: 'test'
+  ...
+# Subtest: words never match across two commands
+ok 111 - words never match across two commands
+  ---
+  duration_ms: 0.149092
+  type: 'test'
+  ...
+# Subtest: Unicode normalization and case-insensitive search
+ok 112 - Unicode normalization and case-insensitive search
+  ---
+  duration_ms: 0.16146
+  type: 'test'
+  ...
+# Subtest: English and Chinese keywords work in the same query
+ok 113 - English and Chinese keywords work in the same query
+  ---
+  duration_ms: 0.234809
+  type: 'test'
+  ...
+# Subtest: disabled commands cannot be returned
+ok 114 - disabled commands cannot be returned
+  ---
+  duration_ms: 0.12161
+  type: 'test'
+  ...
+# Subtest: active identity survives reorder, missing selection falls back
+ok 115 - active identity survives reorder, missing selection falls back
+  ---
+  duration_ms: 0.157944
+  type: 'test'
+  ...
+# Subtest: navigation wraps both directions and handles empty list
+ok 116 - navigation wraps both directions and handles empty list
+  ---
+  duration_ms: 0.199287
+  type: 'test'
+  ...
+# Subtest: IME input does not execute or navigate
+ok 117 - IME input does not execute or navigate
+  ---
+  duration_ms: 0.330651
+  type: 'test'
+  ...
+# Subtest: repeated Enter cannot execute while repeated arrows navigate
+ok 118 - repeated Enter cannot execute while repeated arrows navigate
+  ---
+  duration_ms: 0.351853
+  type: 'test'
+  ...
+# Subtest: modified and cancelled input shortcuts are not intercepted
+ok 119 - modified and cancelled input shortcuts are not intercepted
+  ---
+  duration_ms: 0.190884
+  type: 'test'
+  ...
+# Subtest: global shortcut accepts Ctrl or Meta, not repeat, IME or modifiers
+ok 120 - global shortcut accepts Ctrl or Meta, not repeat, IME or modifiers
+  ---
+  duration_ms: 0.159347
+  type: 'test'
+  ...
+# Subtest: palette shell strings have explicit translations in all 12 non-Chinese/English locales
+ok 121 - palette shell strings have explicit translations in all 12 non-Chinese/English locales
+  ---
+  duration_ms: 0.384001
+  type: 'test'
+  ...
+# (node:3280) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3280) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: LWH: all four proper signed rotations preserve body and physical base envelope
+ok 122 - LWH: all four proper signed rotations preserve body and physical base envelope
+  ---
+  duration_ms: 3.008852
+  type: 'test'
+  ...
+# Subtest: LHW: all four proper signed rotations preserve body and physical base envelope
+ok 123 - LHW: all four proper signed rotations preserve body and physical base envelope
+  ---
+  duration_ms: 0.470149
+  type: 'test'
+  ...
+# Subtest: WLH: all four proper signed rotations preserve body and physical base envelope
+ok 124 - WLH: all four proper signed rotations preserve body and physical base envelope
+  ---
+  duration_ms: 0.365974
+  type: 'test'
+  ...
+# Subtest: WHL: all four proper signed rotations preserve body and physical base envelope
+ok 125 - WHL: all four proper signed rotations preserve body and physical base envelope
+  ---
+  duration_ms: 0.596306
+  type: 'test'
+  ...
+# Subtest: HLW: all four proper signed rotations preserve body and physical base envelope
+ok 126 - HLW: all four proper signed rotations preserve body and physical base envelope
+  ---
+  duration_ms: 0.491771
+  type: 'test'
+  ...
+# Subtest: HWL: all four proper signed rotations preserve body and physical base envelope
+ok 127 - HWL: all four proper signed rotations preserve body and physical base envelope
+  ---
+  duration_ms: 0.570908
+  type: 'test'
+  ...
+# Subtest: default odd orientation uses canonical sign; no sign required for ordinary base
+ok 128 - default odd orientation uses canonical sign; no sign required for ordinary base
+  ---
+  duration_ms: 0.264474
+  type: 'test'
+  ...
+# Subtest: missing, nonfinite and out-of-envelope base heights retain whole cargo
+ok 129 - missing, nonfinite and out-of-envelope base heights retain whole cargo
+  ---
+  duration_ms: 0.186548
+  type: 'test'
+  ...
+# Subtest: thin base retains legacy solid board and exact fractional height
+ok 130 - thin base retains legacy solid board and exact fractional height
+  ---
+  duration_ms: 0.320616
+  type: 'test'
+  ...
+# Subtest: size batches retain distinct sizes and do not depend on playback order or IDs
+ok 131 - size batches retain distinct sizes and do not depend on playback order or IDs
+  ---
+  duration_ms: 0.402328
+  type: 'test'
+  ...
+# Subtest: invalid sizes never produce geometry batches
+ok 132 - invalid sizes never produce geometry batches
+  ---
+  duration_ms: 0.140438
+  type: 'test'
+  ...
+# Subtest: large batch grouping preserves all members without duplicate ownership
+ok 133 - large batch grouping preserves all members without duplicate ownership
+  ---
+  duration_ms: 18.049977
+  type: 'test'
+  ...
+# Subtest: production scene uses full source dimensions and GPU clipping, not resized section boxes
+ok 134 - production scene uses full source dimensions and GPU clipping, not resized section boxes
+  ---
+  duration_ms: 0.744025
+  type: 'test'
+  ...
+# Subtest: shared base renderer uses stable size components, scoped pick and real owner ID
+ok 135 - shared base renderer uses stable size components, scoped pick and real owner ID
+  ---
+  duration_ms: 0.353165
+  type: 'test'
+  ...
+# (node:3287) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3287) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: empty input remains unverified, not 0% error
+ok 136 - empty input remains unverified, not 0% error
+  ---
+  duration_ms: 1.248946
+  type: 'test'
+  ...
+# Subtest: WAPE weights by actual carton count, signed bias stays distinct
+ok 137 - WAPE weights by actual carton count, signed bias stays distinct
+  ---
+  duration_ms: 0.897153
+  type: 'test'
+  ...
+# Subtest: calibration records never enter validation
+ok 138 - calibration records never enter validation
+  ---
+  duration_ms: 0.207408
+  type: 'test'
+  ...
+# Subtest: same shipment cannot leak across splits
+ok 139 - same shipment cannot leak across splits
+  ---
+  duration_ms: 0.372123
+  type: 'test'
+  ...
+# Subtest: duplicates fail rather than increase sample count
+ok 140 - duplicates fail rather than increase sample count
+  ---
+  duration_ms: 0.207689
+  type: 'test'
+  ...
+# Subtest: prediction after actual is rejected
+ok 141 - prediction after actual is rejected
+  ---
+  duration_ms: 1.185512
+  type: 'test'
+  ...
+# Subtest: invalid dates and counts rejected
+ok 142 - invalid dates and counts rejected
+  ---
+  duration_ms: 0.281298
+  type: 'test'
+  ...
+# Subtest: incomplete demand-limited zero actual excluded separately
+ok 143 - incomplete demand-limited zero actual excluded separately
+  ---
+  duration_ms: 0.764026
+  type: 'test'
+  ...
+# Subtest: 100 containers on one shipment do not satisfy independence threshold
+ok 144 - 100 containers on one shipment do not satisfy independence threshold
+  ---
+  duration_ms: 0.795232
+  type: 'test'
+  ...
+# Subtest: 100 distinct test shipments at 3% hit sample threshold, never authenticate evidence
+ok 145 - 100 distinct test shipments at 3% hit sample threshold, never authenticate evidence
+  ---
+  duration_ms: 0.807901
+  type: 'test'
+  ...
+# Subtest: 100 distinct test shipments over 3% fail threshold
+ok 146 - 100 distinct test shipments over 3% fail threshold
+  ---
+  duration_ms: 1.407492
+  type: 'test'
+  ...
+# Subtest: older engine cannot be counted as current release evidence
+ok 147 - older engine cannot be counted as current release evidence
+  ---
+  duration_ms: 0.124405
+  type: 'test'
+  ...
+# Subtest: per-family results separate over/underprediction
+ok 148 - per-family results separate over/underprediction
+  ---
+  duration_ms: 6.651816
+  type: 'test'
+  ...
+# Subtest: evidence reference and exact boolean flags required
+ok 149 - evidence reference and exact boolean flags required
+  ---
+  duration_ms: 0.202812
+  type: 'test'
+  ...
+# (node:3310) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3310) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: result cannot enlarge the requested container
+ok 150 - result cannot enlarge the requested container
+  ---
+  duration_ms: 1.35257
+  type: 'test'
+  ...
+# Subtest: result cannot inflate payload
+ok 151 - result cannot inflate payload
+  ---
+  duration_ms: 0.252575
+  type: 'test'
+  ...
+# Subtest: source unit weights prevent falsified payload
+ok 152 - source unit weights prevent falsified payload
+  ---
+  duration_ms: 0.15467
+  type: 'test'
+  ...
+# Subtest: effective internal bounds reserve both side gaps and rear clearance
+ok 153 - effective internal bounds reserve both side gaps and rear clearance
+  ---
+  duration_ms: 0.435227
+  type: 'test'
+  ...
+# Subtest: 2 mm airborne floor box fails
+ok 154 - 2 mm airborne floor box fails
+  ---
+  duration_ms: 2.548047
+  type: 'test'
+  ...
+# Subtest: 5 mm interlayer air gap fails
+ok 155 - 5 mm interlayer air gap fails
+  ---
+  duration_ms: 0.130624
+  type: 'test'
+  ...
+# Subtest: contact tolerance permits a 0.4 mm mismatch
+ok 156 - contact tolerance permits a 0.4 mm mismatch
+  ---
+  duration_ms: 0.362109
+  type: 'test'
+  ...
+# Subtest: unknown cargo and duplicate identifiers fail
+ok 157 - unknown cargo and duplicate identifiers fail
+  ---
+  duration_ms: 0.139127
+  type: 'test'
+  ...
+# Subtest: unknown and duplicate summary records fail
+ok 158 - unknown and duplicate summary records fail
+  ---
+  duration_ms: 0.284724
+  type: 'test'
+  ...
+# Subtest: support height lookup agrees with exhaustive contact check across bin boundaries
+ok 159 - support height lookup agrees with exhaustive contact check across bin boundaries
+  ---
+  duration_ms: 4.129418
+  type: 'test'
+  ...
+# Subtest: sweep collision count equals exhaustive calculation on 80 seeded mixed geometries
+ok 160 - sweep collision count equals exhaustive calculation on 80 seeded mixed geometries
+  ---
+  duration_ms: 30.873545
+  type: 'test'
+  ...
+# Subtest: external door clearance applies to the effective opening; open access uses interior
+ok 161 - external door clearance applies to the effective opening; open access uses interior
+  ---
+  duration_ms: 1.085383
+  type: 'test'
+  ...
+# Subtest: package, lockfile and visible metadata agree
+ok 162 - package, lockfile and visible metadata agree
+  ---
+  duration_ms: 3.269239
+  type: 'test'
+  ...
+# Subtest: spatial support lookup equals exhaustive X and height contact candidates
+ok 163 - spatial support lookup equals exhaustive X and height contact candidates
+  ---
+  duration_ms: 3.3775
+  type: 'test'
+  ...
+# (node:3322) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3322) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: first write persists only bounded recovery metadata
+ok 164 - first write persists only bounded recovery metadata
+  ---
+  duration_ms: 2.131629
+  type: 'test'
+  ...
+# Subtest: reload uses same request ID even if generator changes
+ok 165 - reload uses same request ID even if generator changes
+  ---
+  duration_ms: 0.266996
+  type: 'test'
+  ...
+# Subtest: content changes with identical file name and size get different hashes
+ok 166 - content changes with identical file name and size get different hashes
+  ---
+  duration_ms: 6.301576
+  type: 'test'
+  ...
+# Subtest: different contents cannot silently replace unresolved operation
+ok 167 - different contents cannot silently replace unresolved operation
+  ---
+  duration_ms: 0.64584
+  type: 'test'
+  ...
+# Subtest: different action is blocked
+ok 168 - different action is blocked
+  ---
+  duration_ms: 0.248659
+  type: 'test'
+  ...
+# Subtest: different org and account use distinct scopes; email case normalized
+ok 169 - different org and account use distinct scopes; email case normalized
+  ---
+  duration_ms: 3.678157
+  type: 'test'
+  ...
+# Subtest: corrupt or malformed session record fails closed
+ok 170 - corrupt or malformed session record fails closed
+  ---
+  duration_ms: 0.436649
+  type: 'test'
+  ...
+# Subtest: storage unavailable or silently ignoring writes fails closed
+ok 171 - storage unavailable or silently ignoring writes fails closed
+  ---
+  duration_ms: 0.439673
+  type: 'test'
+  ...
+# Subtest: wrong acknowledgement cannot clear a newer key
+ok 172 - wrong acknowledgement cannot clear a newer key
+  ---
+  duration_ms: 0.36321
+  type: 'test'
+  ...
+# Subtest: acknowledgement clears journal and permits deliberate next operation
+ok 173 - acknowledgement clears journal and permits deliberate next operation
+  ---
+  duration_ms: 0.460564
+  type: 'test'
+  ...
+# Subtest: receipt query scoped by organization, actor, task UUID, returns minimal metadata
+ok 174 - receipt query scoped by organization, actor, task UUID, returns minimal metadata
+  ---
+  duration_ms: 0.458651
+  type: 'test'
+  ...
+# Subtest: missing receipt is not a commitment or permission to automatically retry with new ID
+ok 175 - missing receipt is not a commitment or permission to automatically retry with new ID
+  ---
+  duration_ms: 0.238043
+  type: 'test'
+  ...
+# Subtest: invalid receipt key rejected before query
+ok 176 - invalid receipt key rejected before query
+  ---
+  duration_ms: 0.34314
+  type: 'test'
+  ...
+# Subtest: receipt query still requires tenant membership; UI checks journal before upload and clears before refresh
+ok 177 - receipt query still requires tenant membership; UI checks journal before upload and clears before refresh
+  ---
+  duration_ms: 0.669135
+  type: 'test'
+  ...
+# Subtest: silently failing removal retains unresolved journal
+ok 178 - silently failing removal retains unresolved journal
+  ---
+  duration_ms: 0.194459
+  type: 'test'
+  ...
+# (node:3334) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3334) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: normalizes fullwidth, mixed case and whitespace
+ok 179 - normalizes fullwidth, mixed case and whitespace
+  ---
+  duration_ms: 1.45349
+  type: 'test'
+  ...
+# Subtest: empty query preserves all rows and order
+ok 180 - empty query preserves all rows and order
+  ---
+  duration_ms: 0.160288
+  type: 'test'
+  ...
+# Subtest: group matches individual member
+ok 181 - group matches individual member
+  ---
+  duration_ms: 0.117905
+  type: 'test'
+  ...
+# Subtest: group cannot match words across different members
+ok 182 - group cannot match words across different members
+  ---
+  duration_ms: 0.092778
+  type: 'test'
+  ...
+# Subtest: unmatched returns no records
+ok 183 - unmatched returns no records
+  ---
+  duration_ms: 0.103334
+  type: 'test'
+  ...
+# Subtest: original records remain unchanged
+ok 184 - original records remain unchanged
+  ---
+  duration_ms: 0.145026
+  type: 'test'
+  ...
+# Subtest: exact page bounds and partial last page
+ok 185 - exact page bounds and partial last page
+  ---
+  duration_ms: 0.175451
+  type: 'test'
+  ...
+# Subtest: invalid negative and nonfinite pages normalized
+ok 186 - invalid negative and nonfinite pages normalized
+  ---
+  duration_ms: 0.196512
+  type: 'test'
+  ...
+# Subtest: stale page clamped after filter
+ok 187 - stale page clamped after filter
+  ---
+  duration_ms: 0.216152
+  type: 'test'
+  ...
+# Subtest: empty and malformed size never give invalid ranges
+ok 188 - empty and malformed size never give invalid ranges
+  ---
+  duration_ms: 0.637948
+  type: 'test'
+  ...
+# Subtest: page jump accepts only in-range whole page numbers
+ok 189 - page jump accepts only in-range whole page numbers
+  ---
+  duration_ms: 0.187168
+  type: 'test'
+  ...
+# Subtest: 20,000 records preserve order and exact full scan match
+ok 190 - 20,000 records preserve order and exact full scan match
+  ---
+  duration_ms: 37.953489
+  type: 'test'
+  ...
+# Subtest: editable grid retains draft guards and controlled page size (source integration)
+ok 191 - editable grid retains draft guards and controlled page size (source integration)
+  ---
+  duration_ms: 1.141878
+  type: 'test'
+  ...
+# Subtest: both grouped manifests cache original rows and groups; retain all-row exports (source integration)
+ok 192 - both grouped manifests cache original rows and groups; retain all-row exports (source integration)
+  ---
+  duration_ms: 0.566512
+  type: 'test'
+  ...
+# Subtest: coordinate screen pagination and print cap remain separate
+ok 193 - coordinate screen pagination and print cap remain separate
+  ---
+  duration_ms: 0.489858
+  type: 'test'
+  ...
+# Subtest: packaging comparisons and measured envelopes render bounded searchable pages (source integration)
+ok 194 - packaging comparisons and measured envelopes render bounded searchable pages (source integration)
+  ---
+  duration_ms: 0.399263
+  type: 'test'
+  ...
+# (node:3335) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3335) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: mixed order reports real shortage
+ok 195 - mixed order reports real shortage
+  ---
+  duration_ms: 1.54098
+  type: 'test'
+  ...
+# Subtest: capacity search does not claim a real order shortage
+ok 196 - capacity search does not claim a real order shortage
+  ---
+  duration_ms: 0.823414
+  type: 'test'
+  ...
+# Subtest: single planned target remains distinct from capacity search
+ok 197 - single planned target remains distinct from capacity search
+  ---
+  duration_ms: 0.367056
+  type: 'test'
+  ...
+# Subtest: single kit quantity uses complete sets
+ok 198 - single kit quantity uses complete sets
+  ---
+  duration_ms: 0.264643
+  type: 'test'
+  ...
+# Subtest: mixed kit order reports actual cartons rather than first kit
+ok 199 - mixed kit order reports actual cartons rather than first kit
+  ---
+  duration_ms: 0.78732
+  type: 'test'
+  ...
+# Subtest: missing or empty review is unknown, never zero unverified
+ok 200 - missing or empty review is unknown, never zero unverified
+  ---
+  duration_ms: 2.019572
+  type: 'test'
+  ...
+# Subtest: invalid geometry or failed audit cannot show pass
+ok 201 - invalid geometry or failed audit cannot show pass
+  ---
+  duration_ms: 0.368027
+  type: 'test'
+  ...
+# Subtest: failed model checks dominate unverified checks
+ok 202 - failed model checks dominate unverified checks
+  ---
+  duration_ms: 0.164805
+  type: 'test'
+  ...
+# Subtest: pending dimensions suppress current acceptance claim
+ok 203 - pending dimensions suppress current acceptance claim
+  ---
+  duration_ms: 0.246877
+  type: 'test'
+  ...
+# Subtest: empty valid coordinates are not a passed loaded plan
+ok 204 - empty valid coordinates are not a passed loaded plan
+  ---
+  duration_ms: 0.559091
+  type: 'test'
+  ...
+# Subtest: not applicable is distinct from pass and unverified
+ok 205 - not applicable is distinct from pass and unverified
+  ---
+  duration_ms: 0.21509
+  type: 'test'
+  ...
+# Subtest: invalid counts cannot show successful review
+ok 206 - invalid counts cannot show successful review
+  ---
+  duration_ms: 0.130634
+  type: 'test'
+  ...
+# Subtest: estimated solid volume flag preserved
+ok 207 - estimated solid volume flag preserved
+  ---
+  duration_ms: 0.280647
+  type: 'test'
+  ...
+# Subtest: bar clamps overlimits but invalid ratios stay unknown
+ok 208 - bar clamps overlimits but invalid ratios stay unknown
+  ---
+  duration_ms: 0.358964
+  type: 'test'
+  ...
+# Subtest: zero-demand and invalid SKU completion remain unknown
+ok 209 - zero-demand and invalid SKU completion remain unknown
+  ---
+  duration_ms: 0.170233
+  type: 'test'
+  ...
+# Subtest: 20000 SKU search, unloaded filtering and paging preserve original records
+ok 210 - 20000 SKU search, unloaded filtering and paging preserve original records
+  ---
+  duration_ms: 23.014305
+  type: 'test'
+  ...
+# (node:3358) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3358) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: 12 clustered labels fit 320x245 without collision
+ok 211 - 12 clustered labels fit 320x245 without collision
+  ---
+  duration_ms: 3.578558
+  type: 'test'
+  ...
+# Subtest: 12 clustered labels fit 1920x800 without collision
+ok 212 - 12 clustered labels fit 1920x800 without collision
+  ---
+  duration_ms: 0.967068
+  type: 'test'
+  ...
+# Subtest: fully occupied viewport hides excess annotation
+ok 213 - fully occupied viewport hides excess annotation
+  ---
+  duration_ms: 0.138276
+  type: 'test'
+  ...
+# Subtest: wide label scales uniformly instead of distorting its text
+ok 214 - wide label scales uniformly instead of distorting its text
+  ---
+  duration_ms: 0.102323
+  type: 'test'
+  ...
+# Subtest: invalid or unreadably small viewport hides label
+ok 215 - invalid or unreadably small viewport hides label
+  ---
+  duration_ms: 0.193006
+  type: 'test'
+  ...
+# Subtest: crowded labels stay disjoint or are omitted, never forcibly placed
+ok 216 - crowded labels stay disjoint or are omitted, never forcibly placed
+  ---
+  duration_ms: 12.879763
+  type: 'test'
+  ...
+# Subtest: label placement deterministic and does not mutate input
+ok 217 - label placement deterministic and does not mutate input
+  ---
+  duration_ms: 0.711328
+  type: 'test'
+  ...
+# Subtest: WebGL1-only device is rejected without probing unsupported renderer
+ok 218 - WebGL1-only device is rejected without probing unsupported renderer
+  ---
+  duration_ms: 12.336741
+  type: 'test'
+  ...
+# Subtest: WebGL2 device accepted and probe releases its context
+ok 219 - WebGL2 device accepted and probe releases its context
+  ---
+  duration_ms: 10.387328
+  type: 'test'
+  ...
+# Subtest: graphics initialization exception falls back
+ok 220 - graphics initialization exception falls back
+  ---
+  duration_ms: 2.353157
+  type: 'test'
+  ...
+# Subtest: small batches preserve full texture resolution
+ok 221 - small batches preserve full texture resolution
+  ---
+  duration_ms: 0.166017
+  type: 'test'
+  ...
+# Subtest: dense batch face resolution stays within estimated budget until minimum edge
+ok 222 - dense batch face resolution stays within estimated budget until minimum edge
+  ---
+  duration_ms: 0.224934
+  type: 'test'
+  ...
+# Subtest: texture resolution decreases monotonically as batch count rises
+ok 223 - texture resolution decreases monotonically as batch count rises
+  ---
+  duration_ms: 3.555979
+  type: 'test'
+  ...
+# (node:3370) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3370) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: negative, fractional, non-finite and oversized cursors are bounded
+ok 224 - negative, fractional, non-finite and oversized cursors are bounded
+  ---
+  duration_ms: 1.020336
+  type: 'test'
+  ...
+# Subtest: whole-pallet playback shares complete steps and loose carton boundaries
+ok 225 - whole-pallet playback shares complete steps and loose carton boundaries
+  ---
+  duration_ms: 0.72027
+  type: 'test'
+  ...
+# Subtest: ordinary plans retain carton-level control
+ok 226 - ordinary plans retain carton-level control
+  ---
+  duration_ms: 0.148942
+  type: 'test'
+  ...
+# Subtest: binary step lookup matches linear lookup over 20,000 steps
+ok 227 - binary step lookup matches linear lookup over 20,000 steps
+  ---
+  duration_ms: 75.826646
+  type: 'test'
+  ...
+# Subtest: section pick rejects hidden x hits in both directions
+ok 228 - section pick rejects hidden x hits in both directions
+  ---
+  duration_ms: 0.307207
+  type: 'test'
+  ...
+# Subtest: section pick rejects hidden y hits in both directions
+ok 229 - section pick rejects hidden y hits in both directions
+  ---
+  duration_ms: 0.149081
+  type: 'test'
+  ...
+# Subtest: section pick rejects hidden z hits in both directions
+ok 230 - section pick rejects hidden z hits in both directions
+  ---
+  duration_ms: 0.152637
+  type: 'test'
+  ...
+# Subtest: invalid coordinates never select a hidden object
+ok 231 - invalid coordinates never select a hidden object
+  ---
+  duration_ms: 0.08726
+  type: 'test'
+  ...
+# Subtest: indexed pallet members match exhaustive membership including multiple supports and duplicate IDs
+ok 232 - indexed pallet members match exhaustive membership including multiple supports and duplicate IDs
+  ---
+  duration_ms: 0.345974
+  type: 'test'
+  ...
+# Subtest: indexed measured envelope matches original full-cargo calculation and isolation
+ok 233 - indexed measured envelope matches original full-cargo calculation and isolation
+  ---
+  duration_ms: 1.934115
+  type: 'test'
+  ...
+# Subtest: edited empty deck appears only at full load while ordinary empty decks remain hidden
+ok 234 - edited empty deck appears only at full load while ordinary empty decks remain hidden
+  ---
+  duration_ms: 0.236952
+  type: 'test'
+  ...
+# Subtest: display operations never mutate solver coordinates or metrics
+ok 235 - display operations never mutate solver coordinates or metrics
+  ---
+  duration_ms: 0.19479
+  type: 'test'
+  ...
+# Subtest: wide docks trigger compact layout before the central view becomes too narrow
+ok 236 - wide docks trigger compact layout before the central view becomes too narrow
+  ---
+  duration_ms: 0.210212
+  type: 'test'
+  ...
+# (node:3371) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: static release server resolves Next export routes, assets and errors without SPA substitution
+ok 237 - static release server resolves Next export routes, assets and errors without SPA substitution
+  ---
+  duration_ms: 61.526126
+  type: 'test'
+  ...
+# (node:3394) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3394) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: stress corpus reproducible for same seed and index
+ok 238 - stress corpus reproducible for same seed and index
+  ---
+  duration_ms: 1.355614
+  type: 'test'
+  ...
+# Subtest: distinct seeds change physical input
+ok 239 - distinct seeds change physical input
+  ---
+  duration_ms: 0.167228
+  type: 'test'
+  ...
+# Subtest: 1000 generated inputs are unique, excluding case ID
+ok 240 - 1000 generated inputs are unique, excluding case ID
+  ---
+  duration_ms: 7.249035
+  type: 'test'
+  ...
+# Subtest: exact grid reference bound derives independently from volume, demand and payload
+ok 241 - exact grid reference bound derives independently from volume, demand and payload
+  ---
+  duration_ms: 0.774471
+  type: 'test'
+  ...
+# Subtest: kit request contains full 1:2 sets
+ok 242 - kit request contains full 1:2 sets
+  ---
+  duration_ms: 0.716475
+  type: 'test'
+  ...
+# Subtest: invalid generator arguments rejected
+ok 243 - invalid generator arguments rejected
+  ---
+  duration_ms: 0.220808
+  type: 'test'
+  ...
+# (node:3402) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3402) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: expert keeps seven workflow steps; simple uses three original IDs
+ok 244 - expert keeps seven workflow steps; simple uses three original IDs
+  ---
+  duration_ms: 1.428623
+  type: 'test'
+  ...
+# Subtest: simple mode is never shown if current step is hidden
+ok 245 - simple mode is never shown if current step is hidden
+  ---
+  duration_ms: 0.276461
+  type: 'test'
+  ...
+# Subtest: expert mode never hides a step
+ok 246 - expert mode never hides a step
+  ---
+  duration_ms: 0.099498
+  type: 'test'
+  ...
+# Subtest: switching to simple while on a shared step preserves it
+ok 247 - switching to simple while on a shared step preserves it
+  ---
+  duration_ms: 0.142862
+  type: 'test'
+  ...
+# Subtest: switching to simple from a detailed step requires cargo transition
+ok 248 - switching to simple from a detailed step requires cargo transition
+  ---
+  duration_ms: 0.094361
+  type: 'test'
+  ...
+# Subtest: switching to expert preserves every current step
+ok 249 - switching to expert preserves every current step
+  ---
+  duration_ms: 0.086548
+  type: 'test'
+  ...
+# Subtest: all step states are consistent, with one current and no fake completion
+ok 250 - all step states are consistent, with one current and no fake completion
+  ---
+  duration_ms: 1.364137
+  type: 'test'
+  ...
+# Subtest: steps skipped by simple mode remain available, not verified completed
+ok 251 - steps skipped by simple mode remain available, not verified completed
+  ---
+  duration_ms: 0.088712
+  type: 'test'
+  ...
+# Subtest: every simple step is part of the expert sequence
+ok 252 - every simple step is part of the expert sequence
+  ---
+  duration_ms: 0.252826
+  type: 'test'
+  ...
+# Subtest: all UI mode switch entrypoints share transition and protect pending edits (source integration)
+ok 253 - all UI mode switch entrypoints share transition and protect pending edits (source integration)
+  ---
+  duration_ms: 1.396886
+  type: 'test'
+  ...
+# Subtest: hidden expert step destinations restore expert navigation; scroll anchor visible on both layouts (source integration)
+ok 254 - hidden expert step destinations restore expert navigation; scroll anchor visible on both layouts (source integration)
+  ---
+  duration_ms: 3.695223
+  type: 'test'
+  ...
+# Subtest: mobile and desktop both expose toggle and active step; disclosure has keyboard close (source integration)
+ok 255 - mobile and desktop both expose toggle and active step; disclosure has keyboard close (source integration)
+  ---
+  duration_ms: 0.339885
+  type: 'test'
+  ...
+# Subtest: compact grid has three columns and mobile toggle remains reachable (CSS source)
+ok 256 - compact grid has three columns and mobile toggle remains reachable (CSS source)
+  ---
+  duration_ms: 0.305294
+  type: 'test'
+  ...
+# Subtest: real release gate checks actual mode controls and mobile disclosure (source integration)
+ok 257 - real release gate checks actual mode controls and mobile disclosure (source integration)
+  ---
+  duration_ms: 0.143433
+  type: 'test'
+  ...
+1..257
+# tests 257
+# suites 0
+# pass 257
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2680.092493

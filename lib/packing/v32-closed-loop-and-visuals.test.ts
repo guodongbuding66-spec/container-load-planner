@@ -41,14 +41,15 @@ const SAMPLE_PRODUCTS: ProductInput[] = [
 ];
 
 describe("CargoFit v3.2.0 Closed-Loop & Visual Authenticity Suite", () => {
-  it("bumps version to 3.2.0 and preserves backward-compatible API schemas", () => {
-    expect(ENGINE_VERSION).toBe("3.2.3");
-    expect(API_SCHEMA_VERSION).toBe("cargo-fit-api-v3.2");
+  it("reports the current API and keeps previous requests compatible", () => {
+    expect(API_SCHEMA_VERSION).toBe("cargo-fit-api-v4.1");
+    expect(LEGACY_API_SCHEMA_VERSIONS).toContain("cargo-fit-api-v4.0");
     expect(LEGACY_API_SCHEMA_VERSIONS).toContain("cargo-fit-api-v3.1");
     expect(LEGACY_API_SCHEMA_VERSIONS).toContain("cargo-fit-api-v1.8");
 
-    const resp = executeCargoFitApiV1({
-      schema: "cargo-fit-api-v3.1",
+    for (const schema of ["cargo-fit-api-v4.0", "cargo-fit-api-v3.1"] as const) {
+      const resp = executeCargoFitApiV1({
+      schema,
       requestId: "compat-check",
       computeMode: "fast",
       request: {
@@ -60,8 +61,10 @@ describe("CargoFit v3.2.0 Closed-Loop & Visual Authenticity Suite", () => {
         clearance: 10,
       },
     });
-    expect(resp.ok).toBe(true);
-    expect(resp.engineVersion).toBe("3.2.3");
+      expect(resp.ok).toBe(true);
+      expect(resp.schema).toBe(schema);
+      expect(resp.engineVersion).toBe(ENGINE_VERSION);
+    }
   });
 
   it("generates authentic zero-overlap in-bounds 2D pallet layerLayout coordinates", () => {

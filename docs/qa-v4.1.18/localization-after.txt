@@ -1,0 +1,83 @@
+{
+  "scannedFiles": 174,
+  "literalOccurrences": 5364,
+  "distinctEnglishKeys": 4545,
+  "missingEnglish": 0,
+  "placeholderIssues": 0,
+  "dynamicCalls": 456,
+  "rawJsxCandidates": 479,
+  "locales": {
+    "zh-TW": {
+      "translated": 66,
+      "missing": 4479,
+      "sameAsEnglish": 0,
+      "placeholderIssues": 0
+    },
+    "de": {
+      "translated": 164,
+      "missing": 4381,
+      "sameAsEnglish": 2,
+      "placeholderIssues": 0
+    },
+    "fr": {
+      "translated": 164,
+      "missing": 4381,
+      "sameAsEnglish": 4,
+      "placeholderIssues": 0
+    },
+    "es": {
+      "translated": 164,
+      "missing": 4381,
+      "sameAsEnglish": 2,
+      "placeholderIssues": 0
+    },
+    "pt": {
+      "translated": 164,
+      "missing": 4381,
+      "sameAsEnglish": 1,
+      "placeholderIssues": 0
+    },
+    "ja": {
+      "translated": 164,
+      "missing": 4381,
+      "sameAsEnglish": 1,
+      "placeholderIssues": 0
+    },
+    "ko": {
+      "translated": 164,
+      "missing": 4381,
+      "sameAsEnglish": 1,
+      "placeholderIssues": 0
+    },
+    "ar": {
+      "translated": 66,
+      "missing": 4479,
+      "sameAsEnglish": 1,
+      "placeholderIssues": 0
+    },
+    "ru": {
+      "translated": 66,
+      "missing": 4479,
+      "sameAsEnglish": 1,
+      "placeholderIssues": 0
+    },
+    "it": {
+      "translated": 66,
+      "missing": 4479,
+      "sameAsEnglish": 1,
+      "placeholderIssues": 0
+    },
+    "pl": {
+      "translated": 66,
+      "missing": 4479,
+      "sameAsEnglish": 1,
+      "placeholderIssues": 0
+    },
+    "nl": {
+      "translated": 66,
+      "missing": 4479,
+      "sameAsEnglish": 3,
+      "placeholderIssues": 0
+    }
+  }
+}

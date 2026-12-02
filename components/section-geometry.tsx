@@ -12,6 +12,8 @@ export function SectionGeometry({result,section,scale,offset,children}:{result:P
     return [new THREE.Plane(normal,(threshold*scale+offset.getComponent(worldAxis))*(section.reverse?-1:1))];
   },[result,section,scale,offset]);
   useLayoutEffect(()=>{
+    // Unclipped scenes use the materials as created; no traversal or shader invalidation.
+    if(!planes.length)return;
     const materials=new Map<THREE.Material,{planes:THREE.Plane[]|null;shadows:boolean}>();
     ref.current?.traverse(o=>{const m=(o as THREE.Mesh).material;for(const material of Array.isArray(m)?m:m?[m]:[]){if(materials.has(material))continue;materials.set(material,{planes:material.clippingPlanes,shadows:material.clipShadows});material.clippingPlanes=planes;material.clipShadows=true;material.needsUpdate=true;}});
     return()=>{materials.forEach((old,m)=>{m.clippingPlanes=old.planes;m.clipShadows=old.shadows;m.needsUpdate=true;});};

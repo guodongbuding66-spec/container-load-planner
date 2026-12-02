@@ -1,0 +1,41 @@
+{
+  "baseline": "container-load-planner-v4.1.5-source.zip",
+  "version": "4.1.6",
+  "changed": [
+    ".github/workflows/ci.yml",
+    "README.md",
+    "components/container-scene.tsx",
+    "components/loading-scene-fallback.tsx",
+    "components/scene-details.tsx",
+    "lib/packing/scene-dimensions.ts",
+    "lib/packing/scene-labels.test.ts",
+    "lib/packing/scene-labels.ts",
+    "lib/packing/version-meta.ts",
+    "lib/packing/webgl-support.ts",
+    "package-lock.json",
+    "package.json"
+  ],
+  "added": [
+    "docs/qa/v4.1.6/advanced-workflows.txt",
+    "docs/qa/v4.1.6/benchmark-integrity.txt",
+    "docs/qa/v4.1.6/full-container-oracle.txt",
+    "docs/qa/v4.1.6/npm-offline-install.txt",
+    "docs/qa/v4.1.6/registry-probe.txt",
+    "docs/qa/v4.1.6/scene-render-integrity.txt",
+    "docs/qa/v4.1.6/scene-workbench.txt",
+    "docs/qa/v4.1.6/standalone-typecheck.txt",
+    "docs/qa/v4.1.6/static-source.txt",
+    "docs/qa/v4.1.6/syntax-check.txt",
+    "docs/upgrade-v4.1.6.md",
+    "lib/packing/scene-label-layout.ts",
+    "lib/packing/scene-texture-budget.ts",
+    "scripts/browser-release-gate.mjs",
+    "scripts/serve-static-release.mjs",
+    "tests/scene-render-integrity.test.mjs",
+    "tests/static-release-server.test.mjs",
+    "docs/qa/v4.1.6/archive-manifest.json"
+  ],
+  "removed": [],
+  "unchanged": 1648,
+  "files": 1678
+}

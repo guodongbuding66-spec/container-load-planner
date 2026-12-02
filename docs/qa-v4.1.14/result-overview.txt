@@ -1,0 +1,108 @@
+TAP version 13
+# (node:2849) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: mixed order reports real shortage
+ok 1 - mixed order reports real shortage
+  ---
+  duration_ms: 1.391437
+  type: 'test'
+  ...
+# Subtest: capacity search does not claim a real order shortage
+ok 2 - capacity search does not claim a real order shortage
+  ---
+  duration_ms: 0.186175
+  type: 'test'
+  ...
+# Subtest: single planned target remains distinct from capacity search
+ok 3 - single planned target remains distinct from capacity search
+  ---
+  duration_ms: 0.347223
+  type: 'test'
+  ...
+# Subtest: single kit quantity uses complete sets
+ok 4 - single kit quantity uses complete sets
+  ---
+  duration_ms: 0.458598
+  type: 'test'
+  ...
+# Subtest: mixed kit order reports actual cartons rather than first kit
+ok 5 - mixed kit order reports actual cartons rather than first kit
+  ---
+  duration_ms: 0.333563
+  type: 'test'
+  ...
+# Subtest: missing or empty review is unknown, never zero unverified
+ok 6 - missing or empty review is unknown, never zero unverified
+  ---
+  duration_ms: 0.192054
+  type: 'test'
+  ...
+# Subtest: invalid geometry or failed audit cannot show pass
+ok 7 - invalid geometry or failed audit cannot show pass
+  ---
+  duration_ms: 0.293695
+  type: 'test'
+  ...
+# Subtest: failed model checks dominate unverified checks
+ok 8 - failed model checks dominate unverified checks
+  ---
+  duration_ms: 0.273544
+  type: 'test'
+  ...
+# Subtest: pending dimensions suppress current acceptance claim
+ok 9 - pending dimensions suppress current acceptance claim
+  ---
+  duration_ms: 0.38576
+  type: 'test'
+  ...
+# Subtest: empty valid coordinates are not a passed loaded plan
+ok 10 - empty valid coordinates are not a passed loaded plan
+  ---
+  duration_ms: 1.330007
+  type: 'test'
+  ...
+# Subtest: not applicable is distinct from pass and unverified
+ok 11 - not applicable is distinct from pass and unverified
+  ---
+  duration_ms: 0.30422
+  type: 'test'
+  ...
+# Subtest: invalid counts cannot show successful review
+ok 12 - invalid counts cannot show successful review
+  ---
+  duration_ms: 0.100308
+  type: 'test'
+  ...
+# Subtest: estimated solid volume flag preserved
+ok 13 - estimated solid volume flag preserved
+  ---
+  duration_ms: 0.165264
+  type: 'test'
+  ...
+# Subtest: bar clamps overlimits but invalid ratios stay unknown
+ok 14 - bar clamps overlimits but invalid ratios stay unknown
+  ---
+  duration_ms: 0.119327
+  type: 'test'
+  ...
+# Subtest: zero-demand and invalid SKU completion remain unknown
+ok 15 - zero-demand and invalid SKU completion remain unknown
+  ---
+  duration_ms: 0.086478
+  type: 'test'
+  ...
+# Subtest: 20000 SKU search, unloaded filtering and paging preserve original records
+ok 16 - 20000 SKU search, unloaded filtering and paging preserve original records
+  ---
+  duration_ms: 41.884104
+  type: 'test'
+  ...
+1..16
+# tests 16
+# suites 0
+# pass 16
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 223.73077

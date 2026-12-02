@@ -1,0 +1,244 @@
+TAP version 13
+# (node:2326) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: global pallet total smaller than primary inventory leaves unmet order rather than throwing
+ok 1 - global pallet total smaller than primary inventory leaves unmet order rather than throwing
+  ---
+  duration_ms: 76.216783
+  type: 'test'
+  ...
+# Subtest: global total exhaustion still permits reserved loose cargo
+ok 2 - global total exhaustion still permits reserved loose cargo
+  ---
+  duration_ms: 24.853103
+  type: 'test'
+  ...
+# Subtest: global limit disables every additional packaging specification
+ok 3 - global limit disables every additional packaging specification
+  ---
+  duration_ms: 11.203858
+  type: 'test'
+  ...
+# Subtest: cost mode retains inventory and source conservation with multiple vehicles
+ok 4 - cost mode retains inventory and source conservation with multiple vehicles
+  ---
+  duration_ms: 57.52831
+  type: 'test'
+  ...
+# Subtest: palletized pallet source audit and restore
+ok 5 - palletized pallet source audit and restore
+  ---
+  duration_ms: 22.663189
+  type: 'test'
+  ...
+# Subtest: palletized crate source audit and restore
+ok 6 - palletized crate source audit and restore
+  ---
+  duration_ms: 20.817064
+  type: 'test'
+  ...
+# Subtest: pallet-only pallet source audit and restore
+ok 7 - pallet-only pallet source audit and restore
+  ---
+  duration_ms: 8.897907
+  type: 'test'
+  ...
+# Subtest: pallet-only crate source audit and restore
+ok 8 - pallet-only crate source audit and restore
+  ---
+  duration_ms: 12.664685
+  type: 'test'
+  ...
+# Subtest: actual solver and field-report version agree
+ok 9 - actual solver and field-report version agree
+  ---
+  duration_ms: 6.294816
+  type: 'test'
+  ...
+# (node:2327) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: rectangular lattice is preserved when staggered rows lose capacity
+ok 10 - rectangular lattice is preserved when staggered rows lose capacity
+  ---
+  duration_ms: 1.834798
+  type: 'test'
+  ...
+# Subtest: both stagger directions are evaluated
+ok 11 - both stagger directions are evaluated
+  ---
+  duration_ms: 0.332865
+  type: 'test'
+  ...
+# Subtest: cylinder placement coordinates reserve both wall clearances
+ok 12 - cylinder placement coordinates reserve both wall clearances
+  ---
+  duration_ms: 12.29868
+  type: 'test'
+  ...
+# Subtest: zero payload cannot create positive-weight drums
+ok 13 - zero payload cannot create positive-weight drums
+  ---
+  duration_ms: 0.368103
+  type: 'test'
+  ...
+# Subtest: cylinder invalid axis and nonfinite input fail
+ok 14 - cylinder invalid axis and nonfinite input fail
+  ---
+  duration_ms: 0.148765
+  type: 'test'
+  ...
+# Subtest: cylinder coordinate cap prevents excessive allocation
+ok 15 - cylinder coordinate cap prevents excessive allocation
+  ---
+  duration_ms: 5.9002
+  type: 'test'
+  ...
+# Subtest: cone zero weight does not artificially cap nonnested count
+ok 16 - cone zero weight does not artificially cap nonnested count
+  ---
+  duration_ms: 6.417778
+  type: 'test'
+  ...
+# Subtest: cone rejects invalid measured step, stack count and mass
+ok 17 - cone rejects invalid measured step, stack count and mass
+  ---
+  duration_ms: 0.327597
+  type: 'test'
+  ...
+# Subtest: cone preserves submillimeter measured step
+ok 18 - cone preserves submillimeter measured step
+  ---
+  duration_ms: 0.505675
+  type: 'test'
+  ...
+# Subtest: L and U/T invalid input is not verified
+ok 19 - L and U/T invalid input is not verified
+  ---
+  duration_ms: 1.331882
+  type: 'test'
+  ...
+# Subtest: thin panel zero overlap does not increase layer pitch
+ok 20 - thin panel zero overlap does not increase layer pitch
+  ---
+  duration_ms: 0.408542
+  type: 'test'
+  ...
+# Subtest: panel rejects negative overlap or NaN mass
+ok 21 - panel rejects negative overlap or NaN mass
+  ---
+  duration_ms: 0.198772
+  type: 'test'
+  ...
+# Subtest: fractional flexible dimensions are not silently enlarged
+ok 22 - fractional flexible dimensions are not silently enlarged
+  ---
+  duration_ms: 0.453404
+  type: 'test'
+  ...
+# Subtest: invalid flexible geometry rejects rather than reporting infinity
+ok 23 - invalid flexible geometry rejects rather than reporting infinity
+  ---
+  duration_ms: 0.378764
+  type: 'test'
+  ...
+# Subtest: OBB nonfinite/duplicate/negative geometry is not collision-free
+ok 24 - OBB nonfinite/duplicate/negative geometry is not collision-free
+  ---
+  duration_ms: 0.687704
+  type: 'test'
+  ...
+# Subtest: OBB sweep retains rotated collisions and permits face contact
+ok 25 - OBB sweep retains rotated collisions and permits face contact
+  ---
+  duration_ms: 0.560489
+  type: 'test'
+  ...
+# (node:2328) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: negative, fractional, non-finite and oversized cursors are bounded
+ok 26 - negative, fractional, non-finite and oversized cursors are bounded
+  ---
+  duration_ms: 1.729125
+  type: 'test'
+  ...
+# Subtest: whole-pallet playback shares complete steps and loose carton boundaries
+ok 27 - whole-pallet playback shares complete steps and loose carton boundaries
+  ---
+  duration_ms: 1.50168
+  type: 'test'
+  ...
+# Subtest: ordinary plans retain carton-level control
+ok 28 - ordinary plans retain carton-level control
+  ---
+  duration_ms: 0.233244
+  type: 'test'
+  ...
+# Subtest: binary step lookup matches linear lookup over 20,000 steps
+ok 29 - binary step lookup matches linear lookup over 20,000 steps
+  ---
+  duration_ms: 185.036337
+  type: 'test'
+  ...
+# Subtest: section pick rejects hidden x hits in both directions
+ok 30 - section pick rejects hidden x hits in both directions
+  ---
+  duration_ms: 0.399954
+  type: 'test'
+  ...
+# Subtest: section pick rejects hidden y hits in both directions
+ok 31 - section pick rejects hidden y hits in both directions
+  ---
+  duration_ms: 0.18682
+  type: 'test'
+  ...
+# Subtest: section pick rejects hidden z hits in both directions
+ok 32 - section pick rejects hidden z hits in both directions
+  ---
+  duration_ms: 0.252192
+  type: 'test'
+  ...
+# Subtest: invalid coordinates never select a hidden object
+ok 33 - invalid coordinates never select a hidden object
+  ---
+  duration_ms: 0.167068
+  type: 'test'
+  ...
+# Subtest: indexed pallet members match exhaustive membership including multiple supports and duplicate IDs
+ok 34 - indexed pallet members match exhaustive membership including multiple supports and duplicate IDs
+  ---
+  duration_ms: 0.96956
+  type: 'test'
+  ...
+# Subtest: indexed measured envelope matches original full-cargo calculation and isolation
+ok 35 - indexed measured envelope matches original full-cargo calculation and isolation
+  ---
+  duration_ms: 4.092
+  type: 'test'
+  ...
+# Subtest: edited empty deck appears only at full load while ordinary empty decks remain hidden
+ok 36 - edited empty deck appears only at full load while ordinary empty decks remain hidden
+  ---
+  duration_ms: 0.451327
+  type: 'test'
+  ...
+# Subtest: display operations never mutate solver coordinates or metrics
+ok 37 - display operations never mutate solver coordinates or metrics
+  ---
+  duration_ms: 0.406588
+  type: 'test'
+  ...
+# Subtest: wide docks trigger compact layout before the central view becomes too narrow
+ok 38 - wide docks trigger compact layout before the central view becomes too narrow
+  ---
+  duration_ms: 0.320329
+  type: 'test'
+  ...
+1..38
+# tests 38
+# suites 0
+# pass 38
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1509.165491

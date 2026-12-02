@@ -7,7 +7,7 @@ import { TransportAppearanceProvider, useTransportAppearance } from "./transport
 import { useSceneInspection, type SceneInspection } from "./use-scene-inspection";
 import { updateViewPreferences } from "./view-preferences";
 import { DEFAULT_VIEW_PREFERENCES } from "../lib/packing/view-preferences";
-import { EMPTY_SECTION } from "../lib/packing/inspection";
+import { EMPTY_SECTION, sectionLimits } from "../lib/packing/inspection";
 import { pack } from "../lib/packing/engine";
 import { CONTAINER_PRESETS } from "../lib/packing/presets";
 import type { PackingResult } from "../lib/packing/types";
@@ -35,9 +35,13 @@ it("mounts clipped geometry and real measurement overlays, preserves the plan, l
     const mesh=scene().getObjectsByProperty("isInstancedMesh",true)[0] as THREE.InstancedMesh,matrix=new THREE.Matrix4();mesh.getMatrixAt(0,matrix);
     const position=new THREE.Vector3(),scale=new THREE.Vector3();matrix.decompose(position,new THREE.Quaternion(),scale);
     const unit=5.6/Math.max(result.container.length-40,result.container.width-40,result.container.height-20);
-    // Instanced matrices are uploaded as Float32; compare within 0.0001 mm.
-    expect(scale.y/unit).toBeCloseTo(result.container.height*.02,4);
+    // The box retains its physical dimensions and artwork. Its material clips the visible surface.
+    expect(scale.y/unit).toBeCloseTo(box.dz,4);
     const material=(mesh.material as THREE.Material[])[0];expect(material.clippingPlanes).toHaveLength(1);
+    const {threshold}=sectionLimits(result,inspection.value.section);
+    const plane=material.clippingPlanes![0];
+    expect(plane.distanceToPoint(new THREE.Vector3(0,threshold*unit,0))).toBeCloseTo(0,10);
+    expect(plane.distanceToPoint(new THREE.Vector3(0,(threshold+1)*unit,0))).toBeLessThan(0);
     const hud=scene().getObjectByName("scene-dimensions") as THREE.Mesh;expect((hud.material as THREE.Material).clippingPlanes).toBeNull();
     expect(JSON.stringify(result)).toBe(original);
     await act(async()=>{inspection.update({section:{...EMPTY_SECTION}});inspection.setMode("points");});
@@ -55,7 +59,12 @@ it("mounts clipped geometry and real measurement overlays, preserves the plan, l
     const locked=inspection.measurement;
     await act(async()=>inspection.update({locked:true}));await act(async()=>inspection.pick(result.placements[1],[0,0,0]));expect(inspection.measurement).toEqual(locked);
     await act(async()=>inspection.update({section:{...EMPTY_SECTION,isolation:"set",target:""}}));expect(inspection.displayBoxes).toHaveLength(0);expect(inspection.measurement).toBeNull();expect(inspection.pickedCount).toBe(0);
-    await act(async()=>inspection.update({section:{...EMPTY_SECTION}}));expect(inspection.measurement).toEqual(locked);
+    await act(async()=>inspection.update({section:{...EMPTY_SECTION}}));
+    expect(inspection.measurement).toBeNull();
+    expect(inspection.value.locked).toBe(false);
+    await act(async()=>inspection.pick(box,[box.x,box.y,box.z]));
+    await act(async()=>inspection.pick(box,[box.x+box.dx,box.y+box.dy,box.z+box.dz]));
+    expect(inspection.measurement).toEqual(locked);
     await act(async()=>appearance.setDimensions(false));expect(scene().getObjectByName("scene-measurement")).toBeUndefined();expect(scene().getObjectByName("scene-dimensions")).toBeUndefined();
     await act(async()=>appearance.setDimensions(true));expect(scene().getObjectByName("scene-measurement")).toBeDefined();
     await act(async()=>{expect(inspection.saveMeasurement("Diagonal")).toBe(true);});expect(inspection.saved.items).toHaveLength(1);expect(inspection.savedOverlays).toHaveLength(1);expect(scene().getObjectByName("scene-measurement")).toBeDefined();

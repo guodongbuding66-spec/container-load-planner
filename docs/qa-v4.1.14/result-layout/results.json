@@ -1,0 +1,245 @@
+{
+  "scope": "Static equivalent markup + source CSS; not application runtime",
+  "cases": [
+    {
+      "id": "320-zh-light-normal",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 300
+    },
+    {
+      "id": "320-zh-light-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 300
+    },
+    {
+      "id": "320-zh-dark-normal",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 300
+    },
+    {
+      "id": "320-zh-dark-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 300
+    },
+    {
+      "id": "320-en-light-normal",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 300
+    },
+    {
+      "id": "320-en-light-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 300
+    },
+    {
+      "id": "320-en-dark-normal",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 300
+    },
+    {
+      "id": "320-en-dark-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 300
+    },
+    {
+      "id": "390-zh-light-normal",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 370
+    },
+    {
+      "id": "390-zh-light-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 370
+    },
+    {
+      "id": "390-zh-dark-normal",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 370
+    },
+    {
+      "id": "390-zh-dark-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 370
+    },
+    {
+      "id": "390-en-light-normal",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 370
+    },
+    {
+      "id": "390-en-light-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 370
+    },
+    {
+      "id": "390-en-dark-normal",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 370
+    },
+    {
+      "id": "390-en-dark-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 370
+    },
+    {
+      "id": "768-zh-light-normal",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 707
+    },
+    {
+      "id": "768-zh-light-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 680
+    },
+    {
+      "id": "768-zh-dark-normal",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 707
+    },
+    {
+      "id": "768-zh-dark-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 680
+    },
+    {
+      "id": "768-en-light-normal",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 707
+    },
+    {
+      "id": "768-en-light-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 680
+    },
+    {
+      "id": "768-en-dark-normal",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 707
+    },
+    {
+      "id": "768-en-dark-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 680
+    },
+    {
+      "id": "1024-zh-light-normal",
+      "issues": [],
+      "columns": 4,
+      "overviewWidth": 942
+    },
+    {
+      "id": "1024-zh-light-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 680
+    },
+    {
+      "id": "1024-zh-dark-normal",
+      "issues": [],
+      "columns": 4,
+      "overviewWidth": 942
+    },
+    {
+      "id": "1024-zh-dark-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 680
+    },
+    {
+      "id": "1024-en-light-normal",
+      "issues": [],
+      "columns": 4,
+      "overviewWidth": 942
+    },
+    {
+      "id": "1024-en-light-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 680
+    },
+    {
+      "id": "1024-en-dark-normal",
+      "issues": [],
+      "columns": 4,
+      "overviewWidth": 942
+    },
+    {
+      "id": "1024-en-dark-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 680
+    },
+    {
+      "id": "1440-zh-light-normal",
+      "issues": [],
+      "columns": 4,
+      "overviewWidth": 1328
+    },
+    {
+      "id": "1440-zh-light-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 680
+    },
+    {
+      "id": "1440-zh-dark-normal",
+      "issues": [],
+      "columns": 4,
+      "overviewWidth": 1328
+    },
+    {
+      "id": "1440-zh-dark-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 680
+    },
+    {
+      "id": "1440-en-light-normal",
+      "issues": [],
+      "columns": 4,
+      "overviewWidth": 1328
+    },
+    {
+      "id": "1440-en-light-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 680
+    },
+    {
+      "id": "1440-en-dark-normal",
+      "issues": [],
+      "columns": 4,
+      "overviewWidth": 1328
+    },
+    {
+      "id": "1440-en-dark-narrow",
+      "issues": [],
+      "columns": 2,
+      "overviewWidth": 680
+    }
+  ]
+}

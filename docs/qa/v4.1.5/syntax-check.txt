@@ -1,0 +1,14 @@
+components/use-scene-inspection.ts PASS
+components/loading-scene-fallback.tsx PASS
+components/packing-app.tsx PASS
+components/container-scene.tsx PASS
+components/scene-details.tsx PASS
+components/section-geometry.tsx PASS
+components/scene-workbench.tsx PASS
+lib/packing/scene-view-scope.ts PASS
+lib/packing/scene-layout.ts PASS
+lib/packing/progress.ts PASS
+lib/packing/inspection.ts PASS
+lib/packing/prebuilt-pallets.ts PASS
+lib/packing/version-meta.ts PASS
+Files: 13; syntax diagnostics: 0

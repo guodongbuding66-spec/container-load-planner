@@ -1,3 +1,4 @@
+import {visibleCartonCount} from "./inspection";
 import {usableCargoLength} from "./site-exclusions";
 import {declaredUnitStacking,declaredStackLayers,declaredTopLoad,openUnitLayers} from "./unit-stacking";
 import {parseLooseQuantities,looseReservationErrors,looseOutsideUnit,type LooseQuantities} from "./loose-cargo";
@@ -15,8 +16,11 @@ import type { ContainerSpec, FloorPalletConfig, PackingResult, PlacedBox, Placed
 /** A prebuilt deck appears when its unit begins; floor-laid decks are present from the start. */
 export function visiblePlanPallets(plan: PackingResult, visibleCount: number): PlacedPallet[] {
   if (!plan.palletization) return plan.pallets ?? [];
-  const ids = new Set(plan.placements.slice(0, Math.max(0, Math.floor(visibleCount))).flatMap(b=>b.palletIds ?? []));
-  return (plan.pallets ?? []).filter(p=>ids.has(p.id)||!!plan.palletization?.editRevision&&visibleCount>=plan.placements.length&&!plan.placements.some(b=>b.palletIds?.includes(p.id)));
+  const count=visibleCartonCount(visibleCount,plan.placements.length);
+  const ids = new Set(plan.placements.slice(0,count).flatMap(b=>b.palletIds ?? []));
+  // At the end, every referenced pallet is already in ids; edited empty decks are also visible.
+  if(plan.palletization.editRevision&&count===plan.placements.length)return plan.pallets??[];
+  return (plan.pallets ?? []).filter(p=>ids.has(p.id));
 }
 /** Keep each prebuilt unit complete in playback/exports, below before above. */
 export function orderPalletizedCargo(boxes: PlacedBox[], pallets: PlacedPallet[]) {

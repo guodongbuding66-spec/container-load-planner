@@ -13,19 +13,19 @@ export { getLanguageMeta, isUiLanguage, SUPPORTED_LANGUAGES, type LanguageOption
 export function translateUi(value: string, language: UiLanguage, english?: string): string {
   if (language === "zh") return value;
   const trimmed = value.trim();
-  const englishResolved = english !== undefined ? english : ENGLISH[trimmed];
+  const englishResolved = english !== undefined ? english : (Object.hasOwn(ENGLISH, trimmed) ? ENGLISH[trimmed] : undefined);
   if (language === "en") {
     if (english !== undefined) return english;
     if (englishResolved === undefined) return value;
-    return value.replace(trimmed, englishResolved);
+    return value.replace(trimmed, () => englishResolved);
   }
   const canonicalEn = (englishResolved ?? trimmed).trim();
   const localized = translateLocaleFromEnglish(canonicalEn, language);
   if (localized !== undefined) {
-    return trimmed && value !== trimmed ? value.replace(trimmed, localized) : localized;
+    return trimmed && value !== trimmed ? value.replace(trimmed, () => localized) : localized;
   }
   if (english !== undefined) return english;
-  if (englishResolved !== undefined) return value.replace(trimmed, englishResolved);
+  if (englishResolved !== undefined) return value.replace(trimmed, () => englishResolved);
   return value;
 }
 
@@ -38,7 +38,7 @@ export function interpolateUi(strings: readonly string[], values: readonly unkno
 
 const diagnosticPatterns = Object.entries(ENGLISH)
   .filter(([key]) => /\{\d+\}/.test(key))
-  .sort(([a], [b]) => b.length - a.length)
+  .sort(([a], [b]) => b.replace(/\{\d+\}/g, "").length - a.replace(/\{\d+\}/g, "").length || a.length - b.length)
   .map(([key, english]) => {
     const indices: number[] = [];
     const escaped = key.split(/(\{\d+\})/).map(part => {

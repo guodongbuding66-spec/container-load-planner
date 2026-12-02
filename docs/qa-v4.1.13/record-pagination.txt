@@ -1,0 +1,112 @@
+
+> container-load-planner@4.1.13 test:record-pagination
+> node --experimental-strip-types --test tests/record-pagination.test.mjs
+
+TAP version 13
+# (node:1504) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: normalizes fullwidth, mixed case and whitespace
+ok 1 - normalizes fullwidth, mixed case and whitespace
+  ---
+  duration_ms: 1.364981
+  type: 'test'
+  ...
+# Subtest: empty query preserves all rows and order
+ok 2 - empty query preserves all rows and order
+  ---
+  duration_ms: 0.109412
+  type: 'test'
+  ...
+# Subtest: group matches individual member
+ok 3 - group matches individual member
+  ---
+  duration_ms: 0.10843
+  type: 'test'
+  ...
+# Subtest: group cannot match words across different members
+ok 4 - group cannot match words across different members
+  ---
+  duration_ms: 0.108781
+  type: 'test'
+  ...
+# Subtest: unmatched returns no records
+ok 5 - unmatched returns no records
+  ---
+  duration_ms: 0.147969
+  type: 'test'
+  ...
+# Subtest: original records remain unchanged
+ok 6 - original records remain unchanged
+  ---
+  duration_ms: 0.149972
+  type: 'test'
+  ...
+# Subtest: exact page bounds and partial last page
+ok 7 - exact page bounds and partial last page
+  ---
+  duration_ms: 0.185004
+  type: 'test'
+  ...
+# Subtest: invalid negative and nonfinite pages normalized
+ok 8 - invalid negative and nonfinite pages normalized
+  ---
+  duration_ms: 0.110634
+  type: 'test'
+  ...
+# Subtest: stale page clamped after filter
+ok 9 - stale page clamped after filter
+  ---
+  duration_ms: 0.302478
+  type: 'test'
+  ...
+# Subtest: empty and malformed size never give invalid ranges
+ok 10 - empty and malformed size never give invalid ranges
+  ---
+  duration_ms: 0.380934
+  type: 'test'
+  ...
+# Subtest: page jump accepts only in-range whole page numbers
+ok 11 - page jump accepts only in-range whole page numbers
+  ---
+  duration_ms: 0.221978
+  type: 'test'
+  ...
+# Subtest: 20,000 records preserve order and exact full scan match
+ok 12 - 20,000 records preserve order and exact full scan match
+  ---
+  duration_ms: 21.73317
+  type: 'test'
+  ...
+# Subtest: editable grid retains draft guards and controlled page size (source integration)
+ok 13 - editable grid retains draft guards and controlled page size (source integration)
+  ---
+  duration_ms: 0.57446
+  type: 'test'
+  ...
+# Subtest: both grouped manifests cache original rows and groups; retain all-row exports (source integration)
+ok 14 - both grouped manifests cache original rows and groups; retain all-row exports (source integration)
+  ---
+  duration_ms: 0.317019
+  type: 'test'
+  ...
+# Subtest: coordinate screen pagination and print cap remain separate
+ok 15 - coordinate screen pagination and print cap remain separate
+  ---
+  duration_ms: 0.124114
+  type: 'test'
+  ...
+# Subtest: packaging comparisons and measured envelopes render bounded searchable pages (source integration)
+ok 16 - packaging comparisons and measured envelopes render bounded searchable pages (source integration)
+  ---
+  duration_ms: 0.14878
+  type: 'test'
+  ...
+1..16
+# tests 16
+# suites 0
+# pass 16
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 129.11628

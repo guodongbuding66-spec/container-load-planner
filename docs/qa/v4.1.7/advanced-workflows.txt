@@ -1,0 +1,143 @@
+
+> container-load-planner@4.1.7 test:advanced-workflows
+> node --experimental-transform-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/advanced-workflows.test.mjs tests/advanced-integration.test.mjs
+
+TAP version 13
+# (node:8558) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# node:internal/modules/run_main:123
+#     triggerUncaughtException(
+#     ^
+# Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'qrcode' imported from /mnt/data/v417/lib/packing/shipping-mark-artwork.ts
+#     at Object.getPackageJSONURL (node:internal/modules/package_json_reader:256:9)
+#     at packageResolve (node:internal/modules/esm/resolve:768:81)
+#     at moduleResolve (node:internal/modules/esm/resolve:854:18)
+#     at defaultResolve (node:internal/modules/esm/resolve:984:11)
+#     at nextResolve (node:internal/modules/esm/hooks:748:28)
+#     at resolve (file:///mnt/data/v417/scripts/benchmark-test-loader.mjs:10:10)
+#     at nextResolve (node:internal/modules/esm/hooks:748:28)
+#     at Hooks.resolve (node:internal/modules/esm/hooks:240:30)
+#     at MessagePort.handleMessage (node:internal/modules/esm/worker:199:24)
+#     at [nodejs.internal.kHybridDispatch] (node:internal/event_target:827:20) {
+#   code: 'ERR_MODULE_NOT_FOUND'
+# }
+# Node.js v22.16.0
+# Subtest: tests/advanced-integration.test.mjs
+not ok 1 - tests/advanced-integration.test.mjs
+  ---
+  duration_ms: 630.231018
+  type: 'test'
+  location: '/mnt/data/v417/tests/advanced-integration.test.mjs:1:1'
+  failureType: 'testCodeFailure'
+  exitCode: 1
+  signal: ~
+  error: 'test failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# (node:8559) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: rectangular lattice is preserved when staggered rows lose capacity
+ok 2 - rectangular lattice is preserved when staggered rows lose capacity
+  ---
+  duration_ms: 1.810941
+  type: 'test'
+  ...
+# Subtest: both stagger directions are evaluated
+ok 3 - both stagger directions are evaluated
+  ---
+  duration_ms: 0.369986
+  type: 'test'
+  ...
+# Subtest: cylinder placement coordinates reserve both wall clearances
+ok 4 - cylinder placement coordinates reserve both wall clearances
+  ---
+  duration_ms: 8.407742
+  type: 'test'
+  ...
+# Subtest: zero payload cannot create positive-weight drums
+ok 5 - zero payload cannot create positive-weight drums
+  ---
+  duration_ms: 0.575158
+  type: 'test'
+  ...
+# Subtest: cylinder invalid axis and nonfinite input fail
+ok 6 - cylinder invalid axis and nonfinite input fail
+  ---
+  duration_ms: 0.183942
+  type: 'test'
+  ...
+# Subtest: cylinder coordinate cap prevents excessive allocation
+ok 7 - cylinder coordinate cap prevents excessive allocation
+  ---
+  duration_ms: 0.127909
+  type: 'test'
+  ...
+# Subtest: cone zero weight does not artificially cap nonnested count
+ok 8 - cone zero weight does not artificially cap nonnested count
+  ---
+  duration_ms: 0.439197
+  type: 'test'
+  ...
+# Subtest: cone rejects invalid measured step, stack count and mass
+ok 9 - cone rejects invalid measured step, stack count and mass
+  ---
+  duration_ms: 0.27839
+  type: 'test'
+  ...
+# Subtest: cone preserves submillimeter measured step
+ok 10 - cone preserves submillimeter measured step
+  ---
+  duration_ms: 0.352019
+  type: 'test'
+  ...
+# Subtest: L and U/T invalid input is not verified
+ok 11 - L and U/T invalid input is not verified
+  ---
+  duration_ms: 0.830805
+  type: 'test'
+  ...
+# Subtest: thin panel zero overlap does not increase layer pitch
+ok 12 - thin panel zero overlap does not increase layer pitch
+  ---
+  duration_ms: 0.236689
+  type: 'test'
+  ...
+# Subtest: panel rejects negative overlap or NaN mass
+ok 13 - panel rejects negative overlap or NaN mass
+  ---
+  duration_ms: 0.150432
+  type: 'test'
+  ...
+# Subtest: fractional flexible dimensions are not silently enlarged
+ok 14 - fractional flexible dimensions are not silently enlarged
+  ---
+  duration_ms: 0.263679
+  type: 'test'
+  ...
+# Subtest: invalid flexible geometry rejects rather than reporting infinity
+ok 15 - invalid flexible geometry rejects rather than reporting infinity
+  ---
+  duration_ms: 0.319842
+  type: 'test'
+  ...
+# Subtest: OBB nonfinite/duplicate/negative geometry is not collision-free
+ok 16 - OBB nonfinite/duplicate/negative geometry is not collision-free
+  ---
+  duration_ms: 0.320984
+  type: 'test'
+  ...
+# Subtest: OBB sweep retains rotated collisions and permits face contact
+ok 17 - OBB sweep retains rotated collisions and permits face contact
+  ---
+  duration_ms: 0.338249
+  type: 'test'
+  ...
+1..17
+# tests 17
+# suites 0
+# pass 16
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 637.694668

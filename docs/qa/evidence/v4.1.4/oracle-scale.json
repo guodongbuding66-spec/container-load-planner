@@ -1,0 +1,76 @@
+{
+  "coverage": "Manually constructed 100mm rectangular grid; oracle-only, not solver, renderer or physical field evidence. Collision comparison on identical coordinates with same 0.5mm threshold; one timing per size.",
+  "node": "v22.16.0",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "rows": [
+    {
+      "size": 1000,
+      "oracle": {
+        "ms": 2.786551000000003,
+        "result": {
+          "collisions": 0,
+          "oobCount": 0,
+          "floatingCount": 0,
+          "weightOverLimit": false,
+          "conservationErrors": 0,
+          "kitIntegrityErrors": 0,
+          "passed": true
+        }
+      },
+      "sweep": {
+        "ms": 1.1962139999999977,
+        "result": 0
+      },
+      "exhaustive": {
+        "ms": 3.1100270000000023,
+        "result": 0
+      }
+    },
+    {
+      "size": 4000,
+      "oracle": {
+        "ms": 18.142071999999985,
+        "result": {
+          "collisions": 0,
+          "oobCount": 0,
+          "floatingCount": 0,
+          "weightOverLimit": false,
+          "conservationErrors": 0,
+          "kitIntegrityErrors": 0,
+          "passed": true
+        }
+      },
+      "sweep": {
+        "ms": 2.857545000000016,
+        "result": 0
+      },
+      "exhaustive": {
+        "ms": 27.648494,
+        "result": 0
+      }
+    },
+    {
+      "size": 20000,
+      "oracle": {
+        "ms": 54.26055900000003,
+        "result": {
+          "collisions": 0,
+          "oobCount": 0,
+          "floatingCount": 0,
+          "weightOverLimit": false,
+          "conservationErrors": 0,
+          "kitIntegrityErrors": 0,
+          "passed": true
+        }
+      },
+      "sweep": {
+        "ms": 13.466485000000034,
+        "result": 0
+      },
+      "exhaustive": {
+        "ms": 696.332489,
+        "result": 0
+      }
+    }
+  ]
+}

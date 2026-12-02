@@ -1,0 +1,1 @@
+Standalone navigation module strict typecheck: PASS

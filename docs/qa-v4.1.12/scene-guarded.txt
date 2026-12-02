@@ -1,0 +1,92 @@
+TAP version 13
+# (node:3525) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+# --import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./scripts/offline-label-dependency-guard.mjs", pathToFileURL("./"));'
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:3525) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# Subtest: negative, fractional, non-finite and oversized cursors are bounded
+ok 1 - negative, fractional, non-finite and oversized cursors are bounded
+  ---
+  duration_ms: 1.195139
+  type: 'test'
+  ...
+# Subtest: whole-pallet playback shares complete steps and loose carton boundaries
+ok 2 - whole-pallet playback shares complete steps and loose carton boundaries
+  ---
+  duration_ms: 0.901667
+  type: 'test'
+  ...
+# Subtest: ordinary plans retain carton-level control
+ok 3 - ordinary plans retain carton-level control
+  ---
+  duration_ms: 0.115935
+  type: 'test'
+  ...
+# Subtest: binary step lookup matches linear lookup over 20,000 steps
+ok 4 - binary step lookup matches linear lookup over 20,000 steps
+  ---
+  duration_ms: 97.619819
+  type: 'test'
+  ...
+# Subtest: section pick rejects hidden x hits in both directions
+ok 5 - section pick rejects hidden x hits in both directions
+  ---
+  duration_ms: 0.501424
+  type: 'test'
+  ...
+# Subtest: section pick rejects hidden y hits in both directions
+ok 6 - section pick rejects hidden y hits in both directions
+  ---
+  duration_ms: 0.182303
+  type: 'test'
+  ...
+# Subtest: section pick rejects hidden z hits in both directions
+ok 7 - section pick rejects hidden z hits in both directions
+  ---
+  duration_ms: 0.210678
+  type: 'test'
+  ...
+# Subtest: invalid coordinates never select a hidden object
+ok 8 - invalid coordinates never select a hidden object
+  ---
+  duration_ms: 0.123023
+  type: 'test'
+  ...
+# Subtest: indexed pallet members match exhaustive membership including multiple supports and duplicate IDs
+ok 9 - indexed pallet members match exhaustive membership including multiple supports and duplicate IDs
+  ---
+  duration_ms: 0.619385
+  type: 'test'
+  ...
+# Subtest: indexed measured envelope matches original full-cargo calculation and isolation
+ok 10 - indexed measured envelope matches original full-cargo calculation and isolation
+  ---
+  duration_ms: 2.755518
+  type: 'test'
+  ...
+# Subtest: edited empty deck appears only at full load while ordinary empty decks remain hidden
+ok 11 - edited empty deck appears only at full load while ordinary empty decks remain hidden
+  ---
+  duration_ms: 0.313151
+  type: 'test'
+  ...
+# Subtest: display operations never mutate solver coordinates or metrics
+ok 12 - display operations never mutate solver coordinates or metrics
+  ---
+  duration_ms: 0.42132
+  type: 'test'
+  ...
+# Subtest: wide docks trigger compact layout before the central view becomes too narrow
+ok 13 - wide docks trigger compact layout before the central view becomes too narrow
+  ---
+  duration_ms: 0.341612
+  type: 'test'
+  ...
+1..13
+# tests 13
+# suites 0
+# pass 13
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 837.948755

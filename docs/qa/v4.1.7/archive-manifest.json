@@ -1,0 +1,38 @@
+{
+  "baseline": "container-load-planner-v4.1.6-source.zip",
+  "version": "4.1.7",
+  "changed": [
+    "README.md",
+    "app/crew/page.tsx",
+    "components/cloud-client.ts",
+    "components/crew-share-panel.tsx",
+    "functions/api/crew-share.ts",
+    "lib/packing/crew-payload.ts",
+    "lib/packing/crew-share-hardening.test.ts",
+    "lib/packing/version-meta.ts",
+    "package-lock.json",
+    "package.json"
+  ],
+  "added": [
+    "docs/qa/v4.1.7/advanced-workflows-guarded.txt",
+    "docs/qa/v4.1.7/advanced-workflows.txt",
+    "docs/qa/v4.1.7/archive-manifest.json",
+    "docs/qa/v4.1.7/benchmark-integrity.txt",
+    "docs/qa/v4.1.7/cloud-privacy.txt",
+    "docs/qa/v4.1.7/full-container-oracle.txt",
+    "docs/qa/v4.1.7/npm-offline.txt",
+    "docs/qa/v4.1.7/npm-registry.txt",
+    "docs/qa/v4.1.7/scene-render-integrity.txt",
+    "docs/qa/v4.1.7/scene-workbench-guarded.txt",
+    "docs/qa/v4.1.7/scene-workbench.txt",
+    "docs/qa/v4.1.7/standalone-typecheck.txt",
+    "docs/qa/v4.1.7/static-source.txt",
+    "docs/qa/v4.1.7/syntax-check.txt",
+    "docs/upgrade-v4.1.7.md",
+    "lib/packing/crew-share-contract.ts",
+    "tests/cloud-privacy-integrity.test.mjs"
+  ],
+  "removed": [],
+  "unchanged": 1668,
+  "total": 1695
+}

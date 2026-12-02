@@ -324,7 +324,7 @@ test("uses sets as the primary visualization unit for a single multi-carton prod
   assert.match(source, /已完成 \$\{formatNumber\(progressSummary\.completedSets\)\}\/\$\{formatNumber\(progressSummary\.totalSets\)\} 套/);
   assert.match(source, /当前箱归属套号 \$\{formatNumber\(progressSummary\.currentSetNumber\)\}/);
   assert.match(source, /cachedPracticalPlan[\s\S]{0,180}formatNumber\(practicalPredictionDisplay \?\? 0\)/);
-  assert.match(source, /primaryCountLabel=\{progressSummary\?\.isSetMode/);
+  assert.match(source, /primaryCountLabel=\{palletPlayback\.isPalletMode[^\n]*progressSummary\?\.isSetMode[^\n]*progressSummary\.completedSets/);
   assert.match(views, /<b>\{primaryCountLabel\}<\/b>/);
   assert.match(views, /secondaryCountLabel/);
   assert.match(progress, /A set is counted as completed only after every carton/);
@@ -356,4 +356,14 @@ test("auto-calculates CBM and displays complete sets before carton details", asy
   assert.match(source, /reversePlan\.volumeLimitedDisplay/);
   assert.match(source, /reversePlan\.displayUnit === "set" \? tr\("套"\) : tr\("箱"\)/);
   assert.match(engine, /displayUnit: displayAsSets \? "set" : "carton"/);
+});
+
+
+test("shares one bounded playback slider contract in normal and fullscreen viewers", async()=>{
+  const main=await readFile(new URL("../components/packing-app.tsx",import.meta.url),"utf8");
+  const scene=await readFile(new URL("../components/container-scene.tsx",import.meta.url),"utf8");
+  assert.match(main,/playbackSlider\(palletPlayback,packingProgress/);
+  assert.match(main,/timelineProgress\.toCartonCount/);
+  assert.match(scene,/playbackSlider\(playback,visibleCount/);
+  assert.match(scene,/fullscreenProgress\.toCartonCount/);
 });

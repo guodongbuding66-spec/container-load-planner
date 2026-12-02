@@ -118,7 +118,7 @@ function CloudDialogBody({ backup, disabled, onRestore, link }: Props & { link: 
         <button className="button" disabled={busy} onClick={() => void leave(false)}>{tr("退出本设备", "Sign out here")}</button>
         <button className="button" disabled={busy} onClick={() => void leave(true)}>{tr("退出全部设备", "Sign out everywhere")}</button>
       </div>
-      <CloudOrgWorkspace key={session.user.email + "/" + org.id} org={org} backup={backup} disabled={disabled || busy}
+      <CloudOrgWorkspace key={session.user.email + "/" + org.id} org={org} actorEmail={session.user.email} backup={backup} disabled={disabled || busy}
         sandbox={status.sandbox === true} onRestore={onRestore} onJoin={async id => { await loadIdentity(); setActiveOrg(id); }}
         onExpired={() => { setSession(null); setActiveOrg(""); setNote(tr("会话已结束，请重新登录。", "Your session ended. Sign in again.")); }} />
     </> : <CloudSignIn onSignedIn={loadIdentity} />}

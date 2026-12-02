@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { readCheckoutReceipt } from "./checkout-receipt.ts";
+import { reserveCheckout } from "./checkout-reservation.ts";
 import type { Pool } from "pg";
 import Stripe from "stripe";
 import { transaction, type Query } from "./db.ts";
@@ -36,24 +37,21 @@ export function sandboxOrders(pool: Pool, actor: Actor, orgId: string) {
   });
 }
 
+export function checkoutReceipt(pool: Pool, actor: Actor, body: Record<string, unknown>) {
+  const orgId = uuid(body.orgId);
+  return transaction(pool, async db => {
+    requireOwner(await orgScope(db, actor, orgId));
+    return readCheckoutReceipt(db, orgId, actor.id, body.key);
+  });
+}
+
 export async function checkout(pool: Pool, stripe: Stripe, actor: Actor, origin: string, body: Record<string, unknown>) {
   const orgId = uuid(body.orgId), key = uuid(body.key);
   const offer = offers.find(row => row.code === body.plan);
   if (!offer) throw badInput();
   const order = await transaction(pool, async db => {
     requireOwner(await orgScope(db, actor, orgId, true));
-    const existing = await one<Order>(db, `SELECT ${orderFields} FROM cf_order WHERE org_id=$1 AND buyer_id=$2 AND request_key=$3`, [orgId, actor.id, key]);
-    if (existing) {
-      if (existing.plan !== offer.code) throw new CloudFault(409, "request-conflict");
-      return existing;
-    }
-    const pending = await one<Order>(db, `SELECT ${orderFields} FROM cf_order
-      WHERE org_id=$1 AND buyer_id=$2 AND plan=$3 AND state='pending' AND expires_at>now()
-      ORDER BY created_at DESC LIMIT 1`, [orgId, actor.id, offer.code]);
-    if (pending) return pending;
-    return (await one<Order>(db, `INSERT INTO cf_order(id,org_id,buyer_id,request_key,origin,plan,currency,amount,days,expires_at)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,date_trunc('second',now())+interval '1 hour') RETURNING ${orderFields}`,
-      [randomUUID(), orgId, actor.id, key, origin, offer.code, offer.currency, offer.amount, offer.days]))!;
+    return reserveCheckout<Order>(db, orderFields, orgId, actor.id, key, origin, offer);
   });
   if (order.state !== "pending" || order.expiresAt.getTime() <= Date.now()) return { id: order.id, url: null };
   if (order.checkoutUrl) return { id: order.id, url: order.checkoutUrl };
@@ -69,10 +67,10 @@ export async function checkout(pool: Pool, stripe: Stripe, actor: Actor, origin:
   }, { idempotencyKey: `cargofit-checkout-${order.id}` });
   assertSession(order, session);
   if (!session.url || new URL(session.url).origin !== "https://checkout.stripe.com") throw mismatch();
-  const saved = await pool.query(`UPDATE cf_order SET session_id=$2,checkout_url=$3
-    WHERE id=$1 AND (session_id IS NULL OR session_id=$2) RETURNING id`, [order.id, session.id, session.url]);
+  const saved = await pool.query<{ state: Order["state"] }>(`UPDATE cf_order SET session_id=$2,checkout_url=$3
+    WHERE id=$1 AND (session_id IS NULL OR session_id=$2) RETURNING state`, [order.id, session.id, session.url]);
   if (!saved.rows.length) throw mismatch();
-  return { id: order.id, url: session.url };
+  return { id: order.id, url: saved.rows[0].state === "pending" ? session.url : null };
 }
 
 function assertSession(order: Order, session: Stripe.Checkout.Session) {
@@ -128,9 +126,9 @@ async function reconcileStripeOrder(stripe: Stripe, order: Order, session: Strip
       const disputes = await stripe.disputes.list({ payment_intent: intent.id, limit: 10 });
       if (disputes.has_more) throw unavailable();
       const statuses = disputes.data.map(item => item.status);
-      if (statuses.includes("lost")) disputeState = "lost";
+      if (disputeState === "lost" || statuses.includes("lost")) disputeState = "lost";
       else if (statuses.some(status => !["won", "warning_closed", "prevented"].includes(status))) disputeState = "open";
-      else if (statuses.length && disputeState !== "lost") disputeState = "won";
+      else if (statuses.length) disputeState = "won";
       else if (charge.disputed && disputeState === "none") disputeState = "open";
     }
     state = refunded === order.amount ? "refunded"

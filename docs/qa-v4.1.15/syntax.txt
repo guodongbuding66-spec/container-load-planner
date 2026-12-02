@@ -1,0 +1,5 @@
+components/command-palette.tsx PASS
+components/packing-app.tsx PASS
+lib/packing/command-search.ts PASS
+lib/packing/ui-locales.ts PASS
+lib/packing/version-meta.ts PASS

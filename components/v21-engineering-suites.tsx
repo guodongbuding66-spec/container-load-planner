@@ -17,6 +17,7 @@ import {
 import type { ContainerSpec, PackingResult, ProductInput } from "../lib/packing/types";
 import { V3VisualSuites, type RoleWorkbenchPreset } from "./v3-visual-suites";
 import { V3OpsEnterpriseSuites } from "./v3-ops-enterprise-suites";
+import { V4UpgradeSuites } from "./v4-upgrade-suites";
 
 export const ROLE_WORKBENCH_CARDS: Array<{
   id: RoleWorkbenchPreset;
@@ -235,6 +236,7 @@ export function V21EngineeringSuites({
       )}
 
       {/* D01, D02, D04, D05, D06, D07, D08, D09 */}
+      <V4UpgradeSuites result={result} products={products} rolePreset={rolePreset} />
       <V3VisualSuites
         result={result}
         products={products}
@@ -312,7 +314,7 @@ export function V21EngineeringSuites({
       {(rolePreset === "pro" || rolePreset === "developer") && (
         <section className="analytics-card" aria-label={tr("行业级算法测试体系与竞品对照", "Industry Benchmark & Competitor Harness")}>
           <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <h4 style={{ margin: 0 }}>{tr("行业级测试体系（5 大公开测试集 / 10,000+ 样本库 / 竞品对照）", "Industry Benchmark Suite & Competitor Harness")}</h4>
+            <h4 style={{ margin: 0 }}>{tr("行业级测试体系（内置格式示例 / 万级目标 / 竞品对照）", "Industry Benchmark Suite & Competitor Harness")}</h4>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <button type="button" className="button small primary" onClick={handleRunCorpus}>
                 {tr("实跑 6 类独立样本批次", "Run 6-Category Corpus Batch")}
@@ -341,13 +343,13 @@ export function V21EngineeringSuites({
               const barPct = Math.max(8, Math.round((cat.plannedTarget / maxCorpusCategoryTarget) * 100));
               return (
                 <div key={cat.id} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(24px, .8fr) minmax(70px, auto)", alignItems: "center", gap: 8 }}>
-                  <strong>{tr(cat.labelZh, cat.id)}</strong>
+                  <strong>{tr(cat.labelZh, cat.labelEn)}</strong>
                   <div style={{ height: 10, borderRadius: 5, background: "rgba(148,163,184,0.22)", overflow: "hidden" }}>
                     <div style={{ width: `${barPct}%`, height: "100%", background: "#2563eb" }} />
                   </div>
                   <span style={{ textAlign: "right" }}>
                     {cat.plannedTarget.toLocaleString()}
-                    {live ? ` · ✓${live.passedCount}/${live.executedCount}` : ""}
+                    {live ? ` · ${live.passedCount}/${live.executedCount}` : ""}
                   </span>
                 </div>
               );
@@ -355,16 +357,16 @@ export function V21EngineeringSuites({
           </div>
 
           {corpusReport && (
-            <div style={{ marginTop: 8, fontSize: 12, color: "#15803d" }}>
-              ✓ {tr(corpusReport.honestStatusNoteZh, corpusReport.honestStatusNoteEn)} (P50={corpusReport.p50Ms}ms / P95={corpusReport.p95Ms}ms / P99={corpusReport.p99Ms}ms)
+            <div style={{ marginTop: 8, fontSize: 12, color: corpusReport.failedTotal ? "#b91c1c" : "#15803d" }}>
+              {corpusReport.failedTotal ? "!" : "✓"} {tr(corpusReport.honestStatusNoteZh, corpusReport.honestStatusNoteEn)} (P50={corpusReport.p50Ms}ms / P95={corpusReport.p95Ms}ms / P99={corpusReport.p99Ms}ms)
             </div>
           )}
 
           {competitorCard && (
             <div style={{ marginTop: 8, fontSize: 12, padding: 8, background: "rgba(37,99,235,0.06)", borderRadius: 6 }}>
               <strong>CargoFit {competitorCard.softwareVersion} · {tr("12 项硬性验收记分卡", "12-Metric Verification Scorecard")}</strong>:{" "}
-              {tr("重叠", "Overlaps")} {competitorCard.overlapCount} / {tr("越界", "OOB")} {competitorCard.outOfBoundsCount} / {tr("数量守恒错", "Qty Err")} {competitorCard.quantityConservationErrors} / {tr("工程违规", "Rule Viol")} {competitorCard.engineeringRuleViolations} / {tr("利用率", "Util")} <strong>{competitorCard.volumeUtilizationPct}%</strong> / {tr("多次波动", "Variance")} {competitorCard.stabilityVariancePct}% / P50 {competitorCard.latencyP50Ms}ms / P95 {competitorCard.latencyP95Ms}ms
-              <div style={{ fontSize: 11, opacity: 0.8 }}>{competitorCard.fieldErrorCalibrationStatus}</div>
+              {tr("重叠", "Overlaps")} {competitorCard.overlapCount} / {tr("越界", "OOB")} {competitorCard.outOfBoundsCount} / {tr("数量守恒错", "Qty Err")} {competitorCard.quantityConservationErrors} / {tr("工程违规", "Rule Viol")} {competitorCard.engineeringRuleViolations} / {tr("利用率", "Util")} <strong>{competitorCard.volumeUtilizationPct}%</strong> / {tr("多次波动", "Variance")} {competitorCard.stabilityVariancePct === null ? "—" : `${competitorCard.stabilityVariancePct}%`} / P50 {competitorCard.latencyP50Ms}ms / P95 {competitorCard.latencyP95Ms === null ? "—" : `${competitorCard.latencyP95Ms}ms`}
+              <div style={{ fontSize: 11, opacity: 0.8 }}>{competitorCard.hardConstraintsPassed ? tr("基础校验通过", "Basic checks passed") : tr("基础校验失败", "Basic checks failed")} · {tr("悬空", "Unsupported")}: {competitorCard.unsupportedViolations} · {competitorCard.fieldErrorCalibrationStatus}</div>
             </div>
           )}
 

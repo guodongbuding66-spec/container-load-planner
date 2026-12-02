@@ -1,0 +1,6 @@
+lib/packing/camera-fit.ts(1,24): error TS2307: Cannot find module 'three' or its corresponding type declarations.
+lib/packing/code-generator.ts(4,23): error TS2307: Cannot find module '@bwip-js/generic' or its corresponding type declarations.
+lib/packing/scene-dimensions.ts(1,24): error TS2307: Cannot find module 'three' or its corresponding type declarations.
+lib/packing/scene-labels.ts(1,24): error TS2307: Cannot find module 'three' or its corresponding type declarations.
+lib/packing/shipping-mark-artwork.ts(1,20): error TS2307: Cannot find module 'qrcode' or its corresponding type declarations.
+exit=2

@@ -1,0 +1,9 @@
+lib/cloud/pending-write.ts PASS
+lib/cloud/write-receipt.ts PASS
+lib/cloud/protocol.ts PASS
+lib/cloud/store.ts PASS
+lib/cloud/service.test.ts PASS
+lib/packing/version-meta.ts PASS
+components/cloud-account.tsx PASS
+components/cloud-client.ts PASS
+components/cloud-org-workspace.tsx PASS

@@ -1,6 +1,8 @@
 import { packLoadingWorkflow } from "./pack-loading";
 import { auditPackingResult } from "./result-audit";
-import type { ContainerSpec, PackingRequest, PackingResult, ProductInput } from "./types";
+import type { ContainerSpec, PackingRequest, ProductInput } from "./types";
+import { verifyPackingOracle, type OracleCheckResult } from "./benchmark-oracle";
+export { verifyPackingOracle, type OracleCheckResult } from "./benchmark-oracle";
 
 /**
  * Classic Bischoff–Ratcliff (1995) ISO 20ft container inner dimensions (mm)
@@ -22,16 +24,6 @@ export interface PublicBenchmarkCase {
   suite: "BR-weak" | "BR-strong" | "extreme" | "random";
   title: string;
   request: PackingRequest;
-}
-
-export interface OracleCheckResult {
-  collisions: number;
-  oobCount: number;
-  floatingCount: number;
-  weightOverLimit: boolean;
-  conservationErrors: number;
-  kitIntegrityErrors: number;
-  passed: boolean;
 }
 
 export interface BenchmarkRunRow {
@@ -101,136 +93,6 @@ function makeSku(
     maxTopLoadKg: 100000,
     color: "#2b8d83",
     ...extra,
-  };
-}
-
-/**
- * Independent zero-trust 3D physical & mathematical oracle:
- * verifies AABB non-overlap, strict container boundary containment,
- * gravity bottom-support, payload limit, quantity conservation, and kit atomicity.
- */
-export function verifyPackingOracle(
-  result: PackingResult,
-  request: PackingRequest,
-): OracleCheckResult {
-  const EPS = 0.5;
-  const boxes = result.placements;
-  const cL = result.container.length;
-  const cW = result.container.width;
-  const cH = result.container.height;
-  const maxW = result.container.maxWeight;
-
-  let collisions = 0;
-  let oobCount = 0;
-  let floatingCount = 0;
-  let totalCargoWeight = 0;
-
-  for (const b of boxes) {
-    totalCargoWeight += b.weight;
-    if (
-      b.x < -EPS ||
-      b.y < -EPS ||
-      b.z < -EPS ||
-      b.x + b.dx > cL + EPS ||
-      b.y + b.dy > cW + EPS ||
-      b.z + b.dz > cH + EPS
-    ) {
-      oobCount++;
-    }
-  }
-
-  for (let i = 0; i < boxes.length; i++) {
-    const a = boxes[i];
-    for (let j = i + 1; j < boxes.length; j++) {
-      const b = boxes[j];
-      const ox = Math.min(a.x + a.dx, b.x + b.dx) - Math.max(a.x, b.x);
-      const oy = Math.min(a.y + a.dy, b.y + b.dy) - Math.max(a.y, b.y);
-      const oz = Math.min(a.z + a.dz, b.z + b.dz) - Math.max(a.z, b.z);
-      if (ox > EPS && oy > EPS && oz > EPS) {
-        collisions++;
-      }
-    }
-  }
-
-  const palletDecks = (result.pallets ?? []).map((pl) => ({
-    x: pl.x,
-    y: pl.y,
-    topZ: pl.z + pl.dz,
-    dx: pl.dx,
-    dy: pl.dy,
-  }));
-
-  for (let i = 0; i < boxes.length; i++) {
-    const a = boxes[i];
-    if (a.z <= 2) continue;
-    let supportedArea = 0;
-    for (let j = 0; j < boxes.length; j++) {
-      if (i === j) continue;
-      const b = boxes[j];
-      if (Math.abs(b.z + b.dz - a.z) <= 5) {
-        const ox = Math.max(0, Math.min(a.x + a.dx, b.x + b.dx) - Math.max(a.x, b.x));
-        const oy = Math.max(0, Math.min(a.y + a.dy, b.y + b.dy) - Math.max(a.y, b.y));
-        supportedArea += ox * oy;
-      }
-    }
-    for (const pd of palletDecks) {
-      if (Math.abs(pd.topZ - a.z) <= 5) {
-        const ox = Math.max(0, Math.min(a.x + a.dx, pd.x + pd.dx) - Math.max(a.x, pd.x));
-        const oy = Math.max(0, Math.min(a.y + a.dy, pd.y + pd.dy) - Math.max(a.y, pd.y));
-        supportedArea += ox * oy;
-      }
-    }
-    const baseArea = a.dx * a.dy;
-    if (baseArea > 0 && supportedArea / baseArea < 0.25) {
-      floatingCount++;
-    }
-  }
-
-  const grossWeight = result.metrics.grossWeight ?? totalCargoWeight;
-  const weightOverLimit = grossWeight > maxW + 0.1;
-
-  // Quantity conservation check
-  let conservationErrors = 0;
-  const placedByProduct = new Map<string, number>();
-  for (const b of boxes) {
-    placedByProduct.set(b.productId, (placedByProduct.get(b.productId) ?? 0) + 1);
-  }
-  for (const p of request.products) {
-    const placed = placedByProduct.get(p.id) ?? 0;
-    const summary = result.summaries.find((s) => s.productId === p.id);
-    if (!summary || summary.loaded !== placed || placed > p.quantity) {
-      conservationErrors++;
-    }
-  }
-
-  // Kit atomicity check
-  let kitIntegrityErrors = 0;
-  const kits = new Map<string, ProductInput[]>();
-  for (const p of request.products) {
-    const code = p.setCode?.trim();
-    if (code) kits.set(code, [...(kits.get(code) ?? []), p]);
-  }
-  for (const [, members] of kits) {
-    const ratios = members.map((m) => (placedByProduct.get(m.id) ?? 0) / (m.unitsPerSet ?? 1));
-    if (!ratios.every((r) => Number.isInteger(r) && r === ratios[0])) {
-      kitIntegrityErrors++;
-    }
-  }
-
-  return {
-    collisions,
-    oobCount,
-    floatingCount,
-    weightOverLimit,
-    conservationErrors,
-    kitIntegrityErrors,
-    passed:
-      collisions === 0 &&
-      oobCount === 0 &&
-      floatingCount === 0 &&
-      !weightOverLimit &&
-      conservationErrors === 0 &&
-      kitIntegrityErrors === 0,
   };
 }
 

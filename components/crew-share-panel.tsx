@@ -8,11 +8,21 @@ import {
   encodeCompactCrewPayload,
   type CrewSlicePayload,
 } from "../lib/packing/crew-payload";
+import { isCrewShareId } from "../lib/packing/crew-share-contract";
+import { isLocalPrivacyModeEnabled } from "../lib/packing/version-meta";
 import { tr, useLanguage } from "./language";
 
 export { buildCrewSlicePayload, type CrewSlicePayload };
 
 export function CrewShareButton({ plan, disabled = false }: { plan: PackingResult; disabled?: boolean }) {
+  const payload = useMemo(() => buildCrewSlicePayload(plan), [plan]);
+  // A changed plan must never retain an old QR or cloud capability.
+  const key = useMemo(() => JSON.stringify(payload), [payload]);
+  return <CrewSharePanel key={key} payloadJson={key} disabled={disabled} />;
+}
+
+function CrewSharePanel({payloadJson,disabled}:{payloadJson:string;disabled:boolean}) {
+  const payload = useMemo(() => JSON.parse(payloadJson) as CrewSlicePayload, [payloadJson]);
   useLanguage();
   const [open, setOpen] = useState(false);
   const [qrUrl, setQrUrl] = useState<string | null>(null);
@@ -20,7 +30,8 @@ export function CrewShareButton({ plan, disabled = false }: { plan: PackingResul
   const [shortUrl, setShortUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const payload = useMemo(() => buildCrewSlicePayload(plan), [plan]);
+  const [cloudRequested, setCloudRequested] = useState(0);
+  const [cloudNotice, setCloudNotice] = useState<"privacy"|"failed"|null>(null);
 
   const { fullUrl, qrTargetUrl, fitsQr } = useMemo(() => {
     if (typeof window === "undefined") {
@@ -40,33 +51,36 @@ export function CrewShareButton({ plan, disabled = false }: { plan: PackingResul
   useEffect(() => {
     if (!open || !fullUrl) return;
     let active = true;
+    const ctrl = new AbortController();
 
     const resolveAndRender = async () => {
       let targetForQr = qrTargetUrl;
       let canRenderQr = fitsQr;
 
-      try {
-        const ctrl = new AbortController();
+      if (cloudRequested && !isLocalPrivacyModeEnabled()) {
         const timer = setTimeout(() => ctrl.abort(), 2500);
-        const res = await fetch("/api/crew-share", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-          signal: ctrl.signal,
-        });
-        clearTimeout(timer);
-        if (res.ok) {
-          const data = (await res.json()) as { id?: string };
-          if (data?.id && active) {
-            const url = `${window.location.origin}/crew?id=${encodeURIComponent(data.id)}`;
-            setShortUrl(url);
-            targetForQr = url;
-            canRenderQr = true;
-          }
-        }
-      } catch {
-        // Static / offline mode: seamlessly use zero-backend hash URL.
-      }
+        try {
+          const res = await fetch("/api/crew-share", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+            signal: ctrl.signal,
+            cache: "no-store",
+            referrerPolicy: "no-referrer",
+          });
+          if (res.ok) {
+            const data = (await res.json()) as { id?: string };
+            if (isCrewShareId(data?.id) && active) {
+              const url = `${window.location.origin}/crew#crew=${encodeURIComponent(data.id)}`;
+              setShortUrl(url);
+              targetForQr = url;
+              canRenderQr = true;
+            } else if (active) setCloudNotice("failed");
+          } else if (active) setCloudNotice("failed");
+        } catch {
+          if (active) setCloudNotice("failed");
+        } finally { clearTimeout(timer); }
+      } else if (cloudRequested && active) setCloudNotice("privacy");
 
       if (!active) return;
       if (!canRenderQr) {
@@ -94,8 +108,9 @@ export function CrewShareButton({ plan, disabled = false }: { plan: PackingResul
     void resolveAndRender();
     return () => {
       active = false;
+      ctrl.abort();
     };
-  }, [open, fullUrl, qrTargetUrl, fitsQr, payload]);
+  }, [open, fullUrl, qrTargetUrl, fitsQr, payload, cloudRequested]);
 
   const copyLink = async () => {
     if (!activeShareUrl) return;
@@ -113,6 +128,8 @@ export function CrewShareButton({ plan, disabled = false }: { plan: PackingResul
         className="button"
         disabled={disabled}
         onClick={() => {
+          setCloudRequested(0);
+          setCloudNotice(null);
           setShortUrl(null);
           setQrUrl(null);
           setQrState("loading");
@@ -167,6 +184,9 @@ export function CrewShareButton({ plan, disabled = false }: { plan: PackingResul
               "Warehouse crews open this link on any phone without an account to follow slice-by-slice steps, capture watermarked 8-slot proof with auto-save, and export ZIP.",
             )}
           </p>
+          <p className="helper-text">{tr("默认仅在本机生成链接；任何持有链接的人均可查看其中的装柜明细。云端短链需主动上传，30 天有效。", "Links are generated locally by default. Anyone holding a link can view its cargo details. Cloud links require an explicit upload and expire after 30 days.")}</p>
+          {!shortUrl && <button type="button" className="button small" disabled={cloudRequested > 0 && cloudNotice === null} onClick={() => { if (isLocalPrivacyModeEnabled()) {setCloudNotice("privacy");return;} setCloudNotice(null);setCloudRequested(n=>n+1);setQrUrl(null);setQrState("loading"); }}>{tr("上传明细并生成云端短链", "Upload details and create cloud link")}</button>}
+          {cloudNotice && <p role="status" className="helper-text">{cloudNotice === "privacy" ? tr("纯本地隐私模式已阻止上传。", "Local-only privacy mode blocked the upload.") : tr("云端短链不可用，仍可分享本地链接。", "Cloud link unavailable; the local link remains usable.")}</p>}
           <label className="crew-share-link">{tr("免登录分享链接", "Account-free share link")}<input readOnly value={activeShareUrl} onFocus={e=>e.currentTarget.select()} /></label>
           <div className="v1-actions">
             {qrUrl && <a className="button small" href={qrUrl} download="CargoFit_Crew_QR.png">{tr("下载清晰二维码 PNG", "Download QR PNG")}</a>}

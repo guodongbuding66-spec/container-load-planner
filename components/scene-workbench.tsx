@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, PanelLeft, PanelRight, RotateCcw, Search, X 
 import type { PlanEditor } from "./use-plan-editor";
 import type { PackingResult, PlacedBox } from "../lib/packing/types";
 import { tr, useLanguage } from "./language";
+import {compactSceneLayout} from "../lib/packing/scene-layout";
 import { useTransportAppearance } from "./transport-appearance";
 
 function DockResize({side}:{side:"left"|"right"}){
@@ -29,8 +30,9 @@ function CargoList({result,boxes,selected,onSelect,editor,palletMode}:{result:Pa
 }
 export function SceneWorkbench({result,boxes,selected,onSelect,inspector,children,editor,palletMode=false,selectionTools,onClearSelection}:{result:PackingResult|null;boxes:PlacedBox[];selected:PlacedBox|null;onSelect:(box:PlacedBox,point?:undefined,add?:boolean)=>void;inspector:ReactNode;children:ReactNode;editor?:PlanEditor;palletMode?:boolean;selectionTools?:ReactNode;onClearSelection?:()=>void}){
   useLanguage();const a=useTransportAppearance();
-  const host=useRef<HTMLDivElement>(null),[compact,setCompact]=useState(false),[compactPanel,setCompactPanel]=useState<"cargo"|"inspector"|null>(null);
-  useEffect(()=>{const element=host.current;if(!element)return;const observer=new ResizeObserver(([entry])=>setCompact(entry.contentRect.width<860));observer.observe(element);return()=>observer.disconnect();},[]);
+  const host=useRef<HTMLDivElement>(null),[hostWidth,setHostWidth]=useState(0),[compactPanel,setCompactPanel]=useState<"cargo"|"inspector"|null>(null);
+  useEffect(()=>{const element=host.current;if(!element)return;const observer=new ResizeObserver(([entry])=>setHostWidth(entry.contentRect.width));observer.observe(element);return()=>observer.disconnect();},[]);
+  const compact=compactSceneLayout(hostWidth,a,!!result);
   const leftOpen=compact?compactPanel==="cargo":a.leftOpen,rightOpen=compact?compactPanel==="inspector":a.rightOpen;
   return <div ref={host} className="scene-workbench-container">
     <div className="scene-dock-toolbar">

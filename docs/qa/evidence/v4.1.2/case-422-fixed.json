@@ -1,0 +1,54 @@
+{
+  "schema": "cargofit-stress-v1",
+  "engineVersion": "4.1.2",
+  "seed": 20261201,
+  "start": 422,
+  "count": 1,
+  "offlineLabelGuard": true,
+  "environment": {
+    "node": "v22.16.0",
+    "platform": "linux",
+    "arch": "x64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor"
+  },
+  "coverage": "Synthetic direct rectangular cartons; no pallet, irregular, external commercial, real factory or label claims",
+  "unique": 1,
+  "passed": 1,
+  "failed": 0,
+  "errors": 0,
+  "duplicates": 0,
+  "exactCases": 0,
+  "exactPassed": 0,
+  "p50Ms": 70.06418699999995,
+  "p95Ms": 70.06418699999995,
+  "p99Ms": 70.06418699999995,
+  "rows": [
+    {
+      "id": "stress-20261201-422",
+      "index": 422,
+      "hash": "63e16efad825e635d71e821f35a3de0a783300395f02f7eb06ef54a50e6485c7",
+      "family": "kit",
+      "status": "pass",
+      "ms": 70.06418699999995,
+      "loaded": 36,
+      "requested": 36,
+      "exactPass": null,
+      "utilization": 0.54444096,
+      "oracle": {
+        "collisions": 0,
+        "oobCount": 0,
+        "floatingCount": 0,
+        "weightOverLimit": false,
+        "conservationErrors": 0,
+        "kitIntegrityErrors": 0,
+        "passed": true
+      },
+      "engineValid": true,
+      "engineErrors": [],
+      "auditFailures": [],
+      "auditUnverified": [
+        "strength"
+      ]
+    }
+  ]
+}

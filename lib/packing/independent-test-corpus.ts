@@ -3,6 +3,7 @@ import { buildPublicBenchmarkSuite } from "./public-benchmarks";
 import { packLoadingWorkflow } from "./pack-loading";
 import { CONTAINER_PRESETS } from "./presets";
 import { verifyPackingOracle } from "./public-benchmarks";
+import { auditPackingResult } from "./result-audit";
 import type { PackingRequest, PackingStrategy, ProductInput } from "./types";
 
 /**
@@ -26,12 +27,12 @@ export interface CorpusCategoryTarget {
 }
 
 export const INDEPENDENT_CORPUS_ROADMAP: readonly CorpusCategoryTarget[] = [
-  { id: "public-standard", labelZh: "公开标准算例（BR / OR-Library / ESICUP / Q4RealBPP / PackingSolver）", labelEn: "Public Standard Benchmarks", plannedTarget: 1600 },
+  { id: "public-standard", labelZh: "学术格式内置示例（非原始全量数据集）", labelEn: "Embedded Academic-format Examples", plannedTarget: 1600 },
   { id: "random-extreme", labelZh: "随机及极端几何案例", labelEn: "Random & Extreme Geometry", plannedTarget: 4000 },
   { id: "unpack-kit", labelZh: "拆箱与多箱套装案例", labelEn: "Unpack & Multi-Carton Kits", plannedTarget: 1500 },
-  { id: "pallet-crate", labelZh: "托盘、木箱与带托装载", labelEn: "Pallet, Crate & Unitized", plannedTarget: 1000 },
-  { id: "engineering-irregular", labelZh: "工程约束与异形件", labelEn: "Engineering Constraints & Irregular", plannedTarget: 1000 },
-  { id: "multi-container-cost", labelZh: "多柜及成本优化", labelEn: "Multi-Container & Landed Cost", plannedTarget: 900 },
+  { id: "pallet-crate", labelZh: "托盘候选纸箱（仅散箱代理场景）", labelEn: "Pallet Candidate Cartons (Direct Proxy)", plannedTarget: 1000 },
+  { id: "engineering-irregular", labelZh: "工程约束纸箱（非异形）", labelEn: "Engineering-constrained Cartons", plannedTarget: 1000 },
+  { id: "multi-container-cost", labelZh: "溢出订单（仅单柜代理场景）", labelEn: "Overflow Order (Single-container Proxy)", plannedTarget: 900 },
 ];
 
 export const PLANNED_CORPUS_TOTAL_TARGET = 10000;
@@ -104,12 +105,18 @@ export interface IndependentCorpusRunReport {
   executedTotal: number;
   passedTotal: number;
   totalPhysicalViolations: number;
+  failedTotal: number;
+  executionErrors: number;
+  engineOrAuditFailures: number;
+  failureCases: {id:string; reason:string}[];
   overallMeanVolUtilPct: number;
   p50Ms: number;
   p95Ms: number;
   p99Ms: number;
   categories: CorpusCategoryResult[];
+  /** Count of records passing format checks only, not independent evidence verification. */
   factoryCasesVerifiedCount: number;
+  factoryRecordsFormatPassed: number;
   factoryCasesTarget: number;
   honestStatusNoteZh: string;
   honestStatusNoteEn: string;
@@ -136,23 +143,34 @@ const COLORS = ["#2563eb", "#0f766e", "#d97706", "#7c3aed", "#dc2626", "#0284c7"
  * Default batch size = 120 for fast CI/UI runs; pass 1000+ for full CLI stress verification.
  */
 export function buildIndependentCorpusBatch(totalCases = 120, seed = 20261128): CorpusCase[] {
+  if (!Number.isSafeInteger(totalCases) || totalCases < 1 || totalCases > 10000 || !Number.isSafeInteger(seed)) throw Error("Invalid corpus batch size or seed");
   const rng = makeRng(seed);
   const c20 = CONTAINER_PRESETS.find((c) => c.id === "20gp") ?? CONTAINER_PRESETS[0];
   const c40 = CONTAINER_PRESETS.find((c) => c.id === "40hq") ?? CONTAINER_PRESETS[2];
   const cases: CorpusCase[] = [];
 
   // Proportional allocation matching the 10,000 roadmap weights
-  const alloc = (target: number) => Math.max(2, Math.round((totalCases * target) / PLANNED_CORPUS_TOTAL_TARGET));
+  // Largest remainder allocation keeps the requested case count exact, even for tiny batches.
+  const quotas = INDEPENDENT_CORPUS_ROADMAP.map(t => ({target:t.plannedTarget,exact:totalCases*t.plannedTarget/PLANNED_CORPUS_TOTAL_TARGET}));
+  // Two categories share the 1000 target; use ordered indices instead of target keys.
+  const byIndex = quotas.map(q=>Math.floor(q.exact));
+  const ranked = quotas.map((q,i)=>({i,rem:q.exact-byIndex[i]})).sort((a,b)=>b.rem-a.rem||a.i-b.i);
+  const remaining = totalCases-byIndex.reduce((a,b)=>a+b,0);
+  for(let i=0;i<remaining;i++)byIndex[ranked[i].i]++;
 
-  // 1. Public Standard (All 5 Academic Families + BR1-BR7 & Extreme Geometry Benchmarks)
-  const pubTarget = alloc(1600);
+  // 1. Embedded academic-format examples and BR-style synthetic examples.
   const academic = buildAllFiveAcademicSuites();
-  const publicPool: PackingRequest[] = [
+  const rawPublicPool: PackingRequest[] = [
     ...academic.map((a) => a.request),
     ...buildPublicBenchmarkSuite(0, seed).map((b) => b.request),
   ];
+  // Ignore display labels/IDs in this built-in pool; the same physical case is not independent evidence.
+  const physicalKey = (r:PackingRequest) => JSON.stringify({container:r.container,mode:r.mode,clearance:r.clearance,products:r.products.map(p=>{const copy={...p,id:"",sku:"",name:"",color:""};return copy;})});
+  const publicPool = [...new Map(rawPublicPool.map(r=>[physicalKey(r),r])).values()];
+  const pubTarget = Math.min(byIndex[0],publicPool.length);
+  byIndex[1] += byIndex[0]-pubTarget; // redistribute instead of recycling cases
   for (let i = 0; i < pubTarget; i++) {
-    const baseReq = publicPool[i % publicPool.length];
+    const baseReq = publicPool[i];
     cases.push({
       id: `pub-${String(i + 1).padStart(4, "0")}`,
       category: "public-standard",
@@ -161,7 +179,7 @@ export function buildIndependentCorpusBatch(totalCases = 120, seed = 20261128): 
   }
 
   // 2. Random & Extreme Geometry
-  const randTarget = alloc(4000);
+  const randTarget = byIndex[1];
   for (let i = 0; i < randTarget; i++) {
     const isExtreme = i % 5 === 0;
     const skuCount = isExtreme ? 2 : 2 + Math.floor(rng() * 4);
@@ -194,7 +212,7 @@ export function buildIndependentCorpusBatch(totalCases = 120, seed = 20261128): 
   }
 
   // 3. Unpack & Multi-Carton Kits
-  const kitTarget = alloc(1500);
+  const kitTarget = byIndex[2];
   for (let i = 0; i < kitTarget; i++) {
     const highFill = i % 2 === 0;
     const sets = highFill ? 65 + Math.floor(rng() * 45) : 18 + Math.floor(rng() * 28);
@@ -209,8 +227,8 @@ export function buildIndependentCorpusBatch(totalCases = 120, seed = 20261128): 
     });
   }
 
-  // 4. Pallet, Crate & Unitized
-  const palTarget = alloc(1000);
+  // 4. Pallet Candidate Cartons (Direct Proxy)
+  const palTarget = byIndex[3];
   for (let i = 0; i < palTarget; i++) {
     const products: ProductInput[] = [
       { id: `pal-${i}-1`, sku: `PAL-${i}`, name: "Palletized Carton", length: 580 + Math.round(rng() * 60), width: 390 + Math.round(rng() * 40), height: 350 + Math.round(rng() * 80), weight: 16, quantity: i % 2 === 0 ? 320 + Math.floor(rng() * 180) : 60 + Math.floor(rng() * 70), color: COLORS[2], rotationPolicy: "upright", stackable: true, maxStackLayers: 0, priority: 50 },
@@ -222,8 +240,8 @@ export function buildIndependentCorpusBatch(totalCases = 120, seed = 20261128): 
     });
   }
 
-  // 5. Engineering Constraints & Irregular (heavy bottom, fragile top, LIFO stops)
-  const engTarget = alloc(1000);
+  // 5. Engineering-constrained Cartons (heavy bottom, fragile top, LIFO stops)
+  const engTarget = byIndex[4];
   for (let i = 0; i < engTarget; i++) {
     const products: ProductInput[] = [
       { id: `eng-${i}-h`, sku: "HEAVY-BASE", name: "Heavy Base", length: 700, width: 550, height: 480, weight: 48, quantity: i % 2 === 0 ? 70 + Math.floor(rng() * 40) : 20 + Math.floor(rng() * 18), color: COLORS[3], rotationPolicy: "upright", stackable: true, maxStackLayers: 0, maxTopLoadKg: 300, priority: 80 },
@@ -237,7 +255,7 @@ export function buildIndependentCorpusBatch(totalCases = 120, seed = 20261128): 
   }
 
   // 6. Multi-Container & Cost Overflow
-  const mcTarget = alloc(900);
+  const mcTarget = byIndex[5];
   for (let i = 0; i < mcTarget; i++) {
     const products: ProductInput[] = [
       { id: `mc-${i}-1`, sku: "MC-MAIN", name: "Bulk Order A", length: 650, width: 450, height: 420, weight: 20, quantity: 120 + Math.floor(rng() * 80), color: COLORS[5], rotationPolicy: "upright", stackable: true, maxStackLayers: 0, priority: 60 },
@@ -275,22 +293,28 @@ export function runIndependentCorpusBatch(
 
   let totalViolations = 0;
   let passedTotal = 0;
+  let executionErrors = 0, engineOrAuditFailures = 0;
+  const failureCases: IndependentCorpusRunReport["failureCases"] = [];
   const allUtils: number[] = [];
 
   for (const c of cases) {
     const t0 = performance.now();
-    const res = packLoadingWorkflow({ ...c.request, strategy });
-    const elapsed = performance.now() - t0;
-    const oracle = verifyPackingOracle(res, c.request);
-
     const bucket = byCat.get(c.category)!;
     bucket.executed++;
+    try {
+    const req = {...c.request,strategy};
+    const res = packLoadingWorkflow(req);
+    const elapsed = performance.now() - t0;
+    const oracle = verifyPackingOracle(res, req);
+    const audit = auditPackingResult(res, req.products);
+    const valid = res.validation.valid && !audit.hasErrors && audit.completeCoordinates;
+    if (!valid) engineOrAuditFailures++;
     bucket.latencies.push(elapsed);
     bucket.utils.push(res.metrics.volumeUtilization * 100);
     allLatencies.push(elapsed);
     allUtils.push(res.metrics.volumeUtilization * 100);
 
-    if (oracle.passed) {
+    if (oracle.passed && valid) {
       bucket.passed++;
       passedTotal++;
     } else {
@@ -299,10 +323,12 @@ export function runIndependentCorpusBatch(
         oracle.oobCount +
         oracle.conservationErrors +
         oracle.floatingCount +
-        (oracle.weightOverLimit ? 1 : 0);
-      bucket.violations += Math.max(1, vCount);
-      totalViolations += Math.max(1, vCount);
+        (oracle.weightOverLimit ? 1 : 0) + oracle.kitIntegrityErrors;
+      bucket.violations += vCount;
+      totalViolations += vCount;
+      failureCases.push({id:c.id,reason:!oracle.passed?"Basic oracle violation":res.validation.errors.join("; ")||audit.checks.filter(x=>x.state==="fail").map(x=>x.id).join(", ")||"Incomplete coordinates"});
     }
+    } catch(e) {executionErrors++;failureCases.push({id:c.id,reason:String(e)});}
   }
 
   const sortedAll = [...allLatencies].sort((a, b) => a - b);
@@ -332,14 +358,16 @@ export function runIndependentCorpusBatch(
     executedTotal: cases.length,
     passedTotal,
     totalPhysicalViolations: totalViolations,
+    failedTotal: cases.length-passedTotal, executionErrors, engineOrAuditFailures, failureCases,
     overallMeanVolUtilPct: Number(overallMean.toFixed(2)),
     p50Ms: percentile(sortedAll, 50),
     p95Ms: percentile(sortedAll, 95),
     p99Ms: percentile(sortedAll, 99),
     categories,
-    factoryCasesVerifiedCount: validFactoryCount,
+    factoryCasesVerifiedCount: 0,
+    factoryRecordsFormatPassed: validFactoryCount,
     factoryCasesTarget: PLANNED_FACTORY_CASES_TARGET,
-    honestStatusNoteZh: `当前批次已实跑验证 ${cases.length} / ${PLANNED_CORPUS_TOTAL_TARGET.toLocaleString()}（阶段性规划目标），物理违规 ${totalViolations} 项；独立工厂实装案例已验证 ${validFactoryCount} / ${PLANNED_FACTORY_CASES_TARGET}（需导入带实测尺寸与现场照片的原始工厂样本）。`,
-    honestStatusNoteEn: `Executed & oracle-verified ${cases.length} / ${PLANNED_CORPUS_TOTAL_TARGET.toLocaleString()} planned target cases (${totalViolations} physical violations); real factory cases verified: ${validFactoryCount} / ${PLANNED_FACTORY_CASES_TARGET}.`,
+    honestStatusNoteZh: `本批次尝试 ${cases.length} 组，通过 ${passedTotal}，失败 ${cases.length-passedTotal}；基础物理违规 ${totalViolations} 项，运行异常 ${executionErrors} 项。工厂记录格式合格 ${validFactoryCount}，尚无独立证据核验。`,
+    honestStatusNoteEn: `Attempted ${cases.length}; passed ${passedTotal}, failed ${cases.length-passedTotal}; ${totalViolations} basic physical violations, ${executionErrors} execution errors. ${validFactoryCount} factory records passed format checks only; independent evidence not verified.`,
   };
 }

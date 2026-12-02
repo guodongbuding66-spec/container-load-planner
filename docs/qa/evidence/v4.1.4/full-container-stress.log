@@ -1,0 +1,26 @@
+(node:4793) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+20gp-volume-grid pass 350 248
+20gp-dense-grid pass 1863 1691
+20gp-payload-grid pass 80 20
+20gp-mixed-sku pass 144 79
+20gp-long-kit pass 96 73
+20gp-practical-mixed pass 93 33
+40gp-volume-grid pass 750 491
+40gp-dense-grid pass 3888 6653
+40gp-payload-grid pass 82 17
+40gp-mixed-sku pass 300 121
+40gp-long-kit pass 192 192
+40gp-practical-mixed pass 205 58
+40hq-volume-grid pass 900 542
+40hq-dense-grid pass 4320 7368
+40hq-payload-grid pass 81 15
+40hq-mixed-sku pass 314 111
+40hq-long-kit pass 192 191
+40hq-practical-mixed pass 268 108
+45hq-volume-grid pass 990 638
+45hq-dense-grid pass 4860 9102
+45hq-payload-grid pass 78 17
+45hq-mixed-sku pass 348 301
+45hq-long-kit pass 192 174
+45hq-practical-mixed pass 312 139

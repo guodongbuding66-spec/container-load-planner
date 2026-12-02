@@ -1,0 +1,94 @@
+
+> container-load-planner@4.1.15 test:command-palette
+> node --experimental-strip-types --test tests/command-palette.test.mjs
+
+TAP version 13
+# (node:1176) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: blank search shows enabled commands in original order
+ok 1 - blank search shows enabled commands in original order
+  ---
+  duration_ms: 5.306656
+  type: 'test'
+  ...
+# Subtest: multiple nonadjacent words and reordered words match one command
+ok 2 - multiple nonadjacent words and reordered words match one command
+  ---
+  duration_ms: 0.267568
+  type: 'test'
+  ...
+# Subtest: words never match across two commands
+ok 3 - words never match across two commands
+  ---
+  duration_ms: 0.21527
+  type: 'test'
+  ...
+# Subtest: Unicode normalization and case-insensitive search
+ok 4 - Unicode normalization and case-insensitive search
+  ---
+  duration_ms: 0.285214
+  type: 'test'
+  ...
+# Subtest: English and Chinese keywords work in the same query
+ok 5 - English and Chinese keywords work in the same query
+  ---
+  duration_ms: 0.320537
+  type: 'test'
+  ...
+# Subtest: disabled commands cannot be returned
+ok 6 - disabled commands cannot be returned
+  ---
+  duration_ms: 0.18231
+  type: 'test'
+  ...
+# Subtest: active identity survives reorder, missing selection falls back
+ok 7 - active identity survives reorder, missing selection falls back
+  ---
+  duration_ms: 0.235951
+  type: 'test'
+  ...
+# Subtest: navigation wraps both directions and handles empty list
+ok 8 - navigation wraps both directions and handles empty list
+  ---
+  duration_ms: 0.230432
+  type: 'test'
+  ...
+# Subtest: IME input does not execute or navigate
+ok 9 - IME input does not execute or navigate
+  ---
+  duration_ms: 0.47057
+  type: 'test'
+  ...
+# Subtest: repeated Enter cannot execute while repeated arrows navigate
+ok 10 - repeated Enter cannot execute while repeated arrows navigate
+  ---
+  duration_ms: 0.428477
+  type: 'test'
+  ...
+# Subtest: modified and cancelled input shortcuts are not intercepted
+ok 11 - modified and cancelled input shortcuts are not intercepted
+  ---
+  duration_ms: 0.253036
+  type: 'test'
+  ...
+# Subtest: global shortcut accepts Ctrl or Meta, not repeat, IME or modifiers
+ok 12 - global shortcut accepts Ctrl or Meta, not repeat, IME or modifiers
+  ---
+  duration_ms: 0.184264
+  type: 'test'
+  ...
+# Subtest: palette shell strings have explicit translations in all 12 non-Chinese/English locales
+ok 13 - palette shell strings have explicit translations in all 12 non-Chinese/English locales
+  ---
+  duration_ms: 0.342619
+  type: 'test'
+  ...
+1..13
+# tests 13
+# suites 0
+# pass 13
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 154.83924

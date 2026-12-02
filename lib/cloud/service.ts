@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import type Stripe from "stripe";
 import { parseWorkspaceBackup } from "../packing/workspace-file";
 import { actorFrom, forwardAuth, type CloudAuth } from "./auth.ts";
-import { checkout, paymentWebhook, recheckOrder, sandboxOffers, sandboxOrders } from "./billing.ts";
+import { checkout, checkoutReceipt, paymentWebhook, recheckOrder, sandboxOffers, sandboxOrders } from "./billing.ts";
 import { CLOUD_API_VERSION, CLOUD_BASE, CLOUD_ORIGINS } from "./protocol.ts";
 import { verifyProxyClient } from "./proxy.ts";
 import { cloudData, one, readShared } from "./store.ts";
@@ -67,6 +67,10 @@ export async function cloudRequest(request: Request, path: string, runtime: Clou
     if (body.action === "recheck-order") {
       if (!runtime.stripe || runtime.mode !== "sandbox") throw unavailable();
       return reply(await recheckOrder(runtime.pool, runtime.stripe.api, actor, body));
+    }
+    if (body.action === "checkout-receipt") {
+      if (!runtime.stripe || runtime.mode !== "sandbox") throw unavailable();
+      return reply(await checkoutReceipt(runtime.pool, actor, body));
     }
     if (body.action === "checkout") {
       if (!runtime.stripe || runtime.mode !== "sandbox") throw unavailable();

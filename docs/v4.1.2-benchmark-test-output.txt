@@ -1,0 +1,302 @@
+
+> container-load-planner@4.1.2 test:benchmark-integrity
+> node --experimental-strip-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/benchmark-integrity.test.mjs tests/field-holdout.test.mjs tests/stress-corpus.test.mjs
+
+TAP version 13
+# (node:2159) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: valid multi-SKU summary uses imported placements
+ok 1 - valid multi-SKU summary uses imported placements
+  ---
+  duration_ms: 7.926036
+  type: 'test'
+  ...
+# Subtest: floating carton fails
+ok 2 - floating carton fails
+  ---
+  duration_ms: 0.306562
+  type: 'test'
+  ...
+# Subtest: overweight imported result fails
+ok 3 - overweight imported result fails
+  ---
+  duration_ms: 0.157262
+  type: 'test'
+  ...
+# Subtest: false claimed weight fails even below payload
+ok 4 - false claimed weight fails even below payload
+  ---
+  duration_ms: 0.261626
+  type: 'test'
+  ...
+# Subtest: shrunken carton fails
+ok 5 - shrunken carton fails
+  ---
+  duration_ms: 0.778229
+  type: 'test'
+  ...
+# Subtest: disallowed tipping fails
+ok 6 - disallowed tipping fails
+  ---
+  duration_ms: 0.326552
+  type: 'test'
+  ...
+# Subtest: allowed horizontal turn passes
+ok 7 - allowed horizontal turn passes
+  ---
+  duration_ms: 0.188048
+  type: 'test'
+  ...
+# Subtest: overlap fails
+ok 8 - overlap fails
+  ---
+  duration_ms: 0.171883
+  type: 'test'
+  ...
+# Subtest: out of bounds fails
+ok 9 - out of bounds fails
+  ---
+  duration_ms: 0.292021
+  type: 'test'
+  ...
+# Subtest: unknown SKU throws
+ok 10 - unknown SKU throws
+  ---
+  duration_ms: 0.561268
+  type: 'test'
+  ...
+# Subtest: duplicate placement ID throws
+ok 11 - duplicate placement ID throws
+  ---
+  duration_ms: 0.159184
+  type: 'test'
+  ...
+# Subtest: non-finite coordinate throws
+ok 12 - non-finite coordinate throws
+  ---
+  duration_ms: 0.199274
+  type: 'test'
+  ...
+# Subtest: negative dimensions throw
+ok 13 - negative dimensions throw
+  ---
+  duration_ms: 0.154027
+  type: 'test'
+  ...
+# Subtest: wrong scenario identity throws
+ok 14 - wrong scenario identity throws
+  ---
+  duration_ms: 0.115069
+  type: 'test'
+  ...
+# Subtest: negative duration throws
+ok 15 - negative duration throws
+  ---
+  duration_ms: 0.100338
+  type: 'test'
+  ...
+# Subtest: time budget uses actual requested limit
+ok 16 - time budget uses actual requested limit
+  ---
+  duration_ms: 0.143161
+  type: 'test'
+  ...
+# Subtest: single run does not claim stability or p95/p99
+ok 17 - single run does not claim stability or p95/p99
+  ---
+  duration_ms: 0.120618
+  type: 'test'
+  ...
+# Subtest: volume upper bound ratio is relative to the order volume
+ok 18 - volume upper bound ratio is relative to the order volume
+  ---
+  duration_ms: 0.103673
+  type: 'test'
+  ...
+# Subtest: prohibited stacking fails
+ok 19 - prohibited stacking fails
+  ---
+  duration_ms: 0.171343
+  type: 'test'
+  ...
+# Subtest: valid stack passes
+ok 20 - valid stack passes
+  ---
+  duration_ms: 0.12244
+  type: 'test'
+  ...
+# Subtest: short support fails requested minimum
+ok 21 - short support fails requested minimum
+  ---
+  duration_ms: 0.171062
+  type: 'test'
+  ...
+# Subtest: reserved door clearance respected
+ok 22 - reserved door clearance respected
+  ---
+  duration_ms: 0.191002
+  type: 'test'
+  ...
+# Subtest: unsupported pallet evidence rejected
+ok 23 - unsupported pallet evidence rejected
+  ---
+  duration_ms: 0.151053
+  type: 'test'
+  ...
+# Subtest: oversupplied SKU fails conservation
+ok 24 - oversupplied SKU fails conservation
+  ---
+  duration_ms: 0.172024
+  type: 'test'
+  ...
+# Subtest: later pass does not hide earlier failure
+ok 25 - later pass does not hide earlier failure
+  ---
+  duration_ms: 0.20296
+  type: 'test'
+  ...
+# Subtest: oracle checks sum of cargo weights even if cached gross weight is too low
+ok 26 - oracle checks sum of cargo weights even if cached gross weight is too low
+  ---
+  duration_ms: 0.130613
+  type: 'test'
+  ...
+# Subtest: oracle rejects NaN geometry
+ok 27 - oracle rejects NaN geometry
+  ---
+  duration_ms: 0.110754
+  type: 'test'
+  ...
+# (node:2160) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: empty input remains unverified, not 0% error
+ok 28 - empty input remains unverified, not 0% error
+  ---
+  duration_ms: 1.681992
+  type: 'test'
+  ...
+# Subtest: WAPE weights by actual carton count, signed bias stays distinct
+ok 29 - WAPE weights by actual carton count, signed bias stays distinct
+  ---
+  duration_ms: 1.354889
+  type: 'test'
+  ...
+# Subtest: calibration records never enter validation
+ok 30 - calibration records never enter validation
+  ---
+  duration_ms: 0.261916
+  type: 'test'
+  ...
+# Subtest: same shipment cannot leak across splits
+ok 31 - same shipment cannot leak across splits
+  ---
+  duration_ms: 0.559375
+  type: 'test'
+  ...
+# Subtest: duplicates fail rather than increase sample count
+ok 32 - duplicates fail rather than increase sample count
+  ---
+  duration_ms: 0.348514
+  type: 'test'
+  ...
+# Subtest: prediction after actual is rejected
+ok 33 - prediction after actual is rejected
+  ---
+  duration_ms: 0.21021
+  type: 'test'
+  ...
+# Subtest: invalid dates and counts rejected
+ok 34 - invalid dates and counts rejected
+  ---
+  duration_ms: 0.477965
+  type: 'test'
+  ...
+# Subtest: incomplete demand-limited zero actual excluded separately
+ok 35 - incomplete demand-limited zero actual excluded separately
+  ---
+  duration_ms: 2.333193
+  type: 'test'
+  ...
+# Subtest: 100 containers on one shipment do not satisfy independence threshold
+ok 36 - 100 containers on one shipment do not satisfy independence threshold
+  ---
+  duration_ms: 1.393346
+  type: 'test'
+  ...
+# Subtest: 100 distinct test shipments at 3% hit sample threshold, never authenticate evidence
+ok 37 - 100 distinct test shipments at 3% hit sample threshold, never authenticate evidence
+  ---
+  duration_ms: 1.582215
+  type: 'test'
+  ...
+# Subtest: 100 distinct test shipments over 3% fail threshold
+ok 38 - 100 distinct test shipments over 3% fail threshold
+  ---
+  duration_ms: 5.109329
+  type: 'test'
+  ...
+# Subtest: older engine cannot be counted as current release evidence
+ok 39 - older engine cannot be counted as current release evidence
+  ---
+  duration_ms: 0.239373
+  type: 'test'
+  ...
+# Subtest: per-family results separate over/underprediction
+ok 40 - per-family results separate over/underprediction
+  ---
+  duration_ms: 10.189234
+  type: 'test'
+  ...
+# Subtest: evidence reference and exact boolean flags required
+ok 41 - evidence reference and exact boolean flags required
+  ---
+  duration_ms: 0.315956
+  type: 'test'
+  ...
+# (node:2166) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: stress corpus reproducible for same seed and index
+ok 42 - stress corpus reproducible for same seed and index
+  ---
+  duration_ms: 2.423456
+  type: 'test'
+  ...
+# Subtest: distinct seeds change physical input
+ok 43 - distinct seeds change physical input
+  ---
+  duration_ms: 0.339881
+  type: 'test'
+  ...
+# Subtest: 1000 generated inputs are unique, excluding case ID
+ok 44 - 1000 generated inputs are unique, excluding case ID
+  ---
+  duration_ms: 15.668119
+  type: 'test'
+  ...
+# Subtest: exact grid reference bound derives independently from volume, demand and payload
+ok 45 - exact grid reference bound derives independently from volume, demand and payload
+  ---
+  duration_ms: 2.018969
+  type: 'test'
+  ...
+# Subtest: kit request contains full 1:2 sets
+ok 46 - kit request contains full 1:2 sets
+  ---
+  duration_ms: 2.728946
+  type: 'test'
+  ...
+# Subtest: invalid generator arguments rejected
+ok 47 - invalid generator arguments rejected
+  ---
+  duration_ms: 0.368093
+  type: 'test'
+  ...
+1..47
+# tests 47
+# suites 0
+# pass 47
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 433.585683

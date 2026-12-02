@@ -7,8 +7,8 @@ import { auditCartonBct, type EnvironmentProfileId, type FluteGradeId } from "./
 import { analyzeSecuringVoids } from "./securing-void-analyzer";
 import type { PackingRequest, PackingResult } from "./types";
 
-export const API_SCHEMA_VERSION = "cargo-fit-api-v3.2" as const;
-export const LEGACY_API_SCHEMA_VERSIONS = ["cargo-fit-api-v3.1", "cargo-fit-api-v1.8", "cargo-fit-api-v1.2"] as const;
+export const API_SCHEMA_VERSION = "cargo-fit-api-v4.1" as const;
+export const LEGACY_API_SCHEMA_VERSIONS = ["cargo-fit-api-v4.0", "cargo-fit-api-v3.2", "cargo-fit-api-v3.1", "cargo-fit-api-v1.8", "cargo-fit-api-v1.2"] as const;
 
 export interface CargoFitApiRequestV1 {
   schema: typeof API_SCHEMA_VERSION | (typeof LEGACY_API_SCHEMA_VERSIONS)[number];

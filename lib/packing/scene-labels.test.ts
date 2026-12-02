@@ -15,6 +15,7 @@ describe("always visible screen-facing scene annotations", () => {
       const occupied:LabelRect[]=[];
       for (let n=0;n<12;n++) {
         const r=layoutSceneLabel({x:-40,y:viewport.height-10,width:110,height:22},viewport,occupied);
+        expect(r).not.toBeNull();if(!r)throw new Error("Expected room for label");
         expect(r.x).toBeGreaterThanOrEqual(8);expect(r.y).toBeGreaterThanOrEqual(8);
         expect(r.x+r.width).toBeLessThanOrEqual(viewport.width-8);expect(r.y+r.height).toBeLessThanOrEqual(viewport.height-8);
         expect(occupied.some(o=>labelsOverlap(r,o))).toBe(false);occupied.push(r);

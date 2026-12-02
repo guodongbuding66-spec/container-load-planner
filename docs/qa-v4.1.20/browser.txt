@@ -1,0 +1,4 @@
+(node:3986) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+20/20 CSS layouts; PNG size [2000.0, 100.0] mm, DPI (104.0384, 104.14)
+[]

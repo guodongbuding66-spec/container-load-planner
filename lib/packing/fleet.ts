@@ -5,7 +5,7 @@ import {palletSpecifications} from "./pallet-specifications";
 import {packLoadingWorkflow} from "./pack-loading";
 import {fleetPool,type FleetInventory} from "./fleet-inventory";
 import {fleetCosts,parseFleetPricing,type FleetPricing,type FleetCosts} from "./fleet-costs";
-import {assertFleetSettings,validateFleet} from "./fleet-validation";
+import {assertFleetSettings,fleetCanonical,validateFleet} from "./fleet-validation";
 import {packagingPriorityGroups} from "./packaging-choice";
 import {normalizedSetCode,normalizedUnitsPerSet} from "./set-utils";
 import type {ContainerSpec,PackingRequest,PackingResult,ProductInput} from "./types";
@@ -78,18 +78,19 @@ export function allocateFleet(request:PackingRequest,options:FleetOption[],maxCo
   const maxDepth=Math.min(maxContainers-prefix.length,6);
   const deadline=Date.now()+400;
   const packCache=new Map<string,PackingResult|null>();
-  const remainingKey=(prods:readonly ProductInput[])=>prods.map(p=>`${p.id}:${p.quantity}`).join("|");
+  // Remaining SKU demand alone is not a complete state: different paths consume different packaging and loose quotas.
+  const remainingKey=(pool:ReturnType<typeof fleetPool>)=>fleetCanonical({products:pool.products.map(p=>[p.id,p.quantity]),inventory:pool.inventory});
   type BeamState={loads:FleetLoad[];counts:Map<string,number>;delivered:number;costSoFar:number};
   let beam:BeamState[]=[{loads:[...prefix],counts:new Map(prefix.reduce((m,l)=>m.set(l.plan.container.id,(m.get(l.plan.container.id)??0)+1),new Map<string,number>())),delivered:0,costSoFar:0}];
   const completed:FleetResult[]=[];
   for(let depth=0;depth<maxDepth&&beam.length&&Date.now()<deadline;depth++){
    const nextStates:BeamState[]=[];
-   const seen=new Set<string>();
+   const seen=new Map<string,BeamState>();
    for(const state of beam){
     if(Date.now()>=deadline)break;
     const pool=fleetPool(request,state.loads);
     if(pool.products.every(p=>p.quantity===0))continue;
-    const rKey=remainingKey(pool.products);
+    const rKey=remainingKey(pool);
     for(const o of options){
      if(Date.now()>=deadline)break;
      const used=state.counts.get(o.container.id)??0;
@@ -114,13 +115,13 @@ export function allocateFleet(request:PackingRequest,options:FleetOption[],maxCo
       completed.push(nextRes);
       continue;
      }
-     const sig=`${[...nextCounts.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([k,v])=>`${k}=${v}`).join(",")}@@${remainingKey(nextPool.products)}`;
-     if(seen.has(sig))continue;
-     seen.add(sig);
+     const sig=`${[...nextCounts.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([k,v])=>`${k}=${v}`).join(",")}@@${remainingKey(nextPool)}`;
      const nextCost=costOf(nextRes)??nextRes.totalCost;
-     nextStates.push({loads:nextLoads,counts:nextCounts,delivered:state.delivered+clonedPlan.metrics.loadedCount,costSoFar:nextCost});
+     const candidate={loads:nextLoads,counts:nextCounts,delivered:state.delivered+clonedPlan.metrics.loadedCount,costSoFar:nextCost};
+     const prior=seen.get(sig);if(!prior||candidate.costSoFar<prior.costSoFar)seen.set(sig,candidate);
     }
    }
+   nextStates.push(...seen.values());
    const byUnitCost=[...nextStates].sort((a,b)=>(a.costSoFar/Math.max(1,a.delivered))-(b.costSoFar/Math.max(1,b.delivered))||a.costSoFar-b.costSoFar).slice(0,3);
    const byDelivered=[...nextStates].sort((a,b)=>b.delivered-a.delivered||a.costSoFar-b.costSoFar).slice(0,3);
    const merged:BeamState[]=[];

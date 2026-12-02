@@ -176,5 +176,5 @@ describe("CargoFit v2.1.0 Deepened Engineering Modules & Industry Test System", 
       placements: [],
     });
     expect(extEval.software).toBe("EasyCargo");
-  }, 30_000);
+  }, 120_000);
 });

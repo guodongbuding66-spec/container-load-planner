@@ -61,11 +61,11 @@ describe("actual scene graph dimensions and selected-carton regression",()=>{
       expect(hud.geometry.getAttribute("position").count).toBe(4);
       // Fiber forwards click events after an OrbitControls drag. A different
       // instance under the pointer must not replace the measured carton.
-      const click=store.getState().scene.getObjectsByProperty("isInstancedMesh",true)[0] as THREE.InstancedMesh&{__r3f:{handlers:{onClick:(e:{delta:number;instanceId:number;stopPropagation:()=>void})=>void}}};
-      const stop=vi.fn();
-      await act(async()=>click.__r3f.handlers.onClick({delta:80,instanceId:1,stopPropagation:stop}));
+      const click=store.getState().scene.getObjectsByProperty("isInstancedMesh",true)[0] as THREE.InstancedMesh&{__r3f:{handlers:{onClick:(e:{delta:number;instanceId:number;point:THREE.Vector3;stopPropagation:()=>void})=>void}}};
+      const stop=vi.fn(), point=new THREE.Vector3();
+      await act(async()=>click.__r3f.handlers.onClick({delta:80,instanceId:1,point,stopPropagation:stop}));
       expect(selectedId).toBe(result.placements[0].id);expect(stop).not.toHaveBeenCalled();
-      await act(async()=>click.__r3f.handlers.onClick({delta:1,instanceId:1,stopPropagation:stop}));
+      await act(async()=>click.__r3f.handlers.onClick({delta:1,instanceId:1,point,stopPropagation:stop}));
       expect(selectedId).toBe(result.placements[1].id);expect(stop).toHaveBeenCalledOnce();
       await act(async()=>{select(result.placements[0]);appearance.setDimensionStyle("dimensions");appearance.setDimensionLineColor("#ff6600");appearance.setDimensionTextColor("#5522aa");});
       // Check the actual mounted HUD's final screen mapping after repeated camera

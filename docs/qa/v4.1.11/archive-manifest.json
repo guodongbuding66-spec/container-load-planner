@@ -1,0 +1,35 @@
+{
+  "baseline": "4.1.10",
+  "release": "4.1.11",
+  "unchanged": 1741,
+  "modified": [
+    "README.md",
+    "components/cloud-membership.tsx",
+    "components/cloud-org-workspace.tsx",
+    "lib/cloud/billing.ts",
+    "lib/cloud/protocol.ts",
+    "lib/cloud/service.test.ts",
+    "lib/cloud/service.ts",
+    "lib/cloud/store.ts",
+    "lib/packing/version-meta.ts",
+    "package-lock.json",
+    "package.json"
+  ],
+  "added": [
+    "docs/qa/v4.1.11/guard-launch-failure.txt",
+    "docs/qa/v4.1.11/guarded-regressions.txt",
+    "docs/qa/v4.1.11/independent-typecheck.txt",
+    "docs/qa/v4.1.11/npm-ci-offline.txt",
+    "docs/qa/v4.1.11/npm-registry.txt",
+    "docs/qa/v4.1.11/pure-regressions.txt",
+    "docs/qa/v4.1.11/static-source.txt",
+    "docs/qa/v4.1.11/syntax-check.txt",
+    "docs/upgrade-v4.1.11.md",
+    "lib/cloud/checkout-receipt.ts",
+    "lib/cloud/checkout-recovery.ts",
+    "lib/cloud/entitlement-window.ts",
+    "tests/checkout-recovery.test.mjs",
+    "docs/qa/v4.1.11/archive-manifest.json"
+  ],
+  "deleted": []
+}

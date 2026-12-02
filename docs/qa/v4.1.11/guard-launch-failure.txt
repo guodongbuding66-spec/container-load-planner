@@ -1,0 +1,127 @@
+TAP version 13
+# node:internal/modules/run_main:123
+#     triggerUncaughtException(
+#     ^
+# TypeError [ERR_UNSUPPORTED_RESOLVE_REQUEST]: Failed to resolve module specifier "/mnt/data/v4211/scripts/offline-label-dependency-guard.mjs" from "data:text/javascript,import%20%7Bregister%7D%20from%20%22node%3Amodule%22%3Bregister(process.cwd()%2B%22%2Fscripts%2Foffline-label-dependency-guard.mjs%22%2Cimport.meta.url)": Invalid relative URL or base scheme is not hierarchical.
+#     at moduleResolve (node:internal/modules/esm/resolve:839:21)
+#     at defaultResolve (node:internal/modules/esm/resolve:984:11)
+#     ... 6 lines matching cause stack trace ...
+#     at onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:643:36)
+#     at TracingChannel.tracePromise (node:diagnostics_channel:344:14) {
+#   code: 'ERR_UNSUPPORTED_RESOLVE_REQUEST',
+#   cause: TypeError [Error]: Invalid URL
+#       at new URL (node:internal/url:818:25)
+#       at moduleResolve (node:internal/modules/esm/resolve:837:18)
+#       at defaultResolve (node:internal/modules/esm/resolve:984:11)
+#       at nextResolve (node:internal/modules/esm/hooks:748:28)
+#       at resolve (file:///mnt/data/v4211/scripts/benchmark-test-loader.mjs:10:10)
+#       at nextResolve (node:internal/modules/esm/hooks:748:28)
+#       at Hooks.resolve (node:internal/modules/esm/hooks:240:30)
+#       at ModuleLoader.resolve (node:internal/modules/esm/loader:685:35)
+#       at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:305:38)
+#       at onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:643:36) {
+#     code: 'ERR_INVALID_URL',
+#     input: '/mnt/data/v4211/scripts/offline-label-dependency-guard.mjs',
+#     base: 'data:text/javascript,import%20%7Bregister%7D%20from%20%22node%3Amodule%22%3Bregister(process.cwd()%2B%22%2Fscripts%2Foffline-label-dependency-guard.mjs%22%2Cimport.meta.url)'
+#   }
+# }
+# Node.js v22.16.0
+# Subtest: tests/advanced-integration.test.mjs
+not ok 1 - tests/advanced-integration.test.mjs
+  ---
+  duration_ms: 131.184639
+  type: 'test'
+  location: '/mnt/data/v4211/tests/advanced-integration.test.mjs:1:1'
+  failureType: 'testCodeFailure'
+  exitCode: 1
+  signal: ~
+  error: 'test failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# node:internal/modules/run_main:123
+#     triggerUncaughtException(
+#     ^
+# TypeError [ERR_UNSUPPORTED_RESOLVE_REQUEST]: Failed to resolve module specifier "/mnt/data/v4211/scripts/offline-label-dependency-guard.mjs" from "data:text/javascript,import%20%7Bregister%7D%20from%20%22node%3Amodule%22%3Bregister(process.cwd()%2B%22%2Fscripts%2Foffline-label-dependency-guard.mjs%22%2Cimport.meta.url)": Invalid relative URL or base scheme is not hierarchical.
+#     at moduleResolve (node:internal/modules/esm/resolve:839:21)
+#     at defaultResolve (node:internal/modules/esm/resolve:984:11)
+#     ... 6 lines matching cause stack trace ...
+#     at onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:643:36)
+#     at TracingChannel.tracePromise (node:diagnostics_channel:344:14) {
+#   code: 'ERR_UNSUPPORTED_RESOLVE_REQUEST',
+#   cause: TypeError [Error]: Invalid URL
+#       at new URL (node:internal/url:818:25)
+#       at moduleResolve (node:internal/modules/esm/resolve:837:18)
+#       at defaultResolve (node:internal/modules/esm/resolve:984:11)
+#       at nextResolve (node:internal/modules/esm/hooks:748:28)
+#       at resolve (file:///mnt/data/v4211/scripts/benchmark-test-loader.mjs:10:10)
+#       at nextResolve (node:internal/modules/esm/hooks:748:28)
+#       at Hooks.resolve (node:internal/modules/esm/hooks:240:30)
+#       at ModuleLoader.resolve (node:internal/modules/esm/loader:685:35)
+#       at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:305:38)
+#       at onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:643:36) {
+#     code: 'ERR_INVALID_URL',
+#     input: '/mnt/data/v4211/scripts/offline-label-dependency-guard.mjs',
+#     base: 'data:text/javascript,import%20%7Bregister%7D%20from%20%22node%3Amodule%22%3Bregister(process.cwd()%2B%22%2Fscripts%2Foffline-label-dependency-guard.mjs%22%2Cimport.meta.url)'
+#   }
+# }
+# Node.js v22.16.0
+# Subtest: tests/advanced-workflows.test.mjs
+not ok 2 - tests/advanced-workflows.test.mjs
+  ---
+  duration_ms: 114.387331
+  type: 'test'
+  location: '/mnt/data/v4211/tests/advanced-workflows.test.mjs:1:1'
+  failureType: 'testCodeFailure'
+  exitCode: 1
+  signal: ~
+  error: 'test failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# node:internal/modules/run_main:123
+#     triggerUncaughtException(
+#     ^
+# TypeError [ERR_UNSUPPORTED_RESOLVE_REQUEST]: Failed to resolve module specifier "/mnt/data/v4211/scripts/offline-label-dependency-guard.mjs" from "data:text/javascript,import%20%7Bregister%7D%20from%20%22node%3Amodule%22%3Bregister(process.cwd()%2B%22%2Fscripts%2Foffline-label-dependency-guard.mjs%22%2Cimport.meta.url)": Invalid relative URL or base scheme is not hierarchical.
+#     at moduleResolve (node:internal/modules/esm/resolve:839:21)
+#     at defaultResolve (node:internal/modules/esm/resolve:984:11)
+#     ... 6 lines matching cause stack trace ...
+#     at onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:643:36)
+#     at TracingChannel.tracePromise (node:diagnostics_channel:344:14) {
+#   code: 'ERR_UNSUPPORTED_RESOLVE_REQUEST',
+#   cause: TypeError [Error]: Invalid URL
+#       at new URL (node:internal/url:818:25)
+#       at moduleResolve (node:internal/modules/esm/resolve:837:18)
+#       at defaultResolve (node:internal/modules/esm/resolve:984:11)
+#       at nextResolve (node:internal/modules/esm/hooks:748:28)
+#       at resolve (file:///mnt/data/v4211/scripts/benchmark-test-loader.mjs:10:10)
+#       at nextResolve (node:internal/modules/esm/hooks:748:28)
+#       at Hooks.resolve (node:internal/modules/esm/hooks:240:30)
+#       at ModuleLoader.resolve (node:internal/modules/esm/loader:685:35)
+#       at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:305:38)
+#       at onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:643:36) {
+#     code: 'ERR_INVALID_URL',
+#     input: '/mnt/data/v4211/scripts/offline-label-dependency-guard.mjs',
+#     base: 'data:text/javascript,import%20%7Bregister%7D%20from%20%22node%3Amodule%22%3Bregister(process.cwd()%2B%22%2Fscripts%2Foffline-label-dependency-guard.mjs%22%2Cimport.meta.url)'
+#   }
+# }
+# Node.js v22.16.0
+# Subtest: tests/scene-workbench-integrity.test.mjs
+not ok 3 - tests/scene-workbench-integrity.test.mjs
+  ---
+  duration_ms: 115.982555
+  type: 'test'
+  location: '/mnt/data/v4211/tests/scene-workbench-integrity.test.mjs:1:1'
+  failureType: 'testCodeFailure'
+  exitCode: 1
+  signal: ~
+  error: 'test failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 0
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 139.641168

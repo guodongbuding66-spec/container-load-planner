@@ -1,0 +1,40 @@
+{
+  "base": "container-load-planner-v4.1.12-source.zip",
+  "changed": [
+    "README.md",
+    "app/workbench-layout.css",
+    "components/pallet-capacity-diagnostics.tsx",
+    "components/pallet-manifest.tsx",
+    "components/placement-manifest.tsx",
+    "components/record-page.tsx",
+    "components/ui/excel-data-grid.tsx",
+    "lib/packing/version-meta.ts",
+    "package-lock.json",
+    "package.json"
+  ],
+  "added": [
+    ".sites-runtime/npm-cache/_logs/2026-12-01T12_38_45_441Z-debug-0.log",
+    ".sites-runtime/npm-cache/_logs/2026-12-01T12_40_11_641Z-debug-0.log",
+    "docs/qa-v4.1.13/change-manifest.json",
+    "docs/qa-v4.1.13/layout-probe.txt",
+    "docs/qa-v4.1.13/npm-network.txt",
+    "docs/qa-v4.1.13/npm-offline.txt",
+    "docs/qa-v4.1.13/record-layout/1440-en-light-adjustable.png",
+    "docs/qa-v4.1.13/record-layout/320-en-light-adjustable.png",
+    "docs/qa-v4.1.13/record-layout/390-zh-dark-adjustable.png",
+    "docs/qa-v4.1.13/record-layout/768-en-dark-fixed.png",
+    "docs/qa-v4.1.13/record-layout/results.json",
+    "docs/qa-v4.1.13/record-pagination.txt",
+    "docs/qa-v4.1.13/regression.txt",
+    "docs/qa-v4.1.13/static.txt",
+    "docs/qa-v4.1.13/syntax.txt",
+    "docs/qa-v4.1.13/typecheck.txt",
+    "docs/upgrade-v4.1.13.md",
+    "lib/packing/record-pagination.ts",
+    "scripts/probe-record-layout.py",
+    "tests/record-pagination.test.mjs"
+  ],
+  "deleted": [],
+  "unchanged": 1778,
+  "total": 1808
+}

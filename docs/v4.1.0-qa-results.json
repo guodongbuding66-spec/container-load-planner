@@ -1,0 +1,110 @@
+{
+  "testedAt": "2026-11-30T08:48:59.143Z",
+  "browserEngine": "Playwright Firefox (Chromium blocked by sandbox /etc/chromium/policies)",
+  "pages": [
+    {
+      "route": "/landing",
+      "viewport": "1440x900",
+      "overflow": false,
+      "hasV41": true
+    },
+    {
+      "route": "/benchmarks",
+      "viewport": "1440x900",
+      "overflow": false,
+      "stressPassed": true
+    },
+    {
+      "route": "/tools",
+      "viewport": "1440x900",
+      "overflow": false
+    },
+    {
+      "route": "/benchmarks",
+      "viewport": "360x800",
+      "overflow": false
+    },
+    {
+      "route": "/landing",
+      "viewport": "360x800",
+      "overflow": false
+    },
+    {
+      "route": "/benchmarks",
+      "viewport": "3840x2160",
+      "overflow": false
+    }
+  ],
+  "interactions": [
+    {
+      "name": "Benchmarks 500+ Stress Suite",
+      "passed": true
+    },
+    {
+      "name": "Zero internal numbering prefixes",
+      "passed": true,
+      "leakedPrefixes": []
+    },
+    {
+      "name": "Gap 1: Step & Pause Solver",
+      "passed": true
+    },
+    {
+      "name": "Gap 1: Resume Checkpoint",
+      "passed": true
+    },
+    {
+      "name": "Gap 2: Shortage Perturbation",
+      "passed": true
+    },
+    {
+      "name": "Gap 2: Add-Order Perturbation",
+      "passed": true
+    },
+    {
+      "name": "Gap 4: Corrugated Sheet Irregular BVH",
+      "passed": true
+    },
+    {
+      "name": "Gap 4: Aluminum Profile Irregular BVH",
+      "passed": true
+    },
+    {
+      "name": "Gap 6: Studio Dual Compare",
+      "passed": true
+    },
+    {
+      "name": "Gap 6: Studio Measure Gap",
+      "passed": true
+    },
+    {
+      "name": "Gap 7: Real Heatmap Rebalance",
+      "passed": true
+    },
+    {
+      "name": "Gap 9: 11 Shipment Export Buttons Present",
+      "passed": true,
+      "count": 11
+    },
+    {
+      "name": "Gap 8: Arabic RTL dir='rtl'",
+      "passed": true,
+      "htmlDir": "rtl"
+    }
+  ],
+  "consoleErrors": [],
+  "pageErrors": [],
+  "screenshots": [
+    "01_landing_1440.png",
+    "02_benchmarks_1440.png",
+    "03_tools_1440.png",
+    "04_studio_1440.png",
+    "05b_packaging_workstation_1440.png",
+    "05c_securing_heatmap_1440.png",
+    "05_app_results_1440.png",
+    "06_benchmarks_ar_rtl.png",
+    "07_benchmarks_mobile_360.png",
+    "08_landing_mobile_360.png",
+    "09_benchmarks_4k.png"
+  ]
+}

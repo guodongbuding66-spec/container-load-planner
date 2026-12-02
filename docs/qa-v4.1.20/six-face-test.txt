@@ -1,0 +1,114 @@
+TAP version 13
+# (node:4004) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: legacy projects are unchanged and opposed faces inherit, without duplicated data
+ok 1 - legacy projects are unchanged and opposed faces inherit, without duplicated data
+  ---
+  duration_ms: 3.800519
+  type: 'test'
+  ...
+# Subtest: all six boards round-trip independently through project and shipping-mark parsers
+ok 2 - all six boards round-trip independently through project and shipping-mark parsers
+  ---
+  duration_ms: 1.029394
+  type: 'test'
+  ...
+# Subtest: empty opposed override is not inherited; removal restores inheritance
+ok 3 - empty opposed override is not inherited; removal restores inheritance
+  ---
+  duration_ms: 0.210225
+  type: 'test'
+  ...
+# Subtest: top-only artwork survives shipping-mark parsing
+ok 4 - top-only artwork survives shipping-mark parsing
+  ---
+  duration_ms: 0.244497
+  type: 'test'
+  ...
+# Subtest: invalid optional boards, mislabeled v1 and invalid project versions are rejected
+ok 5 - invalid optional boards, mislabeled v1 and invalid project versions are rejected
+  ---
+  duration_ms: 0.384456
+  type: 'test'
+  ...
+# Subtest: UTF-8 byte limit and total image budget remain bounded
+ok 6 - UTF-8 byte limit and total image budget remain bounded
+  ---
+  duration_ms: 2.045998
+  type: 'test'
+  ...
+# Subtest: face dimensions follow original L/W/H, including top and bottom
+ok 7 - face dimensions follow original L/W/H, including top and bottom
+  ---
+  duration_ms: 0.214672
+  type: 'test'
+  ...
+# Subtest: LWH: independent face IDs and up vectors across all proper rotations
+ok 8 - LWH: independent face IDs and up vectors across all proper rotations
+  ---
+  duration_ms: 0.772339
+  type: 'test'
+  ...
+# Subtest: LHW: independent face IDs and up vectors across all proper rotations
+ok 9 - LHW: independent face IDs and up vectors across all proper rotations
+  ---
+  duration_ms: 0.258247
+  type: 'test'
+  ...
+# Subtest: WLH: independent face IDs and up vectors across all proper rotations
+ok 10 - WLH: independent face IDs and up vectors across all proper rotations
+  ---
+  duration_ms: 0.506409
+  type: 'test'
+  ...
+# Subtest: WHL: independent face IDs and up vectors across all proper rotations
+ok 11 - WHL: independent face IDs and up vectors across all proper rotations
+  ---
+  duration_ms: 0.134512
+  type: 'test'
+  ...
+# Subtest: HLW: independent face IDs and up vectors across all proper rotations
+ok 12 - HLW: independent face IDs and up vectors across all proper rotations
+  ---
+  duration_ms: 0.136985
+  type: 'test'
+  ...
+# Subtest: HWL: independent face IDs and up vectors across all proper rotations
+ok 13 - HWL: independent face IDs and up vectors across all proper rotations
+  ---
+  duration_ms: 0.103596
+  type: 'test'
+  ...
+# Subtest: physical PNG metadata preserves actual independent X/Y densities
+ok 14 - physical PNG metadata preserves actual independent X/Y densities
+  ---
+  duration_ms: 0.870605
+  type: 'test'
+  ...
+# Subtest: capped large print raster reports physical size instead of false 300 DPI
+ok 15 - capped large print raster reports physical size instead of false 300 DPI
+  ---
+  duration_ms: 0.189565
+  type: 'test'
+  ...
+# Subtest: editor, scene and physical print export are wired to six-face helpers
+ok 16 - editor, scene and physical print export are wired to six-face helpers
+  ---
+  duration_ms: 0.490556
+  type: 'test'
+  ...
+# Subtest: six-face artwork survives actual solver and workspace backup/restore without changing coordinates
+ok 17 - six-face artwork survives actual solver and workspace backup/restore without changing coordinates
+  ---
+  duration_ms: 365.23657
+  type: 'test'
+  ...
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 661.413427

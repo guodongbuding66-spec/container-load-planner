@@ -1,0 +1,41 @@
+{
+  "baseline": "container-load-planner-v4.1.18-source.zip",
+  "baselineSha256": "951d7ee1a8207c6953b2a130429e2fd3efb21acf037094c68b5e166b7f6eddbb",
+  "version": "4.1.19",
+  "modified": [
+    "README.md",
+    "app/workbench-layout.css",
+    "components/workflow-steps.tsx",
+    "components/workflow-tools.tsx",
+    "lib/packing/ui-language.ts",
+    "lib/packing/ui-locales.ts",
+    "lib/packing/version-meta.ts",
+    "package-lock.json",
+    "package.json",
+    "tests/localization-audit.test.mjs"
+  ],
+  "added": [
+    "docs/qa-v4.1.19/change-manifest.json",
+    "docs/qa-v4.1.19/localization-after.json",
+    "docs/qa-v4.1.19/localization-after.txt",
+    "docs/qa-v4.1.19/localization-test.txt",
+    "docs/qa-v4.1.19/localized-navigation.txt",
+    "docs/qa-v4.1.19/localized-navigation/1440-de-expert-light-closed.png",
+    "docs/qa-v4.1.19/localized-navigation/1440-ja-simple-dark-closed.png",
+    "docs/qa-v4.1.19/localized-navigation/320-ar-expert-dark-open.png",
+    "docs/qa-v4.1.19/localized-navigation/320-ru-expert-light-open.png",
+    "docs/qa-v4.1.19/localized-navigation/results.json",
+    "docs/qa-v4.1.19/missing-localization.csv",
+    "docs/qa-v4.1.19/npm-network.txt",
+    "docs/qa-v4.1.19/npm-offline.txt",
+    "docs/qa-v4.1.19/regression.txt",
+    "docs/qa-v4.1.19/static.txt",
+    "docs/qa-v4.1.19/strict.txt",
+    "docs/qa-v4.1.19/syntax.txt",
+    "docs/upgrade-v4.1.19.md",
+    "scripts/probe-localized-navigation.py"
+  ],
+  "deleted": [],
+  "unchangedCount": 1876,
+  "fileCount": 1905
+}

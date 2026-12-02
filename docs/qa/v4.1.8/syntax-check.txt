@@ -1,0 +1,7 @@
+PASS lib/cloud/checkout-reservation.ts
+PASS lib/cloud/billing.ts
+PASS lib/cloud/store.ts
+PASS lib/cloud/schema.ts
+PASS lib/cloud/service.test.ts
+PASS lib/packing/version-meta.ts
+6/6 transpile diagnostics passed; not full typecheck

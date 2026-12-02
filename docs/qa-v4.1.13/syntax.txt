@@ -1,0 +1,7 @@
+components/record-page.tsx PASS
+components/ui/excel-data-grid.tsx PASS
+components/pallet-manifest.tsx PASS
+components/pallet-capacity-diagnostics.tsx PASS
+components/placement-manifest.tsx PASS
+lib/packing/record-pagination.ts PASS
+lib/packing/version-meta.ts PASS

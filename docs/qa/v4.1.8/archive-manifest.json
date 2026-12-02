@@ -1,0 +1,33 @@
+{
+  "baseline": "container-load-planner-v4.1.7-source.zip",
+  "version": "4.1.8",
+  "changed": [
+    "README.md",
+    "lib/cloud/billing.ts",
+    "lib/cloud/schema.ts",
+    "lib/cloud/service.test.ts",
+    "lib/cloud/store.ts",
+    "lib/packing/version-meta.ts",
+    "package-lock.json",
+    "package.json"
+  ],
+  "added": [
+    "docs/qa/v4.1.8/advanced-workflows-guarded.txt",
+    "docs/qa/v4.1.8/archive-manifest.json",
+    "docs/qa/v4.1.8/benchmark-integrity.txt",
+    "docs/qa/v4.1.8/checkout-reservation.txt",
+    "docs/qa/v4.1.8/cloud-privacy.txt",
+    "docs/qa/v4.1.8/full-container-oracle.txt",
+    "docs/qa/v4.1.8/npm-registry.txt",
+    "docs/qa/v4.1.8/scene-render-integrity.txt",
+    "docs/qa/v4.1.8/scene-workbench-guarded.txt",
+    "docs/qa/v4.1.8/static-source.txt",
+    "docs/qa/v4.1.8/syntax-check.txt",
+    "docs/upgrade-v4.1.8.md",
+    "lib/cloud/checkout-reservation.ts",
+    "tests/checkout-reservation.test.mjs"
+  ],
+  "removed": [],
+  "unchanged": 1687,
+  "total": 1709
+}

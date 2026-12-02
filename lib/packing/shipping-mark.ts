@@ -1,4 +1,4 @@
-import { isMarkImage, parseMarkArtwork, type MarkArtwork } from "./shipping-mark-artwork";
+import { isMarkImage, parseMarkArtwork, hasMarkArtwork, type MarkArtwork } from "./shipping-mark-artwork";
 
 export type ShippingMark = { text?: string; image?: string; artwork?: MarkArtwork };
 export { MARK_IMAGE_LIMIT } from "./shipping-mark-artwork";
@@ -18,7 +18,7 @@ export function parseShippingMark(value: unknown): ShippingMark | undefined {
   }
   if (artwork !== undefined) {
     const parsed = parseMarkArtwork(artwork);
-    if(parsed.front.elements.length || parsed.side.elements.length) return {artwork:parsed};
+    if(hasMarkArtwork(parsed)) return {artwork:parsed};
   }
   const cleanText = text?.trim();
   return cleanText || image ? { ...(cleanText ? { text: cleanText } : {}), ...(image ? { image } : {}) } : undefined;

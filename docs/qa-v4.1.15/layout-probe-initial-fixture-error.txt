@@ -1,0 +1,523 @@
+1/40 isolated command dialog layouts passed
+[
+  {
+    "id": "320x568-zh-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "320x568-en-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background"
+    ]
+  },
+  {
+    "id": "320x568-en-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "320x568-de-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "320x568-de-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background"
+    ]
+  },
+  {
+    "id": "320x568-ar-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "320x568-ar-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "390x844-zh-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background"
+    ]
+  },
+  {
+    "id": "390x844-zh-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "390x844-en-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "390x844-en-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background"
+    ]
+  },
+  {
+    "id": "390x844-de-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "390x844-de-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "390x844-ar-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background"
+    ]
+  },
+  {
+    "id": "390x844-ar-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "768x600-zh-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "768x600-zh-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background"
+    ]
+  },
+  {
+    "id": "768x600-en-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "768x600-en-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "768x600-de-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background"
+    ]
+  },
+  {
+    "id": "768x600-de-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "768x600-ar-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "768x600-ar-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background"
+    ]
+  },
+  {
+    "id": "1440x900-zh-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "1440x900-zh-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "1440x900-en-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background"
+    ]
+  },
+  {
+    "id": "1440x900-en-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "1440x900-de-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "1440x900-de-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background"
+    ]
+  },
+  {
+    "id": "1440x900-ar-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "1440x900-ar-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "640x300-zh-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background"
+    ]
+  },
+  {
+    "id": "640x300-zh-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "640x300-en-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "640x300-en-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background"
+    ]
+  },
+  {
+    "id": "640x300-de-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "640x300-de-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  },
+  {
+    "id": "640x300-ar-light",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background"
+    ]
+  },
+  {
+    "id": "640x300-ar-dark",
+    "issues": [
+      "not modal",
+      "initial focus",
+      "no scroll region",
+      "background focus permitted",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "Tab escaped to background",
+      "focus not restored"
+    ]
+  }
+]

@@ -145,3 +145,94 @@
 @media(max-width:600px) { .crew-share-layout { grid-template-columns:minmax(0,1fr);gap:16px; }.crew-share-qr { margin-inline:auto; }.trade-pro-workbench .trade-form-grid { grid-template-columns:minmax(0,1fr); } }
 .cargo-workbench .trade-pro-workbench :is(input,select):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]) { min-height:38px;max-width:100%;border:1px solid #9aadb9;border-radius:var(--radius-control);padding:8px 10px;background:var(--bg-surface);color:var(--text-primary); }
 .trade-pro-workbench .v1-grid-2 > label:has(input:not([type=checkbox]),select) { display:grid;gap:6px;min-width:0; }
+
+/* v4.1.12: workflow navigation remains usable at every viewport. */
+.cargo-workbench .wizard-steps-shell { min-width:0;scroll-margin-top:80px; }
+.cargo-workbench .wizard-steps-row > .wizard-steps { min-width:0; }
+.cargo-workbench .wizard-steps.wizard-steps-simple { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.cargo-workbench .wizard-steps button strong { min-width:0;overflow-wrap:anywhere; }
+.cargo-workbench .wizard-steps-shell .mobile-step-drawer[hidden] { display:none; }
+@media(max-width:767px) {
+ .cargo-workbench .mobile-step-capsule { display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:stretch; }
+ .cargo-workbench .mobile-step-trigger { min-width:0;gap:8px;text-align:left;padding:8px 10px; }
+ .cargo-workbench .mobile-step-trigger span { min-width:0;overflow-wrap:anywhere; }
+ .cargo-workbench .mobile-step-trigger svg { flex:none; }
+ .cargo-workbench .mobile-step-capsule .mode-switch-pill { min-height:44px;max-width:132px;white-space:normal;overflow-wrap:anywhere;border-radius:var(--radius-control);padding:6px 10px; }
+ .cargo-workbench .mobile-step-drawer { grid-column:1/-1;margin-top:0; }
+}
+@media print { .cargo-workbench .wizard-steps-shell { display:none!important; } }
+
+/* v4.1.13: bounded, keyboard-accessible pagination for long engineering lists. */
+.cargo-workbench .record-page-controls { min-width:0;gap:6px 10px; }
+.cargo-workbench .record-page-controls > [role=status] { min-width:0;overflow-wrap:anywhere; }
+.cargo-workbench .record-pagination { flex-wrap:wrap;max-width:100%;gap:4px; }
+.cargo-workbench .record-page-jump,.cargo-workbench .record-page-size { display:flex;align-items:center;gap:4px;min-width:0;max-width:100%; }
+.cargo-workbench .record-page-jump input { box-sizing:border-box;width:64px;min-width:0;min-height:34px;padding:4px 6px;text-align:right;font-variant-numeric:tabular-nums;border:1px solid var(--line);border-radius:6px;background:var(--bg-subtle);color:var(--text-primary); }
+.cargo-workbench .record-page-jump input[aria-invalid=true] { border-color:#b45309; }
+.cargo-workbench .record-page-size select { min-height:34px;min-width:54px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg-subtle);color:var(--text-primary); }
+.cargo-workbench .data-grid-actions { max-width:100%;min-width:0; }
+.cargo-workbench .data-grid-actions .button { min-width:0;white-space:normal;overflow-wrap:anywhere; }
+@media(max-width:760px){
+ .cargo-workbench .record-search { flex-basis:100%; }
+ .cargo-workbench .record-pagination { margin-inline-start:0; }
+ .cargo-workbench .record-page-jump input,.cargo-workbench .record-page-size select,.cargo-workbench .record-pagination .button { min-height:44px; }
+}
+
+/* v4.1.14: summary hierarchy, status scope and bounded SKU breakdown. */
+.cargo-workbench .result-overview-shell {display:grid;gap:6px;min-width:0;container-type:inline-size;}
+.cargo-workbench .result-overview-shell .result-overview {grid-template-columns:repeat(4,minmax(0,1fr));}
+.cargo-workbench .overview-metric-copy {min-width:0;flex:1;overflow-wrap:anywhere;}
+.cargo-workbench .overview-metric-copy strong {font-variant-numeric:tabular-nums;line-height:1.25;}
+.cargo-workbench .overview-metric-copy small {line-height:1.4;}
+.cargo-workbench .overview-utilization {height:4px;margin-top:7px;border-radius:3px;background:var(--border-card);overflow:hidden;}
+.cargo-workbench .overview-utilization i {display:block;height:100%;background:var(--brand-primary);}
+.cargo-workbench .overview-utilization[data-overlimit="true"] i {background:var(--status-fail-fg);}
+.cargo-workbench :is(.overview-review-strip,.overview-shortfall) {display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:8px 10px;border:1px solid var(--border-card);border-radius:var(--radius-card);background:var(--bg-surface);font-size:12px;min-width:0;overflow-wrap:anywhere;}
+.cargo-workbench .overview-review-counts {font-variant-numeric:tabular-nums;color:var(--text-secondary);}
+.cargo-workbench .overview-scope {color:var(--text-muted);flex:1 1 160px;}
+.cargo-workbench .overview-shortfall strong {flex:1;color:var(--status-warn-fg);font-weight:600;}
+.cargo-workbench .overview-review-strip .status-badge {white-space:normal;max-width:100%;}
+.cargo-workbench .overview-review-strip .button,.cargo-workbench .overview-shortfall .button {white-space:normal;max-width:100%;margin-inline-start:auto;}
+.cargo-workbench .sku-result-summary {container-type:inline-size;}
+.cargo-workbench .sku-result-summary .record-page-controls {margin:8px 0;}
+.cargo-workbench .sku-shortfall-filter {display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:12px;}
+.cargo-workbench .sku-result-progress {display:grid;gap:3px;min-width:0;}
+.cargo-workbench .sku-result-progress small {text-align:end;font-size:10px;font-variant-numeric:tabular-nums;color:var(--text-muted);}
+.cargo-workbench .sku-result-summary .summary-item {grid-template-columns:6px minmax(0,1fr) minmax(32px,.55fr) minmax(0,.65fr) minmax(0,.7fr);overflow-wrap:anywhere;}
+.cargo-workbench .sku-result-summary .summary-item .summary-count {font-variant-numeric:tabular-nums;}
+@container (max-width:800px) {.cargo-workbench .result-overview-shell .result-overview {grid-template-columns:repeat(2,minmax(0,1fr));}}
+@container (max-width:360px) {.cargo-workbench .result-overview-shell .metric-icon {display:none;}}
+/* Keep shortages and completion visible even when legacy mobile CSS hides them. */
+.cargo-workbench .sku-result-summary .summary-item :is(.progress,.unloaded) {display:block;}
+@container (max-width:420px){
+ .cargo-workbench .sku-result-summary .summary-item {grid-template-columns:6px minmax(0,1fr) minmax(0,1fr);gap:5px 8px;}
+ .cargo-workbench .sku-result-summary .summary-item > i {grid-row:1/4;height:100%;}
+ .cargo-workbench .sku-result-summary .summary-name {grid-column:2/-1;grid-row:1;}
+ .cargo-workbench .sku-result-summary .summary-count {grid-column:2;grid-row:2;text-align:start;}
+ .cargo-workbench .sku-result-summary .unloaded {grid-column:3;grid-row:2;}
+ .cargo-workbench .sku-result-summary .sku-result-progress {grid-column:2/-1;grid-row:3;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;}
+}
+@media print {.cargo-workbench :is(.result-overview-shell,.sku-result-summary){container-type:normal;}.cargo-workbench .overview-review-strip .button,.cargo-workbench .overview-shortfall .button{display:none!important;}.cargo-workbench .sku-result-summary .summary-item{break-inside:avoid;}}
+.cargo-workbench .sku-result-summary .sku-result-progress .progress {grid-column:auto;grid-row:auto;width:100%;min-width:0;height:6px;}
+
+/* v4.1.19: mobile navigation follows the desktop semantic selected state.
+   Do not inherit the workbench's legacy light --teal-soft in dark mode. */
+.cargo-workbench .mobile-step-trigger,
+.cargo-workbench .mobile-step-drawer button { text-align:start; }
+:root[data-theme="dark"] .cargo-workbench .mobile-step-drawer button.current {
+  background:#132E2C;
+  color:#5EEAD4;
+}
+:root[data-theme="dark"] .cargo-workbench .mobile-step-drawer button.current .wizard-step-number {
+  background:#115E59;
+  color:#F0FDFA;
+}
+
+.public-tool-page { max-width: 960px; margin-inline: auto; padding: 24px clamp(12px, 4vw, 24px) 48px; }
+.public-tool-page nav, .public-tool-page .public-tool-results { display: flex; flex-wrap: wrap; gap: 12px; }
+.public-tool-page fieldset { min-width: 0; margin-block: 8px 12px; padding: 8px; border: 1px solid var(--border-divider); border-radius: 8px; }
+.public-tool-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 12px; margin-block: 12px; }
+.public-tool-fields label { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.public-tool-fields input, .public-tool-fields select { width: 100%; min-width: 0; min-height: 40px; padding: 8px; border: 1px solid var(--border-divider); border-radius: 6px; }
+.public-tool-results div { flex: 1 1 145px; min-width: 0; border: 1px solid var(--border-divider); border-radius: 8px; padding: 12px; }
+.public-tool-results dd { margin: 3px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

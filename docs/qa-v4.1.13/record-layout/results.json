@@ -1,0 +1,245 @@
+{
+  "scope": "Static markup + source CSS; not application runtime",
+  "cases": [
+    {
+      "id": "320-zh-light-adjustable",
+      "issues": [],
+      "tableWidth": 276,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "320-zh-light-fixed",
+      "issues": [],
+      "tableWidth": 276,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "320-zh-dark-adjustable",
+      "issues": [],
+      "tableWidth": 276,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "320-zh-dark-fixed",
+      "issues": [],
+      "tableWidth": 276,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "320-en-light-adjustable",
+      "issues": [],
+      "tableWidth": 276,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "320-en-light-fixed",
+      "issues": [],
+      "tableWidth": 276,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "320-en-dark-adjustable",
+      "issues": [],
+      "tableWidth": 276,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "320-en-dark-fixed",
+      "issues": [],
+      "tableWidth": 276,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "390-zh-light-adjustable",
+      "issues": [],
+      "tableWidth": 346,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "390-zh-light-fixed",
+      "issues": [],
+      "tableWidth": 346,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "390-zh-dark-adjustable",
+      "issues": [],
+      "tableWidth": 346,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "390-zh-dark-fixed",
+      "issues": [],
+      "tableWidth": 346,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "390-en-light-adjustable",
+      "issues": [],
+      "tableWidth": 346,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "390-en-light-fixed",
+      "issues": [],
+      "tableWidth": 346,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "390-en-dark-adjustable",
+      "issues": [],
+      "tableWidth": 346,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "390-en-dark-fixed",
+      "issues": [],
+      "tableWidth": 346,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "768-zh-light-adjustable",
+      "issues": [],
+      "tableWidth": 683,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "768-zh-light-fixed",
+      "issues": [],
+      "tableWidth": 683,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "768-zh-dark-adjustable",
+      "issues": [],
+      "tableWidth": 683,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "768-zh-dark-fixed",
+      "issues": [],
+      "tableWidth": 683,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "768-en-light-adjustable",
+      "issues": [],
+      "tableWidth": 683,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "768-en-light-fixed",
+      "issues": [],
+      "tableWidth": 683,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "768-en-dark-adjustable",
+      "issues": [],
+      "tableWidth": 683,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "768-en-dark-fixed",
+      "issues": [],
+      "tableWidth": 683,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "1024-zh-light-adjustable",
+      "issues": [],
+      "tableWidth": 918,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "1024-zh-light-fixed",
+      "issues": [],
+      "tableWidth": 918,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "1024-zh-dark-adjustable",
+      "issues": [],
+      "tableWidth": 918,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "1024-zh-dark-fixed",
+      "issues": [],
+      "tableWidth": 918,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "1024-en-light-adjustable",
+      "issues": [],
+      "tableWidth": 918,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "1024-en-light-fixed",
+      "issues": [],
+      "tableWidth": 918,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "1024-en-dark-adjustable",
+      "issues": [],
+      "tableWidth": 918,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "1024-en-dark-fixed",
+      "issues": [],
+      "tableWidth": 918,
+      "scrollWidth": 1000
+    },
+    {
+      "id": "1440-zh-light-adjustable",
+      "issues": [],
+      "tableWidth": 1304,
+      "scrollWidth": 1304
+    },
+    {
+      "id": "1440-zh-light-fixed",
+      "issues": [],
+      "tableWidth": 1304,
+      "scrollWidth": 1304
+    },
+    {
+      "id": "1440-zh-dark-adjustable",
+      "issues": [],
+      "tableWidth": 1304,
+      "scrollWidth": 1304
+    },
+    {
+      "id": "1440-zh-dark-fixed",
+      "issues": [],
+      "tableWidth": 1304,
+      "scrollWidth": 1304
+    },
+    {
+      "id": "1440-en-light-adjustable",
+      "issues": [],
+      "tableWidth": 1304,
+      "scrollWidth": 1304
+    },
+    {
+      "id": "1440-en-light-fixed",
+      "issues": [],
+      "tableWidth": 1304,
+      "scrollWidth": 1304
+    },
+    {
+      "id": "1440-en-dark-adjustable",
+      "issues": [],
+      "tableWidth": 1304,
+      "scrollWidth": 1304
+    },
+    {
+      "id": "1440-en-dark-fixed",
+      "issues": [],
+      "tableWidth": 1304,
+      "scrollWidth": 1304
+    }
+  ]
+}

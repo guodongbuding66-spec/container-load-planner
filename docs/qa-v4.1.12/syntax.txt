@@ -1,0 +1,5 @@
+components/packing-app.tsx PASS []
+components/workflow-steps.tsx PASS []
+lib/packing/workflow-navigation.ts PASS []
+lib/packing/version-meta.ts PASS []
+Browser release script syntax: PASS

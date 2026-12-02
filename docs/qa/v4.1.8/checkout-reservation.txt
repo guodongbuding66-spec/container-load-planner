@@ -1,0 +1,100 @@
+
+> container-load-planner@4.1.8 test:checkout-reservation
+> node --experimental-transform-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/checkout-reservation.test.mjs
+
+TAP version 13
+# (node:9701) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: first reservation persists server offer and original origin
+ok 1 - first reservation persists server offer and original origin
+  ---
+  duration_ms: 1.281308
+  type: 'test'
+  ...
+# Subtest: same key retries do not create new orders
+ok 2 - same key retries do not create new orders
+  ---
+  duration_ms: 0.175488
+  type: 'test'
+  ...
+# Subtest: different key coalesces pending order and is permanently recorded
+ok 3 - different key coalesces pending order and is permanently recorded
+  ---
+  duration_ms: 0.257048
+  type: 'test'
+  ...
+# Subtest: alias retry after paid never opens a second order
+ok 4 - alias retry after paid never opens a second order
+  ---
+  duration_ms: 0.283388
+  type: 'test'
+  ...
+# Subtest: alias retry after expired never opens a second order
+ok 5 - alias retry after expired never opens a second order
+  ---
+  duration_ms: 0.128449
+  type: 'test'
+  ...
+# Subtest: alias retry after failed never opens a second order
+ok 6 - alias retry after failed never opens a second order
+  ---
+  duration_ms: 0.175509
+  type: 'test'
+  ...
+# Subtest: alias retry after refunded never opens a second order
+ok 7 - alias retry after refunded never opens a second order
+  ---
+  duration_ms: 0.119375
+  type: 'test'
+  ...
+# Subtest: alias retry after disputed never opens a second order
+ok 8 - alias retry after disputed never opens a second order
+  ---
+  duration_ms: 0.128199
+  type: 'test'
+  ...
+# Subtest: unseen key after completion can intentionally create a new order
+ok 9 - unseen key after completion can intentionally create a new order
+  ---
+  duration_ms: 0.309756
+  type: 'test'
+  ...
+# Subtest: expired pending order cannot absorb new key, but old key still resolves
+ok 10 - expired pending order cannot absorb new key, but old key still resolves
+  ---
+  duration_ms: 0.453839
+  type: 'test'
+  ...
+# Subtest: original and alias keys reject plan changes even after payment
+ok 11 - original and alias keys reject plan changes even after payment
+  ---
+  duration_ms: 1.631154
+  type: 'test'
+  ...
+# Subtest: organization and buyer scopes keep identical keys isolated
+ok 12 - organization and buyer scopes keep identical keys isolated
+  ---
+  duration_ms: 0.183461
+  type: 'test'
+  ...
+# Subtest: cross-origin retry keeps the original checkout origin
+ok 13 - cross-origin retry keeps the original checkout origin
+  ---
+  duration_ms: 0.155259
+  type: 'test'
+  ...
+# Subtest: schema creates tenant-bound alias FK and primary key idempotently (static)
+ok 14 - schema creates tenant-bound alias FK and primary key idempotently (static)
+  ---
+  duration_ms: 0.153466
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 343.730044

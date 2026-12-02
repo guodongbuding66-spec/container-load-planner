@@ -1,0 +1,100 @@
+
+> container-load-planner@4.1.9 test:scene-render-integrity
+> node --experimental-transform-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/scene-render-integrity.test.mjs tests/static-release-server.test.mjs
+
+TAP version 13
+# (node:10855) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 12 clustered labels fit 320x245 without collision
+ok 1 - 12 clustered labels fit 320x245 without collision
+  ---
+  duration_ms: 1.593801
+  type: 'test'
+  ...
+# Subtest: 12 clustered labels fit 1920x800 without collision
+ok 2 - 12 clustered labels fit 1920x800 without collision
+  ---
+  duration_ms: 3.02476
+  type: 'test'
+  ...
+# Subtest: fully occupied viewport hides excess annotation
+ok 3 - fully occupied viewport hides excess annotation
+  ---
+  duration_ms: 0.175619
+  type: 'test'
+  ...
+# Subtest: wide label scales uniformly instead of distorting its text
+ok 4 - wide label scales uniformly instead of distorting its text
+  ---
+  duration_ms: 0.109671
+  type: 'test'
+  ...
+# Subtest: invalid or unreadably small viewport hides label
+ok 5 - invalid or unreadably small viewport hides label
+  ---
+  duration_ms: 4.546756
+  type: 'test'
+  ...
+# Subtest: crowded labels stay disjoint or are omitted, never forcibly placed
+ok 6 - crowded labels stay disjoint or are omitted, never forcibly placed
+  ---
+  duration_ms: 16.173772
+  type: 'test'
+  ...
+# Subtest: label placement deterministic and does not mutate input
+ok 7 - label placement deterministic and does not mutate input
+  ---
+  duration_ms: 5.51219
+  type: 'test'
+  ...
+# Subtest: WebGL1-only device is rejected without probing unsupported renderer
+ok 8 - WebGL1-only device is rejected without probing unsupported renderer
+  ---
+  duration_ms: 15.579666
+  type: 'test'
+  ...
+# Subtest: WebGL2 device accepted and probe releases its context
+ok 9 - WebGL2 device accepted and probe releases its context
+  ---
+  duration_ms: 11.056596
+  type: 'test'
+  ...
+# Subtest: graphics initialization exception falls back
+ok 10 - graphics initialization exception falls back
+  ---
+  duration_ms: 2.33304
+  type: 'test'
+  ...
+# Subtest: small batches preserve full texture resolution
+ok 11 - small batches preserve full texture resolution
+  ---
+  duration_ms: 0.296928
+  type: 'test'
+  ...
+# Subtest: dense batch face resolution stays within estimated budget until minimum edge
+ok 12 - dense batch face resolution stays within estimated budget until minimum edge
+  ---
+  duration_ms: 0.17659
+  type: 'test'
+  ...
+# Subtest: texture resolution decreases monotonically as batch count rises
+ok 13 - texture resolution decreases monotonically as batch count rises
+  ---
+  duration_ms: 8.942187
+  type: 'test'
+  ...
+# Subtest: static release server resolves Next export routes, assets and errors without SPA substitution
+ok 14 - static release server resolves Next export routes, assets and errors without SPA substitution
+  ---
+  duration_ms: 236.815211
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1105.154499

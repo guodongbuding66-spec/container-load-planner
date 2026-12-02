@@ -23,8 +23,16 @@ function enclose(boxes: readonly BoundsBox[]): BoundsBox | undefined {
   };
 }
 
-export function completePalletBounds(plan: PackingResult, pallet: PlacedPallet): BoundsBox {
-  const cargo = plan.placements.filter(box => box.palletIds?.includes(pallet.id));
+/** Build once per immutable placement array, not once per pallet per render. */
+export function indexPalletCargo(placements:readonly PlacedBox[]):Map<string,PlacedBox[]> {
+  const index=new Map<string,PlacedBox[]>();
+  for(const box of placements)for(const id of new Set(box.palletIds??[])){
+    const cargo=index.get(id);if(cargo)cargo.push(box);else index.set(id,[box]);
+  }
+  return index;
+}
+export function completePalletBounds(plan: PackingResult, pallet: PlacedPallet, index?:ReadonlyMap<string,PlacedBox[]>): BoundsBox {
+  const cargo = index?(index.get(pallet.id)??[]):plan.placements.filter(box => box.palletIds?.includes(pallet.id));
   return enclose([palletLoadEnvelope(pallet, cargo), ...cargo])!;
 }
 
@@ -37,16 +45,16 @@ export function inspectionPallets(plan: PackingResult, count: number, section: S
   return pallets.filter(pallet => supports.has(pallet.id));
 }
 
-export function selectedBounds(plan: PackingResult, selected: PlacedBox | null) {
+export function selectedBounds(plan: PackingResult, selected: PlacedBox | null, index?:ReadonlyMap<string,PlacedBox[]>) {
   if (!selected?.supportOnly) return selected ?? undefined;
   const pallet = plan.pallets?.find(item => item.id === selected.id);
-  return pallet ? completePalletBounds(plan, pallet) : undefined;
+  return pallet ? completePalletBounds(plan, pallet,index) : undefined;
 }
 
-export function isolatedBounds(plan: PackingResult, section: Section, cartons: readonly PlacedBox[], pallets: readonly PlacedPallet[]) {
+export function isolatedBounds(plan: PackingResult, section: Section, cartons: readonly PlacedBox[], pallets: readonly PlacedPallet[], index?:ReadonlyMap<string,PlacedBox[]>) {
   if (section.isolation === "all") return undefined;
   if (section.isolation === "pallet" && pallets[0]) {
-    return sectionBox(completePalletBounds(plan, pallets[0]), plan, section) ?? undefined;
+    return sectionBox(completePalletBounds(plan, pallets[0],index), plan, section) ?? undefined;
   }
   return enclose(cartons);
 }

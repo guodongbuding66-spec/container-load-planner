@@ -2,9 +2,9 @@ import {act} from "react";
 import {createRoot,extend,_roots} from "@react-three/fiber";
 import * as THREE from "three";
 import {expect,it,vi} from "vitest";
-import {PalletStructures} from "./scene-details";
+import {PalletStructures,EmbeddedPalletStructures} from "./scene-details";
 import {DEFAULT_PACKAGING,placedPackagingParts} from "../lib/packing/packaging";
-import type {PlacedPallet} from "../lib/packing/types";
+import type {PlacedBox,PlacedPallet} from "../lib/packing/types";
 function packagingMeshes(scene:THREE.Scene){
   const meshes:THREE.InstancedMesh[]=[];
   scene.traverse(node=>{if(node instanceof THREE.InstancedMesh&&node.name==="packaging-structure")meshes.push(node);});
@@ -41,7 +41,7 @@ it("mounts the physical enclosure, saved material and opacity and resolves a pic
     matrix.decompose(position,new THREE.Quaternion(),size);
     expect((position.y+dimensions(mesh).y*size.y/2)/.001).toBeCloseTo(550,3);
     const handler=mesh as unknown as {__r3f:{handlers:{onClick:(e:unknown)=>void}}};
-    handler.__r3f.handlers.onClick({delta:0,instanceId:i,stopPropagation(){}});expect(picked).toHaveBeenCalledWith(pallet);
+    handler.__r3f.handlers.onClick({delta:0,instanceId:i,point:new THREE.Vector3(),shiftKey:false,stopPropagation(){}});expect(picked).toHaveBeenCalledWith(pallet);
   }finally{await act(async()=>root.unmount());_roots.delete(canvas);vi.unstubAllGlobals();}
 });
 it("renders the attached support at its physical position after a half turn",async()=>{
@@ -58,5 +58,29 @@ it("renders the attached support at its physical position after a half turn",asy
     const size=dimensions(mesh).multiply(scale);
     expect(position.x).toBeCloseTo(1.05);expect(position.y).toBeCloseTo(.125);expect(position.z).toBeCloseTo(.8);
     expect(size.x).toBeCloseTo(.2);expect(size.y).toBeCloseTo(.05);expect(size.z).toBeCloseTo(.1);
+  }finally{await act(async()=>root.unmount());_roots.delete(canvas);vi.unstubAllGlobals();}
+});
+
+// Production renderer integration: requires installed React / Three / Vitest.
+it("retains packaging geometry during playback and picks an inverted embedded pallet by its source carton",async()=>{
+  extend({Group:THREE.Group,InstancedMesh:THREE.InstancedMesh,BoxGeometry:THREE.BoxGeometry,MeshStandardMaterial:THREE.MeshStandardMaterial});
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const canvas={style:{}} as HTMLCanvasElement,gl={domElement:canvas,render(){},setPixelRatio(){},getPixelRatio(){return 1;},setSize(){}} as unknown as THREE.WebGLRenderer,root=createRoot(canvas);await root.configure({gl,frameloop:"never",size:{width:600,height:400,top:0,left:0}});
+  const box:PlacedBox={id:"a",sku:"A",name:"A",productId:"a",color:"#ffffff",x:0,y:0,z:0,dx:1200,dy:800,dz:950,orientation:"LWH",orientationSigns:[1,-1,-1],weight:100,layer:1};
+  const picked=vi.fn(),offset=new THREE.Vector3(),acceptPoint=(point:[number,number,number])=>point[2]>=806;
+  const render=(boxes:PlacedBox[])=>root.render(<EmbeddedPalletStructures entries={boxes.map(box=>({box,baseHeight:144}))} scale={.001} offset={offset} onSelect={picked} acceptPoint={acceptPoint}/>);
+  try{
+    await act(async()=>render([box]));
+    const first=packagingMeshes(_roots.get(canvas)!.store.getState().scene);
+    expect(first.reduce((n,m)=>n+m.count,0)).toBe(20);
+    const geometry=first[0].geometry;
+    const matrix=new THREE.Matrix4(),position=new THREE.Vector3();first[0].getMatrixAt(0,matrix);position.setFromMatrixPosition(matrix);expect(position.y).toBeGreaterThan(.806);
+    await act(async()=>render([box,{...box,id:"b",x:1200}]));
+    const second=packagingMeshes(_roots.get(canvas)!.store.getState().scene);
+    expect(second.reduce((n,m)=>n+m.count,0)).toBe(40);expect(second.some(m=>m.geometry===geometry)).toBe(true);
+    const mesh=second.find(m=>m.geometry===geometry)!;
+    const handler=mesh as unknown as {__r3f:{handlers:{onClick:(e:unknown)=>void}}};
+    handler.__r3f.handlers.onClick({delta:0,instanceId:0,point:new THREE.Vector3(0,.7,0),shiftKey:false,stopPropagation(){}});expect(picked).not.toHaveBeenCalled();
+    handler.__r3f.handlers.onClick({delta:0,instanceId:0,point:new THREE.Vector3(0,.9,0),shiftKey:true,stopPropagation(){}});expect(picked).toHaveBeenCalledWith(box,[0,0,900],true);
   }finally{await act(async()=>root.unmount());_roots.delete(canvas);vi.unstubAllGlobals();}
 });

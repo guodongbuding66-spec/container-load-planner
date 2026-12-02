@@ -54,7 +54,9 @@ import {
 import { estimateQuoteLoading } from "./quote-estimator";
 import { roundedCartonVolumeCbm } from "./volume";
 
-export const ENGINE_VERSION = "3.2.3";
+import { RELEASE_VERSION } from "./version-meta";
+
+export const ENGINE_VERSION = RELEASE_VERSION;
 
 function fixedPlanSupportGeometry(container:ContainerSpec,clearance:number,pallets:PlacedPallet[]=[]){
  const a=accessorySupportGeometry(container,clearance),b=palletDeckSupportGeometry(pallets);
@@ -2685,8 +2687,8 @@ export function pack(request: PackingRequest): PackingResult {
   // and field instructions must instead follow a physically executable route:
   // finish the container nose first, load every direct support before the box
   // above it, and then advance toward the doors.
-  const orderedPlacements = assignPalletReferences(orderForLoading(output.placements.filter(b=>!b.supportOnly),normalized.products), pallets, normalized.products);
-  const validation = validatePacking(
+  let orderedPlacements = assignPalletReferences(orderForLoading(output.placements.filter(b=>!b.supportOnly),normalized.products), pallets, normalized.products);
+  let validation = validatePacking(
     orderedPlacements,
     normalized.container,
     normalized.clearance,
@@ -2695,6 +2697,18 @@ export function pack(request: PackingRequest): PackingResult {
     normalized.mode,
     pallets, normalized.floorPallets,
   );
+  // A later carton can add a higher-layer contact beneath an already placed
+  // carton. Reconstruct generated layer metadata from the final support graph,
+  // not the insertion-time graph. Never modify geometry or relax validation.
+  // Limit this recovery to direct rectangular, non-nested cargo; specialized
+  // unit/solid/support workflows retain their dedicated validation paths.
+  if (!validation.valid && validation.errors.every(e => e.includes("标注为第") && e.includes("按支撑关系应为第")) &&
+      !pallets.length && !normalized.container.exclusions?.length &&
+      normalized.products.every(p => cargoShapeOf(p)==="box" && !p.solidModel && !nestedDeltaHeight(p))) {
+    const relayered = orderForLoading(rebuildPlacementLayers(orderedPlacements, [], normalized.products, normalized.loadingRules), normalized.products);
+    const checked = validatePacking(relayered, normalized.container, normalized.clearance, normalized.products, normalized.strategy, normalized.mode);
+    if (checked.valid) { orderedPlacements = relayered; validation = checked; }
+  }
   const theoreticalCount =
     "theoreticalCount" in output && typeof output.theoreticalCount === "number" ? output.theoreticalCount : undefined;
   const summaries = buildSummaries(normalized, orderedPlacements, theoreticalCount);

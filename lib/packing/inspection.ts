@@ -10,6 +10,15 @@ export type Section = { axis: "off" | "x" | "y" | "z"; percent: number; reverse:
 export const EMPTY_SECTION: Section = {axis:"off",percent:100,reverse:false,isolation:"all",target:""};
 export type Measurement = { a: Point3; b: Point3; distance: number; deltas: Point3 };
 const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
+/** Normalize a UI cursor before slicing; a negative or invalid value never reveals cargo. */
+export function visibleCartonCount(value:number,total:number){return Number.isFinite(value)?clamp(Math.floor(value),0,total):0;}
+/** GPU clipping does not clip CPU raycasts. Reject hits on the hidden side. */
+export function pointInSection(point:Point3,result:Pick<PackingResult,"container"|"clearance">,section:Section){
+  if(!point.every(Number.isFinite))return false;
+  if(section.axis==="off")return true;
+  const {axis,threshold}=sectionLimits(result,section);
+  return section.reverse?point[axis]>=threshold-1e-6:point[axis]<=threshold+1e-6;
+}
 export function boxBounds(box:BoundsBox):[Point3,Point3] {return [[box.x,box.y,box.z],[box.x+box.dx,box.y+box.dy,box.z+box.dz]];}
 export function boxFeatures(box:BoundsBox,mode:SnapMode):Point3[] {
   const [lo,hi]=boxBounds(box),mid=lo.map((v,i)=>(v+hi[i])/2) as Point3;
@@ -70,7 +79,7 @@ export function sectionBox<T extends BoundsBox>(box:T,result:Pick<PackingResult,
 }
 export function inspectBoxes(result:PackingResult,visibleProducts:Set<string>,visibleCount:number,section:Section) {
   const wholeGroup=section.isolation==="pallet"||section.isolation==="set";
-  return result.placements.slice(0,visibleCount).filter(b=>(wholeGroup||visibleProducts.has(b.productId))&&(
+  return result.placements.slice(0,visibleCartonCount(visibleCount,result.placements.length)).filter(b=>(wholeGroup||visibleProducts.has(b.productId))&&(
     section.isolation==="all"||(!!section.target&&(section.isolation==="pallet"?b.palletIds?.includes(section.target):isolationKey(b,section.isolation)===section.target))
   )).flatMap(b=>{const display=sectionBox(b,result,section);return display?[display]:[];});
 }

@@ -1,0 +1,2 @@
+Basic browser probe passed; no application build available.
+Browser probe exit: 0

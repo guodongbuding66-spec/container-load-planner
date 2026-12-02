@@ -1,3 +1,6 @@
+import { entitlementWindow } from "./entitlement-window.ts";
+import { readWriteReceipt } from "./write-receipt.ts";
+import { readAuditHistory } from "./audit-history.ts";
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
@@ -53,10 +56,7 @@ export async function entitlement(db: Query, org: Org, trialDays: number): Promi
     SELECT plan,valid_until AS until FROM cf_order
     WHERE org_id=$1 AND state IN ('paid','partial_refund') AND valid_until>now()
     ORDER BY (plan='team') DESC, valid_until DESC LIMIT 1`, [org.id]);
-  const trial = !!org.trialUntil && org.trialUntil.getTime() > Date.now();
-  const plan = paid?.plan === "team" || trial ? "team" : paid?.plan ?? "free";
-  const state = trial && paid?.plan !== "team" ? "trial" : paid ? "active" : "free";
-  const until = (state === "trial" ? org.trialUntil : paid?.until)?.toISOString() ?? null;
+  const { plan, state, until } = entitlementWindow(paid, org.trialUntil, Date.now());
   const usage = await one<CloudEntitlement["usage"]>(db, `
     SELECT (SELECT count(*)::int FROM cf_project WHERE org_id=$1) AS projects,
       (SELECT count(*)::int FROM cf_usage WHERE org_id=$1 AND period=to_char(now() AT TIME ZONE 'UTC','YYYY-MM')) AS writes,
@@ -117,6 +117,7 @@ async function saveRevision(db: Query, org: Org, actor: Actor, body: Record<stri
   await db.query(`INSERT INTO cf_revision(id,org_id,project_id,parent_id,author_id,sha256,size_bytes,payload)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, [id, org.id, projectId, head, actor.id, sha, bytes.length, bytes.toString("utf8")]);
   await db.query("UPDATE cf_project SET head=$2,version_count=version_count+1,updated_at=now() WHERE id=$1", [projectId, id]);
+  await audit(db, org.id, creating ? "project-created" : "revision-saved", actor.id, null, { projectId, revisionId: id });
   return recordWrite(db, org, actor, key, fingerprint, bytes.length, id, projectId);
 }
 
@@ -132,10 +133,11 @@ async function saveAsset(db: Query, org: Org, actor: Actor, body: Record<string,
   const id = randomUUID();
   await db.query(`INSERT INTO cf_asset(id,org_id,project_id,revision_id,author_id,kind,name,mime,sha256,size_bytes,payload)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [id, org.id, projectId, revisionId, actor.id, kind, name, mime, sha, bytes.length, bytes]);
+  await audit(db, org.id, "asset-saved", actor.id, null, { projectId, revisionId, assetId: id });
   return recordWrite(db, org, actor, key, fingerprint, bytes.length, id, projectId);
 }
 
-async function inviteMember(db: Query, org: Org, body: Record<string, unknown>, trialDays: number) {
+async function inviteMember(db: Query, org: Org, actor: Actor, body: Record<string, unknown>, trialDays: number) {
   const target = email(body.email), memberRole = role(body.role);
   const { usage, limits } = await entitlement(db, org, trialDays);
   if (usage.seats >= limits.seats) throw quota("seat-limit");
@@ -144,6 +146,7 @@ async function inviteMember(db: Query, org: Org, body: Record<string, unknown>, 
   await db.query("DELETE FROM cf_invite WHERE org_id=$1 AND (email=$2 OR expires_at<=now())", [org.id, target]);
   await db.query("INSERT INTO cf_invite(token_hash,org_id,email,role,expires_at) VALUES($1,$2,$3,$4,now()+interval '3 days')",
     [sha256(invitation), org.id, target, memberRole]);
+  await audit(db, org.id, "member-invited", actor.id, null, { role: memberRole });
   return { token: invitation };
 }
 
@@ -160,6 +163,7 @@ async function join(db: Query, actor: Actor, raw: unknown, trialDays: number) {
   const { usage, limits } = await entitlement(db, org, trialDays);
   if (usage.seats >= limits.seats) throw quota("seat-limit");
   await db.query("INSERT INTO cf_member(org_id,user_id,email,role) VALUES($1,$2,$3,$4)", [org.id, actor.id, actor.email, accepted.role]);
+  await audit(db, org.id, "member-joined", actor.id, null, { role: accepted.role });
   return { orgId: org.id };
 }
 
@@ -174,7 +178,7 @@ export function readShared(pool: Pool, raw: unknown) {
   });
 }
 
-const READ = new Set(["projects", "history", "revision", "assets", "asset", "entitlements", "members", "shares"]);
+const READ = new Set(["projects", "history", "revision", "assets", "asset", "entitlements", "members", "shares", "audit-history", "write-receipt"]);
 const EDIT = new Set(["create-project", "save-revision", "save-asset"]);
 const OWNER = new Set(["start-trial", "set-paused", "invite", "set-role", "remove-member", "create-share", "revoke-share"]);
 
@@ -194,6 +198,8 @@ export function cloudData(pool: Pool, actor: Actor, body: Record<string, unknown
     if (OWNER.has(action)) requireOwner(org);
     if (EDIT.has(action) && org.role === "viewer") throw denied();
     switch (action) {
+      case "write-receipt": return readWriteReceipt(db, org.id, actor.id, body.key);
+      case "audit-history": { requireOwner(org); return readAuditHistory(db, org.id, body); }
       case "entitlements": return entitlement(db, org, trialDays);
       case "projects": return (await db.query<CloudProject>(
         `SELECT ${projectFields} FROM cf_project WHERE org_id=$1 ORDER BY updated_at DESC,id`, [org.id])).rows;
@@ -222,7 +228,7 @@ export function cloudData(pool: Pool, actor: Actor, body: Record<string, unknown
         requireOwner(org);
         return (await db.query('SELECT user_id AS id,email,role FROM cf_member WHERE org_id=$1 ORDER BY (role=\'owner\') DESC,email', [org.id])).rows;
       }
-      case "invite": return inviteMember(db, org, body, trialDays);
+      case "invite": return inviteMember(db, org, actor, body, trialDays);
       case "set-role":
       case "remove-member": {
         const id = text(body.memberId, 100);
@@ -231,6 +237,7 @@ export function cloudData(pool: Pool, actor: Actor, body: Record<string, unknown
           ? await one(db, "DELETE FROM cf_member WHERE org_id=$1 AND user_id=$2 AND role<>'owner' RETURNING user_id", params)
           : await one(db, "UPDATE cf_member SET role=$3 WHERE org_id=$1 AND user_id=$2 AND role<>'owner' RETURNING user_id", [...params, role(body.role)]);
         if (!result) throw missing();
+        await audit(db, org.id, action === "remove-member" ? "member-removed" : "member-role-changed", actor.id, null, { memberId: id, ...(action === "set-role" ? { role: body.role } : {}) });
         return { ok: true };
       }
       case "start-trial": {
@@ -260,12 +267,15 @@ export function cloudData(pool: Pool, actor: Actor, body: Record<string, unknown
         const shareToken = newToken(), id = randomUUID();
         const share = await one<{ expiresAt: Date }>(db, `INSERT INTO cf_share(token_hash,id,org_id,project_id,revision_id,created_by,expires_at)
           VALUES($1,$2,$3,$4,$5,$6,now()+interval '7 days') RETURNING expires_at AS "expiresAt"`, [sha256(shareToken), id, org.id, projectId, revisionId, actor.id]);
+        await audit(db, org.id, "share-created", actor.id, null, { projectId, revisionId, shareId: id });
         return { id, token: shareToken, expiresAt: share.expiresAt };
       }
       case "revoke-share": {
-        const result = await one(db, `UPDATE cf_share SET revoked_at=COALESCE(revoked_at,now())
-          WHERE org_id=$1 AND project_id=$2 AND id=$3 RETURNING id`, [org.id, uuid(body.projectId), uuid(body.shareId)]);
-        if (!result) throw missing();
+        const projectId = uuid(body.projectId), shareId = uuid(body.shareId);
+        const result = await one(db, `UPDATE cf_share SET revoked_at=now()
+          WHERE org_id=$1 AND project_id=$2 AND id=$3 AND revoked_at IS NULL RETURNING id`, [org.id, projectId, shareId]);
+        if (!result && !await one(db, "SELECT 1 FROM cf_share WHERE org_id=$1 AND project_id=$2 AND id=$3", [org.id, projectId, shareId])) throw missing();
+        if (result) await audit(db, org.id, "share-revoked", actor.id, null, { projectId, shareId });
         return { ok: true };
       }
     }

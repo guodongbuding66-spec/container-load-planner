@@ -1,0 +1,41 @@
+{
+  "baseline": "container-load-planner-v4.1.16-source.zip",
+  "version": "4.1.17",
+  "changed": [
+    "README.md",
+    "components/container-scene.tsx",
+    "components/scene-details.tsx",
+    "components/shipping-mark-editor.tsx",
+    "lib/packing/scene-texture-budget.ts",
+    "lib/packing/version-meta.ts",
+    "package-lock.json",
+    "package.json"
+  ],
+  "added": [
+    "docs/qa-v4.1.17/canvas-probe.txt",
+    "docs/qa-v4.1.17/canvas/results.json",
+    "docs/qa-v4.1.17/canvas/rotation-canvas.png",
+    "docs/qa-v4.1.17/carton-mark.txt",
+    "docs/qa-v4.1.17/change-manifest.json",
+    "docs/qa-v4.1.17/initial-test.txt",
+    "docs/qa-v4.1.17/npm-network.txt",
+    "docs/qa-v4.1.17/npm-offline.txt",
+    "docs/qa-v4.1.17/regression.txt",
+    "docs/qa-v4.1.17/static.txt",
+    "docs/qa-v4.1.17/strict.txt",
+    "docs/qa-v4.1.17/syntax.txt",
+    "docs/upgrade-v4.1.17.md",
+    "lib/packing/carton-mark-placement.test.ts",
+    "lib/packing/carton-mark-placement.ts",
+    "scripts/probe-carton-mark-canvas.py",
+    "tests/carton-mark-placement.test.mjs"
+  ],
+  "deleted": [],
+  "unchangedCount": 1845,
+  "totalCount": 1870,
+  "counts": {
+    "changed": 8,
+    "added": 17,
+    "deleted": 0
+  }
+}

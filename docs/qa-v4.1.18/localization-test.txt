@@ -1,0 +1,82 @@
+
+> container-load-planner@4.1.18 test:localization-audit
+> node --experimental-strip-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/localization-audit.test.mjs
+
+TAP version 13
+# (node:6162) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: unknown prototype properties are ordinary data, never inherited translations
+ok 1 - unknown prototype properties are ordinary data, never inherited translations
+  ---
+  duration_ms: 0.891365
+  type: 'test'
+  ...
+# Subtest: dollar replacement tokens in explicit English fallback are literal
+ok 2 - dollar replacement tokens in explicit English fallback are literal
+  ---
+  duration_ms: 0.19516
+  type: 'test'
+  ...
+# Subtest: dictionary whitespace and user data remain intact
+ok 3 - dictionary whitespace and user data remain intact
+  ---
+  duration_ms: 0.20826
+  type: 'test'
+  ...
+# Subtest: all pallet playback templates resolve with exact values and order in English
+ok 4 - all pallet playback templates resolve with exact values and order in English
+  ---
+  duration_ms: 0.750295
+  type: 'test'
+  ...
+# Subtest: pallet diagnostic template localizes without mutating source values
+ok 5 - pallet diagnostic template localizes without mutating source values
+  ---
+  duration_ms: 2.3683
+  type: 'test'
+  ...
+# Subtest: AST distinguishes direct literal, template, dynamic and raw markup
+ok 6 - AST distinguishes direct literal, template, dynamic and raw markup
+  ---
+  duration_ms: 8.555314
+  type: 'test'
+  ...
+# Subtest: AST ignores comments and ordinary strings and accepts literal backticks
+ok 7 - AST ignores comments and ordinary strings and accepts literal backticks
+  ---
+  duration_ms: 0.981949
+  type: 'test'
+  ...
+# Subtest: audit counts unique canonical keys rather than call occurrences and reports missing Chinese fallback
+ok 8 - audit counts unique canonical keys rather than call occurrences and reports missing Chinese fallback
+  ---
+  duration_ms: 0.872718
+  type: 'test'
+  ...
+# Subtest: audit identifies placeholder mismatch and missing locale entries
+ok 9 - audit identifies placeholder mismatch and missing locale entries
+  ---
+  duration_ms: 0.478841
+  type: 'test'
+  ...
+# Subtest: every current command group/action has explicit translation across 12 locales
+ok 10 - every current command group/action has explicit translation across 12 locales
+  ---
+  duration_ms: 16.191954
+  type: 'test'
+  ...
+# Subtest: static application inventory has no missing English literal or slot mismatch; report remaining locales honestly
+ok 11 - static application inventory has no missing English literal or slot mismatch; report remaining locales honestly
+  ---
+  duration_ms: 546.098951
+  type: 'test'
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 941.238323

@@ -1,0 +1,100 @@
+
+> container-load-planner@4.1.9 test:audit-history
+> node --experimental-transform-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/audit-history.test.mjs
+
+TAP version 13
+# (node:10603) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: empty history returns empty page without phantom cursor
+ok 1 - empty history returns empty page without phantom cursor
+  ---
+  duration_ms: 1.928654
+  type: 'test'
+  ...
+# Subtest: 50 records no next page; 51 returns exact continuation
+ok 2 - 50 records no next page; 51 returns exact continuation
+  ---
+  duration_ms: 8.35412
+  type: 'test'
+  ...
+# Subtest: cursor pagination does not repeat tied-timestamp rows
+ok 3 - cursor pagination does not repeat tied-timestamp rows
+  ---
+  duration_ms: 0.598984
+  type: 'test'
+  ...
+# Subtest: category limits both cursor lookup and result set
+ok 4 - category limits both cursor lookup and result set
+  ---
+  duration_ms: 1.530647
+  type: 'test'
+  ...
+# Subtest: foreign organization cursor is rejected; foreign rows are absent
+ok 5 - foreign organization cursor is rejected; foreign rows are absent
+  ---
+  duration_ms: 0.186134
+  type: 'test'
+  ...
+# Subtest: malformed categories and cursors rejected before query
+ok 6 - malformed categories and cursors rejected before query
+  ---
+  duration_ms: 0.325229
+  type: 'test'
+  ...
+# Subtest: public details discard token, payload, raw payment metadata and invalid values
+ok 7 - public details discard token, payload, raw payment metadata and invalid values
+  ---
+  duration_ms: 0.206184
+  type: 'test'
+  ...
+# Subtest: page response does not copy unexpected SQL columns or raw details
+ok 8 - page response does not copy unexpected SQL columns or raw details
+  ---
+  duration_ms: 0.131314
+  type: 'test'
+  ...
+# Subtest: invalid detail types and negative monetary values omitted
+ok 9 - invalid detail types and negative monetary values omitted
+  ---
+  duration_ms: 0.33248
+  type: 'test'
+  ...
+# Subtest: revision approval is bound to exact project and head
+ok 10 - revision approval is bound to exact project and head
+  ---
+  duration_ms: 0.457155
+  type: 'test'
+  ...
+# Subtest: no target or missing approval cannot authorize append
+ok 11 - no target or missing approval cannot authorize append
+  ---
+  duration_ms: 0.110663
+  type: 'test'
+  ...
+# Subtest: server gates audit history by tenant and owner, includes cursor index
+ok 12 - server gates audit history by tenant and owner, includes cursor index
+  ---
+  duration_ms: 0.44122
+  type: 'test'
+  ...
+# Subtest: write audit events are recorded after idempotent replay and share revocation is audited only once
+ok 13 - write audit events are recorded after idempotent replay and share revocation is audited only once
+  ---
+  duration_ms: 0.404797
+  type: 'test'
+  ...
+# Subtest: UI clears review on conflict and on new stage, clears acknowledged write before refreshing
+ok 14 - UI clears review on conflict and on new stage, clears acknowledged write before refreshing
+  ---
+  duration_ms: 0.34574
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 385.048348

@@ -1,0 +1,45 @@
+{
+  "baseline": "container-load-planner-v4.1.13-source.zip",
+  "modified": [
+    "README.md",
+    "app/workbench-layout.css",
+    "components/packing-app.tsx",
+    "lib/packing/version-meta.ts",
+    "package-lock.json",
+    "package.json",
+    "scripts/browser-release-gate.mjs"
+  ],
+  "added": [
+    "components/result-overview.tsx",
+    "components/sku-result-summary.tsx",
+    "docs/qa-v4.1.14/change-manifest.json",
+    "docs/qa-v4.1.14/layout-probe.txt",
+    "docs/qa-v4.1.14/npm-network.txt",
+    "docs/qa-v4.1.14/npm-offline.txt",
+    "docs/qa-v4.1.14/regression.txt",
+    "docs/qa-v4.1.14/result-layout/1440-en-dark-narrow.png",
+    "docs/qa-v4.1.14/result-layout/1440-en-light-normal.png",
+    "docs/qa-v4.1.14/result-layout/320-en-light-normal.png",
+    "docs/qa-v4.1.14/result-layout/390-zh-dark-normal.png",
+    "docs/qa-v4.1.14/result-layout/results.json",
+    "docs/qa-v4.1.14/result-overview.txt",
+    "docs/qa-v4.1.14/static.txt",
+    "docs/qa-v4.1.14/syntax.txt",
+    "docs/upgrade-v4.1.14.md",
+    "lib/packing/result-overview.ts",
+    "scripts/probe-result-layout.py",
+    "tests/result-overview.test.mjs"
+  ],
+  "removed_runtime_logs": [
+    ".sites-runtime/npm-cache/_logs/2026-12-01T09_44_19_315Z-debug-0.log",
+    ".sites-runtime/npm-cache/_logs/2026-12-01T09_44_33_952Z-debug-0.log",
+    ".sites-runtime/npm-cache/_logs/2026-12-01T09_44_34_097Z-debug-0.log",
+    ".sites-runtime/npm-cache/_logs/2026-12-01T09_44_34_137Z-debug-0.log",
+    ".sites-runtime/npm-cache/_logs/2026-12-01T09_44_34_151Z-debug-0.log",
+    ".sites-runtime/npm-cache/_logs/2026-12-01T09_44_34_161Z-debug-0.log",
+    ".sites-runtime/npm-cache/_logs/2026-12-01T12_38_45_441Z-debug-0.log",
+    ".sites-runtime/npm-cache/_logs/2026-12-01T12_40_11_641Z-debug-0.log"
+  ],
+  "unchanged": 1793,
+  "count": 1819
+}

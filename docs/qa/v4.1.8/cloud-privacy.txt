@@ -1,0 +1,100 @@
+
+> container-load-planner@4.1.8 test:cloud-privacy
+> node --experimental-transform-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/cloud-privacy-integrity.test.mjs
+
+TAP version 13
+# (node:9918) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 128-bit capability IDs unique in 1000 generated samples and legacy IDs readable
+ok 1 - 128-bit capability IDs unique in 1000 generated samples and legacy IDs readable
+  ---
+  duration_ms: 21.618687
+  type: 'test'
+  ...
+# Subtest: new short link roundtrip and expiry with no-store policy
+ok 2 - new short link roundtrip and expiry with no-store policy
+  ---
+  duration_ms: 75.2072
+  type: 'test'
+  ...
+# Subtest: legacy link returns identical existing payload
+ok 3 - legacy link returns identical existing payload
+  ---
+  duration_ms: 0.510813
+  type: 'test'
+  ...
+# Subtest: missing, invalid and unbound links do not disclose payloads
+ok 4 - missing, invalid and unbound links do not disclose payloads
+  ---
+  duration_ms: 1.010489
+  type: 'test'
+  ...
+# Subtest: oversized byte length rejected before KV write, even with multibyte payload
+ok 5 - oversized byte length rejected before KV write, even with multibyte payload
+  ---
+  duration_ms: 5.301154
+  type: 'test'
+  ...
+# Subtest: streamed oversize cancels without reading subsequent chunks
+ok 6 - streamed oversize cancels without reading subsequent chunks
+  ---
+  duration_ms: 1.346655
+  type: 'test'
+  ...
+# Subtest: declared oversize, malformed length, invalid UTF8 and content type rejected
+ok 7 - declared oversize, malformed length, invalid UTF8 and content type rejected
+  ---
+  duration_ms: 1.573079
+  type: 'test'
+  ...
+# Subtest: valid split UTF-8 decoding at exact byte limit
+ok 8 - valid split UTF-8 decoding at exact byte limit
+  ---
+  duration_ms: 0.414091
+  type: 'test'
+  ...
+# Subtest: invalid geometry, quantity and malformed JSON rejected without storing
+ok 9 - invalid geometry, quantity and malformed JSON rejected without storing
+  ---
+  duration_ms: 2.635064
+  type: 'test'
+  ...
+# Subtest: corrupted stored plan fails closed, no raw data returned
+ok 10 - corrupted stored plan fails closed, no raw data returned
+  ---
+  duration_ms: 1.837498
+  type: 'test'
+  ...
+# Subtest: KV failures return generic unavailable and no-store
+ok 11 - KV failures return generic unavailable and no-store
+  ---
+  duration_ms: 0.825396
+  type: 'test'
+  ...
+# Subtest: privacy gate classifies cargo writes, preserves account operations and reads
+ok 12 - privacy gate classifies cargo writes, preserves account operations and reads
+  ---
+  duration_ms: 0.159925
+  type: 'test'
+  ...
+# Subtest: all response paths mark no-store including OPTIONS
+ok 13 - all response paths mark no-store including OPTIONS
+  ---
+  duration_ms: 0.15579
+  type: 'test'
+  ...
+# Subtest: client source gates upload and uses fragment, legacy lookup preserved (static wiring only)
+ok 14 - client source gates upload and uses fragment, legacy lookup preserved (static wiring only)
+  ---
+  duration_ms: 0.442112
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 959.500261

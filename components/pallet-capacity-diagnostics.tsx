@@ -6,17 +6,18 @@ import {inspectPalletCapacity} from "../lib/packing/pallet-capacity";
 import {palletDiagnosticGroups,type CapacityRow} from "../lib/packing/pallet-diagnostic-groups";
 import type {PackingResult} from "../lib/packing/types";
 import {tr,useLanguage} from "./language";
-type Row=CapacityRow&{search:string;count:number;detail?:boolean;members?:CapacityRow[]};
+type Row=CapacityRow&{search:string;count:number;detail?:boolean;members?:CapacityRow[];searchMembers?:string[]};
 export function PalletCapacityDiagnostics({plan}:{plan?:PackingResult|null}){
  useLanguage();const report=useMemo(()=>plan?inspectPalletCapacity(plan):null,[plan]);
  const [grouped,setGrouped]=useState(true),[expanded,setExpanded]=useState<Set<string>>(new Set());
- if(!report||!plan)return null;
- const original:Row[]=report.rows.map(r=>({...r,count:1,search:`${r.id} ${r.name}`}));
- const rows:Row[]=grouped?palletDiagnosticGroups(plan,report.rows).flatMap((members,i)=>{
+ const original:Row[]=useMemo(()=>(report?.rows??[]).map(r=>({...r,count:1,search:`${r.id} ${r.name}`})),[report]);
+ const groups=useMemo(()=>plan&&report?palletDiagnosticGroups(plan,report.rows):[],[plan,report]);
+ const rows:Row[]=useMemo(()=>grouped?groups.flatMap((members,i)=>{
   if(members.length===1)return [{...members[0],count:1,search:`${members[0].id} ${members[0].name}`}];
-  const id=`group-${i}-${members[0].id}`,group={...members[0],id,count:members.length,members,search:members.map(r=>`${r.id} ${r.name}`).join(" ")};
+  const id=`group-${i}-${members[0].id}`,group={...members[0],id,count:members.length,members,search:`${members[0].id} ${members[0].name}`,searchMembers:members.map(r=>`${r.id} ${r.name}`)};
   return [group,...(expanded.has(id)?members.map(r=>({...r,count:1,detail:true,search:`${r.id} ${r.name}`})):[])];
- }):original;
+ }):original,[grouped,groups,expanded,original]);
+ if(!report||!plan)return null;
  const quantity=(n:number|null)=>n===null?<StatusBadge tone="warning">{tr("未核验","Unverified")}</StatusBadge>:n.toFixed(1);
  const columns:GridColumn<Row>[]=[
   {id:"unit",header:tr("单元／规格","Unit / specification"),value:r=>r.members?`${r.members[0].id} … ${r.members.at(-1)!.id}`:r.id,render:r=><>{r.members?<button type="button" className="grid-expand" aria-expanded={expanded.has(r.id)} onClick={()=>setExpanded(previous=>{const next=new Set(previous);if(next.has(r.id))next.delete(r.id);else next.add(r.id);return next;})}>{expanded.has(r.id)?tr("收起","Collapse"):tr("展开","Expand")} · {r.members[0].id} … {r.members.at(-1)!.id}</button>:<strong className={r.detail?"grid-child-unit":undefined}>{r.id}</strong>}<small>{r.name}</small></>},
@@ -34,7 +35,7 @@ export function PalletCapacityDiagnostics({plan}:{plan?:PackingResult|null}){
   <details><summary>{tr("逐托占地、装箱数与载荷明细","Unit dimensions, carton counts and payload details")}</summary>
    <label className="grid-group-toggle"><input type="checkbox" checked={grouped} onChange={e=>setGrouped(e.target.checked)}/>{tr("合并同类托盘","Group identical pallets")}</label>
    <p className="helper-text">{tr("合并行显示每托数值；展开可查看全部托号。复制和 Excel 始终包含全部原始明细。","Grouped rows show per-unit values. Expand to see each unit. Copy and Excel always include every original row.")}</p>
-   <ExcelDataGrid rows={rows} columns={columns} exportRows={original} label={tr("搜索载荷明细","Search payload details")}/>
+   <ExcelDataGrid rows={rows} columns={columns} exportRows={original} searchResetKey={plan.id} label={tr("搜索载荷明细","Search payload details")}/>
    {report.looseCartons>0&&<p>{tr("另有散箱","Loose cartons")}: {report.looseCartons}</p>}{report.unassignedCartons>0&&<p role="status">{tr("整托关联未完整核对","Unresolved unit associations")}: {report.unassignedCartons}</p>}
    <p className="helper-text">{tr("托内可用额定载荷已扣新增支承件重量；余量仅作算术诊断，不替代承托、累计上压或运输固定校验。叠托、实测包络或关联不完整时不显示可用余量。","Rated own-cargo capacity subtracts added deck support mass. Margins are arithmetic diagnostics, not support, cumulative top-load or securing checks. No margin is stated for stacked units, measured envelopes or unresolved associations.")}</p>
   </details>

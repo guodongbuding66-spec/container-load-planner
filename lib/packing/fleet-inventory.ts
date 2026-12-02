@@ -35,7 +35,10 @@ export function fleetPool(request:PackingRequest,loads:readonly FleetLoad[]=[]){
  const totalUsed=packages.reduce((n,p)=>n+p.used,0);if(totalUsed>build.maxPallets)throw Error("跨柜整托总上限超限 / Shared prepared-unit limit exceeded");
  const loose=request.products.map(p=>{const reserved=build.looseQuantities?.[p.id]??0,used=looseUsed.get(p.id)??0;if(used>reserved||(loaded.get(p.id)??0)-used>p.quantity-reserved)throw Error("跨柜散装或打托配额超限 / Shared loose or palletized allocation exceeded");return {productId:p.id,sku:p.sku,reserved,used,remaining:reserved-used};});
  const remainingLoose=Object.fromEntries(loose.filter(p=>p.remaining>0).map(p=>[p.productId,p.remaining]));
- const stock=new Map(packages.map(p=>[p.id,p.remaining]));
+ // The parser requires a positive trial maxPallets, but zero available total stock
+ // must disable every individual specification (loose cargo can still be loaded).
+ const totalRemaining=build.maxPallets-totalUsed;
+ const stock=new Map(packages.map(p=>[p.id,Math.min(p.remaining,totalRemaining)]));
  const local={...build,maxPallets:Math.max(1,build.maxPallets-totalUsed),looseQuantities:Object.keys(remainingLoose).length?remainingLoose:undefined,primaryRule:{...build.primaryRule,maxPallets:stock.get("primary")!},additionalSpecs:build.additionalSpecs?.map(s=>({...s,maxPallets:stock.get(s.id)!}))};
  const inventory:FleetInventory={packages,totalLimit:build.maxPallets,totalUsed,loose};
  return {request:{...request,workflow,products,palletBuild:local,floorPallets:undefined},products,inventory};

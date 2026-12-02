@@ -178,8 +178,7 @@ describe("v3.0.0 Deep 24-Direction Upgrade Verification", () => {
     expect(hold?.exclusions?.length).toBe(2);
   });
 
-  it("D14 & D16 & D22: 3-Axle Semi-Trailer Equilibrium, Full CTU Kit, and v3.0.0 API Contract", () => {
-    expect(ENGINE_VERSION).toBe("3.2.3");
+  it("D14 & D16 & D22: 3-Axle Semi-Trailer Equilibrium, Full CTU Kit, and Versioned API Contract", () => {
     const apiRes = executeCargoFitApiV1({
       schema: API_SCHEMA_VERSION,
       computeMode: "fast",
@@ -187,7 +186,7 @@ describe("v3.0.0 Deep 24-Direction Upgrade Verification", () => {
       request: sampleReq,
     });
     expect(apiRes.ok).toBe(true);
-    expect(apiRes.engineVersion).toBe("3.2.3");
+    expect(apiRes.engineVersion).toBe(ENGINE_VERSION);
     expect(apiRes.hybridReport?.strategyNodes.length).toBe(6);
     expect(apiRes.result).toBeDefined();
 

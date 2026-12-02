@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { cloudAuthOptions, createCloudAuth } from "./auth";
 import { createSandboxStripe } from "./billing";
 import { createCloudPool } from "./db";
-import { CLOUD_BASE, CLOUD_ORIGINS } from "./protocol";
+import { CLOUD_BASE, CLOUD_ORIGINS, type CloudAuditPage } from "./protocol";
 import { signedProxyClient } from "./proxy";
 import { CLOUD_MIGRATION } from "./schema";
 import { cloudRequest, cloudRoute, type CloudRuntime } from "./service";
@@ -160,6 +160,10 @@ describe("dual-origin account service", () => {
     expect([a.status, b.status]).toEqual([200, 200]);
     const first = await a.json() as { projectId: string; resourceId: string };
     expect(await b.json()).toEqual(first);
+    expect(await (await api("write-receipt", { orgId: owner.orgId, key: body.key }, again, vercel)).json()).toEqual({ state: "committed", ...first });
+    expect(await (await api("write-receipt", { orgId: owner.orgId, key: key() }, owner.cookie)).json()).toEqual({ state: "not-found" });
+    expect((await api("write-receipt", { orgId: owner.orgId, key: body.key }, stranger.cookie)).status).toBe(404);
+    expect(await (await api("write-receipt", { orgId: stranger.orgId, key: body.key }, stranger.cookie)).json()).toEqual({ state: "not-found" });
     expect((await api("create-project", { ...body, name: "Changed" }, owner.cookie)).status).toBe(409);
     expect((await api("projects", { orgId: owner.orgId }, stranger.cookie)).status).toBe(404);
     expect((await api("revision", { orgId: stranger.orgId, projectId: first.projectId, revisionId: first.resourceId }, stranger.cookie)).status).toBe(404);
@@ -172,6 +176,26 @@ describe("dual-origin account service", () => {
     const blocked = await api("create-project", { ...body, key: key() }, again, vercel);
     expect(await blocked.json()).toEqual({ error: "writes-paused" });
     expect((await api("history", { orgId: owner.orgId, projectId: first.projectId }, again, vercel)).status).toBe(200);
+    const auditPage = await (await api("audit-history", { orgId: owner.orgId, category: "projects" }, owner.cookie)).json() as CloudAuditPage;
+    expect(auditPage.entries.map((event: { kind: string }) => event.kind).sort()).toEqual(["project-created", "revision-saved"]);
+    expect((await api("audit-history", { orgId: owner.orgId }, stranger.cookie)).status).toBe(404);
+    expect((await api("audit-history", { orgId: stranger.orgId, cursor: auditPage.entries[0].id }, stranger.cookie)).status).toBe(404);
+  }, 20_000);
+
+  it("paginates real database audit records with equal timestamps and isolates foreign cursors", async () => {
+    const owner = await account(), foreign = await account();
+    const ids = Array.from({ length: 53 }, () => key());
+    await pool.query(`INSERT INTO cf_entitlement_event(id,org_id,kind,created_at,detail)
+      SELECT id,$1,'project-created','2026-12-01T00:00:00.123456Z'::timestamptz,'{"token":"private-fixture"}'::jsonb
+      FROM unnest($2::uuid[]) AS t(id)`, [owner.orgId, ids]);
+    const first = await (await api("audit-history", { orgId: owner.orgId, category: "projects" }, owner.cookie)).json() as CloudAuditPage;
+    expect(first.entries).toHaveLength(50);
+    const second = await (await api("audit-history", { orgId: owner.orgId, category: "projects", cursor: first.nextCursor }, owner.cookie)).json() as CloudAuditPage;
+    expect(second.entries).toHaveLength(3);
+    expect(second.nextCursor).toBeNull();
+    expect([...first.entries, ...second.entries].map((row: { id: string }) => row.id)).toEqual(ids.sort().reverse());
+    expect(JSON.stringify(first)).not.toContain("private-fixture");
+    expect((await api("audit-history", { orgId: foreign.orgId, cursor: first.nextCursor }, foreign.cookie)).status).toBe(404);
   }, 20_000);
 
   it("keeps photos private while the selected revision share is expiring and revocable", async () => {
@@ -193,6 +217,10 @@ describe("dual-origin account service", () => {
     const secondShare = await (await api("create-share", asset, owner.cookie)).json() as { token: string; id: string };
     await pool.query("UPDATE cf_share SET expires_at=now()-interval '1 day' WHERE id=$1", [secondShare.id]);
     expect((await request("/share", { token: secondShare.token })).status).toBe(404);
+    expect((await api("revoke-share", { ...asset, shareId: share.id }, owner.cookie)).status).toBe(200);
+    const shareAudit = await (await api("audit-history", { orgId: owner.orgId, category: "sharing" }, owner.cookie)).json() as CloudAuditPage;
+    expect(shareAudit.entries.map((event: { kind: string }) => event.kind).sort()).toEqual(["share-created", "share-created", "share-revoked"]);
+    expect(JSON.stringify(shareAudit)).not.toContain(share.token);
   }, 20_000);
 
   it("limits team invitations by verified email, seats and server-owned roles", async () => {
@@ -207,14 +235,18 @@ describe("dual-origin account service", () => {
     expect((await api("join", { token }, viewer.cookie)).status).toBe(200);
     expect((await api("join", { token }, viewer.cookie)).status).toBe(404);
     expect((await api("history", { orgId: owner.orgId, projectId: first.projectId }, viewer.cookie)).status).toBe(200);
+    expect((await api("audit-history", { orgId: owner.orgId }, viewer.cookie)).status).toBe(403);
     expect((await api("save-revision", { orgId: owner.orgId, projectId: first.projectId, expectedHead: first.resourceId, key: key(), payload }, viewer.cookie)).status).toBe(403);
     expect((await api("invite", { ...body, role: "owner" }, owner.cookie)).status).toBe(400);
     const members = await (await api("members", { orgId: owner.orgId }, owner.cookie)).json() as { email: string; id: string }[];
     const viewerId = members.find(row => row.email === viewer.email)!.id;
     await api("set-role", { orgId: owner.orgId, memberId: viewerId, role: "editor" }, owner.cookie);
+    expect((await api("audit-history", { orgId: owner.orgId }, viewer.cookie)).status).toBe(403);
     expect((await api("save-revision", { orgId: owner.orgId, projectId: first.projectId, expectedHead: first.resourceId, key: key(), payload }, viewer.cookie)).status).toBe(200);
     await api("remove-member", { orgId: owner.orgId, memberId: viewerId }, owner.cookie);
     expect((await api("projects", { orgId: owner.orgId }, viewer.cookie)).status).toBe(404);
+    const events = await pool.query("SELECT kind FROM cf_entitlement_event WHERE org_id=$1", [owner.orgId]);
+    expect(events.rows.map(row => row.kind)).toEqual(expect.arrayContaining(["member-invited", "member-joined", "member-role-changed", "member-removed"]));
   }, 20_000);
 });
 
@@ -235,8 +267,17 @@ it("reconciles verified sandbox payments, duplicate and reordered events, and re
   const response = await api("checkout", { orgId, key: requestKey, plan: "pro", amount: 1, currency: "cny" }, owner.cookie);
   expect(response.status).toBe(200);
   const order = await response.json() as { id: string; url: string };
-  expect(await (await api("checkout", { orgId, key: key(), plan: "pro" }, owner.cookie, vercel)).json()).toEqual(order);
+  const aliasKey = key();
+  expect(await (await api("checkout", { orgId, key: aliasKey, plan: "pro" }, owner.cookie, vercel)).json()).toEqual(order);
   expect(construct).toHaveBeenCalledTimes(1);
+  const receipt = async (request: string) => (await api("checkout-receipt", { orgId, key: request }, owner.cookie)).json();
+  expect(await receipt(requestKey)).toMatchObject({ state: "found", order: { id: order.id, state: "pending" } });
+  expect(await receipt(aliasKey)).toEqual(await receipt(requestKey));
+  expect(await receipt(key())).toEqual({ state: "not-found" });
+  expect(await receipt(requestKey)).not.toHaveProperty("order.checkoutUrl");
+  const outsider = await account();
+  expect((await api("checkout-receipt", { orgId, key: requestKey }, outsider.cookie)).status).toBe(404);
+  expect(await (await api("checkout-receipt", { orgId: outsider.orgId, key: requestKey }, outsider.cookie)).json()).toEqual({ state: "not-found" });
   const getAccess = async () => (await api("entitlements", { orgId, checkoutResult: "success" }, owner.cookie, vercel)).json();
   expect(await getAccess()).toMatchObject({ plan: "free" });
 
@@ -265,6 +306,7 @@ it("reconciles verified sandbox payments, duplicate and reordered events, and re
   expect((await notify("evt_paid")).status).toBe(200);
   const granted = await getAccess();
   expect(granted).toMatchObject({ plan: "pro", state: "active" });
+  expect(await receipt(aliasKey)).toMatchObject({ state: "found", order: { id: order.id, state: "paid" } });
   expect(await (await notify("evt_paid")).json()).toMatchObject({ duplicate: true });
   expect((await notify("evt_older_failed", "checkout.session.async_payment_failed")).status).toBe(200);
   expect(await getAccess()).toEqual(granted);
@@ -278,6 +320,12 @@ it("reconciles verified sandbox payments, duplicate and reordered events, and re
   expect((await notify("evt_delayed")).status).toBe(200);
   expect(await getAccess()).toMatchObject({ plan: "free", state: "free" });
   expect(await (await api("billing", { orgId }, owner.cookie)).json()).toMatchObject({ orders: [{ id: order.id, state: "refunded", refunded: 990 }] });
+  const retry = await api("checkout", { orgId, key: aliasKey, plan: "pro" }, owner.cookie, vercel);
+  expect(await retry.json()).toEqual({ id: order.id, url: null });
+  expect((await api("checkout", { orgId, key: aliasKey, plan: "team" }, owner.cookie)).status).toBe(409);
+  expect(construct).toHaveBeenCalledTimes(1);
+  const aliases = await pool.query("SELECT order_id FROM cf_order_request WHERE org_id=$1 AND request_key=$2", [orgId, aliasKey]);
+  expect(aliases.rows).toEqual([{ order_id: order.id }]);
   retrieve.mockRestore();
   construct.mockRestore();
 }, 25_000);

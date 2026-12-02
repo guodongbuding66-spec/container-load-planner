@@ -100,9 +100,12 @@ export function projectDimensions(bounds: DimensionBounds, values: { L: number; 
       // A short, diagonal width edge may have no room at its midpoint. Its
       // caption can slide onto an outer viewport track, without moving the
       // physical measuring edge or clamping the text back into the model.
-      const placements=[desired,...[font,font*2].flatMap(step=>[0,-.3,.3,-.8,.8].map(slide=>({...desired,x:desired.x+nx*step+dx*slide,y:desired.y+ny*step+dy*slide}))),
-        ...[8,(layoutViewport.width-labelWidth)/2,layoutViewport.width-labelWidth-8].flatMap(x=>[...Array.from({length:Math.max(1,Math.floor((layoutViewport.height-16)/(labelHeight+10)))},(_,i)=>8+i*(labelHeight+10)),layoutViewport.height-labelHeight-8,...occupied.flatMap(r=>[r.y-labelHeight-4,r.y+r.height+4])].map(y=>({...desired,x,y})))];
-      const places=placements.map(r=>layoutSceneLabel(r,layoutViewport,occupied));
+      const localPlacements=[desired,...[font*.6,font*1.2,font*2,font*2.8].flatMap(step=>[0,-.25,.25,-.55,.55,-.85,.85].map(slide=>({...desired,x:desired.x+nx*step+dx*slide,y:desired.y+ny*step+dy*slide})))];
+      const trackPlacements=[8,(layoutViewport.width-labelWidth)/2,layoutViewport.width-labelWidth-8]
+        .flatMap(x=>[...Array.from({length:Math.max(1,Math.floor((layoutViewport.height-16)/(labelHeight+10)))},(_,i)=>8+i*(labelHeight+10)),layoutViewport.height-labelHeight-8,...occupied.flatMap(r=>[r.y-labelHeight-4,r.y+r.height+4])].map(y=>({...desired,x,y})))
+        .sort((p1,p2)=>Math.hypot(p1.x+p1.width/2-labelCenter.x,p1.y+p1.height/2-labelCenter.y)-Math.hypot(p2.x+p2.width/2-labelCenter.x,p2.y+p2.height/2-labelCenter.y));
+      const placements=[...localPlacements,...trackPlacements];
+      const places=placements.map(r=>layoutSceneLabel(r,layoutViewport,occupied)).filter((r):r is LabelRect=>!!r&&r.width>=labelWidth-1e-6&&r.height>=labelHeight-1e-6);
       const available=(r:LabelRect)=>!occupied.some(o=>labelsOverlap(r,o));
       const ownLabel=places.find(r=>outward(r)&&available(r));
       const label=ownLabel??places.find(r=>outerCaption(r,hull,DIMENSION_LABEL_CLEARANCE)&&available(r));
@@ -117,6 +120,7 @@ export function projectDimensions(bounds: DimensionBounds, values: { L: number; 
     const a=point(c.start,gap),b=point(c.end,gap);
     const labelCenter=c.labelCenter;
     const label=c.label??layoutSceneLabel({x:labelCenter.x-labelWidth/2,y:labelCenter.y-labelHeight/2,width:labelWidth,height:labelHeight},layoutViewport,occupied);
+    if(!label||label.width<labelWidth-1e-6||label.height<labelHeight-1e-6)continue; // No overlapping or shrunken ruler caption.
     occupied.push(label);
     const tick=(p:ScreenPoint):DimensionSegment=>[{x:p.x-3,y:p.y-4,depth:0},{x:p.x+3,y:p.y+4,depth:0}];
     const segments:DimensionSegment[]=[[point(c.start,3),point(c.start,gap+5)],[point(c.end,3),point(c.end,gap+5)],[a,b],tick(a),tick(b)];
@@ -132,7 +136,9 @@ export function projectDimensions(bounds: DimensionBounds, values: { L: number; 
       const to={x:actualCenter.x-vx*inset,y:actualCenter.y-vy*inset,depth:0};
       if(vx*c.nx+vy*c.ny>0&&Math.hypot(to.x-from.x,to.y-from.y)<=font*2)segments.push([from,to]);
     }
-    const leaders=c.label&&!c.ownLabel?captionLeader(Math.hypot(actualCenter.x-a.x,actualCenter.y-a.y)<Math.hypot(actualCenter.x-b.x,actualCenter.y-b.y)?a:b,label,hull):undefined;
+    const leaderAnchor=Math.hypot(actualCenter.x-a.x,actualCenter.y-a.y)<Math.hypot(actualCenter.x-b.x,actualCenter.y-b.y)?a:b;
+    const leaderDist=Math.hypot(actualCenter.x-leaderAnchor.x,actualCenter.y-leaderAnchor.y);
+    const leaders=c.label&&!c.ownLabel&&leaderDist<=Math.max(font*5,110)?captionLeader(leaderAnchor,label,hull):undefined;
     result.push({axis,edgeId:c.edgeId,normal:{x:c.nx,y:c.ny,depth:0},text,label,segments,leaders,measuredEdge:[c.start,c.end],ticks:[]});
   }
   // Tick values use actual 3D points, not screen-linear interpolation (which is

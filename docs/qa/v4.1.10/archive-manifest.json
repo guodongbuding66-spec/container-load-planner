@@ -1,0 +1,42 @@
+{
+  "baseline": "container-load-planner-v4.1.9-source.zip",
+  "release": "4.1.10",
+  "modified": [
+    "README.md",
+    "components/cloud-account.tsx",
+    "components/cloud-client.ts",
+    "components/cloud-org-workspace.tsx",
+    "lib/cloud/protocol.ts",
+    "lib/cloud/service.test.ts",
+    "lib/cloud/store.ts",
+    "lib/packing/version-meta.ts",
+    "package-lock.json",
+    "package.json",
+    "tests/audit-history.test.mjs"
+  ],
+  "added": [
+    "docs/qa/v4.1.10/advanced-workflows-guarded.txt",
+    "docs/qa/v4.1.10/audit-history.txt",
+    "docs/qa/v4.1.10/benchmark-integrity.txt",
+    "docs/qa/v4.1.10/checkout-reservation.txt",
+    "docs/qa/v4.1.10/cloud-privacy.txt",
+    "docs/qa/v4.1.10/full-container-oracle.txt",
+    "docs/qa/v4.1.10/npm-ci-offline.txt",
+    "docs/qa/v4.1.10/npm-registry.txt",
+    "docs/qa/v4.1.10/pending-write-typecheck.txt",
+    "docs/qa/v4.1.10/pending-write.txt",
+    "docs/qa/v4.1.10/scene-render-integrity.txt",
+    "docs/qa/v4.1.10/scene-workbench-guarded.txt",
+    "docs/qa/v4.1.10/static-source.txt",
+    "docs/qa/v4.1.10/syntax-check.txt",
+    "docs/upgrade-v4.1.10.md",
+    "lib/cloud/pending-write.ts",
+    "lib/cloud/write-receipt.ts",
+    "tests/pending-write.test.mjs",
+    "docs/qa/v4.1.10/archive-manifest.json"
+  ],
+  "removed": [],
+  "unchanged": 1722,
+  "total": 1752,
+  "note": "manifest excludes self hash"
+}

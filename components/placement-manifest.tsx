@@ -14,7 +14,7 @@ export function PlacementManifest({result,actions,printing=false}:{result:Packin
     return {box,row,batch,search:[`#${row}`,box.sku,box.productId,box.id,box.setCode,box.setNumber,...(box.palletIds??[]),batch].join(" ")};
   }),[result]);
   const kitSizes=useMemo(()=>new Map(result.setSummaries.map(set=>[set.setCode,set.cartonsPerSet])),[result.setSummaries]);
-  const page=useRecordPage(records,15);
+  const page=useRecordPage(records,15,undefined,result.id,true);
   const [scope,setScope]=useState<"all"|"filtered">("all");
   const filtered=scope==="filtered"&&!!page.query.trim();
   const printRows=filtered?page.matches:records;

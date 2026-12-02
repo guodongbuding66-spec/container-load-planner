@@ -90,7 +90,7 @@ describe("Crew View QR compaction & Cloudflare KV short-link hardening", () => {
     });
     expect(postRes.status).toBe(201);
     const { id } = (await postRes.json()) as { id: string };
-    expect(id).toMatch(/^[a-z0-9]{8}$/);
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
 
     const getRes = await onRequestGet({
       request: new Request(`https://example.com/api/crew-share?id=${id}`),

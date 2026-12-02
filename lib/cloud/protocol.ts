@@ -32,3 +32,15 @@ export type CloudOrder = {
   state: "pending" | "paid" | "failed" | "expired" | "partial_refund" | "refunded" | "disputed";
   createdAt: string; validUntil: string | null;
 };
+
+export type CloudAuditCategory = "all" | "members" | "projects" | "sharing" | "billing" | "settings";
+export type CloudAuditEntry = {
+  id: string; kind: string; actorId: string | null; orderId: string | null; createdAt: string;
+  detail: Partial<Record<"projectId" | "revisionId" | "assetId" | "shareId" | "memberId" | "role", string>> & { refunded?: number };
+};
+export type CloudAuditPage = { entries: CloudAuditEntry[]; nextCursor: string | null };
+
+export type CloudWriteReceipt = { state: "committed"; projectId: string; resourceId: string } | { state: "not-found" };
+
+/** Read-only payment recovery. Never includes a checkout URL or payment-provider secrets. */
+export type CloudCheckoutReceipt = { state: "not-found" } | { state: "found"; order: CloudOrder };

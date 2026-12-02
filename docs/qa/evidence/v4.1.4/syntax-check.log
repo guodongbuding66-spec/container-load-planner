@@ -1,0 +1,11 @@
+lib/packing/benchmark-oracle.ts syntax OK
+lib/packing/benchmark-integrity.ts syntax OK
+lib/packing/engine.ts syntax OK
+lib/packing/version-meta.ts syntax OK
+lib/packing/v40-industrial-upgrade.test.ts syntax OK
+lib/packing/v41-deep-upgrade.test.ts syntax OK
+scripts/run-full-container-stress.mjs syntax OK
+scripts/run-oracle-scale.mjs syntax OK
+tests/full-container-oracle.test.mjs syntax OK
+tests/advanced-integration.test.mjs syntax OK
+tests/benchmark-integrity.test.mjs syntax OK

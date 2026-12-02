@@ -19,7 +19,9 @@ const notify = () => listeners.forEach(fn => fn());
 
 function applyHtmlLang(language: Language) {
   if (typeof document !== "undefined" && document.documentElement) {
-    document.documentElement.lang = getLanguageMeta(language).htmlLang;
+    const meta = getLanguageMeta(language);
+    document.documentElement.lang = meta.htmlLang;
+    document.documentElement.dir = meta.dir;
   }
 }
 

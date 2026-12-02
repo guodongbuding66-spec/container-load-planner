@@ -69,11 +69,13 @@ describe("generic exterior transport geometry", () => {
       const parts=createTransportParts(space),bounds=transportSceneBounds(space,1,"model",0);
       const {faces}=projectModelPreview(parts,bounds,direction,320,245);
       expect(faces.length).toBeGreaterThan(0);
+      const partNames = new Set(parts.map(part => part.name));
       for (const face of faces) {
-        expect(parts.some(p=>p.name===face.name)).toBe(true);
+        expect(partNames.has(face.name)).toBe(true);
         expect(face.color).toMatch(/^#[0-9a-f]{6}$/);
         const pairs=face.points.split(" ").map(p=>p.split(",").map(Number));
-        for (const [x,y] of pairs) {expect(x).toBeGreaterThan(0);expect(x).toBeLessThan(320);expect(y).toBeGreaterThan(0);expect(y).toBeLessThan(245);}
+        const outOfBounds = pairs.find(([x, y]) => !(x > 0 && x < 320 && y > 0 && y < 245));
+        expect(outOfBounds, `${space.id}/${face.name}/${direction.join(",")}`).toBeUndefined();
       }
     }
   }, 15000);

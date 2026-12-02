@@ -1,0 +1,179 @@
+{
+  "scope": "Actual Chromium with project CSS and equivalent static markup, real Canvas PNG processed by actual source; not full app or WebGL",
+  "cases": [
+    {
+      "id": "320-en-light",
+      "issues": [],
+      "contrast": 6.608154343982755,
+      "headingContrast": 10.133006868153787,
+      "footerContrast": 10.133006868153787,
+      "controls": 9
+    },
+    {
+      "id": "320-en-dark",
+      "issues": [],
+      "contrast": 11.449270940087859,
+      "headingContrast": 15.718441459855786,
+      "footerContrast": 15.718441459855786,
+      "controls": 9
+    },
+    {
+      "id": "320-zh-light",
+      "issues": [],
+      "contrast": 6.608154343982755,
+      "headingContrast": 10.133006868153787,
+      "footerContrast": 10.133006868153787,
+      "controls": 9
+    },
+    {
+      "id": "320-zh-dark",
+      "issues": [],
+      "contrast": 11.449270940087859,
+      "headingContrast": 15.718441459855786,
+      "footerContrast": 15.718441459855786,
+      "controls": 9
+    },
+    {
+      "id": "390-en-light",
+      "issues": [],
+      "contrast": 6.608154343982755,
+      "headingContrast": 10.133006868153787,
+      "footerContrast": 10.133006868153787,
+      "controls": 9
+    },
+    {
+      "id": "390-en-dark",
+      "issues": [],
+      "contrast": 11.449270940087859,
+      "headingContrast": 15.718441459855786,
+      "footerContrast": 15.718441459855786,
+      "controls": 9
+    },
+    {
+      "id": "390-zh-light",
+      "issues": [],
+      "contrast": 6.608154343982755,
+      "headingContrast": 10.133006868153787,
+      "footerContrast": 10.133006868153787,
+      "controls": 9
+    },
+    {
+      "id": "390-zh-dark",
+      "issues": [],
+      "contrast": 11.449270940087859,
+      "headingContrast": 15.718441459855786,
+      "footerContrast": 15.718441459855786,
+      "controls": 9
+    },
+    {
+      "id": "768-en-light",
+      "issues": [],
+      "contrast": 6.608154343982755,
+      "headingContrast": 10.133006868153787,
+      "footerContrast": 10.133006868153787,
+      "controls": 9
+    },
+    {
+      "id": "768-en-dark",
+      "issues": [],
+      "contrast": 11.449270940087859,
+      "headingContrast": 15.718441459855786,
+      "footerContrast": 15.718441459855786,
+      "controls": 9
+    },
+    {
+      "id": "768-zh-light",
+      "issues": [],
+      "contrast": 6.608154343982755,
+      "headingContrast": 10.133006868153787,
+      "footerContrast": 10.133006868153787,
+      "controls": 9
+    },
+    {
+      "id": "768-zh-dark",
+      "issues": [],
+      "contrast": 11.449270940087859,
+      "headingContrast": 15.718441459855786,
+      "footerContrast": 15.718441459855786,
+      "controls": 9
+    },
+    {
+      "id": "1024-en-light",
+      "issues": [],
+      "contrast": 6.608154343982755,
+      "headingContrast": 10.133006868153787,
+      "footerContrast": 10.133006868153787,
+      "controls": 9
+    },
+    {
+      "id": "1024-en-dark",
+      "issues": [],
+      "contrast": 11.449270940087859,
+      "headingContrast": 15.718441459855786,
+      "footerContrast": 15.718441459855786,
+      "controls": 9
+    },
+    {
+      "id": "1024-zh-light",
+      "issues": [],
+      "contrast": 6.608154343982755,
+      "headingContrast": 10.133006868153787,
+      "footerContrast": 10.133006868153787,
+      "controls": 9
+    },
+    {
+      "id": "1024-zh-dark",
+      "issues": [],
+      "contrast": 11.449270940087859,
+      "headingContrast": 15.718441459855786,
+      "footerContrast": 15.718441459855786,
+      "controls": 9
+    },
+    {
+      "id": "1440-en-light",
+      "issues": [],
+      "contrast": 6.608154343982755,
+      "headingContrast": 10.133006868153787,
+      "footerContrast": 10.133006868153787,
+      "controls": 9
+    },
+    {
+      "id": "1440-en-dark",
+      "issues": [],
+      "contrast": 11.449270940087859,
+      "headingContrast": 15.718441459855786,
+      "footerContrast": 15.718441459855786,
+      "controls": 9
+    },
+    {
+      "id": "1440-zh-light",
+      "issues": [],
+      "contrast": 6.608154343982755,
+      "headingContrast": 10.133006868153787,
+      "footerContrast": 10.133006868153787,
+      "controls": 9
+    },
+    {
+      "id": "1440-zh-dark",
+      "issues": [],
+      "contrast": 11.449270940087859,
+      "headingContrast": 15.718441459855786,
+      "footerContrast": 15.718441459855786,
+      "controls": 9
+    }
+  ],
+  "png": {
+    "pixels": [
+      8192,
+      410
+    ],
+    "dpi": [
+      104.0384,
+      104.14
+    ],
+    "millimeters": [
+      2000.0,
+      100.0
+    ]
+  }
+}

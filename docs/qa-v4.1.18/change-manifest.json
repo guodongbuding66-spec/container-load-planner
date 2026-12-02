@@ -1,0 +1,36 @@
+{
+  "baseline": "container-load-planner-v4.1.17-source.zip",
+  "baselineSha256": "359c40ba62109b0708c34ef394ae7c50971d0029caec9132b77d8e6e0663daa0",
+  "version": "4.1.18",
+  "modified": [
+    "README.md",
+    "components/packing-app.tsx",
+    "lib/packing/translate-ui.ts",
+    "lib/packing/ui-language.ts",
+    "lib/packing/ui-locales.ts",
+    "lib/packing/version-meta.ts",
+    "package-lock.json",
+    "package.json"
+  ],
+  "added": [
+    "docs/qa-v4.1.18/change-manifest.json",
+    "docs/qa-v4.1.18/localization-after.json",
+    "docs/qa-v4.1.18/localization-after.txt",
+    "docs/qa-v4.1.18/localization-before.json",
+    "docs/qa-v4.1.18/localization-before.txt",
+    "docs/qa-v4.1.18/localization-test.txt",
+    "docs/qa-v4.1.18/missing-localization.csv",
+    "docs/qa-v4.1.18/npm-network.txt",
+    "docs/qa-v4.1.18/npm-offline.txt",
+    "docs/qa-v4.1.18/regression.txt",
+    "docs/qa-v4.1.18/static.txt",
+    "docs/qa-v4.1.18/strict.txt",
+    "docs/qa-v4.1.18/syntax.txt",
+    "docs/upgrade-v4.1.18.md",
+    "scripts/audit-localization.mjs",
+    "tests/localization-audit.test.mjs"
+  ],
+  "unchanged": 1862,
+  "removed": [],
+  "total": 1886
+}

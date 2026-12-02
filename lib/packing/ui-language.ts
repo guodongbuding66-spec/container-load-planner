@@ -1,4 +1,14 @@
 export const ENGLISH: Record<string, string> = {
+  "步骤 {0} / {1}": "Step {0} / {1}",
+  "{0} 托": "{0} pallets",
+  "整托 {0} / {1} 托": "Full pallets {0} / {1}",
+  "逐托装柜 · 含 {0} / {1} 箱 · {2}% · 柜内 → 箱门": "Pallet loading · {0} / {1} cartons · {2}% · interior → door",
+  "当前第 {0} / {1} 托": "Current pallet {0} / {1}",
+  "本托 {0} 箱": "{0} cartons on this pallet",
+  "托盘坐标 {0} / {1} / {2} mm · 累计 {3} 箱": "Pallet coordinates {0} / {1} / {2} mm · {3} cartons total",
+  "散箱补装 · 第 {0} 箱": "Loose carton loading · carton {0}",
+  "坐标 {0} / {1} / {2} mm": "Coordinates {0} / {1} / {2} mm",
+
   "北美 53 尺厢式挂车 (US 53' Dry Van)": "US 53' Dry Van",
   "欧洲 13.6 米高容挂车 (EU Mega Trailer)": "EU 13.6 m Mega Trailer",
   "航空集装箱 LD3 (AKE)": "Air cargo container LD3 (AKE)",

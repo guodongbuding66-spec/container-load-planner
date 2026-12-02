@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { crewDraftKey, decodeCrewHash, isCrewPayload, type CrewSlicePayload } from "../../lib/packing/crew-payload";
+import { isCrewShareId } from "../../lib/packing/crew-share-contract";
 import { buildZipArchive, dataUrlToBytes } from "../../lib/packing/mini-zip";
 import {
   aggregatePlannedSkus,
@@ -111,7 +112,7 @@ export default function CrewViewPage() {
   const language = useLanguage();
   useEffect(() => {
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
+      navigator.serviceWorker.register("/sw.js", { scope: "/crew" }).catch(() => {});
     }
   }, []);
 
@@ -130,10 +131,10 @@ export default function CrewViewPage() {
 
   const { hash, shortId } = useMemo(() => {
     const [searchPart, hashPart] = locationKey.split("|");
-    const rawId = new URLSearchParams(searchPart || "").get("id") || "";
+    const rawId = new URLSearchParams((hashPart || "").replace(/^#/, "")).get("crew") || new URLSearchParams(searchPart || "").get("id") || "";
     return {
       hash: hashPart || "",
-      shortId: /^[a-z0-9]{6,16}$/i.test(rawId) ? rawId : "",
+      shortId: isCrewShareId(rawId) ? rawId : "",
     };
   }, [locationKey]);
 
@@ -143,7 +144,8 @@ export default function CrewViewPage() {
   useEffect(() => {
     if (hashPayload || !shortId) return;
     let active = true;
-    fetch(`/api/crew-share?id=${encodeURIComponent(shortId)}`)
+    const controller = new AbortController();
+    fetch(`/api/crew-share?id=${encodeURIComponent(shortId)}`, {cache:"no-store",signal:controller.signal,referrerPolicy:"no-referrer"})
       .then((res) => (res.ok ? (res.json() as Promise<CrewSlicePayload>) : Promise.reject(new Error(`HTTP ${res.status}`))))
       .then((data) => {
         if (!active) return;
@@ -158,6 +160,7 @@ export default function CrewViewPage() {
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [hashPayload, shortId]);
 

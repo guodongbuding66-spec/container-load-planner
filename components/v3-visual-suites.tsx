@@ -311,7 +311,7 @@ export function V3VisualSuites({
   );
   const flexSample = useMemo(() => {
     const p0 = products[0] ?? { length: 600, width: 400, height: 350 };
-    return solveFlexibleCompressionPacking(result.container, p0, flexCompressionPct, "height");
+    try { return solveFlexibleCompressionPacking(result.container, p0, flexCompressionPct, "height"); } catch { return null; }
   }, [flexCompressionPct, products, result.container]);
   const obbAudit = useMemo(() => {
     const sampleBoxes = result.placements.slice(0, 60).map((b) => ({
@@ -857,25 +857,17 @@ export function V3VisualSuites({
                 </div>
                 <div>
                   <strong>{tr("圆筒/钢管六角密排 (HCP)", "Cylindrical HCP")}</strong>：
-                  {tr("矩形网格", "Grid")} {hcpSample.rectGridCount} → <strong>HCP {hcpSample.hcpCount}</strong>（+{hcpSample.gainPct}%，{tr("零穿透校验", "Zero-Penetration")}: {hcpSample.zeroPenetrationVerified ? "PASS" : "FAIL"}，{tr("能力层级：真实几何碰撞", "Tier: geometric-collision")}）
+                  {tr("矩形网格", "Grid")} {hcpSample.rectGridCount} → <strong>{tr("最佳网格", "Best lattice")} {hcpSample.hcpCount}</strong>（+{hcpSample.gainPct}%，{tr("零穿透校验", "Zero-Penetration")}: {hcpSample.zeroPenetrationVerified ? "PASS" : "FAIL"}，{tr("仅几何排布，未核验防滚和承重", "Geometry only; restraint and bearing unverified")}）
                 </div>
-                {/* Live 2D Hexagonal Cross-Section Diagram */}
-                <svg viewBox="0 0 260 66" width="100%" style={{ maxHeight: 68, background: "#f8fafc", borderRadius: 6, border: "1px solid rgba(148,163,184,0.25)" }}>
-                  {[0, 1, 2].map((row) =>
-                    Array.from({ length: row % 2 === 0 ? 11 : 10 }, (_, col) => (
-                      <circle
-                        key={`${row}-${col}`}
-                        cx={18 + col * 22 + (row % 2 === 1 ? 11 : 0)}
-                        cy={14 + row * 19}
-                        r={10}
-                        fill={row % 2 === 0 ? "#3b82f6" : "#06b6d4"}
-                        stroke="#1e3a8a"
-                        strokeWidth="1"
-                        opacity="0.88"
-                      />
-                    )),
-                  )}
-                </svg>
+                {/* Projection of the first actual axial bay; no decorative fixed layout. */}
+                {hcpSample.placements.length > 0 ? (
+                  <svg viewBox={`0 0 ${cylAxis === "vertical" ? result.container.length : result.container.width} ${cylAxis === "vertical" ? result.container.width : result.container.height}`} width="100%" role="img" aria-label={tr("首层实际排布", "Actual first axial slice")} style={{maxHeight:180,background:"#f8fafc",borderRadius:6,border:"1px solid rgba(148,163,184,0.25)"}}>
+                    {hcpSample.placements.filter(p => cylAxis === "vertical" ? p.cz === hcpSample.placements[0].cz : p.cx === hcpSample.placements[0].cx).map(p => (
+                      <circle key={p.id} cx={cylAxis === "vertical" ? p.cx : p.cy} cy={cylAxis === "vertical" ? p.cy : result.container.height-p.cz} r={p.diameterMm/2} fill="#0f766e" fillOpacity=".24" stroke="#0f766e" strokeWidth="1" vectorEffect="non-scaling-stroke"/>
+                    ))}
+                  </svg>
+                ) : <span>{tr("无可显示箱位；检查尺寸、载重或坐标上限。", "No coordinates to display; check dimensions, payload or coordinate limit.")}</span>}
+                <small>{tr("首个实际轴向切片；图中不包含其他层/轴向分段。", "First actual axial slice; other layers/bays are not shown.")}</small>
               </div>
             )}
             {irregularTab === "cone" && (
@@ -888,7 +880,7 @@ export function V3VisualSuites({
                 </div>
                 <div>
                   <strong>{tr("圆锥/塑料花盆套叠", "Conical Telescoping Nesting")}</strong>：
-                  {tr("未套叠", "Unnested")} {coneSample.nonNestedCount} → <strong>{tr("套叠后", "Nested")} {coneSample.nestedCount}</strong>（+{coneSample.gainPct}%，{tr("单摞高度", "Stack H")} {coneSample.stackHeightMm} mm）
+                  {tr("未套叠", "Unnested")} {coneSample.nonNestedCount} → <strong>{tr("套叠后", "Nested")} {coneSample.nestedCount}</strong>（+{coneSample.gainPct}%，{tr("单摞高度", "Stack H")} {coneSample.stackHeightMm} mm） · {tr("按输入步距估算，未核验真实套叠干涉与强度", "Pitch-based estimate; actual nesting interference and strength unverified")}
                 </div>
               </div>
             )}
@@ -917,7 +909,7 @@ export function V3VisualSuites({
                 </div>
                 <div>
                   <strong>{tr("围栏/型材/板材交替错位叠放", "Staggered Fence & Profile Stacking")}</strong>：
-                  {tr("平叠", "Flat")} {panelSample.naiveCount} → <strong>{tr("错位叠放", "Staggered")} {panelSample.staggeredCount}</strong>（+{panelSample.gainPct}%，{tr("等效层距", "Pitch")} {panelSample.effectivePitchMm} mm）
+                  {tr("平叠", "Flat")} {panelSample.naiveCount} → <strong>{tr("错位叠放", "Staggered")} {panelSample.staggeredCount}</strong>（+{panelSample.gainPct}%，{tr("等效层距", "Pitch")} {panelSample.effectivePitchMm} mm） · {tr("按输入搭接量估算，需实体截面复核", "Overlap-based estimate; actual section geometry requires review")}
                 </div>
               </div>
             )}
@@ -928,14 +920,14 @@ export function V3VisualSuites({
                   <input type="range" min={0} max={18} value={flexCompressionPct} onChange={(e) => setFlexCompressionPct(Number(e.target.value))} />
                 </label>
                 <div>
-                  {tr("标称装量", "Nominal")} {flexSample.nominalCapacity} → <strong>{tr("压缩后", "Compressed")} {flexSample.compressedCapacity}</strong>（+{flexSample.capacityGainPct}%）· {tr(flexSample.disclaimerZh, flexSample.disclaimerEn)}
+                  {flexSample ? <>{tr("标称装量", "Nominal")} {flexSample.nominalCapacity} → <strong>{tr("压缩后", "Compressed")} {flexSample.compressedCapacity}</strong>（+{flexSample.capacityGainPct}%）· {tr(flexSample.disclaimerZh, flexSample.disclaimerEn)}</> : tr("尺寸无效，无法测算。", "Invalid dimensions; estimate unavailable.")}
                 </div>
               </div>
             )}
             <div style={{ fontSize: 11, opacity: 0.8 }}>
-              {tr("3D OBB / BVH SAT 实时几何碰撞核验", "3D OBB/BVH SAT Collision Check")}:{" "}
-              <strong style={{ color: obbAudit.collisionFree ? "#15803d" : "#dc2626" }}>
-                {obbAudit.collisionFree ? tr("0 碰撞通过", "0 Collisions PASS") : `${obbAudit.collisions.length} 冲突`}
+              {tr("前 60 件包络抽样碰撞检查（非整柜验证）", "First 60 envelope sample (not full-load validation)")}:{" "}
+              <strong style={{ color: !result.placements.length ? "inherit" : obbAudit.collisionFree ? "#15803d" : "#dc2626" }}>
+                {!result.placements.length ? tr("无箱位可核验", "No placements to check") : obbAudit.collisionFree ? tr("抽样无包络重叠", "No sampled envelope overlap") : tr(`${obbAudit.collisions.length} 冲突或输入无效`, `${obbAudit.collisions.length} conflicts or invalid input`)}
               </strong>{" "}
               ({tr("广相裁剪后精检", "Narrow-phase checked")} {obbAudit.checkedPairs} {tr("对", "pairs")})
             </div>
