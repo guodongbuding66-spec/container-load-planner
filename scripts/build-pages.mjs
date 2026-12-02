@@ -4,8 +4,15 @@ import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const next = fileURLToPath(new URL("../node_modules/next/dist/bin/next", import.meta.url));
+const sha = process.env.NEXT_PUBLIC_GIT_COMMIT_SHA || process.env.CF_PAGES_COMMIT_SHA ||
+  process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA;
 const build = spawnSync(process.execPath, [next, "build", "--webpack"], {
-  env: { ...process.env, CF_PAGES: "1" },
+  env: {
+    ...process.env,
+    CF_PAGES: "1",
+    NEXT_PUBLIC_BUILD_TIMESTAMP: process.env.NEXT_PUBLIC_BUILD_TIMESTAMP || new Date().toISOString(),
+    ...(sha ? { NEXT_PUBLIC_GIT_COMMIT_SHA: sha } : {}),
+  },
   stdio: "inherit",
 });
 if (build.error) throw build.error;

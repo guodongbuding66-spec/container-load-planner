@@ -326,7 +326,7 @@ export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuite
   const showPackaging = rolePreset === "packaging" || rolePreset === "pro";
   const showSafety = rolePreset === "pro" || rolePreset === "field" || rolePreset === "packaging";
   const showTradeAndAi = rolePreset === "quick" || rolePreset === "pro" || rolePreset === "enterprise";
-  const showCommercial = rolePreset === "enterprise" || rolePreset === "developer" || rolePreset === "pro";
+  const showCommercial = false; // Migrated to dedicated /pricing, /tools, and /benchmarks routes
 
   const cardStyle: React.CSSProperties = {
     background: "var(--surface, #ffffff)",

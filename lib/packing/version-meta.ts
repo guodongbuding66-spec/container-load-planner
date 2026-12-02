@@ -1,20 +1,38 @@
-// Source candidate version; package and lockfile are checked by release regressions.
-export const RELEASE_VERSION = "4.1.20";
+// Source version; package.json, package-lock.json, and version-meta are checked by release regressions.
+export const RELEASE_VERSION = "4.2.0";
+
+const envCommitSha =
+  (typeof process !== "undefined" &&
+    (process.env.NEXT_PUBLIC_GIT_COMMIT_SHA ||
+      process.env.CF_PAGES_COMMIT_SHA ||
+      process.env.GITHUB_SHA ||
+      process.env.VERCEL_GIT_COMMIT_SHA)) ||
+  "uninjected-local-source";
+
+const envArtifactHash =
+  (typeof process !== "undefined" && process.env.NEXT_PUBLIC_BUILD_ARTIFACT_HASH) ||
+  "uninjected-local-build";
+
+const envBuildTimestamp =
+  (typeof process !== "undefined" && process.env.NEXT_PUBLIC_BUILD_TIMESTAMP) ||
+  "2026-12-02T16:00:00Z";
+
 export const BUILD_METADATA = {
   appVersion: RELEASE_VERSION,
   engineVersion: RELEASE_VERSION,
   apiSchemaVersion: "cargo-fit-api-v4.1",
-  buildTimestamp: "2026-12-02T00:00:00Z",
-  gitCommitRef: "source-v4.1.20-six-face-marks",
-  releaseChannel: "source-candidate",
+  buildTimestamp: envBuildTimestamp,
+  gitCommitRef: envCommitSha,
+  buildArtifactHash: envArtifactHash,
+  releaseChannel: "release-candidate",
   ledgerSummary: {
-    // Historical v4.1.0 feature ledger; not a new end-to-end signoff.
+    // Scope statement separating source/automated verification from external live boundaries.
     totalDirections: 32,
     coreVerifiedCount: 28,
     partialExternalCount: 4,
     externalBlockedCount: 0,
-    noteZh: "v4.1.20 源码候选版：六面独立唛头及 PNG 物理尺寸修复。上方为历史功能台账，并非本版全量验收结果。生产构建、浏览器、真实工厂、结构强度与生产云凭据仍待验证。详见 docs/upgrade-v4.1.20.md。",
-    noteEn: "v4.1.20 source candidate: six-face shipping marks and physical PNG sizing. Counts above are historical feature-ledger entries, not current end-to-end acceptance. Production build, browser, factory, structural strength and live cloud credentials remain unverified. See docs/upgrade-v4.1.20.md.",
+    noteZh: "v4.2.0 V6 整改构建：已修复并纳入 verify 门禁的项目包括真实 UTF-8 字节上限与输出体积预算、FEFCO 0201/0203 槽底闭合切线、FEFCO 0427 耳锁闭合轮廓与拓扑自检、六面图层变量绑定全量预检阻断、Web Worker 后台解析与可取消 ZIP 压缩、3D 实时实体拖移。线上部署 SHA 烟测、真实工厂纸箱打样、实装盲测与 Stripe 实时扣款属于外部环境边界，须在生产环境单独验收后方可签发。",
+    noteEn: "v4.2.0 V6 remediated build: source fixes gated in verify cover true UTF-8 byte caps & output budgets, FEFCO 0201/0203 closed slot-bottom cut contours, FEFCO 0427 closed ear-lock contour & topology self-checks, six-face layer variable binding preflight gating, off-main-thread Web Worker parsing & cancellable ZIP export, and real-entity 3D CAD dragging. Live deployment SHA smoke checks, physical die-cut proofing, factory holdout calibration, and live Stripe billing remain external release boundaries requiring live-environment signoff.",
   },
 } as const;
 

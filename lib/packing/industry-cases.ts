@@ -1,10 +1,37 @@
 import type { ContainerSpec, ProductInput } from "./types";
 import { ORIENTATION_CODES } from "./loading-rules";
+import { CONTAINER_PRESETS } from "./presets";
 export type IndustryCase = { id: string; industry: string; title: string; titleEn: string; challenge: string[]; provenance: "public-manifest" | "synthetic"; source: string; notes: string; notesEn: string; container: ContainerSpec; products: ProductInput[]; suggestedContainers?: number };
 const colors = ["#2f7f89", "#c66a3d", "#d5a72f", "#6b72a9", "#609d62"];
 const row = (sku: string, name: string, l: number, w: number, h: number, weight: number, quantity: number, extras: Partial<ProductInput> = {}): ProductInput => ({ id: `case-${sku}`, sku, name, length: l, width: w, height: h, weight, quantity, priority: 50, rotationPolicy: "upright", stackable: true, maxStackLayers: 0, mustLoad: true, color: colors[sku.length % colors.length], ...extras });
 const space = (id: string, name: string, l: number, w: number, h: number, maxWeight: number): ContainerSpec => ({ id, name, category: "container", length: l, width: w, height: h, doorWidth: w, doorHeight: h, maxWeight, specificationNote: "案例来源未给出门洞，暂按矩形净空设置；实际使用请核对设备门洞。" });
 const upright = { allowedOrientations: ["LWH", "WLH"] as ProductInput["allowedOrientations"] };
+
+const case40hq = CONTAINER_PRESETS.find(preset => preset.id === "40hq")!;
+const case20gp = CONTAINER_PRESETS.find(preset => preset.id === "20gp")!;
+export const PUBLIC_WORKBENCH_CASES: Record<string, Pick<IndustryCase, "container" | "products">> = {
+  "shed-kit": {
+    container: case40hq,
+    products: [
+      row("SHED-A", "Tool shed carton A", 1850, 720, 140, 42.5, 30, { setCode: "SHED", unitsPerSet: 1 }),
+      row("SHED-B", "Tool shed carton B", 1780, 680, 120, 36, 30, { setCode: "SHED", unitsPerSet: 1 }),
+    ],
+  },
+  "pallet-crate": {
+    container: case20gp,
+    products: [row("CRATE-01", "Prepacked crate", 2260, 680, 534, 225, 12, { cargoType: "crate", stackable: false })],
+  },
+  "mixed-tail": {
+    container: { ...case40hq, exclusions: [{ id: "demo-door", name: "Door keep-clear", kind: "reserved", x: case40hq.length - 300, y: 0, z: 0, dx: 300, dy: case40hq.width, dz: case40hq.height }] },
+    products: [
+      row("TAIL-A", "Tall carton", 790, 510, 1210, 32, 8),
+      row("TAIL-B", "Accessory carton", 740, 530, 300, 12, 22),
+      row("TAIL-C", "Flat carton", 1180, 520, 180, 20, 18),
+      row("TAIL-D", "Frame", 2020, 400, 290, 25, 14, { stackable: false }),
+      row("TAIL-E", "Filler carton", 420, 350, 290, 9, 50),
+    ],
+  },
+};
 export const INDUSTRY_CASES: IndustryCase[] = [
   { id: "electronics", industry: "家电电子", title: "电视与显示器 · 严格直立", titleEn: "TVs and monitors · upright only", challenge: ["严格朝向"], provenance: "public-manifest", source: "https://max-cube.com/en/solutions/appliance-load-planning/", notes: "使用公开 15 行清单。逐行数量合计为 1,360，与来源摘要的 1,365 有出入；以清单为准。不预置竞品的装载结果，也不作为实装校准样本。", notesEn: "Uses the published 15-row manifest. Rows total 1,360, while the source summary says 1,365. Manifest values are used. Competitor results are not preloaded or used for calibration.", container: space("custom-case-tv", "案例 40HQ / Case 40HQ", 12200, 2500, 2650, 26480), products: (
     [[1060,140,650,11.5,120],[1240,150,760,14.2,100],[1360,152,840,17.8,110],[1580,158,960,23.5,90],[1600,155,975,24.8,80],[1830,158,1158,27.3,65],[980,145,520,9.8,130],[757,120,465,6.2,140],[760,115,470,5.8,150],[880,135,540,8.4,95],[800,125,500,5.2,75],[1320,148,480,16.5,60],[1080,138,660,12,55],[960,130,580,8.8,50],[757,94,465,4.3,40]]

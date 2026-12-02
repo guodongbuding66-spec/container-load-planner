@@ -1,26 +1,30 @@
 "use client";
 
-import { useMemo, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { ArrowDown, ArrowUp, Barcode, Box, Copy, Download, ExternalLink, Frame, ImagePlus, Package, Pencil, QrCode, Redo2, Trash2, Type, Undo2, Upload } from "lucide-react";
 import { MARK_FACES, MARK_IMAGE_LIMIT, MARK_MAX_ELEMENTS, MARK_SAFE_AREA, isCode39, keepMarkOnBoard, markArtworkUrl, markBoardSvg, markElement, outsideMarkSafeArea, parseMarkArtwork, resolveMarkBoard, markFaceDimensions, markProjectText, parseMarkProject, MARK_PROJECT_LIMIT, type MarkArtwork, type MarkBoard, type MarkElement, type MarkFace, type MarkKind } from "../lib/packing/shipping-mark-artwork";
 import { SHIPPING_MARK_SYMBOLS } from "../lib/packing/shipping-mark-symbols";
 import { parseShippingMark, type ShippingMark } from "../lib/packing/shipping-mark";
 import type { ProductInput } from "../lib/packing/types";
+import Link from "next/link";
 import { FeatureDialog } from "./feature-dialog";
+import { ShippingMark3DPreview } from "./shipping-mark-3d-preview";
 import { NumericInput } from "./numeric-input";
 import { tr, useLanguage } from "./language";
 import {CodeGeneratorDialog} from "./code-generator-dialog";
 import {codeLayout,type CodeConfig,type CodeType} from "../lib/packing/code-generator";
 import {codePlacement,markCodeIssues} from "../lib/packing/shipping-mark-artwork";
 import {withPngPhysicalSize} from "../lib/packing/png-print";
+import {BATCH_MARKS_MAX_BYTES, BATCH_MARKS_MAX_EXPORT_BYTES, renderBatchTemplateForRow, utf8ByteLength, validateBatchBoardsBinding, type BatchBindingError, type BatchMarkResult, type BatchMarkRow} from "../lib/packing/batch-marks";
+import {exportBatchZipInWorker, parseBatchMarksInWorker} from "../lib/packing/batch-marks-client";
 
 const BOXSTUDIO_MARKS = "https://boxstudio-sigma.vercel.app/marks";
 type Bounds = Pick<ProductInput,"sku"|"length"|"width"|"height"|"weight">;
 type History = { past: MarkArtwork[]; current: MarkArtwork; future: MarkArtwork[] };
-type Drag = { face: MarkFace; id: string; startX: number; startY: number; original: MarkElement; mode:"move"|"resize" };
+type Drag = { face: MarkFace; id: string; startX: number; startY: number; original: MarkElement; mode:"move"|"resize"|"rotate" };
 
 function faceLabel(face: MarkFace) {
-  return {front:tr("正唛","Front (+W)"),side:tr("侧唛","Side (+L)"),back:tr("背面","Back (−W)"),oppositeSide:tr("另一侧","Opposite side (−L)"),top:tr("顶面","Top (+H)"),bottom:tr("底面","Bottom (−H)")}[face];
+  return {front:tr("正唛 (+W)","Front (+W)"),side:tr("右侧唛 (+L)","Right Side (+L)"),back:tr("背面 (−W)","Back (−W)"),oppositeSide:tr("左侧/另一侧 (−L)","Opposite Side (−L)"),top:tr("顶面 (+H)","Top (+H)"),bottom:tr("底面 (−H)","Bottom (−H)")}[face];
 }
 function kindLabel(kind: MarkKind) {
   return {text:tr("文字","Text"),image:tr("图片","Image"),qr:tr("二维码","QR code"),barcode:tr("条码","Barcode"),code:tr("编码","Code"),symbol:tr("搬运图标","Handling symbol"),frame:tr("边框","Frame")}[kind];
@@ -87,14 +91,277 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
   const [draft,setDraft]=useState<MarkElement>(),[grid,setGrid]=useState(true),[snap,setSnap]=useState(false);
   const [error,setError]=useState(""),[busy,setBusy]=useState(false),[showSymbols,setShowSymbols]=useState(false);
   const [codeDialog,setCodeDialog]=useState<{element?:MarkElement;type?:CodeType}>();
-  const imageInput=useRef<HTMLInputElement>(null), projectInput=useRef<HTMLInputElement>(null);
-  const svg=useRef<SVGSVGElement>(null),drag=useRef<Drag>(null);
   const artwork=history.current;
   const boards=useMemo(()=>Object.fromEntries(MARK_FACES.map(f=>{const dims=markFaceDimensions(f,product);return [f,resolveMarkBoard(artwork,f)??emptyBoard(dims.width,dims.height)];})) as Record<MarkFace,MarkBoard>,[artwork,product]);
   const board=boards[face];
+  const [batchOpen,setBatchOpen]=useState(false);
+  const [batchCsv,setBatchCsv]=useState(`SKU,PO,CARTON_NO,QTY,GW\n${product.sku},PO-2026-001,1/20,12 PCS,${product.weight} KG\n${product.sku},PO-2026-001,2/20,12 PCS,${product.weight} KG`);
+  const [batchTemplate,setBatchTemplate]=useState("SKU: {{SKU}}\nPO: {{PO}}\nC/NO: {{CARTON_NO}}\nQTY: {{QTY}} | G.W.: {{GW}}");
+  const [batchAllFaces,setBatchAllFaces]=useState(false);
+  const [batchPage,setBatchPage]=useState(0);
+  const [batchUploadError,setBatchUploadError]=useState("");
+  const [batchExportProgress,setBatchExportProgress]=useState<{done:number;total:number;mode:string}|null>(null);
+  const batchExportAbortRef=useRef<AbortController|null>(null);
+  const [batchTemplateBoards,setBatchTemplateBoards]=useState<Partial<Record<MarkFace,MarkBoard>>>({});
+  const effectiveTemplateBoards=useMemo(()=>Object.fromEntries(MARK_FACES.map(f=>[f,batchTemplateBoards[f]??boards[f]])) as Record<MarkFace,MarkBoard>,[batchTemplateBoards,boards]);
+  const [batchParseState,setBatchParseState]=useState<{
+    csv:string;
+    template:string;
+    boardsRef:Record<MarkFace,MarkBoard>|null;
+    result:BatchMarkResult;
+    bindingErrors:BatchBindingError[];
+  }>({
+    csv:"",
+    template:"",
+    boardsRef:null,
+    result:{headers:[],rows:[],rendered:[],errors:[],hasStructuralError:false},
+    bindingErrors:[],
+  });
+  const batchParsing=batchParseState.csv!==batchCsv||batchParseState.template!==batchTemplate||batchParseState.boardsRef!==effectiveTemplateBoards;
+  const batchResult=batchParseState.result;
+  const batchBindingErrors=batchParseState.bindingErrors;
+
+  useEffect(()=>{
+    const ac=new AbortController();
+    void parseBatchMarksInWorker({
+      csvText:batchCsv,
+      template:batchTemplate,
+      boardsByFace:effectiveTemplateBoards,
+      targetFaces:[...MARK_FACES],
+      signal:ac.signal,
+    }).then(out=>{
+      if(ac.signal.aborted)return;
+      setBatchParseState({csv:batchCsv,template:batchTemplate,boardsRef:effectiveTemplateBoards,result:out.result,bindingErrors:out.bindingErrors});
+    }).catch((err:unknown)=>{
+      if(ac.signal.aborted||(err instanceof DOMException&&err.name==="AbortError"))return;
+      setBatchParseState({
+        csv:batchCsv,
+        template:batchTemplate,
+        boardsRef:effectiveTemplateBoards,
+        result:{headers:[],rows:[],rendered:[],errors:[{rowNumber:1,message:err instanceof Error?err.message:"Batch parse failed."}],hasStructuralError:true},
+        bindingErrors:[],
+      });
+    });
+    return ()=>{ac.abort();};
+  },[batchCsv,batchTemplate,effectiveTemplateBoards]);
+
+  const batchHeaderLookup=useMemo(()=>new Map(batchResult.headers.map(h=>[h.toUpperCase(),h])),[batchResult.headers]);
+  const batchRowByNumber=useMemo(()=>new Map(batchResult.rows.map(r=>[r.rowNumber,r])),[batchResult.rows]);
+  const totalBatchErrors=batchResult.errors.length+batchBindingErrors.length;
+  const batchBlocked=batchParsing||totalBatchErrors>0||Boolean(batchResult.hasStructuralError)||batchResult.rendered.length===0||batchExportProgress!==null;
+  const BATCH_PAGE_SIZE=10;
+  const batchTotalPages=Math.max(1,Math.ceil(batchResult.rendered.length/BATCH_PAGE_SIZE));
+  const safeBatchPage=Math.min(batchPage,batchTotalPages-1);
+  const batchPageRows=batchResult.rendered.slice(safeBatchPage*BATCH_PAGE_SIZE,(safeBatchPage+1)*BATCH_PAGE_SIZE);
+
+  const bindBoardForBatchRowStrict=(targetBoard:MarkBoard,row:BatchMarkRow|undefined,fallbackText:string,appendFallback:boolean,targetFace:MarkFace):MarkBoard=>{
+    if(!row)return targetBoard;
+    let boundAny=false;
+    const mapped=targetBoard.elements.map(el=>{
+      if((el.kind==="text"||el.kind==="qr"||el.kind==="barcode"||el.kind==="code")&&(el.value.includes("{{")||el.value.includes("}}"))){
+        const resolved=renderBatchTemplateForRow(el.value,row.variables,batchHeaderLookup);
+        if(resolved.errors.length>0){
+          throw new Error(`Row ${row.rowNumber} [${targetFace}/${el.kind}/${el.id}]: ${resolved.errors[0]}`);
+        }
+        boundAny=true;
+        return {...el,value:resolved.text};
+      }
+      return el;
+    });
+    if(boundAny||!appendFallback)return {...targetBoard,elements:mapped};
+    if(mapped.length>=MARK_MAX_ELEMENTS)return {...targetBoard,elements:mapped};
+    const item=markElement("text",fallbackText,Math.max(20,targetBoard.width-16),Math.max(20,targetBoard.height-16));
+    return {...targetBoard,elements:[...mapped,{...item,x:8,y:8,fontSize:Math.max(4,Math.min(10,Math.floor(targetBoard.height/8)))}]};
+  };
+
+  const applyBatchRowToBoard=(rowNumber:number,text:string)=>{
+    if(batchBlocked)return;
+    const preflight=validateBatchBoardsBinding(batchResult.rows,batchResult.headers,effectiveTemplateBoards,[...MARK_FACES]);
+    if(preflight.length>0){
+      setBatchParseState(prev=>({...prev,bindingErrors:preflight}));
+      return;
+    }
+    const row=batchRowByNumber.get(rowNumber);
+    const sourceBoard=batchTemplateBoards[face]??board;
+    const hasPlaceholders=sourceBoard.elements.some(el=>(el.kind==="text"||el.kind==="qr"||el.kind==="barcode"||el.kind==="code")&&(el.value.includes("{{")||el.value.includes("}}")));
+    if(hasPlaceholders&&row){
+      if(!batchTemplateBoards[face]){
+        setBatchTemplateBoards(prev=>({...prev,[face]:sourceBoard}));
+      }
+      try{
+        const bound=bindBoardForBatchRowStrict(sourceBoard,row,text,false,face);
+        record({...history.current,[face]:bound});
+      }catch(err){
+        setBatchUploadError(err instanceof Error?err.message:tr("图层变量绑定失败。","Layer variable binding failed."));
+      }
+      return;
+    }
+    const item=markElement("text",text,Math.max(20,board.width-16),Math.max(20,board.height-16));
+    add({...item,x:8,y:8,fontSize:Math.max(4,Math.min(10,Math.floor(board.height/8)))});
+  };
+
+  const restoreBatchTemplateOnFace=()=>{
+    const saved=batchTemplateBoards[face];
+    if(!saved)return;
+    setBatchTemplateBoards(prev=>{const next={...prev};delete next[face];return next;});
+    record({...history.current,[face]:saved});
+  };
+
+  const sanitizeBatchStem=(s:string)=>s.replace(/[^a-zA-Z0-9._-]+/g,"-").slice(0,48)||"row";
+
+  const exportBatchSvgZip=async()=>{
+    if(batchBlocked)return;
+    const preflight=validateBatchBoardsBinding(batchResult.rows,batchResult.headers,effectiveTemplateBoards,[...MARK_FACES]);
+    if(preflight.length>0){
+      setBatchParseState(prev=>({...prev,bindingErrors:preflight}));
+      setBatchUploadError(tr("检测到箱面图层模板变量错误，已阻断导出。","Board layer template errors detected; export blocked."));
+      return;
+    }
+    const ac=new AbortController();
+    batchExportAbortRef.current=ac;
+    const targetFaces:MarkFace[]=batchAllFaces?[...MARK_FACES]:[face];
+    const total=batchResult.rendered.length;
+    setBatchUploadError("");
+    setBatchExportProgress({done:0,total,mode:"zip"});
+    try{
+      const entries:Array<{path:string;svg:string}>=[];
+      const manifest:Array<{rowNumber:number;sku:string;files:string[]}>=[];
+      let runningBytes=0;
+      const CHUNK=25;
+      for(let i=0;i<total;i++){
+        if(ac.signal.aborted)return;
+        const r=batchResult.rendered[i];
+        const row=batchRowByNumber.get(r.rowNumber);
+        const rowFiles:string[]=[];
+        const padIdx=String(i+1).padStart(4,"0");
+        const skuStem=sanitizeBatchStem(r.sku);
+        for(const f of targetFaces){
+          const sourceFaceBoard=effectiveTemplateBoards[f];
+          const resolvedBoard=bindBoardForBatchRowStrict(sourceFaceBoard,row,r.text,f===face,f);
+          const svgText=markBoardSvg(resolvedBoard);
+          runningBytes+=utf8ByteLength(svgText);
+          if(runningBytes>BATCH_MARKS_MAX_EXPORT_BYTES){
+            throw new Error(tr("导出 SVG 总体积超过 64 MiB 安全预算，请分批导出。","Exported SVG payload exceeds the 64 MiB safety budget. Split into smaller batches."));
+          }
+          const fname=`marks/${padIdx}-${skuStem}-${f}.svg`;
+          entries.push({path:fname,svg:svgText});
+          rowFiles.push(fname);
+        }
+        manifest.push({rowNumber:r.rowNumber,sku:r.sku,files:rowFiles});
+        if((i+1)%CHUNK===0||i===total-1){
+          setBatchExportProgress({done:i+1,total,mode:"zip"});
+          await new Promise(res=>window.setTimeout(res,0));
+        }
+      }
+      if(ac.signal.aborted)return;
+      const manifestJson=JSON.stringify({productSku:product.sku,faces:targetFaces,count:manifest.length,rows:manifest},null,2);
+      const {bytes}=await exportBatchZipInWorker({
+        entries,
+        manifestJson,
+        maxUncompressedBytes:BATCH_MARKS_MAX_EXPORT_BYTES,
+        signal:ac.signal,
+      });
+      if(ac.signal.aborted)return;
+      downloadMark(new Blob([bytes as BlobPart],{type:"application/zip"}),`${sanitizeBatchStem(product.sku)}-batch-marks-${total}.zip`);
+    }catch(err){
+      if(ac.signal.aborted||(err instanceof DOMException&&err.name==="AbortError"))return;
+      setBatchUploadError(err instanceof Error?err.message:tr("批量 SVG ZIP 导出失败，请重试。","Batch SVG ZIP export failed. Please retry."));
+    }finally{
+      batchExportAbortRef.current=null;
+      setBatchExportProgress(null);
+    }
+  };
+
+  const exportBatchPrintHtml=async()=>{
+    if(batchBlocked)return;
+    const preflight=validateBatchBoardsBinding(batchResult.rows,batchResult.headers,effectiveTemplateBoards,[...MARK_FACES]);
+    if(preflight.length>0){
+      setBatchParseState(prev=>({...prev,bindingErrors:preflight}));
+      setBatchUploadError(tr("检测到箱面图层模板变量错误，已阻断导出。","Board layer template errors detected; export blocked."));
+      return;
+    }
+    const ac=new AbortController();
+    batchExportAbortRef.current=ac;
+    const total=batchResult.rendered.length;
+    setBatchUploadError("");
+    setBatchExportProgress({done:0,total,mode:"print"});
+    try{
+      const cards:string[]=[];
+      let runningBytes=0;
+      const CHUNK=25;
+      for(let i=0;i<total;i++){
+        if(ac.signal.aborted)return;
+        const r=batchResult.rendered[i];
+        const row=batchRowByNumber.get(r.rowNumber);
+        const resolvedBoard=bindBoardForBatchRowStrict(effectiveTemplateBoards[face],row,r.text,true,face);
+        const cardHtml=`<section class="sheet"><h3>#${i+1} · Row ${r.rowNumber} · ${r.sku.replace(/[<>&]/g,"")} (${resolvedBoard.width}×${resolvedBoard.height} mm)</h3>${markBoardSvg(resolvedBoard)}</section>`;
+        runningBytes+=utf8ByteLength(cardHtml);
+        if(runningBytes>BATCH_MARKS_MAX_EXPORT_BYTES){
+          throw new Error(tr("打印页总体积超过 64 MiB 安全预算，请分批导出。","Batch print sheet exceeds the 64 MiB safety budget. Split into smaller batches."));
+        }
+        cards.push(cardHtml);
+        if((i+1)%CHUNK===0||i===total-1){
+          setBatchExportProgress({done:i+1,total,mode:"print"});
+          await new Promise(res=>window.setTimeout(res,0));
+        }
+      }
+      if(ac.signal.aborted)return;
+      const html=`<!doctype html><html><head><meta charset="utf-8"><title>${sanitizeBatchStem(product.sku)} Batch Shipping Marks (${total})</title><style>@page{margin:8mm;}body{font-family:system-ui,sans-serif;margin:16px;background:#f8fafc;color:#0f172a;}.sheet{background:#fff;border:1px solid #cbd5e1;padding:10px;margin-bottom:14px;page-break-inside:avoid;}h3{margin:0 0 8px;font-size:12px;color:#334155;}svg{max-width:100%;height:auto;display:block;}@media print{body{background:#fff;margin:0;}.sheet{border:none;page-break-after:always;}}</style></head><body>${cards.join("\n")}</body></html>`;
+      downloadMark(new Blob([html],{type:"text/html;charset=utf-8"}),`${sanitizeBatchStem(product.sku)}-batch-print-${total}.html`);
+    }catch(err){
+      if(ac.signal.aborted||(err instanceof DOMException&&err.name==="AbortError"))return;
+      setBatchUploadError(err instanceof Error?err.message:tr("批量打印页导出失败，请重试。","Batch print sheet export failed. Please retry."));
+    }finally{
+      batchExportAbortRef.current=null;
+      setBatchExportProgress(null);
+    }
+  };
+
+  const exportBatchJson=async()=>{
+    if(batchBlocked)return;
+    const preflight=validateBatchBoardsBinding(batchResult.rows,batchResult.headers,effectiveTemplateBoards,[...MARK_FACES]);
+    if(preflight.length>0){
+      setBatchParseState(prev=>({...prev,bindingErrors:preflight}));
+      setBatchUploadError(tr("检测到箱面图层模板变量错误，已阻断导出。","Board layer template errors detected; export blocked."));
+      return;
+    }
+    const ac=new AbortController();
+    batchExportAbortRef.current=ac;
+    const total=batchResult.rendered.length;
+    setBatchUploadError("");
+    setBatchExportProgress({done:0,total,mode:"json"});
+    try{
+      const payload:Array<{rowNumber:number;sku:string;text:string;variables:Record<string,string>}>=[];
+      const CHUNK=100;
+      for(let i=0;i<total;i++){
+        if(ac.signal.aborted)return;
+        const r=batchResult.rendered[i];
+        const row=batchRowByNumber.get(r.rowNumber);
+        payload.push({rowNumber:r.rowNumber,sku:r.sku,text:r.text,variables:row?{...row.variables}:{}});
+        if((i+1)%CHUNK===0||i===total-1){
+          setBatchExportProgress({done:i+1,total,mode:"json"});
+          await new Promise(res=>window.setTimeout(res,0));
+        }
+      }
+      if(ac.signal.aborted)return;
+      const jsonText=JSON.stringify(payload,null,2);
+      if(utf8ByteLength(jsonText)>BATCH_MARKS_MAX_EXPORT_BYTES){
+        throw new Error(tr("JSON 导出体积超过 64 MiB 安全预算。","JSON export exceeds the 64 MiB safety budget."));
+      }
+      downloadMark(new Blob([jsonText],{type:"application/json"}),`${sanitizeBatchStem(product.sku)}-batch-data-${total}.json`);
+    }catch(err){
+      if(ac.signal.aborted||(err instanceof DOMException&&err.name==="AbortError"))return;
+      setBatchUploadError(err instanceof Error?err.message:tr("批量 JSON 导出失败。","Batch JSON export failed."));
+    }finally{
+      batchExportAbortRef.current=null;
+      setBatchExportProgress(null);
+    }
+  };
+  const imageInput=useRef<HTMLInputElement>(null), projectInput=useRef<HTMLInputElement>(null);
+  const svg=useRef<SVGSVGElement>(null),drag=useRef<Drag>(null);
   const current=draft??board.elements.find(e=>e.id===selected);
-  const visualBoard=useMemo(()=>draft?{...board,elements:board.elements.map(e=>e.id===draft.id?draft:e)}:board,[board,draft]);
-  const source=useMemo(()=>markArtworkUrl(visualBoard),[visualBoard]);
+  const visualBoard=draft?{...board,elements:board.elements.map(e=>e.id===draft.id?draft:e)}:board;
+  const source=markArtworkUrl(visualBoard);
   const faceDimensions=markFaceDimensions(face,product);
   const oversized=board.width>faceDimensions.width||board.height>faceDimensions.height;
   const warnings=board.elements.filter(e=>outsideMarkSafeArea(e,board));
@@ -113,7 +380,7 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
       return false;
     }
   };
-  const setBoard=(next:MarkBoard)=>record({...history.current,[face]:next});
+  const setBoard=(next:MarkBoard)=>{if(batchTemplateBoards[face]){setBatchTemplateBoards(prev=>{const copy={...prev};delete copy[face];return copy;});}return record({...history.current,[face]:next});};
   const replace=(element:MarkElement)=>setBoard({...board,elements:board.elements.map(e=>e.id===element.id?keepMarkOnBoard(element,board):e)});
   const add=(element:MarkElement)=>{
     if(full)return;
@@ -183,10 +450,27 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
     const dy=(event.clientY-start.startY)*board.height/rect.height;
     if(!draft&&Math.hypot(event.clientX-start.startX,event.clientY-start.startY)<2)return;
     const e=start.original;
-    const next=keepMarkOnBoard(start.mode==="move"?{...e,x:round(e.x+dx),y:round(e.y+dy)}:{
-      ...e,width:Math.max(1,Math.min(board.width-e.x,round(e.width+dx))),
-      height:Math.max(1,Math.min(board.height-e.y,round(e.height+dy))),
-    },board);
+    let candidate: MarkElement;
+    if (start.mode === "move") {
+      candidate = { ...e, x: round(e.x + dx), y: round(e.y + dy) };
+    } else if (start.mode === "rotate") {
+      const cx = rect.left + ((e.x + e.width / 2) / board.width) * rect.width;
+      const cy = rect.top + ((e.y + e.height / 2) / board.height) * rect.height;
+      const deg = Math.round((Math.atan2(event.clientY - cy, event.clientX - cx) * 180) / Math.PI + 90);
+      const norm = ((deg + 180) % 360 + 360) % 360 - 180;
+      candidate = { ...e, angle: snap ? Math.round(norm / 15) * 15 : norm };
+    } else {
+      // Project pointer delta onto element's local rotated axes so resize works at ANY angle!
+      const rad = (-e.angle * Math.PI) / 180;
+      const ldx = dx * Math.cos(rad) - dy * Math.sin(rad);
+      const ldy = dx * Math.sin(rad) + dy * Math.cos(rad);
+      candidate = {
+        ...e,
+        width: Math.max(1, Math.min(board.width - e.x, round(e.width + ldx))),
+        height: Math.max(1, Math.min(board.height - e.y, round(e.height + ldy))),
+      };
+    }
+    const next=keepMarkOnBoard(candidate,board);
     if(next.kind==="code"){try{codeLayout({codeType:next.codeType!,value:next.value,width:next.width,height:next.height,showText:next.codeShowText!==false});}catch{return;}}
     setDraft(next);
   };
@@ -300,7 +584,43 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
                 <rect width={board.width} height={board.height} fill="url(#mark-studio-grid)" pointerEvents="none"/></>}
               <rect x={safe} y={safe} width={board.width-safe*2} height={board.height-safe*2} fill="none" stroke="#4b8881" strokeDasharray="5 4" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
               {visualBoard.elements.map(e=><rect key={e.id} x={e.x} y={e.y} width={e.width} height={e.height} transform={`rotate(${e.angle} ${e.x+e.width/2} ${e.y+e.height/2})`} fill="transparent" stroke={selected===e.id?"#087e74":"none"} strokeWidth="1.5" vectorEffect="non-scaling-stroke" className="mark-hit" onPointerDown={event=>{if(!busy)startDrag(event,e,"move");}}/>)}
-              {current?.angle===0&&<circle cx={current.x+current.width} cy={current.y+current.height} r={Math.max(board.width,board.height)*.013} fill="#087e74" stroke="white" vectorEffect="non-scaling-stroke" className="mark-resize" onPointerDown={event=>{if(!busy)startDrag(event,current,"resize");}}/>}
+              {current && (
+                <g transform={`rotate(${current.angle} ${current.x + current.width / 2} ${current.y + current.height / 2})`}>
+                  <circle
+                    cx={current.x + current.width}
+                    cy={current.y + current.height}
+                    r={Math.max(board.width, board.height) * 0.014}
+                    fill="#087e74"
+                    stroke="white"
+                    vectorEffect="non-scaling-stroke"
+                    className="mark-resize"
+                    onPointerDown={(event) => { if (!busy) startDrag(event, current, "resize"); }}
+                  />
+                  {current.kind !== "code" && (
+                    <>
+                      <line
+                        x1={current.x + current.width / 2}
+                        y1={current.y}
+                        x2={current.x + current.width / 2}
+                        y2={Math.max(0, current.y - Math.max(board.width, board.height) * 0.04)}
+                        stroke="#087e74"
+                        strokeWidth="1"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                      <circle
+                        cx={current.x + current.width / 2}
+                        cy={Math.max(0, current.y - Math.max(board.width, board.height) * 0.04)}
+                        r={Math.max(board.width, board.height) * 0.013}
+                        fill="#f59e0b"
+                        stroke="white"
+                        vectorEffect="non-scaling-stroke"
+                        style={{ cursor: "grab" }}
+                        onPointerDown={(event) => { if (!busy) startDrag(event, current, "rotate"); }}
+                      />
+                    </>
+                  )}
+                </g>
+              )}
             </svg>
           </div>
           <div className="mark-stage-footer">
@@ -309,6 +629,12 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
           </div>
         </section>
         <aside className="mark-inspector">
+          <ShippingMark3DPreview
+            boards={boards}
+            activeFace={face}
+            productDims={{ length: product.length, width: product.width, height: product.height, sku: product.sku }}
+            onSelectFace={switchFace}
+          />
           <section>
             <h3>{faceLabel(face)} · {tr("画板","Artboard")}</h3>
             <div className="mark-property-grid">
@@ -355,9 +681,98 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
               </div>
             </div>}
           </section>
+          <section className="mark-batch-panel" aria-label={tr("内置批量唛头 CSV/TSV 渲染", "Built-in batch shipping mark CSV/TSV renderer")}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6}}>
+              <h3 style={{margin:0}}>{tr("批量唛头 (CSV/TSV)","Batch marks (CSV/TSV)")}</h3>
+              <button type="button" className="button small" onClick={()=>setBatchOpen(v=>!v)}>
+                {batchOpen?tr("收起","Hide"):tr("展开批量导入","Open batch import")}
+              </button>
+            </div>
+            {batchOpen&&<div style={{display:"grid",gap:6,marginTop:8}}>
+              <label style={{fontSize:11}}>
+                {tr("导入 CSV/TSV 文件（≤5 MB，≤10,000 行）","Import CSV/TSV file (≤5 MB, ≤10,000 rows)")}
+                <input type="file" accept=".csv,.tsv,.txt" onChange={async e=>{
+                  const f=e.target.files?.[0];
+                  e.target.value="";
+                  if(!f)return;
+                  setBatchUploadError("");
+                  if(f.size>BATCH_MARKS_MAX_BYTES){
+                    setBatchUploadError(tr("文件超过 5 MB 安全上限，请拆分后导入。","File exceeds the 5 MB safety limit. Split the file and retry."));
+                    return;
+                  }
+                  try{
+                    const text=await f.text();
+                    setBatchCsv(text);
+                  }catch{
+                    setBatchUploadError(tr("无法读取所选文件，工作区数据未受影响。","Could not read the selected file. Workspace data is intact."));
+                  }
+                }}/>
+              </label>
+              {batchUploadError&&<p style={{margin:0,fontSize:11,color:"#b91c1c"}} role="alert">{batchUploadError}</p>}
+              <label style={{fontSize:11}}>
+                {tr("批量数据（首行为字段名，支持引号逗号与多行）","Batch table (header row first; quoted commas & multiline supported)")}
+                <textarea rows={4} value={batchCsv} onChange={e=>{setBatchUploadError("");setBatchCsv(e.target.value);}} style={{fontFamily:"monospace",fontSize:11}}/>
+              </label>
+              <label style={{fontSize:11}}>
+                {tr("模板变量（如 {{SKU}} {{PO}}，也支持画板图层直接写 {{变量}} 绑定六面）","Template variables (e.g. {{SKU}} {{PO}}; board layers with {{VAR}} also bind across faces)")}
+                <textarea rows={3} value={batchTemplate} onChange={e=>setBatchTemplate(e.target.value)} style={{fontFamily:"monospace",fontSize:11}}/>
+              </label>
+              <label style={{fontSize:11,display:"flex",alignItems:"center",gap:6}}>
+                <input type="checkbox" checked={batchAllFaces} onChange={e=>setBatchAllFaces(e.target.checked)}/>
+                {tr("ZIP 导出绑定全部 6 面（未勾仅当前面）","Bind all 6 faces in SVG ZIP export (unchecked: current face only)")}
+              </label>
+              <div style={{fontSize:11,color:totalBatchErrors?"#b91c1c":"#0f766e",fontWeight:600}}>
+                {batchParsing
+                  ? tr("正在后台 Worker 线程解析与校验六面变量…","Parsing & validating six-face variables in background Worker…")
+                  : `${tr("有效行","Valid rows")}: ${batchResult.rendered.length} · ${tr("校验错误","Validation errors")}: ${totalBatchErrors}`}
+              </div>
+              {batchResult.errors.length>0&&<ul style={{margin:0,paddingLeft:16,fontSize:11,color:"#b91c1c"}}>
+                {batchResult.errors.slice(0,8).map((err,idx)=><li key={`csv-${idx}`}>Row {err.rowNumber}: {err.message}</li>)}
+                {batchResult.errors.length>8&&<li>{tr(`另有 ${batchResult.errors.length-8} 条表格错误未展开`,`+${batchResult.errors.length-8} more table errors`)}</li>}
+              </ul>}
+              {batchBindingErrors.length>0&&<ul style={{margin:0,paddingLeft:16,fontSize:11,color:"#b91c1c"}} role="alert">
+                {batchBindingErrors.slice(0,8).map((err,idx)=><li key={`bind-${idx}`}>Row {err.rowNumber} · {faceLabel(err.face as MarkFace)} · {err.layerKind} ({err.layerId.slice(0,8)}): {err.message}</li>)}
+                {batchBindingErrors.length>8&&<li>{tr(`另有 ${batchBindingErrors.length-8} 条箱面绑定错误未展开`,`+${batchBindingErrors.length-8} more board binding errors`)}</li>}
+              </ul>}
+              {batchTemplateBoards[face]&&<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",fontSize:11,gap:6}}>
+                <span style={{color:"#0f766e"}}>{tr("已保留原画板变量模板（切换记录不丢失）","Original board template preserved across row switches")}</span>
+                <button type="button" className="button small" onClick={restoreBatchTemplateOnFace}>{tr("恢复模板","Restore template")}</button>
+              </div>}
+              {batchResult.rendered.length>0&&<>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",fontSize:11,gap:6}}>
+                  <span>{tr("第","Page")} {safeBatchPage+1} / {batchTotalPages} ({safeBatchPage*BATCH_PAGE_SIZE+1}–{Math.min((safeBatchPage+1)*BATCH_PAGE_SIZE,batchResult.rendered.length)} / {batchResult.rendered.length})</span>
+                  <div className="mark-actions">
+                    <button type="button" className="button small" disabled={safeBatchPage<=0} onClick={()=>setBatchPage(p=>Math.max(0,p-1))}>{tr("上一页","Prev")}</button>
+                    <button type="button" className="button small" disabled={safeBatchPage>=batchTotalPages-1} onClick={()=>setBatchPage(p=>Math.min(batchTotalPages-1,p+1))}>{tr("下一页","Next")}</button>
+                  </div>
+                </div>
+                <div style={{display:"grid",gap:4,maxHeight:150,overflowY:"auto"}}>
+                  {batchPageRows.map(r=><div key={r.rowNumber} style={{border:"1px solid var(--line,#cbd5e1)",borderRadius:6,padding:6,fontSize:11,display:"flex",justifyContent:"space-between",gap:6,alignItems:"center"}}>
+                    <pre style={{margin:0,whiteSpace:"pre-wrap",fontSize:10,flex:1}}>{r.text}</pre>
+                    <button type="button" className="button small" disabled={busy||full||batchBlocked} onClick={()=>applyBatchRowToBoard(r.rowNumber,r.text)}>{tr("载入画板","Apply")}</button>
+                  </div>)}
+                </div>
+              </>}
+              {batchExportProgress&&<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",fontSize:11,gap:6}}>
+                <span>{tr("正在导出","Exporting")} {batchExportProgress.done} / {batchExportProgress.total}…</span>
+                <button type="button" className="button small" onClick={()=>{batchExportAbortRef.current?.abort();}}>{tr("取消","Cancel")}</button>
+              </div>}
+              <div className="mark-actions">
+                <button type="button" className="button small primary" disabled={batchBlocked} onClick={()=>void exportBatchSvgZip()}>
+                  <Download size={14}/>{tr("导出独立 SVG 压缩包 (.zip)","Export SVG ZIP (.zip)")} ({batchResult.rendered.length})
+                </button>
+                <button type="button" className="button small" disabled={batchBlocked} onClick={()=>void exportBatchPrintHtml()}>
+                  <Download size={14}/>{tr("批量打印页 (.html)","Print sheet (.html)")}
+                </button>
+                <button type="button" className="button small" disabled={batchBlocked} onClick={()=>void exportBatchJson()}>
+                  <Download size={14}/>{tr("数据 (.json)","Data (.json)")}
+                </button>
+              </div>
+            </div>}
+          </section>
           <section className="mark-studio-bridge">
-            <a className="button small" href={BOXSTUDIO_MARKS} target="_blank" rel="noopener noreferrer"><ExternalLink size={14}/>{tr("在 BoxStudio 做印刷排版","Open BoxStudio for print design")}</a>
-            <p>{tr("在 BoxStudio 排条码、符号或批量唛头后，导出 SVG 或 PNG，上传到对应画板。","Design barcodes, symbols or batch marks in BoxStudio, then import its SVG or PNG into the matching artboard.")}</p>
+            <Link className="button small primary" href="/tools/carton-box-designer">{tr("内置纸箱制版与刀模工作台 (FEFCO)", "Built-in Carton & Dieline Studio")}</Link>
+            <a className="button small" href={BOXSTUDIO_MARKS} target="_blank" rel="noopener noreferrer"><ExternalLink size={14}/>{tr("外部 BoxStudio 参考","External BoxStudio reference")}</a>
           </section>
         </aside>
       </div>

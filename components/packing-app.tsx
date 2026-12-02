@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
 import { BUILD_METADATA } from "../lib/packing/version-meta";
+import { TOOL_TRANSFER_KEY, parseToolTransfer } from "../lib/packing/tool-transfer";
+import { PUBLIC_WORKBENCH_CASES } from "../lib/packing/industry-cases";
 import { CenterOfGravityMap } from "./center-of-gravity-map";
 import { CommandPalette, type CommandItem } from "./command-palette";
 import { isCommandShortcut } from "../lib/packing/command-search";
@@ -489,9 +491,10 @@ export function PackingApp() {
   const [status, setStatus] = useState<CalcStatus>("idle");
   const [notice, setNotice] = useState<{text: string; status?: "done" | "error"}>(() => ({text: tr("参数已就绪")}));
   const setMessage = useCallback((text: string, status?: "done" | "error") => setNotice({text, status}), []);
-  const [workspaceConfirmation, setWorkspaceConfirmation] = useState<{
-    kind: "sample" | "restore"; description: string; fileName?: string; apply: () => void;
-  } | null>(null);
+  const [workspaceConfirmation, setWorkspaceConfirmation] = useState<(
+    | { kind: "sample" | "restore"; description: string; fileName?: string; apply: () => void }
+    | { kind: "tool" | "case"; description: string; fileName?: never; input: Pick<IndustryCase, "container" | "products"> }
+  ) | null>(null);
   const restoreAttempt = useRef(0);
   const [dirty, setDirty] = useState(false);
   const [hydrated, setHydrated] = useState(false);
@@ -1967,7 +1970,48 @@ export function PackingApp() {
     }
   };
   const downloadPdf = async () => { if(!result?.validation.valid||resultAudit?.hasErrors||dirty||hasPendingDimensionChanges)return;setExportingPdf(true);try{const {downloadPdfGuide}=await import("../lib/packing/pdf-guide");await downloadPdfGuide(result,getAppLanguage(),activeProducts);}catch(e){setMessage(e instanceof Error?e.message:tr("PDF 导出失败。","The PDF could not be exported."), "error");}finally{setExportingPdf(false);} };
-  const loadIndustryCase = (example: IndustryCase) => {setRestoredLocalDraft(false);setToolsOpen(false);setPreparedPalletLayout(undefined);setWorkflowStep(1);modePackagingDrafts.current={};setPalletSetupSpec("primary");palletDraftRef.current=null;rulesDraftRef.current=null;clearNumericDraftErrors();setMode("mixed");setLoadingWorkflow("direct");setContainer({...example.container});setProducts(example.products.map(p=>({...p})));setFloorPallets(undefined);setLoadingRules({...DEFAULT_LOADING_RULES});setClearance(10);setProductPage(0);setAutoCalculate(false);setPracticalTargetPercent(recommendedPracticalTarget(example.container)*100);markDirty();scrollTo("workspace");};
+  const loadIndustryCase = (example: Pick<IndustryCase, "container" | "products">, step: WorkflowStep = 1) => {
+    setRestoredLocalDraft(false);setToolsOpen(false);setPreparedPalletLayout(undefined);setWorkflowStep(step);modePackagingDrafts.current={};setPalletSetupSpec("primary");palletDraftRef.current=null;rulesDraftRef.current=null;clearNumericDraftErrors();setMode("mixed");setLoadingWorkflow("direct");setContainer({...example.container});setProducts(example.products.map(p=>({...p})));setFloorPallets(undefined);setLoadingRules({...DEFAULT_LOADING_RULES});setClearance(10);setProductPage(0);setAutoCalculate(false);setPracticalTargetPercent(recommendedPracticalTarget(example.container)*100);markDirty();scrollTo("workspace");
+  };
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const url = new URL(window.location.href);
+    const source = url.searchParams.get("transfer");
+    const example = url.searchParams.get("demo");
+    if (!source && !example) return;
+    const timer = window.setTimeout(() => {
+      url.searchParams.delete("transfer");
+      url.searchParams.delete("demo");
+      window.history.replaceState(window.history.state, "", url);
+      if (example && Object.hasOwn(PUBLIC_WORKBENCH_CASES, example)) {
+        setWorkspaceConfirmation({ kind: "case", input: PUBLIC_WORKBENCH_CASES[example], description: tr("载入案例将替换本机当前草稿；取消可继续原工作。", "Loading this case replaces the current draft. Cancel to continue your current work.") });
+        return;
+      }
+      if (!source) return;
+      try {
+        const stored = sessionStorage.getItem(TOOL_TRANSFER_KEY);
+        sessionStorage.removeItem(TOOL_TRANSFER_KEY);
+        const transfer = parseToolTransfer(stored, source);
+        const target = TRANSPORT_PRESETS.find(preset => preset.id === transfer?.containerId);
+        if (!transfer || !target) throw new Error("Invalid calculator parameters");
+        const product = {
+          ...createProduct(0),
+          name: tr("计算器导入纸箱", "Carton from calculator"),
+          length: transfer.length, width: transfer.width, height: transfer.height,
+          quantity: transfer.quantity, weight: transfer.weight, declaredVolumeCbm: undefined,
+        };
+        setWorkspaceConfirmation({
+          kind: "tool",
+          description: tr("导入将替换当前箱规、柜型和装载方案。取消可保留当前草稿。", "Import replaces the current carton data, container and loading plan. Cancel to keep the current draft."),
+          input: { container: target, products: [product] },
+        });
+      } catch {
+        setMessage(tr("计算器导入参数已失效，请返回工具重新导入。", "Calculator parameters are unavailable. Open the calculator to import again."), "error");
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [hydrated, setMessage]);
 
   const receivePalletDraft=useCallback((value:FloorPalletConfig|undefined,invalid:boolean)=>{
     const previous=palletDraftRef.current;
@@ -2207,14 +2251,22 @@ export function PackingApp() {
   return (
     <main className="app-shell compact-workspace cargo-workbench" data-workflow-step={workflowStep}>
       {workspaceConfirmation && <FeatureDialog
-        title={workspaceConfirmation.kind==="restore" ? tr("确认恢复工作区") : tr("载入示例？", "Load the example?")}
+        title={workspaceConfirmation.kind==="restore" ? tr("确认恢复工作区") : workspaceConfirmation.kind==="tool" ? tr("导入计算器参数？", "Import calculator parameters?") : workspaceConfirmation.kind==="case" ? tr("载入行业案例？", "Load industry case?") : tr("载入示例？", "Load the example?")}
         onClose={()=>setWorkspaceConfirmation(null)}
         footer={<>
           <button type="button" className="button" data-dialog-autofocus onClick={()=>setWorkspaceConfirmation(null)}>{workspaceConfirmation.kind==="restore" ? tr("取消恢复") : tr("取消")}</button>
           <button type="button" className="button primary" onClick={()=>{
             setWorkspaceConfirmation(null);
-            workspaceConfirmation.apply();
-          }}>{workspaceConfirmation.kind==="restore" ? tr("确认恢复") : tr("载入示例")}</button>
+            if ("input" in workspaceConfirmation) {
+              clearActiveCalculation();
+              setResultBundle(null);
+              setStatus("idle");
+              loadIndustryCase(workspaceConfirmation.input, 3);
+              setMessage(tr("参数已导入，请核对箱规后计算。", "Parameters imported. Review the carton data before calculating."), "done");
+            } else {
+              workspaceConfirmation.apply();
+            }
+          }}>{workspaceConfirmation.kind==="restore" ? tr("确认恢复") : workspaceConfirmation.kind==="tool" ? tr("导入参数", "Import parameters") : workspaceConfirmation.kind==="case" ? tr("载入案例", "Load case") : tr("载入示例")}</button>
         </>}>
         {workspaceConfirmation.fileName && <p className="workspace-confirm-file">{workspaceConfirmation.fileName}</p>}
         <p className="workspace-confirm-description">{workspaceConfirmation.description}</p>

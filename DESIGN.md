@@ -1,44 +1,50 @@
 ---
-version: alpha
-name: CargoFit Workbench
-description: Sequential cargo planning, packaging review and shipment handover.
+version: 4.2.0
+name: CargoFit Design System (Public Site + Engineering Workbench)
+description: Unified dual-surface design system separating the cinematic industrial digital-twin public site from the compact operational cargo workbench.
 colors:
+  public-bg: "#090E16"
+  public-surface: "#0F172A"
+  public-ink: "#F8FAFC"
+  public-muted: "#94A3B8"
   ink: "#0F172A"
   muted: "#64748B"
   line: "#E2E8F0"
   surface: "#FFFFFF"
   canvas: "#F4F6F8"
   teal: "#0F766E"
+  teal-bright: "#14B8A6"
   teal-dark: "#115E59"
   teal-soft: "#E6F4F0"
+  kraft: "#D4A373"
+  timber: "#B08968"
+motion:
+  feedback-ms: "80-180ms"
+  panel-ms: "160-240ms"
+  orbit-camera-ms: "420ms cubic-bezier(0.22, 1, 0.36, 1)"
+  reduced-motion: "Strictly disables parallax, auto-playback, and non-essential transitions."
 ---
 
 ## Overview
 
-CargoFit is an operational workbench for cargo entry, pallet construction, loading review and delivery records. Keep the sequential task visible and give the current model or result precedence over explanations.
+CargoFit maintains strict separation between two surfaces sharing one brand language and one verified geometry source:
+1. **Public Product Site** (`/landing`, `/cases`, `/tools`, `/tools/[slug]`, `/pricing`, `/integrations`, `/benchmarks`, `/help`): Industrial digital-twin storytelling, interactive precomputed & live calculators, honest verification boundaries, and zero pricing/SDK clutter inside the workbench.
+2. **Operational Engineering Workbench** (`/app`, `/crew`): High-density, zero-marketing-animation workspace for cargo entry, packaging recipes, CAD 3D editing, engineering review, and shipment handover.
 
-## Colors
+## Colors & Contrast
 
-Use the canvas for the page, surface for primary modules and teal for the current step or primary action. Use semantic status pills for passed, unverified, exceeded and inapplicable states; retain the accompanying text.
+- Public hero uses graphite-slate `#090E16` with cold teal `#14B8A6` accent and warm kraft/timber accents (`>= 7:1` headline contrast, `>= 4.5:1` body contrast).
+- Engineering workbench uses `#F4F6F8` canvas, `#FFFFFF` cards, and `#0F766E` primary actions.
+- Semantic statuses strictly separate Passed (teal/green), Warning (amber), Exceeded/Collision (red), and Unverified (neutral gray — never green when measured inputs are absent).
 
-## Typography
+## Typography & Layout
 
-Use the existing sans-serif stack for inputs, headings and data. Align numeric columns to the right and use tabular numerals. Keep units in column headers or integrated input suffixes.
+- Numeric inputs and tables use `font-variant-numeric: tabular-nums` and minimum input widths (`>= 116px`) so 4–8 digit millimeter/kilogram figures never truncate.
+- Core metric grids use `repeat(auto-fit, minmax(min(100%, 210px), 1fr))` with `min-width: 0` to eliminate right-side clipping from 320px to 1920px.
+- Packaging and exclusion-zone editors use `align-items: start` two-column layouts with sticky right-side visual previews to eliminate empty left-column voids.
 
-## Layout
+## Components & Do's / Don'ts
 
-Align every step to the same fluid content width as the header and navigation; use internal column layouts to control readable form widths. Keep narrow-screen controls reachable and preserve document reading order when columns collapse. Use one primary module level; separate its internal sections with spacing and rules.
-
-## Components
-
-Use ExcelDataGrid for dense diagnostic records, with sticky headers, bounded scrolling, search and pagination. Group only records that have identical packaging, contents, relative cargo geometry and load diagnostics. Export every original row and preserve unknown numeric values as blanks.
-
-Use StatusBadge to distinguish warning, failure, success and inapplicable states. Use UnitInput for measured values and SectionCard for related controls with a shared heading. Reuse existing numeric validation and native keyboard behavior.
-
-## Do's and Don'ts
-
-Keep packaging recipes scoped to their product or complete kit. A preview selection changes inspection, while all saved specifications remain available to calculation. Preserve separate draft, applied and calculated states.
-
-Do not introduce marketing animations into the workbench, hide engineering warnings to make a summary pass, or change packing constraints during visual refactoring. Do not overlay table actions on editable values or replace missing ratings with zero.
-
-Use app/tokens.css as the implementation source for semantic roles and control sizes. CompactConstraintTable renders SKU bounds with explicit status, separate from a completed plan review.
+- Reuse `ExcelDataGrid`, `StatusBadge`, `UnitInput`, `NumericInput`, `SectionCard`, and `PublicSiteHeader`/`PublicSiteFooter`.
+- CAD 3D editing must preview live entity translation (`SceneEditHandles`), commit Type-In absolute/offset coordinates on Enter (`SceneEditPanel`), support rigid-body full-pallet selection (`ContainerScene`), and preserve independent physical validation (`validatePacking`).
+- Do not inject commercial pricing cards or developer SDK code blocks into daily loading results, do not hide engineering warnings, and never replace missing measured ratings (BCT/ECT/MSL) with green pass badges.

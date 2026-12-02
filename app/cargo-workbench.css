@@ -1749,3 +1749,25 @@ body:has(.cargo-workbench) { background:#f4f6f8; }
 :root[data-theme="dark"] .feature-dialog:has(.mark-studio) :is(.feature-dialog-heading,.feature-dialog-footer) { background:var(--bg-surface); color:var(--text-primary); border-color:var(--border-card); }
 :root[data-theme="dark"] .feature-dialog:has(.mark-studio) .feature-dialog-heading :is(p,.eyebrow) { color:var(--text-muted); }
 :root[data-theme="dark"] .feature-dialog:has(.mark-studio) .feature-icon-button { background:var(--bg-subtle);color:var(--text-primary);border-color:var(--border-card); }
+
+/* v4.2.0 layout polish: align-start packaging & anti-truncation KPI */
+.packaging-editor-with-preview {
+  align-items: start !important;
+}
+.packaging-editor-with-preview .packaging-preview-column {
+  align-self: start;
+  position: sticky;
+  top: 16px;
+}
+.summary-cards,
+.result-kpi-grid,
+.kpi-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  min-width: 0;
+}
+.summary-cards > *,
+.result-kpi-grid > *,
+.kpi-grid > * {
+  min-width: 0;
+  overflow-wrap: break-word;
+}

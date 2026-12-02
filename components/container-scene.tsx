@@ -171,15 +171,46 @@ function normalizedSceneSize(result: PackingResult): SceneSize {
   return [effectiveLength * scale, effectiveHeight * scale, effectiveWidth * scale];
 }
 
-export function ContainerModel({ result, visibleProducts, visibleCount, reducedRendering, presentation, modelMode, transparency, labels, selected, onSelect, palletPicking=true, section=EMPTY_SECTION, manualMeasurement,manualMeasurements=[],editor,regions=[],heatColors,onDragging }: { result: PackingResult; visibleProducts: Set<string>; visibleCount: number; reducedRendering: boolean; presentation?: boolean; modelMode:TransportDisplayMode; transparency:number; labels:boolean; selected:PlacedBox|null;onSelect:(b:PlacedBox,point?:Point3,add?:boolean)=>void;palletPicking?:boolean;section?:Section;manualMeasurement?:MeasurementOverlay|null;manualMeasurements?:MeasurementOverlay[];editor?:PlanEditor;regions?:AnalysisRegion[];heatColors?:Map<string,string>;onDragging?:(v:boolean)=>void }) {
+export function ContainerModel({ result, visibleProducts, visibleCount, reducedRendering, presentation, modelMode, transparency, labels, selected, onSelect, palletPicking=true, section=EMPTY_SECTION, manualMeasurement,manualMeasurements=[],editor,regions=[],heatColors,onDragging,shellOpacityOverride }: { result: PackingResult; visibleProducts: Set<string>; visibleCount: number; reducedRendering: boolean; presentation?: boolean; modelMode:TransportDisplayMode; transparency:number; labels:boolean; selected:PlacedBox|null;onSelect:(b:PlacedBox,point?:Point3,add?:boolean)=>void;palletPicking?:boolean;section?:Section;manualMeasurement?:MeasurementOverlay|null;manualMeasurements?:MeasurementOverlay[];editor?:PlanEditor;regions?:AnalysisRegion[];heatColors?:Map<string,string>;onDragging?:(v:boolean)=>void;shellOpacityOverride?:number|null }) {
   useLanguage();
   const appearance=useTransportAppearance();
   const isolated=section.isolation!=="all";
-  const cartons=useMemo(()=>inspectBoxes(result,visibleProducts,visibleCount,section),[result,visibleProducts,visibleCount,section]);
-  const pallets=useMemo(()=>inspectionPallets(result,visibleCount,section,cartons),[result,visibleCount,section,cartons]);
-  const palletCargo=useMemo(()=>indexPalletCargo(result.placements),[result.placements]);
-  const sourceById=useMemo(()=>new Map(result.placements.map(b=>[b.id,b])),[result.placements]);
-  const selectedEnvelope=useMemo(()=>selectedBounds(result,selected,palletCargo),[result,selected,palletCargo]);
+  const baseCartons=useMemo(()=>inspectBoxes(result,visibleProducts,visibleCount,section),[result,visibleProducts,visibleCount,section]);
+  const basePallets=useMemo(()=>inspectionPallets(result,visibleCount,section,baseCartons),[result,visibleCount,section,baseCartons]);
+  const basePalletCargo=useMemo(()=>indexPalletCargo(result.placements),[result.placements]);
+  const editorIds=editor?.ids;
+  const dragDelta=editor?.enabled&&editorIds&&editorIds.length>0?editor.previewDelta:null;
+  const draggedIds=useMemo(()=>dragDelta&&editorIds&&editorIds.length>0?new Set(editorIds):null,[dragDelta,editorIds]);
+  const draggedPalletIds=useMemo(()=>{
+    const set=new Set<string>();
+    if(!dragDelta||!draggedIds)return set;
+    for(const p of basePallets){
+      if(draggedIds.has(p.id)){set.add(p.id);continue;}
+      const members=basePalletCargo.get(p.id)??[];
+      if(members.length>0&&members.every(m=>draggedIds.has(m.id)))set.add(p.id);
+    }
+    return set;
+  },[dragDelta,draggedIds,basePallets,basePalletCargo]);
+  const cartons=useMemo(()=>{
+    if(!dragDelta||!draggedIds)return baseCartons;
+    return baseCartons.map(b=>draggedIds.has(b.id)||b.palletIds?.some(pid=>draggedPalletIds.has(pid))?{...b,x:b.x+dragDelta.x,y:b.y+dragDelta.y,z:b.z+dragDelta.z}:b);
+  },[baseCartons,dragDelta,draggedIds,draggedPalletIds]);
+  const pallets=useMemo(()=>{
+    if(!dragDelta||draggedPalletIds.size===0)return basePallets;
+    return basePallets.map(p=>draggedPalletIds.has(p.id)?{...p,x:p.x+dragDelta.x,y:p.y+dragDelta.y,z:p.z+dragDelta.z}:p);
+  },[basePallets,dragDelta,draggedPalletIds]);
+  const livePlacements=useMemo(()=>{
+    if(!dragDelta||!draggedIds)return result.placements;
+    return result.placements.map(b=>draggedIds.has(b.id)||b.palletIds?.some(pid=>draggedPalletIds.has(pid))?{...b,x:b.x+dragDelta.x,y:b.y+dragDelta.y,z:b.z+dragDelta.z}:b);
+  },[result.placements,dragDelta,draggedIds,draggedPalletIds]);
+  const palletCargo=useMemo(()=>indexPalletCargo(livePlacements),[livePlacements]);
+  const sourceById=useMemo(()=>new Map(livePlacements.map(b=>[b.id,b])),[livePlacements]);
+  const selectedEnvelope=useMemo(()=>{
+    const env=selectedBounds(result,selected,basePalletCargo);
+    if(!env||!dragDelta||!draggedIds||!selected)return env;
+    const isMoving=draggedIds.has(selected.id)||(selected.supportOnly&&draggedPalletIds.has(selected.id))||Boolean(selected.palletIds?.some(pid=>draggedPalletIds.has(pid)));
+    return isMoving?{...env,x:env.x+dragDelta.x,y:env.y+dragDelta.y,z:env.z+dragDelta.z}:env;
+  },[result,selected,basePalletCargo,dragDelta,draggedIds,draggedPalletIds]);
   const dimensionTarget=useMemo(()=>isolatedBounds(result,section,cartons,pallets,palletCargo)??selectedEnvelope,[result,section,cartons,pallets,selectedEnvelope,palletCargo]);
   const measurement=sceneMeasurement(result.container,result.clearance,dimensionTarget);
   const containerMeasurement=!isolated&&dimensionTarget?sceneMeasurement(result.container,result.clearance):undefined;
@@ -261,12 +292,37 @@ export function ContainerModel({ result, visibleProducts, visibleCount, reducedR
           </mesh>
         ));
       })()}
-      <PalletStructures pallets={pallets} scale={scale} offset={offset} reduced={reducedRendering} acceptPoint={point=>pointInSection(point,result,section)} onSelect={palletPicking?p=>onSelect(palletAnchors([p])[0]):undefined}/>
+      <PalletStructures pallets={shellOpacityOverride != null ? pallets.map(p => ({ ...p, packaging: p.packaging ? { ...p.packaging, opacity: shellOpacityOverride / 100 } : undefined })) : pallets} scale={scale} offset={offset} reduced={reducedRendering} acceptPoint={point=>pointInSection(point,result,section)} onSelect={palletPicking?p=>onSelect(palletAnchors([p])[0]):undefined}/>
+      {labels && pallets.map((p) => {
+        const members = palletCargo.get(p.id) ?? [];
+        if (!members.length) return null;
+        const effectiveOpacity = shellOpacityOverride != null ? shellOpacityOverride / 100 : (p.packaging?.opacity ?? 1);
+        const isClosedShell = Boolean(p.enclosureHeight) || effectiveOpacity >= 0.75;
+        if (!isClosedShell) return null;
+        const skuCounts = new Map<string, number>();
+        for (const m of members) skuCounts.set(m.sku, (skuCounts.get(m.sku) ?? 0) + 1);
+        const topSku = [...skuCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+        const extraTypes = skuCounts.size - 1;
+        const env = palletLoadEnvelope(p, members);
+        const badgeText = `${p.name} · ${topSku}${extraTypes > 0 ? ` +${extraTypes}` : ""} (${members.length}${tr("箱", "ctns")})`;
+        return (
+          <MetricLabel
+            key={`pallet-badge-${p.id}`}
+            text={badgeText}
+            size={0.11}
+            position={[
+              (env.x + env.dx / 2) * scale + offset.x,
+              (env.z + env.dz) * scale + offset.y + 0.08,
+              (env.y + env.dy / 2) * scale + offset.z,
+            ]}
+          />
+        );
+      })}
       <EmbeddedPalletStructures entries={embeddedBases} scale={scale} offset={offset} reduced={reducedRendering} acceptPoint={point=>pointInSection(point,result,section)} onSelect={onSelect}/>
       {groups.map((group) => (
         <InstancedBoxes key={group.productId} group={group} textureEdge={textureEdge} collisionProxy={appearance.collisionProxy} scale={scale} offset={offset} reducedRendering={reducedRendering} labels={labels} acceptPoint={point=>pointInSection(point,result,section)} onSelect={onSelect} />
       ))}
-      {editor?.enabled&&editor.selected.filter(b=>b.id!==selected?.id&&cartons.some(box=>box.id===b.id)).map(b=><SelectionOutline key={b.id} box={b} scale={scale} offset={offset}/>)}
+      {editor?.enabled&&editor.selected.filter(b=>b.id!==selected?.id&&cartons.some(box=>box.id===b.id)).map(b=><SelectionOutline key={b.id} box={sourceById.get(b.id)??b} scale={scale} offset={offset}/>)}
       {selectedEnvelope && sectionBox(selectedEnvelope,result,section) && <SelectionOutline box={sectionBox(selectedEnvelope,result,section)!} scale={scale} offset={offset}/>}
       </SectionGeometry>
       {!isolated&&siteExclusionBoxes(result.container,result.clearance).flatMap(b=>{const clipped=sectionBox(b,result,section);return clipped?[<MetricLabel key={b.id} text={`${tr("禁占区","Site exclusion")} · ${b.name}`} size={.11} position={[(clipped.x+clipped.dx/2)*scale+offset.x,(clipped.z+clipped.dz)*scale+offset.y+.08,(clipped.y+clipped.dy/2)*scale+offset.z]}/>]:[];})}
@@ -311,11 +367,12 @@ export function ContainerScene({
   const [selection, setSelection] = useState<{planId: string; box: PlacedBox} | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [selectPallets, setSelectPallets] = useState(false);
+  const [shellOpacityOverride, setShellOpacityOverride] = useState<number | null>(null);
   const section = inspection.value.section;
   const playback=useMemo(()=>result?buildPalletPlaybackSteps(result):{isPalletMode:false,steps:[],totalPallets:0},[result]);
   const fullscreenProgress=playbackSlider(playback,visibleCount,result?.placements.length??0);
   const isolated = section.isolation !== "all";
-  const palletMode = selectPallets && !editor?.enabled && !!result?.pallets?.length;
+  const palletMode = (selectPallets || (editor?.enabled && editor.group === "pallet")) && !!result?.pallets?.length;
   const palletPicking = palletMode || inspection.value.mode !== "off";
   const palletRows = useMemo(() => palletAnchors(inspection.displayPallets).map((box, index) => ({ ...box, sku: inspection.displayPallets[index].name })), [inspection.displayPallets]);
   const currentSelection = editor?.enabled ? editor.selected[0] : selection?.planId === result?.id && selection
@@ -335,7 +392,14 @@ export function ContainerScene({
   const selectBox = (box: PlacedBox, point?: Point3, add = false) => {
     if (!result) return;
     if (editor?.enabled) {
-      if (!box.supportOnly && !editor.rectangle) editor.select(box.id, add);
+      if (!editor.rectangle) {
+        if (box.supportOnly) {
+          editor.update({ group: "pallet" });
+          editor.select(box.id, add);
+        } else {
+          editor.select(box.id, add);
+        }
+      }
       return;
     }
     const target = palletMode && inspection.value.mode === "off" && !box.supportOnly
@@ -382,8 +446,26 @@ export function ContainerScene({
   const setKey = selected ? isolationKey(selected, "set") : "";
   const selectionTools = result && <>
     <div className="scene-pick-mode" role="group" aria-label={tr("选择对象", "Pick objects")}>
-      <button type="button" aria-pressed={!palletMode} onClick={() => { setSelectPallets(false); clearSelection(); }}>{tr("选箱", "Cartons")}</button>
-      <button type="button" aria-pressed={palletMode} disabled={!result.pallets?.length || editor?.enabled} onClick={() => { setSelectPallets(true); clearSelection(); }}>{tr("选整托", "Pallet loads")}</button>
+      <button type="button" aria-pressed={!palletMode} onClick={() => { setSelectPallets(false); if (editor?.enabled) editor.update({ group: "selection" }); clearSelection(); }}>{tr("选箱", "Cartons")}</button>
+      <button type="button" aria-pressed={palletMode} disabled={!result.pallets?.length} onClick={() => { setSelectPallets(true); if (editor?.enabled) editor.update({ group: "pallet" }); clearSelection(); }}>{tr("选整托", "Pallet loads")}</button>
+      {!!result.pallets?.length && (
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, marginLeft: 6 }} title={tr("独立调整最终装柜视图中的木箱/托盘外壳透明度，不修改工程包装属性", "Adjust packaging shell opacity in result view without modifying engineering specs")}>
+          <span>{tr("外壳透明度", "Shell opacity")}</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={shellOpacityOverride ?? Math.round((result.pallets[0]?.packaging?.opacity ?? 1) * 100)}
+            aria-label={tr("包装外壳透明度", "Packaging shell opacity")}
+            onChange={(e) => setShellOpacityOverride(Number(e.target.value))}
+            style={{ width: 76 }}
+          />
+          <span style={{ minWidth: 34, fontVariantNumeric: "tabular-nums" }}>
+            {shellOpacityOverride ?? Math.round((result.pallets[0]?.packaging?.opacity ?? 1) * 100)}%
+          </span>
+        </label>
+      )}
     </div>
     {isolated ? <><span role="status">{tr("孤立查看", "Isolated view")} · {inspection.displayBoxes.length} {tr("箱", "cartons")} · {inspection.displayPallets.length} {tr("托", "pallets")}</span><button type="button" onClick={restoreView}>{tr("恢复整柜", "Show full load")}</button></>
       : <><button type="button" disabled={!selected || selected.supportOnly || editor?.enabled} onClick={() => isolate("carton", selected!.id)}>{tr("孤立单箱", "Isolate carton")}</button>
@@ -441,7 +523,7 @@ export function ContainerScene({
               <ambientLight intensity={.8} />
               <hemisphereLight args={["#ffffff", "#61747a", .8]} />
               <directionalLight castShadow={!reducedRendering} position={[5, 9, 4]} intensity={2.1} shadow-mapSize-width={reducedRendering ? 256 : 1024} shadow-mapSize-height={reducedRendering ? 256 : 1024} />
-              <ContainerModel editor={editor} onDragging={setDragging} regions={regions} heatColors={heatColors} result={result} visibleProducts={visibleProducts} visibleCount={visibleCount} reducedRendering={reducedRendering} presentation={presentation} modelMode={appearance.mode} transparency={appearance.transparency} labels={labels} selected={selected} onSelect={selectBox} palletPicking={palletPicking} section={section} manualMeasurement={inspection.measurement} manualMeasurements={inspection.savedOverlays}/>
+              <ContainerModel shellOpacityOverride={shellOpacityOverride} editor={editor} onDragging={setDragging} regions={regions} heatColors={heatColors} result={result} visibleProducts={visibleProducts} visibleCount={visibleCount} reducedRendering={reducedRendering} presentation={presentation} modelMode={appearance.mode} transparency={appearance.transparency} labels={labels} selected={selected} onSelect={selectBox} palletPicking={palletPicking} section={section} manualMeasurement={inspection.measurement} manualMeasurements={inspection.savedOverlays}/>
               <SceneCapture register={registerCapture}/>
               <SceneCameraRig
                 enabled={!dragging&&!editor?.rectangle}

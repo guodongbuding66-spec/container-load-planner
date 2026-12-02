@@ -258,6 +258,9 @@ export function V3OpsEnterpriseSuites({
   const showRoi = rolePreset === "quick" || rolePreset === "pro" || rolePreset === "enterprise";
   const showFlywheel = rolePreset === "pro" || rolePreset === "enterprise" || rolePreset === "field";
 
+  if (!result.placements.length || !result.validation.valid) {
+    return null;
+  }
   return (
     <div className="v3-ops-enterprise-suites" style={{ display: "grid", gap: 14 }}>
       {/* D13: 3×3 九宫格装载空间库（真实可点击一键切换载具与内置障碍边界） */}
@@ -336,11 +339,23 @@ export function V3OpsEnterpriseSuites({
               </select>
             </header>
 
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6, fontSize: 11 }}>
-              <label>{tr("轴距mm", "WB")} <input type="number" value={tractorWb} onChange={(e) => setTractorWb(Number(e.target.value) || 3800)} style={{ width: 58 }} /></label>
-              <label>{tr("前轴皮重", "Steer")} <input type="number" value={steerTare} onChange={(e) => setSteerTare(Number(e.target.value) || 4600)} style={{ width: 56 }} /></label>
-              <label>{tr("驱动皮重", "Drive")} <input type="number" value={driveTare} onChange={(e) => setDriveTare(Number(e.target.value) || 3200)} style={{ width: 56 }} /></label>
-              <label>{tr("挂车皮重", "Trailer")} <input type="number" value={trailerTare} onChange={(e) => setTrailerTare(Number(e.target.value) || 5200)} style={{ width: 56 }} /></label>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(128px, 1fr))", gap: 10, marginTop: 10, fontSize: 12 }}>
+              <label style={{ display: "grid", gap: 4 }}>
+                <span style={{ color: "var(--muted, #475569)", fontWeight: 600 }}>{tr("牵引车轴距 (mm)", "Wheelbase (mm)")}</span>
+                <input type="number" min={0} step={50} value={tractorWb} onChange={(e) => { const v = e.target.value; setTractorWb(v === "" ? 0 : Math.max(0, Number(v))); }} style={{ width: "100%", minWidth: 116, padding: "6px 8px", fontSize: 13, fontVariantNumeric: "tabular-nums" }} />
+              </label>
+              <label style={{ display: "grid", gap: 4 }}>
+                <span style={{ color: "var(--muted, #475569)", fontWeight: 600 }}>{tr("前轴空载皮重 (kg)", "Steer Tare (kg)")}</span>
+                <input type="number" min={0} step={50} value={steerTare} onChange={(e) => { const v = e.target.value; setSteerTare(v === "" ? 0 : Math.max(0, Number(v))); }} style={{ width: "100%", minWidth: 116, padding: "6px 8px", fontSize: 13, fontVariantNumeric: "tabular-nums" }} />
+              </label>
+              <label style={{ display: "grid", gap: 4 }}>
+                <span style={{ color: "var(--muted, #475569)", fontWeight: 600 }}>{tr("驱动轴皮重 (kg)", "Drive Tare (kg)")}</span>
+                <input type="number" min={0} step={50} value={driveTare} onChange={(e) => { const v = e.target.value; setDriveTare(v === "" ? 0 : Math.max(0, Number(v))); }} style={{ width: "100%", minWidth: 116, padding: "6px 8px", fontSize: 13, fontVariantNumeric: "tabular-nums" }} />
+              </label>
+              <label style={{ display: "grid", gap: 4 }}>
+                <span style={{ color: "var(--muted, #475569)", fontWeight: 600 }}>{tr("挂车空载皮重 (kg)", "Trailer Tare (kg)")}</span>
+                <input type="number" min={0} step={50} value={trailerTare} onChange={(e) => { const v = e.target.value; setTrailerTare(v === "" ? 0 : Math.max(0, Number(v))); }} style={{ width: "100%", minWidth: 116, padding: "6px 8px", fontSize: 13, fontVariantNumeric: "tabular-nums" }} />
+              </label>
             </div>
 
             {(() => {
