@@ -9,6 +9,7 @@ import { fromMillimeters, toMillimeters, type LengthUnit } from "../lib/packing/
 import { buildPlacementCsv } from "../lib/packing/csv";
 import { auditPackingResult } from "../lib/packing/result-audit";
 import { reviewPlan } from "../lib/packing/plan-review";
+import { evaluateReleasePolicy } from "../lib/packing/release-policy";
 import { ResultAuditPanel, PlanReviewPanel } from "./result-audit-panel";
 import { OrthographicViews } from "./orthographic-views";
 import { PlanViewer } from "./plan-viewer";
@@ -44,6 +45,11 @@ export function DimensionComparisonResults({comparison,disabled=false}:{comparis
   useLanguage();const [view,setView]=useState<CameraView>("perspective");const [kind,setKind]=useState<"nominal"|"conservative">("conservative"),[viewer,setViewer]=useState(false);
   const webglSupported = useWebGLSupport();
   const selected=comparison[kind],plan=selected.plan,rows=dimensionComparisonRows(comparison),margins=scenarioMargins(plan);
+  const selectedAudit=auditPackingResult(plan,selected.request.products);
+  const selectedReview=reviewPlan(plan,selected.request.products,selectedAudit);
+  const selectedPolicy=evaluateReleasePolicy({result:plan,resultAudit:selectedAudit,planReview:selectedReview,dirty:false,hasPendingDimensionChanges:false,importingOrder:false});
+  const nominalPolicy=evaluateReleasePolicy({result:comparison.nominal.plan,resultAudit:auditPackingResult(comparison.nominal.plan,comparison.nominal.request.products),planReview:reviewPlan(comparison.nominal.plan,comparison.nominal.request.products),dirty:false,hasPendingDimensionChanges:false,importingOrder:false});
+  const conservativePolicy=evaluateReleasePolicy({result:comparison.conservative.plan,resultAudit:auditPackingResult(comparison.conservative.plan,comparison.conservative.request.products),planReview:reviewPlan(comparison.conservative.plan,comparison.conservative.request.products),dirty:false,hasPendingDimensionChanges:false,importingOrder:false});
   const label=(k:typeof kind)=>k==="nominal"?tr("标称方案","Nominal plan"):tr("保守方案","Conservative plan");
   return <div className="dimension-comparison-results">
     <p><strong>{tr("原箱位复核（箱体起点固定）","Original positions, carton minimum corners fixed")}: {comparison.originalPositions.valid?tr("通过","Passed"):tr("不通过","Failed")}</strong></p>
@@ -55,12 +61,12 @@ export function DimensionComparisonResults({comparison,disabled=false}:{comparis
     <p><strong>{plan.dimensionScenario?.id}</strong> · {tr("引擎","Engine")} {plan.engineVersion}</p>
     {!!plan.dimensionScenario?.proxyProductIds.length&&<p className="feature-note">{tr("当前异型件使用保守外包络占位，禁用承重叠放；可落地面与真实表面公差未核验，不能作为现场指导书。","Affected irregular cargo uses conservative bounding boxes with stacking disabled. Resting faces and true surface tolerances remain unverified; this is not a field loading instruction.")}</p>}
     {margins&&plan.workflow!=="pallet-only"&&<p>{tr("远端余量（长／宽／高）","Far-wall margins (L/W/H)")}: {DIMENSION_AXES.map(a=>margins.farWall[a].toFixed(1)).join(" / ")} mm · {tr("门洞尺寸余量（宽／高）","Door size margins (W/H)")}: {margins.door?`${margins.door.width.toFixed(1)} / ${margins.door.height.toFixed(1)} mm`:tr("不适用","Not applicable")}<br/><small>{tr("余量仅比较尺寸，不代表转向、抬升或搬运设备可以通过。","Size margins do not verify turning, lifting or handling-equipment passage.")}</small></p>}
-    <PlanReviewPanel report={reviewPlan(plan,selected.request.products)}/>
-    <ResultAuditPanel report={auditPackingResult(plan,selected.request.products)}/>
+    <PlanReviewPanel report={selectedReview}/>
+    <ResultAuditPanel report={selectedAudit}/>
     <OrthographicViews key={plan.id} result={plan} visibleProducts={new Set(plan.summaries.map(s=>s.productId))} visibleCount={plan.placements.length} primaryCountLabel={`${plan.placements.length}`} activeView={view}
       onViewSelect={webglSupported ? next=>{setView(next);setViewer(true);} : undefined} renderPrintSvg/>
-    <div className="upgrade-actions"><button className="button" disabled={disabled} onClick={()=>{setView("perspective");setViewer(true);}}>{tr("查看当前方案预览","Preview selected plan")}</button><button className="button" disabled={disabled} onClick={()=>saveFile(`${plan.dimensionScenario!.id}.csv`,buildPlacementCsv(plan),"text/csv;charset=utf-8")}>{tr("导出当前方案坐标 CSV","Export selected coordinates CSV")}</button><button className="button" disabled={disabled} onClick={()=>saveFile("dimension-comparison.json",JSON.stringify(comparison,null,2))}>{tr("导出双方案与来源 JSON","Export both plans and sources JSON")}</button></div>
-    {viewer&&<PlanViewer plans={[plan]} initialView={view} exportsBlocked={disabled||!!plan.dimensionScenario?.proxyProductIds.length} onClose={()=>setViewer(false)}/>}
+    <div className="upgrade-actions"><button className="button" disabled={disabled} onClick={()=>{setView("perspective");setViewer(true);}}>{tr("查看当前方案预览","Preview selected plan")}</button><button className="button" disabled={disabled||!selectedPolicy.canExportDraft} onClick={()=>{const prefix=selectedPolicy.canFormalRelease?"":`${selectedPolicy.draftStamp}_`;saveFile(`${prefix}${plan.dimensionScenario!.id}.csv`,`\uFEFF${buildPlacementCsv(plan,selectedPolicy.draftStamp)}`,"text/csv;charset=utf-8");}}>{tr("导出当前方案坐标 CSV","Export selected coordinates CSV")}</button><button className="button" disabled={disabled} onClick={()=>saveFile(`${conservativePolicy.canFormalRelease?"":"DRAFT_"}dimension-comparison.json`,JSON.stringify({...comparison,documentClass:"COMPARISON_REFERENCE",releaseStatus:{nominal:{tier:nominalPolicy.tier,draftStamp:nominalPolicy.draftStamp,canFormalRelease:nominalPolicy.canFormalRelease,planFingerprint:nominalPolicy.planFingerprint},conservative:{tier:conservativePolicy.tier,draftStamp:conservativePolicy.draftStamp,canFormalRelease:conservativePolicy.canFormalRelease,planFingerprint:conservativePolicy.planFingerprint}}},null,2))}>{tr("导出双方案与来源 JSON","Export both plans and sources JSON")}</button></div>
+    {viewer&&<PlanViewer plans={[plan]} initialView={view} exportsBlocked={disabled||!selectedPolicy.canExportDraft||!!plan.dimensionScenario?.proxyProductIds.length} release={{draftStamp:selectedPolicy.draftStamp,planFingerprint:selectedPolicy.planFingerprint,reasonZh:selectedPolicy.formalBlockReasonZh,reasonEn:selectedPolicy.formalBlockReasonEn}} onClose={()=>setViewer(false)}/>}
   </div>;
 }
 

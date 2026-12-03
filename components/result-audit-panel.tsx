@@ -1,10 +1,22 @@
 "use client";
+import { useState } from "react";
 import type { ResultAudit, AuditCheckId } from "../lib/packing/result-audit";
-import { REVIEW_STATES, REVIEW_TITLES, type PlanReview } from "../lib/packing/plan-review";
+import {
+  REVIEW_STATES,
+  REVIEW_TITLES,
+  SECURING_METHODS,
+  validateSecuringConfirmation,
+  type PathConfirmation,
+  type PlanReview,
+  type PlanReviewEvidence,
+  type SecuringConfirmation,
+  type SecuringMethod,
+} from "../lib/packing/plan-review";
 import type { PathIssue } from "../lib/packing/access";
 import type { PackingResult } from "../lib/packing/types";
 import { SITE_EXCLUSION_PREFIX } from "../lib/packing/site-exclusions";
 import { tr, trText, useLanguage } from "./language";
+
 const TITLES:Record<AuditCheckId,[string,string]>={
   records:["追踪标识","Tracking identifiers"],products:["产品与模型来源","Product and model provenance"],dimensions:["尺寸与坐标边界","Dimensions and position bounds"],quantities:["数量与订单","Counts and order"],weight:["货物与包装重量","Cargo and packaging mass"],volume:["体积与包装预留","Volume and packaging reservation"],capacity:["利用率统计基准","Utilization denominators"],packaging:["包装结构与整托归属","Packaging and unit membership"],kits:["套装完整性","Kit completeness"],strength:["承重资料完整性","Bearing-data completeness"],engineering:["地板载荷与配重","Floor load and balance"]
 };
@@ -31,7 +43,7 @@ export function PlanReviewPanel({report,plan,onLocate}:{report:PlanReview;plan?:
     refs.set(row.id,ref);refs.set(SITE_EXCLUSION_PREFIX+row.id,ref);
   });
   const showRef=(id:string)=>{
-    const ref=refs.get(id);
+    const ref=refs.get(id) ?? (id.startsWith(SITE_EXCLUSION_PREFIX) ? refs.get(id.split("#")[0]) : undefined);
     if(ref?.locatable&&onLocate)return <button type="button" className="review-locate-button" onClick={()=>onLocate(id)} aria-label={`${tr("定位","Locate")} ${ref.label}`}>{ref.label}</button>;
     return ref?.label??trText(id);
   };
@@ -47,6 +59,225 @@ export function PlanReviewPanel({report,plan,onLocate}:{report:PlanReview;plan?:
     </li>)}</ul>
   </details>;
 }
+
+/**
+ * Pre-release transport securing & site-unload review sign-off panel (CF-219).
+ * Never disabled merely because formal release is not yet granted; bound to
+ * the exact `planFingerprint` so any plan edit automatically revokes sign-off.
+ */
+export function SecuringReviewSignoffPanel({
+  planFingerprint,
+  report,
+  evidence,
+  onSave,
+  onRevoke,
+}: {
+  planFingerprint: string | null;
+  report: PlanReview;
+  evidence?: PlanReviewEvidence;
+  onSave: (next: PlanReviewEvidence) => void;
+  onRevoke: () => void;
+}) {
+  useLanguage();
+  const securingCheck = report.checks.find((c) => c.id === "securing");
+  const pathCheck = report.checks.find((c) => c.id === "path");
+  const needsPathConfirmation =
+    pathCheck?.state === "unverified" &&
+    Array.isArray(pathCheck.pathIssues) &&
+    pathCheck.pathIssues.length > 0 &&
+    pathCheck.pathIssues.every((i) => i.reason === "unassigned");
+
+  const [reviewerName, setReviewerName] = useState(evidence?.securing?.reviewerName ?? "");
+  const [reviewerRole, setReviewerRole] = useState(evidence?.securing?.reviewerRole ?? tr("装柜主管 / 包装工程师", "Loading Supervisor / Packaging Engineer"));
+  const [methods, setMethods] = useState<SecuringMethod[]>(evidence?.securing?.methods ?? ["lashing-straps", "blocking-chocking"]);
+  const [ratedCapacityKg, setRatedCapacityKg] = useState(String(evidence?.securing?.ratedCapacityKg ?? 2500));
+  const [standardRef, setStandardRef] = useState(evidence?.securing?.standardRef ?? "CTU Code / EN 12195-1");
+  const [onSiteVerified, setOnSiteVerified] = useState(Boolean(evidence?.securing?.onSiteVerified));
+  const [confirmSingleStop, setConfirmSingleStop] = useState(Boolean(evidence?.path?.singleStopDirectUnload));
+  const [note, setNote] = useState(evidence?.securing?.note ?? "");
+  const [error, setError] = useState("");
+
+  if (!planFingerprint || securingCheck?.state === "not-applicable") return null;
+
+  const isSignedForCurrent =
+    Boolean(evidence?.securing) &&
+    validateSecuringConfirmation(evidence?.securing, planFingerprint).valid;
+
+  const toggleMethod = (id: SecuringMethod) => {
+    setMethods((prev) => (prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id]));
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const now = new Date().toISOString();
+    const securing: SecuringConfirmation = {
+      planFingerprint,
+      reviewerName: reviewerName.trim(),
+      reviewerRole: reviewerRole.trim(),
+      methods,
+      ratedCapacityKg: Number(ratedCapacityKg),
+      standardRef: standardRef.trim(),
+      onSiteVerified,
+      verifiedAt: now,
+      authorityLevel: "local-self-declaration",
+      dynamicSecuringVerified: false,
+      note: note.trim() || undefined,
+    };
+    const check = validateSecuringConfirmation(securing, planFingerprint);
+    if (!check.valid) {
+      setError(tr(check.reasonZh ?? "复核信息不完整", check.reasonEn ?? "Incomplete review fields"));
+      return;
+    }
+    const path: PathConfirmation | undefined =
+      confirmSingleStop
+        ? {
+            planFingerprint,
+            reviewerName: reviewerName.trim(),
+            singleStopDirectUnload: true,
+            verifiedAt: now,
+            note: note.trim() || undefined,
+          }
+        : evidence?.path && evidence.path.planFingerprint === planFingerprint
+          ? evidence.path
+          : undefined;
+    setError("");
+    onSave({ securing, path });
+  };
+
+  return (
+    <details
+      className="result-audit"
+      data-testid="securing-review-signoff" data-authority-level="local-self-declaration"
+      open={!isSignedForCurrent || undefined}
+      style={{ marginTop: 12 }}
+    >
+      <summary>
+        <strong>{tr("运输固定与正式签发前置复核（CF-219）", "Pre-Release Securing & Site Review Sign-Off")}</strong>
+        <span className={`audit-state ${isSignedForCurrent ? "pass" : "unverified"}`}>
+          {isSignedForCurrent ? tr("已绑定当前方案指纹", "Signed for Current Fingerprint") : tr("待现场复核签核", "Awaiting Site Sign-Off")}
+        </span>
+      </summary>
+      <p style={{ fontSize: 12, opacity: 0.9 }}>
+        {tr(
+          `当前方案指纹：${planFingerprint}。本系统仅建模几何与静态上压载荷；完成下方真实绑扎/挡木/气袋额定值登记并勾选现场责任确认后，方可解锁正式签发与现场扫码。修改方案后旧签核将自动失效。`,
+          `Plan fingerprint: ${planFingerprint}. Software models geometry and static vertical loads only; record actual lashing/blocking/airbag ratings and confirm site responsibility below to unlock formal release and Crew Share. Any plan edit revokes prior sign-off.`,
+        )}
+      </p>
+      <form onSubmit={handleSubmit} style={{ display: "grid", gap: 10, marginTop: 8 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8 }}>
+          <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+            <span>{tr("复核签核人姓名 *", "Reviewer Name *")}</span>
+            <input
+              data-testid="securing-reviewer-name"
+              value={reviewerName}
+              onChange={(e) => setReviewerName(e.target.value)}
+              placeholder={tr("例如：张工 / 现场主管", "e.g. Alex Chen")}
+            />
+          </label>
+          <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+            <span>{tr("岗位 / 授权角色 *", "Role / Authority *")}</span>
+            <input
+              data-testid="securing-reviewer-role"
+              value={reviewerRole}
+              onChange={(e) => setReviewerRole(e.target.value)}
+            />
+          </label>
+          <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+            <span>{tr("固定件额定承载力 (kg) *", "Rated Securing Capacity (kg) *")}</span>
+            <input
+              data-testid="securing-rated-capacity"
+              type="number"
+              min={1}
+              step={50}
+              value={ratedCapacityKg}
+              onChange={(e) => setRatedCapacityKg(e.target.value)}
+            />
+          </label>
+          <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+            <span>{tr("依据标准 / 作业规范 *", "Reference Standard / SOP *")}</span>
+            <input
+              data-testid="securing-standard-ref"
+              value={standardRef}
+              onChange={(e) => setStandardRef(e.target.value)}
+            />
+          </label>
+        </div>
+
+        <fieldset style={{ border: "1px solid var(--border-subtle, rgba(148,163,184,0.3))", borderRadius: 8, padding: "8px 10px" }}>
+          <legend style={{ fontSize: 12, fontWeight: 600 }}>{tr("已确认的现场固定方式（至少选 1 项）*", "Confirmed Securing Methods (select ≥ 1) *")}</legend>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+            {SECURING_METHODS.map((m) => (
+              <label key={m.id} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  data-testid={`securing-method-${m.id}`}
+                  checked={methods.includes(m.id)}
+                  onChange={() => toggleMethod(m.id)}
+                />
+                <span>{tr(m.zh, m.en)}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        {needsPathConfirmation && (
+          <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12 }}>
+            <input
+              type="checkbox"
+              data-testid="securing-confirm-single-stop"
+              checked={confirmSingleStop}
+              onChange={(e) => setConfirmSingleStop(e.target.checked)}
+            />
+            <span>
+              {tr(
+                "确认本单为单站整柜卸货（直线后门通道无物理占挡，卸货顺序由现场统一安排）。",
+                "Confirm single-stop container unloading (straight rear-door path has no physical obstruction; site team manages unloading order).",
+              )}
+            </span>
+          </label>
+        )}
+
+        <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12 }}>
+          <input
+            type="checkbox"
+            data-testid="securing-onsite-verified"
+            checked={onSiteVerified}
+            onChange={(e) => setOnSiteVerified(e.target.checked)}
+          />
+          <span>
+            {tr(
+              "我已核对上述固定方案与额定值，并确认：软件仅核验几何与静态载荷，现场固定施工、材料强度与运输动态制动工况由签核人及现场团队负责。",
+              "I confirm the securing plan & ratings above, acknowledging that software verifies geometry & static loads only and on-site installation & dynamic transport forces remain our responsibility.",
+            )}
+          </span>
+        </label>
+
+        <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+          <span>{tr("现场补充备注（可选）", "Site Note (optional)")}</span>
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={tr("例如：尾门加装 2 根顶杆 + 4 条 5T 绑带", "e.g. 2 shoring bars + 4x 5T straps at rear door")} />
+        </label>
+
+        {error && (
+          <p role="alert" style={{ color: "#b91c1c", fontSize: 12, margin: 0 }}>
+            {error}
+          </p>
+        )}
+
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" className="button primary small" data-testid="securing-signoff-submit" onClick={handleSubmit}>
+            {isSignedForCurrent ? tr("更新现场复核签核", "Update Site Sign-Off") : tr("提交现场复核并解锁签发", "Submit Site Review & Unlock Release")}
+          </button>
+          {isSignedForCurrent && (
+            <button type="button" className="button ghost small" data-testid="securing-signoff-revoke" onClick={onRevoke}>
+              {tr("撤销当前签核", "Revoke Sign-Off")}
+            </button>
+          )}
+        </div>
+      </form>
+    </details>
+  );
+}
+
 export function ResultAuditPanel({report}:{report:ResultAudit}){
   useLanguage();
   return <details className={`result-audit ${report.hasErrors?"has-errors":""}`} open={report.hasErrors||undefined}>

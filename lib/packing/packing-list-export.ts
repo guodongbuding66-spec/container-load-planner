@@ -1,6 +1,9 @@
 import type { PackingResult, ProductInput } from "./types";
 import { estimateDunnageBom } from "./trade-compliance";
 import { calculateConsigneeFreightSplit, type FreightSplitMethod } from "./trade-optimizers";
+import { auditPackingResult } from "./result-audit";
+import { reviewPlan } from "./plan-review";
+import { evaluateReleasePolicy, formatReleaseStampLabel, type DraftStamp } from "./release-policy";
 
 export interface PackingListLine {
   productId: string;
@@ -89,11 +92,24 @@ export function buildPackingListLines(plan: PackingResult, products: readonly Pr
 export async function createPackingListWorkbook(
   plan: PackingResult,
   products: readonly ProductInput[],
-  meta: { invoiceNo?: string; containerNo?: string; sealNo?: string } = {},
+  meta: { invoiceNo?: string; containerNo?: string; sealNo?: string; draftStamp?: DraftStamp; releaseNote?: string } = {},
 ): Promise<Uint8Array> {
   const ExcelJS = (await import("exceljs")).default;
+  const derivedPolicy = evaluateReleasePolicy({
+    result: plan,
+    resultAudit: auditPackingResult(plan, products),
+    planReview: reviewPlan(plan, products),
+    dirty: false,
+    hasPendingDimensionChanges: false,
+    importingOrder: false,
+  });
+  const resolvedStamp: DraftStamp = meta.draftStamp ?? derivedPolicy.draftStamp;
+  const releaseReason = meta.releaseNote || derivedPolicy.formalBlockReasonZh || "";
+
   const wb = new ExcelJS.Workbook();
   wb.creator = "CargoFit";
+  wb.subject = `Release Status: ${resolvedStamp}`;
+  wb.keywords = resolvedStamp;
   wb.created = new Date();
 
   const ws = wb.addWorksheet("PACKING LIST");
@@ -112,15 +128,22 @@ export async function createPackingListWorkbook(
     { header: "Destination / 目的港", key: "destination", width: 16 },
   ];
 
-  // Insert trade header block above table
+  // Insert trade header block above table (with V10 P0-02 release status stamp row)
   ws.spliceRows(1, 0,
-    ["COMMERCIAL PACKING LIST / 外贸装箱单"],
+    [resolvedStamp === "FORMAL_VALIDATED" ? "COMMERCIAL PACKING LIST / 外贸装箱单" : `COMMERCIAL PACKING LIST / 外贸装箱单 [${resolvedStamp}]`],
     [`Container Type: ${plan.container.name}`, "", `Container No.: ${meta.containerNo || "____________"}`, "", `Seal No.: ${meta.sealNo || "____________"}`, "", `Invoice No.: ${meta.invoiceNo || "____________"}`],
-    [],
+    [`Release Status / 签发状态: ${resolvedStamp}`, formatReleaseStampLabel(resolvedStamp, "zh"), "", "", formatReleaseStampLabel(resolvedStamp, "en"), "", releaseReason],
   );
 
   const titleRow = ws.getRow(1);
-  titleRow.font = { bold: true, size: 15, color: { argb: "FF0F766E" } };
+  titleRow.font = { bold: true, size: 15, color: { argb: resolvedStamp === "FORMAL_VALIDATED" ? "FF0F766E" : "FF991B1B" } };
+  const stampRow = ws.getRow(3);
+  stampRow.font = { bold: true, size: 10, color: { argb: resolvedStamp === "FORMAL_VALIDATED" ? "FF065F46" : "FF991B1B" } };
+  stampRow.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: resolvedStamp === "FORMAL_VALIDATED" ? "FFECFDF5" : resolvedStamp === "DRAFT_REVIEW_FAILED" ? "FFFEF2F2" : "FFFFFBEB" },
+  };
   const headerRow = ws.getRow(4);
   headerRow.font = { bold: true, size: 11 };
   headerRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEEF2F6" } };

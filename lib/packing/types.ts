@@ -222,6 +222,8 @@ export type PlacedBox = {
   orientationSigns?: OrientationSigns;
   /** Internal support envelope; never used for a customer carton. */
   supportOnly?: boolean;
+  /** Canonical SiteExclusion region.id for decomposed sub-boxes (CF-216). */
+  siteExclusionRegionId?: string;
   /** Internal fixed support contact provenance; reconstructed from container configuration. */
   supportEvidence?: {source:string;revision:string};
   palletIds?: string[];

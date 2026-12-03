@@ -16,6 +16,8 @@ import {
   Upload,
 } from "lucide-react";
 import { ROLE_WORKBENCH_CARDS, V21EngineeringSuites } from "./v21-engineering-suites";
+import { V3OpsEnterpriseSuites } from "./v3-ops-enterprise-suites";
+import { EngineeringHeatmapCard } from "./engineering-heatmap-card";
 import type { RoleWorkbenchPreset } from "./v3-visual-suites";
 import {
   analyzeFactoryCalibrationV2,
@@ -70,9 +72,11 @@ export function EngineeringAnalyticsPanel({
   onSelectContainerPreset,
   controlledRole,
   onRoleChange,
+  viewMode = "all",
 }: {
   controlledRole?: RoleWorkbenchPreset;
   onRoleChange?: (role: RoleWorkbenchPreset) => void;
+  viewMode?: "all" | "heatmap" | "ai" | "calibration" | "governance" | "roi";
   plan: PackingResult;
   products: readonly ProductInput[];
   onAdoptPlan?: (next: PackingResult) => void;
@@ -222,51 +226,16 @@ export function EngineeringAnalyticsPanel({
     onReplaceProducts([...products, prod], tr(`已新增 CAD 货物「${prod.sku}」`, `Added CAD SKU "${prod.sku}"`));
   };
 
-  const showCopilot = rolePreset === "quick" || rolePreset === "pro" || rolePreset === "packaging" || rolePreset === "enterprise";
-  const showPackagingDeep = rolePreset === "pro" || rolePreset === "packaging";
-  const showGapFill = rolePreset === "quick" || rolePreset === "pro";
-  const showLifoEditor = rolePreset === "pro" || rolePreset === "field";
-  const showDualCompare = rolePreset === "quick" || rolePreset === "pro";
-  const showFieldCal = rolePreset === "pro" || rolePreset === "field" || rolePreset === "enterprise";
+  const showCopilot = viewMode === "ai" || (viewMode === "all" && (rolePreset === "quick" || rolePreset === "pro" || rolePreset === "packaging" || rolePreset === "enterprise"));
+  const showPackagingDeep = viewMode === "all" && (rolePreset === "pro" || rolePreset === "packaging");
+  const showGapFill = viewMode === "all" && (rolePreset === "quick" || rolePreset === "pro");
+  const showLifoEditor = viewMode === "heatmap" || (viewMode === "all" && (rolePreset === "pro" || rolePreset === "field"));
+  const showDualCompare = viewMode === "all" && (rolePreset === "quick" || rolePreset === "pro");
+  const showFieldCal = viewMode === "calibration" || (viewMode === "all" && (rolePreset === "pro" || rolePreset === "field" || rolePreset === "enterprise"));
 
   return (
     <div className="engineering-analytics-panel" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}>
-      {/* Top 6-Role Workbench Selector (Master Complexity Isolation) */}
-      <section className="v1-panel" style={{ marginTop: 0 }} aria-label={tr("六大角色专业工作台矩阵", "6 Role Workbench Matrix")}>
-        <div className="v1-panel-head" style={{ flexWrap: "wrap", gap: 8 }}>
-          <h3 style={{ margin: 0 }}>{tr("六大角色专业工作台（按岗位隔离模块复杂度）", "Six Role-Based Workbenches (Role Complexity Isolation)")}</h3>
-          <span className="pill-badge">
-            {tr("当前角色", "Active Role")}: <strong>{rolePreset.toUpperCase()}</strong>
-          </span>
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: 8 }}>
-          {ROLE_WORKBENCH_CARDS.map((card) => {
-            const active = rolePreset === card.id;
-            return (
-              <button
-                key={card.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => handleRoleChange(card.id)}
-                style={{
-                  textAlign: "left",
-                  padding: "8px 10px",
-                  borderRadius: 8,
-                  cursor: "pointer",
-                  border: active ? "2px solid #2563eb" : "1px solid var(--border-subtle, rgba(148,163,184,0.3))",
-                  background: active ? "rgba(37,99,235,0.08)" : "transparent",
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 700 }}>
-                  <span>{tr(card.titleZh, card.titleEn)}</span>
-                  <span style={{ fontSize: 10, opacity: 0.72 }}>{tr(card.audienceZh, card.audienceEn)}</span>
-                </div>
-                <div style={{ fontSize: 11, opacity: 0.8, marginTop: 3 }}>{tr(card.descZh, card.descEn)}</div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+
 
       {/* D11: Order Data Sanity Audit & One-Click Auto-Fixer Banner */}
       {(!orderAudit.healthy || autoFixNotice) && (
@@ -390,8 +359,27 @@ export function EngineeringAnalyticsPanel({
         </section>
       )}
 
-      {/* Unified V3 Visual, Ops, Enterprise & Developer Suites (Zero Duplicates, Controlled by Master Role) */}
-      <V21EngineeringSuites
+      {/* CF-203: Strictly isolated task views — never mount full V21 suites under focused heatmap/governance/roi */}
+      {viewMode === "heatmap" && <EngineeringHeatmapCard plan={plan} products={products} tr={tr} />}
+      {viewMode === "governance" && (
+        <V3OpsEnterpriseSuites
+          result={plan}
+          products={products}
+          rolePreset="enterprise"
+          focusSection="governance"
+          tr={tr}
+        />
+      )}
+      {viewMode === "roi" && (
+        <V3OpsEnterpriseSuites
+          result={plan}
+          products={products}
+          rolePreset={rolePreset}
+          focusSection="roi"
+          tr={tr}
+        />
+      )}
+      {viewMode === "all" && <V21EngineeringSuites
         result={plan}
         products={products}
         controlledRole={rolePreset}
@@ -401,7 +389,7 @@ export function EngineeringAnalyticsPanel({
         onAddProduct={handleAddProduct}
         onSelectContainerPreset={onSelectContainerPreset}
         tr={tr}
-      />
+      />}
 
       {/* D03: Multi-Axis Reverse Packaging & Carton Dimension Optimizer (With One-Click Apply to Order) */}
       {showPackagingDeep && (
@@ -812,8 +800,8 @@ export function EngineeringAnalyticsPanel({
             </button>
             <div style={{ fontSize: 12, marginTop: 8, opacity: 0.85 }}>
               {tr(
-                `已归档 ${calibrationSummary.sampleCount} 条实装记录 · 平均达成率 ${calibrationSummary.meanFillAchievementPct.toFixed(1)}% · 70/30 独立回测 MAE ${calV2Report.holdoutMaePct !== null ? `${calV2Report.holdoutMaePct.toFixed(1)}%` : "样本不足"}`,
-                `${calibrationSummary.sampleCount} records · Mean fill ${calibrationSummary.meanFillAchievementPct.toFixed(1)}% · 70/30 holdout MAE ${calV2Report.holdoutMaePct !== null ? `${calV2Report.holdoutMaePct.toFixed(1)}%` : "N/A"}`,
+                `已归档 ${calibrationSummary.sampleCount} 条实装记录 · 平均达成率 ${calibrationSummary.meanFillAchievementPct !== null ? `${calibrationSummary.meanFillAchievementPct.toFixed(1)}%` : "未评估（样本 0）"} · 70/30 独立回测 MAE ${calV2Report.holdoutMaePct !== null ? `${calV2Report.holdoutMaePct.toFixed(1)}%` : "样本不足"}`,
+                `${calibrationSummary.sampleCount} records · Mean fill ${calibrationSummary.meanFillAchievementPct !== null ? `${calibrationSummary.meanFillAchievementPct.toFixed(1)}%` : "Not evaluated (0 samples)"} · 70/30 holdout MAE ${calV2Report.holdoutMaePct !== null ? `${calV2Report.holdoutMaePct.toFixed(1)}%` : "N/A"}`,
               )}
             </div>
           </section>

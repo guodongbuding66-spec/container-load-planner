@@ -1,14 +1,20 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { NumericInput } from "./numeric-input";
 import { tr, useLanguage } from "./language";
 import {
+  EXCLUSION_SHAPES,
   MAX_SITE_EXCLUSIONS,
+  exclusionShapeVolumeMm3,
+  exclusionVolumeBreakdown,
   parseSiteExclusions,
   siteExcludedVolume,
+  type ExclusionShape,
   type SiteExclusion,
 } from "../lib/packing/site-exclusions";
 import type { ContainerSpec } from "../lib/packing/types";
+import { useWebGLSupport } from "./use-webgl-support";
+import { SiteExclusion3DViewport } from "./site-exclusion-3d-viewport";
 
 const axes = ["x", "y", "z", "dx", "dy", "dz"] as const;
 type ViewPlane = "iso" | "top" | "side" | "front";
@@ -20,6 +26,14 @@ function clamp(v: number, lo: number, hi: number): number {
 function snap(v: number, step: number): number {
   return step > 0 ? Math.round(v / step) * step : Math.round(v);
 }
+
+const SHAPE_LABELS: Record<ExclusionShape, [string, string]> = {
+  box: ["矩形立方体", "Box"],
+  cylinder: ["圆柱体", "Cylinder"],
+  wedge: ["斜楔体", "Wedge"],
+  "l-shape": ["L 形组合", "L-Shape"],
+  "u-shape": ["U 形组合", "U-Shape"],
+};
 
 export function SiteExclusionSettings({
   container,
@@ -39,19 +53,45 @@ export function SiteExclusionSettings({
   onValidityChange: (key: string, valid: boolean) => void;
 }) {
   useLanguage();
-  const zones = (container.exclusions ?? []).filter((z) => !z.accessory);
+  const webglSupported = useWebGLSupport();
+  const allExclusions = useMemo(() => container.exclusions ?? [], [container.exclusions]);
+  const zones = useMemo(() => allExclusions.filter((z) => !z.accessory), [allExclusions]);
+  const accessories = useMemo(() => allExclusions.filter((z) => !!z.accessory), [allExclusions]);
+  const accessoryWeightKg = useMemo(
+    () => accessories.reduce((sum, z) => sum + (((z.accessory?.unitWeightKg ?? 0) * (z.accessory?.quantity ?? 1))), 0),
+    [accessories],
+  );
+
   const [selectedId, setSelectedId] = useState<string | null>(zones[0]?.id ?? null);
-  const [view, setView] = useState<ViewPlane>("top");
+  const [view, setView] = useState<ViewPlane>("iso");
   const [snapStep, setSnapStep] = useState<number>(50);
   const [history, setHistory] = useState<SiteExclusion[][]>([]);
+  const [redoStack, setRedoStack] = useState<SiteExclusion[][]>([]);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<{
     id: string;
     mode: "move" | "resize";
-    startClientX: number;
-    startClientY: number;
+    pointer: number;
+    startX: number;
+    startY: number;
     orig: SiteExclusion;
+    snapshot: SiteExclusion[];
+    changed: boolean;
   } | null>(null);
+
+  const outOfBoundsZones = useMemo(
+    () =>
+      zones.filter(
+        (z) =>
+          z.x < 0 ||
+          z.y < 0 ||
+          z.z < 0 ||
+          z.x + z.dx > container.length + 0.0001 ||
+          z.y + z.dy > container.width + 0.0001 ||
+          z.z + z.dz > container.height + 0.0001,
+      ),
+    [zones, container.length, container.width, container.height],
+  );
 
   let error = "";
   let reserved = 0;
@@ -79,525 +119,631 @@ export function SiteExclusionSettings({
   }
 
   useEffect(() => {
-    onValidityChange("site-exclusions-config", !error);
-    return () => onValidityChange("site-exclusions-config", true);
+    onValidityChange("site:exclusions", !error);
+    return () => onValidityChange("site:exclusions", true);
   }, [error, onValidityChange]);
 
-  const activeId = zones.some((z) => z.id === selectedId) ? selectedId : zones[0]?.id ?? null;
-
-  const commit = (next: SiteExclusion[], pushUndo = true) => {
-    if (pushUndo) {
-      setHistory((h) => [...h.slice(-19), zones]);
-    }
-    onChange({
-      ...container,
-      exclusions: [...next, ...(container.exclusions?.filter((z) => z.accessory) ?? [])],
-    });
+  const writeExclusions = (next: SiteExclusion[]) => {
+    onChange({ ...container, exclusions: next.length ? next : undefined });
   };
-
+  const recordHistory = (snapshot: SiteExclusion[]) => {
+    setHistory((prev) => [...prev.slice(-19), snapshot]);
+    setRedoStack([]);
+  };
+  const commit = (next: SiteExclusion[], pushUndo = true) => {
+    if (pushUndo) recordHistory(allExclusions);
+    writeExclusions([...accessories, ...next]);
+  };
   const undo = () => {
     const prev = history.at(-1);
     if (!prev) return;
     setHistory((h) => h.slice(0, -1));
-    commit(prev, false);
+    setRedoStack((r) => [...r, allExclusions]);
+    writeExclusions(prev);
+  };
+  const redo = () => {
+    const next = redoStack.at(-1);
+    if (!next) return;
+    setRedoStack((r) => r.slice(0, -1));
+    setHistory((h) => [...h.slice(-19), allExclusions]);
+    writeExclusions(next);
   };
 
-  const addPreset = (preset: "door" | "corner" | "wheel" | "sidewall" | "custom") => {
-    if ((container.exclusions?.length ?? 0) >= MAX_SITE_EXCLUSIONS) return;
-    const L = Math.max(100, container.length);
-    const W = Math.max(100, container.width);
-    const H = Math.max(100, container.height);
-    const id = `r-${Date.now().toString(36)}-${zones.length}`;
-    let zone: SiteExclusion;
-    if (preset === "door") {
-      const dx = Math.min(300, Math.round(L * 0.08));
-      zone = {
-        id,
-        name: tr("门口操作预留区", "Door Reserve"),
-        kind: "reserved",
-        x: Math.max(0, L - dx),
-        y: 0,
-        z: 0,
-        dx,
-        dy: W,
-        dz: H,
-      };
-    } else if (preset === "corner") {
-      zone = {
-        id,
-        name: tr("左前角柱障碍", "Front-Left Corner Post"),
-        kind: "obstacle",
-        x: 0,
-        y: 0,
-        z: 0,
-        dx: Math.min(200, Math.round(L * 0.06)),
-        dy: Math.min(200, Math.round(W * 0.1)),
-        dz: H,
-      };
-    } else if (preset === "wheel") {
-      zone = {
-        id,
-        name: tr("轮包凸起", "Wheel Well"),
-        kind: "obstacle",
-        x: Math.round(L * 0.55),
-        y: 0,
-        z: 0,
-        dx: Math.min(900, Math.round(L * 0.16)),
-        dy: Math.min(320, Math.round(W * 0.15)),
-        dz: Math.min(360, Math.round(H * 0.18)),
-      };
-    } else if (preset === "sidewall") {
-      zone = {
-        id,
-        name: tr("侧壁通风/检修通道", "Sidewall Clearance"),
-        kind: "reserved",
-        x: 0,
-        y: 0,
-        z: 0,
-        dx: L,
-        dy: Math.min(180, Math.round(W * 0.08)),
-        dz: H,
-      };
-    } else {
-      zone = {
-        id,
-        name: `${tr("区域", "Region")} ${zones.length + 1}`,
-        kind: "obstacle",
-        x: 0,
-        y: 0,
-        z: 0,
-        dx: Math.min(400, Math.round(L / 4)),
-        dy: Math.min(400, Math.round(W / 4)),
-        dz: Math.min(400, Math.round(H / 4)),
-      };
-    }
-    commit([...zones, zone]);
+  const addZone = (preset?: {
+    name: string;
+    kind: "obstacle" | "reserved";
+    shape?: ExclusionShape;
+    x: number;
+    y: number;
+    z: number;
+    dx: number;
+    dy: number;
+    dz: number;
+  }) => {
+    if (zones.length >= MAX_SITE_EXCLUSIONS || only) return;
+    const id = `zone-${Date.now().toString(36)}-${zones.length + 1}`;
+    const z: SiteExclusion = preset
+      ? { id, ...preset }
+      : {
+          id,
+          name: tr(`障碍区域 ${zones.length + 1}`, `Region ${zones.length + 1}`),
+          kind: "obstacle",
+          shape: "box",
+          x: 0,
+          y: 0,
+          z: 0,
+          dx: Math.min(400, container.length),
+          dy: Math.min(400, container.width),
+          dz: Math.min(400, container.height),
+        };
+    commit([...zones, z]);
     setSelectedId(id);
   };
 
+  const updateZone = (id: string, patch: Partial<SiteExclusion>, pushUndo = false) => {
+    commit(
+      zones.map((z) => (z.id === id ? { ...z, ...patch } : z)),
+      pushUndo,
+    );
+  };
+
+  const updateAnyExclusion = (id: string, patch: Partial<SiteExclusion>) => {
+    writeExclusions(allExclusions.map((z) => z.id === id ? { ...z, ...patch } : z));
+  };
+
   const duplicateZone = (z: SiteExclusion) => {
-    if ((container.exclusions?.length ?? 0) >= MAX_SITE_EXCLUSIONS) return;
-    const id = `r-${Date.now().toString(36)}-${zones.length}`;
-    const nx = clamp(z.x + 100, 0, Math.max(0, container.length - z.dx));
-    const copy: SiteExclusion = { ...z, id, name: `${z.name} (2)`, x: nx };
+    if (zones.length >= MAX_SITE_EXCLUSIONS) return;
+    const id = `zone-${Date.now().toString(36)}-dup`;
+    const copy: SiteExclusion = {
+      ...z,
+      id,
+      name: `${z.name} (${tr("副本", "Copy")})`,
+      x: clamp(z.x + 200, 0, Math.max(0, container.length - z.dx)),
+    };
     commit([...zones, copy]);
     setSelectedId(id);
   };
 
-  // Interactive SVG orthographic coordinate mapping
-  const svgW = 500;
-  const svgH = 290;
-  const pad = 32;
-  const L = Math.max(1, container.length);
-  const W = Math.max(1, container.width);
-  const H = Math.max(1, container.height);
+  const removeZone = (id: string) => {
+    const next = zones.filter((z) => z.id !== id);
+    commit(next);
+    if (selectedId === id) setSelectedId(next[0]?.id ?? null);
+  };
 
-  const planeDims =
-    view === "top"
-      ? { uMax: L, vMax: W, uKey: "x" as const, vKey: "y" as const, duKey: "dx" as const, dvKey: "dy" as const, uLabel: tr("长 X (柜头→柜门)", "Length X (Nose→Door)"), vLabel: tr("宽 Y (左→右)", "Width Y (Left→Right)") }
+  const clipOutOfBounds = () => {
+    const clipped = zones.map((z) => {
+      const x = clamp(z.x, 0, Math.max(0, container.length - 50));
+      const y = clamp(z.y, 0, Math.max(0, container.width - 50));
+      const z0 = clamp(z.z, 0, Math.max(0, container.height - 50));
+      return {
+        ...z,
+        x,
+        y,
+        z: z0,
+        dx: clamp(z.dx, 50, Math.max(50, container.length - x)),
+        dy: clamp(z.dy, 50, Math.max(50, container.width - y)),
+        dz: clamp(z.dz, 50, Math.max(50, container.height - z0)),
+      };
+    });
+    commit(clipped);
+  };
+
+  const removeOutOfBounds = () => {
+    const kept = zones.filter((z) => !outOfBoundsZones.some((b) => b.id === z.id));
+    commit(kept);
+  };
+
+  // Orthographic SVG pointer dragging (Top / Side / Front)
+  const orthoDims =
+    view === "top" || view === "iso"
+      ? { uMax: container.length, vMax: container.width, uKey: "x" as const, vKey: "y" as const, duKey: "dx" as const, dvKey: "dy" as const, uLabel: "X (L)", vLabel: "Y (W)" }
       : view === "side"
-        ? { uMax: L, vMax: H, uKey: "x" as const, vKey: "z" as const, duKey: "dx" as const, dvKey: "dz" as const, uLabel: tr("长 X (柜头→柜门)", "Length X (Nose→Door)"), vLabel: tr("高 Z (地板→顶)", "Height Z (Floor→Roof)") }
-        : { uMax: W, vMax: H, uKey: "y" as const, vKey: "z" as const, duKey: "dy" as const, dvKey: "dz" as const, uLabel: tr("宽 Y (左→右)", "Width Y (Left→Right)"), vLabel: tr("高 Z (地板→顶)", "Height Z (Floor→Roof)") };
+        ? { uMax: container.length, vMax: container.height, uKey: "x" as const, vKey: "z" as const, duKey: "dx" as const, dvKey: "dz" as const, uLabel: "X (L)", vLabel: "Z (H)" }
+        : { uMax: container.width, vMax: container.height, uKey: "y" as const, vKey: "z" as const, duKey: "dy" as const, dvKey: "dz" as const, uLabel: "Y (W)", vLabel: "Z (H)" };
 
-  const scale2d = Math.min((svgW - pad * 2) / planeDims.uMax, (svgH - pad * 2) / planeDims.vMax);
-  const originX = (svgW - planeDims.uMax * scale2d) / 2;
-  const originY = (svgH - planeDims.vMax * scale2d) / 2;
+  const svgW = 540;
+  const svgH = 260;
+  const pad = 28;
+  const scale2d = Math.min((svgW - pad * 2) / Math.max(1, orthoDims.uMax), (svgH - pad * 2) / Math.max(1, orthoDims.vMax));
+  const boxW = orthoDims.uMax * scale2d;
+  const boxH = orthoDims.vMax * scale2d;
+  const offX = (svgW - boxW) / 2;
+  const offY = (svgH - boxH) / 2;
 
-  const startPointer = (e: React.PointerEvent, z: SiteExclusion, mode: "move" | "resize") => {
-    if (view === "iso") return;
+  const localPoint = (e: React.PointerEvent) => {
+    const matrix = svgRef.current?.getScreenCTM();
+    return matrix && new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+  };
+  const startOrthoDrag = (e: React.PointerEvent, z: SiteExclusion, mode: "move" | "resize") => {
+    if (z.locked || only || e.button !== 0 || dragRef.current) return;
+    const point = localPoint(e);
+    if (!point) return;
     e.stopPropagation();
     setSelectedId(z.id);
-    setHistory((h) => [...h.slice(-19), zones]);
-    dragRef.current = {
-      id: z.id,
-      mode,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      orig: { ...z },
-    };
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    dragRef.current = { id: z.id, mode, pointer: e.pointerId, startX: point.x, startY: point.y, orig: z, snapshot: allExclusions, changed: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
   };
-
-  const movePointer = (e: React.PointerEvent) => {
+  const moveOrthoDrag = (e: React.PointerEvent) => {
+    const d = dragRef.current;
+    const point = localPoint(e);
+    if (!d || e.pointerId !== d.pointer || !point) return;
+    const duMm = (point.x - d.startX) / scale2d;
+    const dvMm = (point.y - d.startY) / scale2d;
+    const dvSigned = view === "side" || view === "front" ? -dvMm : dvMm;
+    const patch: Partial<SiteExclusion> = d.mode === "move"
+      ? {
+          [orthoDims.uKey]: clamp(snap(d.orig[orthoDims.uKey] + duMm, snapStep), 0, Math.max(0, orthoDims.uMax - d.orig[orthoDims.duKey])),
+          [orthoDims.vKey]: clamp(snap(d.orig[orthoDims.vKey] + dvSigned, snapStep), 0, Math.max(0, orthoDims.vMax - d.orig[orthoDims.dvKey])),
+        }
+      : {
+          [orthoDims.duKey]: clamp(snap(d.orig[orthoDims.duKey] + duMm, snapStep), 1, Math.max(1, orthoDims.uMax - d.orig[orthoDims.uKey])),
+          [orthoDims.dvKey]: clamp(snap(d.orig[orthoDims.dvKey] + dvSigned, snapStep), 1, Math.max(1, orthoDims.vMax - d.orig[orthoDims.vKey])),
+        };
+    d.changed = Object.entries(patch).some(([key, value]) => d.orig[key as keyof SiteExclusion] !== value);
+    updateZone(d.id, patch);
+  };
+  const endOrthoDrag = (e: React.PointerEvent, cancel = false) => {
     const drag = dragRef.current;
-    if (!drag || !svgRef.current || view === "iso") return;
-    const rect = svgRef.current.getBoundingClientRect();
-    const pxToSvgX = svgW / Math.max(1, rect.width);
-    const pxToSvgY = svgH / Math.max(1, rect.height);
-    const duMm = ((e.clientX - drag.startClientX) * pxToSvgX) / scale2d;
-    const rawDvMm = ((e.clientY - drag.startClientY) * pxToSvgY) / scale2d;
-    // In side/front view, Z increases upward (inverted SVG Y)
-    const dvMm = view === "top" ? rawDvMm : -rawDvMm;
-
-    const { uKey, vKey, duKey, dvKey, uMax, vMax } = planeDims;
-    const updated = zones.map((z) => {
-      if (z.id !== drag.id) return z;
-      if (drag.mode === "move") {
-        const nu = clamp(snap(drag.orig[uKey] + duMm, snapStep), 0, Math.max(0, uMax - drag.orig[duKey]));
-        const nv = clamp(snap(drag.orig[vKey] + dvMm, snapStep), 0, Math.max(0, vMax - drag.orig[dvKey]));
-        return { ...z, [uKey]: nu, [vKey]: nv };
-      } else {
-        const ndu = clamp(snap(drag.orig[duKey] + duMm, snapStep), 50, Math.max(50, uMax - drag.orig[uKey]));
-        const ndv = clamp(snap(drag.orig[dvKey] + dvMm, snapStep), 50, Math.max(50, vMax - drag.orig[vKey]));
-        return { ...z, [duKey]: ndu, [dvKey]: ndv };
-      }
-    });
-    commit(updated, false);
-  };
-
-  const endPointer = () => {
+    if (!drag || drag.pointer !== e.pointerId) return;
     dragRef.current = null;
+    if (cancel) writeExclusions(drag.snapshot);
+    else if (drag.changed) recordHistory(drag.snapshot);
   };
 
-  // Isometric projection helper for 3D visual preview
-  const isoProject = (x: number, y: number, z: number): [number, number] => {
-    const nx = x / L;
-    const ny = y / W;
-    const nz = z / H;
-    const px = 250 + (nx - 0.5) * 240 - (ny - 0.5) * 120;
-    const py = 205 + (nx - 0.5) * 65 + (ny - 0.5) * 65 - nz * 115;
-    return [px, py];
-  };
-
-  const renderIsoBox = (
-    x: number,
-    y: number,
-    z: number,
-    dx: number,
-    dy: number,
-    dz: number,
-    fill: string,
-    stroke: string,
-    opacity: number,
-    key: string,
-    onClick?: () => void,
-  ) => {
-    const p000 = isoProject(x, y, z);
-    const p100 = isoProject(x + dx, y, z);
-    const p110 = isoProject(x + dx, y + dy, z);
-    const p010 = isoProject(x, y + dy, z);
-    const p001 = isoProject(x, y, z + dz);
-    const p101 = isoProject(x + dx, y, z + dz);
-    const p111 = isoProject(x + dx, y + dy, z + dz);
-    const p011 = isoProject(x, y + dy, z + dz);
-    const pts = (arr: [number, number][]) => arr.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
-    return (
-      <g key={key} onClick={onClick} style={{ cursor: onClick ? "pointer" : "default" }}>
-        <polygon points={pts([p001, p101, p111, p011])} fill={fill} fillOpacity={opacity} stroke={stroke} strokeWidth={1.2} />
-        <polygon points={pts([p100, p110, p111, p101])} fill={fill} fillOpacity={opacity * 0.85} stroke={stroke} strokeWidth={1.2} />
-        <polygon points={pts([p010, p110, p111, p011])} fill={fill} fillOpacity={opacity * 0.7} stroke={stroke} strokeWidth={1.2} />
-        <polygon points={pts([p000, p100, p110, p010])} fill="none" stroke={stroke} strokeWidth={0.8} strokeDasharray="3 2" />
-      </g>
-    );
-  };
-
-  const totalInteriorCbm = (L * W * H) / 1e9;
-  const excludedCbm = reserved / 1e9;
-  const usablePct = totalInteriorCbm > 0 ? Math.max(0, 100 - (excludedCbm / totalInteriorCbm) * 100) : 100;
+  const innerVolM3 = (container.length * container.width * container.height) / 1e9;
+  const reservedM3 = reserved / 1e9;
+  const remainingPct = innerVolM3 > 0 ? Math.max(0, (1 - reservedM3 / innerVolM3) * 100) : 100;
+  const selectedZone = zones.find((z) => z.id === selectedId) ?? zones[0] ?? null;
 
   return (
-    <details className="panel site-exclusion-settings">
+    <details className="site-exclusion-panel" open={zones.length > 0 || invalid || Boolean(error)} data-testid="site-exclusion-panel">
       <summary>
-        {tr("柜内障碍与禁占区（3D / 三视图交互编辑）", "Obstacles and keep-clear regions")} · {zones.length}
+        {tr("柜内障碍与禁占区（真实 3D / 三视图交互编辑）", "Obstacles and keep-clear regions (3D / Ortho)")} · {zones.length}
+        {accessories.length > 0 && ` · ${tr("附件", "Accessories")} ${accessories.length} (${accessoryWeightKg} kg)`}
       </summary>
-      <p style={{ fontSize: 13, margin: "6px 0" }}>
-        {tr(
-          "坐标 mm 从柜头、左壁、地板起算。橙色为固定障碍，紫色为预留禁占区；右侧视图可直接拖动移动与缩放，并与左侧毫米输入双向同步。",
-          "Coordinates in mm start at physical inner nose, left wall, and floor. Drag/resize orange obstacles or purple reserved zones directly on the right view with live mm sync.",
-        )}
-      </p>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", fontSize: 12, marginBottom: 10 }}>
-        <span>
-          {tr("有效区域占用", "Excluded volume")}: <strong>{excludedCbm.toFixed(3)} m³</strong>
-        </span>
-        <span>
-          {tr("剩余可用容积", "Remaining usable")}: <strong>{usablePct.toFixed(1)}%</strong>
-        </span>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginLeft: "auto" }}>
-          <button type="button" className="button small" disabled={only || (container.exclusions?.length ?? 0) >= MAX_SITE_EXCLUSIONS} onClick={() => addPreset("door")}>
-            + {tr("门口预留", "Door Reserve")}
-          </button>
-          <button type="button" className="button small" disabled={only || (container.exclusions?.length ?? 0) >= MAX_SITE_EXCLUSIONS} onClick={() => addPreset("corner")}>
-            + {tr("角柱", "Corner Post")}
-          </button>
-          <button type="button" className="button small" disabled={only || (container.exclusions?.length ?? 0) >= MAX_SITE_EXCLUSIONS} onClick={() => addPreset("wheel")}>
-            + {tr("轮包", "Wheel Well")}
-          </button>
-          <button type="button" className="button small" disabled={only || (container.exclusions?.length ?? 0) >= MAX_SITE_EXCLUSIONS} onClick={() => addPreset("sidewall")}>
-            + {tr("侧壁通道", "Sidewall")}
-          </button>
-          <button type="button" className="button small primary" disabled={invalid || !!error || only || (container.exclusions?.length ?? 0) >= MAX_SITE_EXCLUSIONS} onClick={() => addPreset("custom")}>
-            + {tr("新增柜内区域", "Add site region")}
-          </button>
-          {history.length > 0 && (
-            <button type="button" className="button small ghost" onClick={undo}>
-              {tr("撤销", "Undo")}
-            </button>
-          )}
-        </div>
-      </div>
 
-      {error && <p role="alert">{error}</p>}
-
-      {/* Split Layout: Left = Zone Properties & List, Right = Sticky Interactive 3D / Orthographic View */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))",
-          gap: 16,
-          alignItems: "start",
-        }}
-      >
-        {/* Left Column: Zone Cards */}
-        <div style={{ display: "grid", minWidth: 0, gap: 10 }}>
-          {zones.length === 0 ? (
-            <div style={{ padding: 16, borderRadius: 8, border: "1px dashed var(--line, #cbd5e1)", fontSize: 13, color: "var(--muted, #64748b)" }}>
-              {tr("当前无柜内障碍或禁占区。点击上方预设按钮或「新增柜内区域」即可在右侧三维/平面视图中直观绘制。", "No obstacles or reserved zones yet. Click any preset above to place and drag visually on the right.")}
-            </div>
-          ) : (
-            zones.map((z, index) => {
-              const isSelected = z.id === activeId;
-              const accent = z.kind === "reserved" ? "#7c3aed" : "#ea580c";
-              return (
-                <fieldset
-                  key={z.id}
-                  onClick={() => setSelectedId(z.id)}
-                  style={{
-                    minWidth: 0,
-                    borderColor: isSelected ? accent : undefined,
-                    boxShadow: isSelected ? `0 0 0 2px ${accent}25` : undefined,
-                  }}
-                >
-                  <legend style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <span style={{ width: 10, height: 10, borderRadius: 3, background: accent, display: "inline-block" }} />
-                    {tr("区域", "Region")} {index + 1} · {z.name}
-                  </legend>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
-                    <label>
-                      {tr("名称", "Name")}
-                      <input
-                        aria-label={`${tr("区域名称", "Region name")} ${index + 1}`}
-                        maxLength={100}
-                        value={z.name}
-                        onChange={(e) => commit(zones.map((v) => (v.id === z.id ? { ...v, name: e.target.value } : v)))}
-                      />
-                    </label>
-                    <label>
-                      {tr("用途", "Purpose")}
-                      <select
-                        aria-label={`${tr("区域用途", "Region purpose")} ${index + 1}`}
-                        value={z.kind}
-                        onChange={(e) =>
-                          commit(zones.map((v) => (v.id === z.id ? { ...v, kind: e.target.value as SiteExclusion["kind"] } : v)))
-                        }
-                      >
-                        <option value="obstacle">{tr("固定障碍 (橙色)", "Fixed obstacle (Orange)")}</option>
-                        <option value="reserved">{tr("禁止占用的预留区 (紫色)", "Keep-clear reservation (Purple)")}</option>
-                      </select>
-                    </label>
-                  </div>
-                  <div className="site-exclusion-grid">
-                    {axes.map((axis, i) => (
-                      <label key={axis}>
-                        {["X", "Y", "Z", tr("长", "Length"), tr("宽", "Width"), tr("高", "Height")][i]} mm
-                        <NumericInput
-                          ariaLabel={`${tr("区域", "Region")} ${index + 1} ${axis}`}
-                          value={z[axis]}
-                          min={i < 3 ? 0 : 0.001}
-                          max={1000000}
-                          resetToken={resetToken}
-                          onValidityChange={(valid) => onValidityChange(`site-${z.id}-${axis}`, valid)}
-                          onValueChange={(n) => commit(zones.map((v) => (v.id === z.id ? { ...v, [axis]: n } : v)))}
-                        />
-                      </label>
-                    ))}
-                  </div>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-                    <button type="button" className="button small ghost" onClick={() => duplicateZone(z)}>
-                      {tr("复制", "Duplicate")}
-                    </button>
-                    <button
-                      type="button"
-                      className="button small ghost"
-                      onClick={() => {
-                        axes.forEach((axis) => onValidityChange(`site-${z.id}-${axis}`, true));
-                        commit(zones.filter((v) => v.id !== z.id));
-                      }}
-                    >
-                      {tr("删除区域", "Remove region")} {index + 1}
-                    </button>
-                  </div>
-                </fieldset>
-              );
-            })
-          )}
-        </div>
-
-        {/* Right Column: Interactive 3D / Orthographic Visual Editor */}
+      <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
+        {/* Unified Container Sync Bar + Metrics + Quick Presets (CF-175, CF-176, CF-178) */}
         <div
           style={{
-            position: "sticky",
-            top: 16,
-            borderRadius: 12,
-            border: "1px solid var(--line, #cbd5e1)",
-            background: "var(--surface, #fff)",
-            padding: 12,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 8,
+            flexWrap: "wrap",
+            padding: "8px 10px",
+            borderRadius: 8,
+            background: "var(--surface-subtle, rgba(248,250,252,0.85))",
+            border: "1px solid var(--line, #e2e8f0)",
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-              {(
-                [
-                  ["top", "俯视 X-Y", "Top X-Y"],
-                  ["side", "侧视 X-Z", "Side X-Z"],
-                  ["front", "正视 Y-Z", "Front Y-Z"],
-                  ["iso", "立体 3D", "3D Iso"],
-                ] as [ViewPlane, string, string][]
-              ).map(([id, zh, en]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={`button small ${view === id ? "primary" : "ghost"}`}
-                  aria-pressed={view === id}
-                  onClick={() => setView(id)}
-                >
-                  {tr(zh, en)}
-                </button>
-              ))}
+          <div style={{ fontSize: 12, fontVariantNumeric: "tabular-nums" }}>
+            <strong>{container.name}</strong> ({container.length}×{container.width}×{container.height} mm) ·{" "}
+            {tr("坐标起点为物理内壁柜头/左壁/地板（mm）", "Coordinates from physical inner nose / left / floor (mm)")}
+            <div style={{ marginTop: 2, opacity: 0.85 }}>
+              {tr("并集占用", "Union occupied")}: <strong>{reservedM3.toFixed(4)} m³</strong> ·{" "}
+              {tr("剩余有效容积", "Remaining")}: <strong>{remainingPct.toFixed(1)}%</strong>
+              {accessories.length > 0 && (
+                <>
+                  {" "}
+                  · {tr("附件重量", "Accessory mass")}: <strong>{accessoryWeightKg} kg</strong>
+                </>
+              )}
             </div>
-            <label style={{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 4 }}>
-              {tr("吸附", "Snap")}
-              <select value={snapStep} onChange={(e) => setSnapStep(Number(e.target.value))} style={{ fontSize: 12 }}>
-                <option value={0}>{tr("关闭", "Off")}</option>
-                <option value={10}>10 mm</option>
-                <option value={50}>50 mm</option>
-                <option value={100}>100 mm</option>
-              </select>
-            </label>
           </div>
 
-          <svg
-            ref={svgRef}
-            viewBox={`0 0 ${svgW} ${svgH}`}
-            width="100%"
-            role="img"
-            aria-label={tr("柜内障碍与禁占区交互视图", "Interactive container exclusion zones view")}
-            onPointerMove={movePointer}
-            onPointerUp={endPointer}
-            onPointerCancel={endPointer}
+          <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="button small ghost"
+              disabled={only || zones.length >= MAX_SITE_EXCLUSIONS}
+              onClick={() =>
+                addZone({
+                  name: tr("门口预留区", "Door clearance"),
+                  kind: "reserved",
+                  shape: "box",
+                  x: Math.max(0, container.length - 600),
+                  y: 0,
+                  z: 0,
+                  dx: Math.min(600, container.length),
+                  dy: container.width,
+                  dz: container.height,
+                })
+              }
+            >
+              + {tr("门口预留", "Door zone")}
+            </button>
+            <button
+              type="button"
+              className="button small ghost"
+              disabled={only || zones.length >= MAX_SITE_EXCLUSIONS}
+              onClick={() =>
+                addZone({
+                  name: tr("角柱障碍", "Corner post"),
+                  kind: "obstacle",
+                  shape: "box",
+                  x: 0,
+                  y: 0,
+                  z: 0,
+                  dx: 220,
+                  dy: 220,
+                  dz: container.height,
+                })
+              }
+            >
+              + {tr("角柱", "Corner post")}
+            </button>
+            <button
+              type="button"
+              className="button small ghost"
+              disabled={only || zones.length >= MAX_SITE_EXCLUSIONS}
+              onClick={() =>
+                addZone({
+                  name: tr("圆柱轮包", "Wheel arch (Cylinder)"),
+                  kind: "obstacle",
+                  shape: "cylinder",
+                  x: Math.round(container.length * 0.65),
+                  y: 0,
+                  z: 0,
+                  dx: 900,
+                  dy: 320,
+                  dz: 380,
+                })
+              }
+            >
+              + {tr("轮包(圆柱)", "Wheel arch")}
+            </button>
+            <button
+              type="button"
+              className="button small ghost"
+              disabled={only || zones.length >= MAX_SITE_EXCLUSIONS}
+              onClick={() =>
+                addZone({
+                  name: tr("L形检修区", "L-Shape access"),
+                  kind: "reserved",
+                  shape: "l-shape",
+                  x: 0,
+                  y: Math.max(0, container.width - 500),
+                  z: 0,
+                  dx: Math.min(1800, container.length),
+                  dy: Math.min(500, container.width),
+                  dz: Math.min(1600, container.height),
+                })
+              }
+            >
+              + {tr("L形区域", "L-Shape")}
+            </button>
+            <button
+              type="button"
+              className="button small primary"
+              data-testid="add-site-exclusion-btn"
+              disabled={only || zones.length >= MAX_SITE_EXCLUSIONS}
+              onClick={() => addZone()}
+            >
+              + {tr("新增柜内区域", "Add region")}
+            </button>
+          </div>
+        </div>
+
+        {/* Out-of-bounds container switch conflict resolver (CF-175) */}
+        {outOfBoundsZones.length > 0 && (
+          <div
+            role="alert"
+            data-testid="site-exclusion-oob-alert"
             style={{
-              display: "block",
-              background: "#0f172a",
+              padding: "8px 10px",
               borderRadius: 8,
-              touchAction: "none",
-              userSelect: "none",
+              background: "rgba(254, 242, 242, 0.92)",
+              border: "1px solid rgba(220, 38, 38, 0.45)",
+              color: "#991b1b",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 8,
+              flexWrap: "wrap",
+              fontSize: 12,
             }}
           >
-            {view === "iso" ? (
-              <g>
-                {renderIsoBox(0, 0, 0, L, W, H, "#334155", "#64748b", 0.14, "container-iso")}
-                {zones.map((z) => {
-                  const isSel = z.id === activeId;
-                  const fill = z.kind === "reserved" ? "#8b5cf6" : "#f97316";
-                  const stroke = isSel ? "#ffffff" : z.kind === "reserved" ? "#c4b5fd" : "#fdba74";
-                  return renderIsoBox(z.x, z.y, z.z, z.dx, z.dy, z.dz, fill, stroke, isSel ? 0.65 : 0.42, z.id, () =>
-                    setSelectedId(z.id),
-                  );
-                })}
-                <text x={14} y={20} fill="#cbd5e1" fontSize="11">
-                  {tr("立体 3D 预览（切至俯视/侧视/正视可直接拖拽与拉伸）", "3D Isometric Preview (switch to Top/Side/Front to drag & resize)")}
-                </text>
-              </g>
+            <strong>
+              {tr(
+                `检测到 ${outOfBoundsZones.length} 个区域超出当前柜型 (${container.length}×${container.width}×${container.height} mm) 边界，已阻止求解。`,
+                `${outOfBoundsZones.length} region(s) exceed current container bounds; solving is blocked.`,
+              )}
+            </strong>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button type="button" className="button small" onClick={clipOutOfBounds}>
+                {tr("裁剪至柜内", "Clip to bounds")}
+              </button>
+              <button type="button" className="button small ghost" onClick={removeOutOfBounds}>
+                {tr("清除越界区", "Remove invalid")}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {error && outOfBoundsZones.length === 0 && (
+          <p role="alert" style={{ margin: 0, color: "#b91c1c", fontSize: 12, fontWeight: 600 }}>
+            {error}
+          </p>
+        )}
+
+        {/* Compact 2-column layout: Left 320px list & inspector, Right flex:1 real 3D/Ortho viewport (CF-176) */}
+        <div className="site-exclusion-editor-grid">
+          {/* Left column: Compact Region List + Inline Property Inspector */}
+          <div style={{ display: "grid", gap: 8 }}>
+            {zones.length === 0 ? (
+              <div
+                style={{
+                  padding: "12px",
+                  borderRadius: 8,
+                  border: "1px dashed var(--line, #cbd5e1)",
+                  fontSize: 12,
+                  color: "var(--muted, #475569)",
+                  display: "grid",
+                  gap: 6,
+                }}
+              >
+                <strong>{tr("当前无柜内障碍或禁占区", "No obstacles or keep-clear regions")}</strong>
+                <span>
+                  {tr(
+                    "点击上方预设或「新增柜内区域」，即可在右侧真实 3D 集装箱中直接拖拽定位、拉伸高度并实时显示毫米标尺。",
+                    "Click a preset or Add region above to place, drag, and resize directly inside the 3D container.",
+                  )}
+                </span>
+              </div>
             ) : (
-              <g>
-                {/* Container boundary */}
-                <rect
-                  x={originX}
-                  y={originY}
-                  width={planeDims.uMax * scale2d}
-                  height={planeDims.vMax * scale2d}
-                  fill="#1e293b"
-                  stroke="#94a3b8"
-                  strokeWidth={1.6}
-                  rx={3}
-                />
-                {/* Door indicator on X views */}
-                {view !== "front" && (
-                  <line
-                    x1={originX + planeDims.uMax * scale2d}
-                    y1={originY}
-                    x2={originX + planeDims.uMax * scale2d}
-                    y2={originY + planeDims.vMax * scale2d}
-                    stroke="#14b8a6"
-                    strokeWidth={3}
-                  />
-                )}
-                {/* Zones */}
-                {zones.map((z) => {
-                  const isSel = z.id === activeId;
-                  const fill = z.kind === "reserved" ? "#8b5cf6" : "#f97316";
-                  const stroke = isSel ? "#ffffff" : z.kind === "reserved" ? "#c4b5fd" : "#fdba74";
-                  const rx = originX + z[planeDims.uKey] * scale2d;
-                  const rw = Math.max(8, z[planeDims.duKey] * scale2d);
-                  const rh = Math.max(8, z[planeDims.dvKey] * scale2d);
-                  const ry =
-                    view === "top"
-                      ? originY + z[planeDims.vKey] * scale2d
-                      : originY + (planeDims.vMax - z[planeDims.vKey] - z[planeDims.dvKey]) * scale2d;
+              <div style={{ display: "grid", gap: 6 }}>
+                {zones.map((z, idx) => {
+                  const isSel = selectedZone?.id === z.id;
+                  const exactVolM3 = exclusionShapeVolumeMm3(z) / 1e9;
+                  const aabbVolM3 = (z.dx * z.dy * z.dz) / 1e9;
+                  const isNonRect = z.shape && z.shape !== "box";
                   return (
-                    <g key={z.id}>
-                      <rect
-                        x={rx}
-                        y={ry}
-                        width={rw}
-                        height={rh}
-                        fill={fill}
-                        fillOpacity={isSel ? 0.62 : 0.4}
-                        stroke={stroke}
-                        strokeWidth={isSel ? 2.2 : 1.2}
-                        style={{ cursor: "grab" }}
-                        onPointerDown={(e) => startPointer(e, z, "move")}
-                      />
-                      <text
-                        x={rx + rw / 2}
-                        y={ry + rh / 2 + 4}
-                        textAnchor="middle"
-                        fill="#ffffff"
-                        fontSize="10"
-                        fontWeight="600"
-                        style={{ pointerEvents: "none" }}
-                      >
-                        {z.name.slice(0, 10)}
-                      </text>
-                      {/* Resize handle */}
-                      <rect
-                        x={rx + rw - 7}
-                        y={view === "top" ? ry + rh - 7 : ry - 3}
-                        width={10}
-                        height={10}
-                        rx={2}
-                        fill="#ffffff"
-                        stroke={fill}
-                        strokeWidth={2}
-                        style={{ cursor: "nwse-resize" }}
-                        onPointerDown={(e) => startPointer(e, z, "resize")}
-                      />
-                    </g>
+                    <div
+                      key={z.id}
+                      className="site-exclusion-entry"
+                      data-testid="site-exclusion-entry"
+                      style={{
+                        padding: "8px 10px",
+                        borderRadius: 8,
+                        border: isSel ? "2px solid var(--teal, #0f766e)" : "1px solid var(--line, #cbd5e1)",
+                        background: isSel ? "rgba(15, 118, 110, 0.04)" : "var(--surface, #ffffff)",
+                        display: "grid",
+                        gap: 6,
+                      }}
+                    >
+                      <div className="site-exclusion-entry-head">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedId(z.id)}
+                          style={{
+                            border: "none",
+                            background: "transparent",
+                            padding: 0,
+                            textAlign: "left",
+                            fontWeight: 700,
+                            fontSize: 12,
+                            cursor: "pointer",
+                            flex: 1,
+                          }}
+                        >
+                          #{idx + 1} {z.name || tr("未命名区域", "Unnamed")}
+                        </button>
+                        <div className="site-exclusion-entry-actions">
+                          <button type="button" className="button small ghost" onClick={() => updateZone(z.id, { locked: !z.locked })}>
+                            {z.locked ? tr("解锁", "Unlock") : tr("锁定", "Lock")}
+                          </button>
+                          <button type="button" className="button small ghost" onClick={() => duplicateZone(z)}>
+                            {tr("复制", "Dup")}
+                          </button>
+                          <button type="button" className="button small ghost" onClick={() => removeZone(z.id)}>
+                            {tr("删除区域", "Remove region")}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="site-exclusion-entry-fields">
+                        <input
+                          type="text"
+                          aria-label={tr(`区域 ${idx + 1} 名称`, `Region ${idx + 1} name`)}
+                          value={z.name}
+                          onChange={(e) => updateZone(z.id, { name: e.target.value })}
+                          style={{ height: 30, padding: "0 6px", fontSize: 12, minWidth: 0 }}
+                        />
+                        <select
+                          aria-label={tr(`区域 ${idx + 1} 类型`, `Region ${idx + 1} purpose`)}
+                          value={z.kind}
+                          onChange={(e) => updateZone(z.id, { kind: e.target.value as "obstacle" | "reserved" })}
+                          style={{ height: 30, fontSize: 12 }}
+                        >
+                          <option value="obstacle">{tr("固定障碍", "Obstacle")}</option>
+                          <option value="reserved">{tr("预留禁占", "Reserved")}</option>
+                        </select>
+                        <select
+                          aria-label={tr(`区域 ${idx + 1} 形状`, `Region ${idx + 1} shape`)}
+                          value={z.shape ?? "box"}
+                          onChange={(e) => updateZone(z.id, { shape: e.target.value as ExclusionShape })}
+                          style={{ height: 30, fontSize: 12 }}
+                        >
+                          {EXCLUSION_SHAPES.map((sh) => (
+                            <option key={sh} value={sh}>
+                              {tr(SHAPE_LABELS[sh][0], SHAPE_LABELS[sh][1])}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* 3-col XYZ + 3-col dx/dy/dz compact grid */}
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 5 }}>
+                        {axes.map((ax) => (
+                          <label key={ax} style={{ display: "grid", gap: 2, fontSize: 11 }}>
+                            <span>{ax.toUpperCase()} (mm)</span>
+                            <NumericInput
+                              resetToken={resetToken}
+                              ariaLabel={tr(`区域 ${idx + 1} ${ax}`, `Region ${idx + 1} ${ax}`)}
+                              value={z[ax]}
+                              min={ax.startsWith("d") ? 1 : 0}
+                              max={100000}
+                              onValueChange={(val) => { if (!only && !z.locked) updateZone(z.id, { [ax]: val }); }}
+                            />
+                          </label>
+                        ))}
+                      </div>
+
+                      {/* 6-wall distance & conservative envelope note (CF-178, CF-179) */}
+                      <div style={{ fontSize: 11, opacity: 0.82, fontVariantNumeric: "tabular-nums" }}>
+                        {tr("距门", "Door")} {Math.round(Math.max(0, container.length - (z.x + z.dx)))} mm ·{" "}
+                        {tr("距右壁", "Right")} {Math.round(Math.max(0, container.width - (z.y + z.dy)))} mm ·{" "}
+                        {tr("距顶", "Roof")} {Math.round(Math.max(0, container.height - (z.z + z.dz)))} mm
+                      </div>
+                      {isNonRect && (() => {
+                        const bd = exclusionVolumeBreakdown(z);
+                        const collM3 = bd.conservativeEnvelopeMm3 / 1e9;
+                        const savedM3 = bd.recoveredFromAabbMm3 / 1e9;
+                        const isExact = bd.collisionModel === "exact-subboxes";
+                        return (
+                          <div style={{ fontSize: 11, color: isExact ? "#065f46" : "#92400e", background: isExact ? "rgba(236,253,245,0.85)" : "rgba(254,243,199,0.65)", padding: "3px 6px", borderRadius: 5 }}>
+                            {isExact
+                              ? tr(
+                                  `真实子盒几何碰撞（0% AABB 浪费）：实占 ${collM3.toFixed(4)} m³，较整盒包络回收 +${savedM3.toFixed(4)} m³ 可装空间。`,
+                                  `Exact sub-box collision (0% AABB waste): reserves ${collM3.toFixed(4)} m³, reclaiming +${savedM3.toFixed(4)} m³ usable recess.`,
+                                )
+                              : tr(
+                                  `紧致阶梯几何碰撞：实占 ${collM3.toFixed(4)} m³（实体几何 ${exactVolM3.toFixed(4)} m³，较整盒包络回收 +${savedM3.toFixed(4)} m³）。`,
+                                  `Tight stepped collision: reserves ${collM3.toFixed(4)} m³ (exact ${exactVolM3.toFixed(4)} m³, reclaiming +${savedM3.toFixed(4)} m³ vs AABB).`,
+                                )}
+                          </div>
+                        );
+                      })()}
+                    </div>
                   );
                 })}
-                {/* Axis labels */}
-                <text x={svgW / 2} y={svgH - 8} textAnchor="middle" fill="#cbd5e1" fontSize="11">
-                  {planeDims.uLabel} · {Math.round(planeDims.uMax)} mm
-                </text>
-                <text x={14} y={18} fill="#94a3b8" fontSize="10">
-                  {planeDims.vLabel} · {Math.round(planeDims.vMax)} mm
-                </text>
-              </g>
+              </div>
             )}
-          </svg>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--muted, #64748b)", marginTop: 6 }}>
-            <span>■ {tr("橙色：固定障碍", "Orange: Obstacle")} · ■ {tr("紫色：预留禁占", "Purple: Reserved")}</span>
-            <span>{tr("拖动体块移动 · 拖动白角点缩放", "Drag block to move · drag corner handle to resize")}</span>
+          </div>
+
+          {/* Right column: Real 3D Container + Synced Orthographic Views (CF-174, CF-177) */}
+          <div style={{ display: "grid", gap: 8 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <div className="site-exclusion-view-modes">
+                {(
+                  [
+                    ["iso", "真实 3D", "Real 3D"],
+                    ["top", "俯视 X-Y", "Top X-Y"],
+                    ["side", "侧视 X-Z", "Side X-Z"],
+                    ["front", "正视 Y-Z", "Front Y-Z"],
+                  ] as [ViewPlane, string, string][]
+                ).map(([v, zh, en]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    className={`button small ${view === v ? "primary" : "ghost"}`}
+                    aria-pressed={view === v}
+                    onClick={() => setView(v)}
+                  >
+                    {tr(zh, en)}
+                  </button>
+                ))}
+              </div>
+              <div className="site-exclusion-view-actions">
+                <button type="button" className="button small ghost" disabled={!history.length} onClick={undo}>
+                  {tr("撤销", "Undo")}
+                </button>
+                <button type="button" className="button small ghost" disabled={!redoStack.length} onClick={redo}>
+                  {tr("重做", "Redo")}
+                </button>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12 }}>
+                  <span>{tr("吸附", "Snap")}</span>
+                  <select value={snapStep} onChange={(e) => setSnapStep(Number(e.target.value))} style={{ height: 28, fontSize: 12 }}>
+                    <option value={0}>{tr("自由", "Free")}</option>
+                    <option value={10}>10 mm</option>
+                    <option value={25}>25 mm</option>
+                    <option value={50}>50 mm</option>
+                    <option value={100}>100 mm</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            {view === "iso" && webglSupported === true ? (
+              <SiteExclusion3DViewport
+                container={container}
+                zones={allExclusions}
+                selectedId={allExclusions.find((z) => z.id === selectedId)?.id ?? selectedZone?.id ?? null}
+                snapStep={snapStep}
+                onSelect={setSelectedId}
+                onMoveZone={updateAnyExclusion}
+                onCommitDrag={(original) => {
+                  recordHistory(allExclusions.map(zone => zone.id === original.id ? original : zone));
+                }}
+              />
+            ) : (
+              <div
+                style={{
+                  borderRadius: 10,
+                  background: "#0f172a",
+                  border: "1px solid rgba(148,163,184,0.3)",
+                  padding: 8,
+                }}
+              >
+                {view === "iso" && webglSupported === false && (
+                  <div style={{ fontSize: 11, color: "#fbbf24", marginBottom: 4 }}>
+                    {tr("当前浏览器未启用 WebGL，已降级为可拖拽正交平面编辑视图。", "WebGL unavailable; degraded to interactive orthographic plane editor.")}
+                  </div>
+                )}
+                <svg
+                  ref={svgRef}
+                  role="img"
+                  aria-label={tr("柜内禁占区正交编辑", "Interactive container exclusion zones view")}
+                  viewBox={`0 0 ${svgW} ${svgH}`}
+                  width="100%"
+                  style={{ display: "block", touchAction: "none", maxHeight: 320 }}
+                  onPointerMove={moveOrthoDrag}
+                  onPointerUp={endOrthoDrag}
+                  onPointerCancel={event => endOrthoDrag(event, true)}
+                >
+                  <rect x={offX} y={offY} width={boxW} height={boxH} fill="rgba(51,65,85,0.35)" stroke="#94a3b8" strokeWidth={1.5} />
+                  <text x={offX} y={offY - 8} fill="#cbd5e1" fontSize="11">
+                    {orthoDims.uLabel}: {orthoDims.uMax} mm · {orthoDims.vLabel}: {orthoDims.vMax} mm
+                  </text>
+                  {zones.map((z) => {
+                    const u = z[orthoDims.uKey];
+                    const v = z[orthoDims.vKey];
+                    const du = z[orthoDims.duKey];
+                    const dv = z[orthoDims.dvKey];
+                    const rx = offX + u * scale2d;
+                    const ry =
+                      view === "side" || view === "front"
+                        ? offY + (orthoDims.vMax - v - dv) * scale2d
+                        : offY + v * scale2d;
+                    const rw = Math.max(4, du * scale2d);
+                    const rh = Math.max(4, dv * scale2d);
+                    const isSel = z.id === selectedZone?.id;
+                    const fill = z.kind === "obstacle" ? "rgba(217,119,6,0.65)" : "rgba(124,58,237,0.65)";
+                    return (
+                      <g key={z.id} style={{ cursor: z.locked ? "not-allowed" : "grab" }} onPointerDown={(e) => startOrthoDrag(e, z, "move")}>
+                        <rect data-testid="site-exclusion-footprint" x={rx} y={ry} width={rw} height={rh} fill={fill} stroke={isSel ? "#ffffff" : "#f8fafc"} strokeWidth={isSel ? 2 : 1} />
+                        <text x={rx + 4} y={ry + 14} fill="#ffffff" fontSize="10" style={{ pointerEvents: "none" }}>
+                          {z.name}
+                        </text>
+                        {!z.locked && (
+                          <circle
+                            cx={rx + rw}
+                            cy={view === "side" || view === "front" ? ry : ry + rh}
+                            r={5}
+                            fill="#38bdf8"
+                            stroke="#0f172a"
+                            strokeWidth={1}
+                            style={{ cursor: "nwse-resize" }}
+                            onPointerDown={(e) => startOrthoDrag(e, z, "resize")}
+                          />
+                        )}
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            )}
           </div>
         </div>
       </div>

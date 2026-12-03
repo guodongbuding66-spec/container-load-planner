@@ -5,6 +5,7 @@ import {inspectLongSupport,SUPPORT_ISSUES} from "./long-support";
 import { auditAccess, type PathIssue } from "./access";
 import { bearingErrors, bearingStatus } from "./bearing";
 import { auditPackingResult, type ResultAudit } from "./result-audit";
+import { computePlanFingerprint } from "./release-policy";
 import type { PackingResult, ProductInput } from "./types";
 
 export type ReviewState = "pass" | "fail" | "unverified" | "not-applicable";
@@ -25,10 +26,140 @@ export const REVIEW_STATES: Record<ReviewState, [string, string]> = {
   pass: ["通过", "Passed"], fail: ["不通过", "Failed"], unverified: ["未核验", "Unverified"],
   "not-applicable": ["不适用", "Not applicable"],
 };
-export type PlanReview = { checks: ReviewCheck[]; state: ReviewState; passed: number; failed: number; unverified: number };
+export type PlanReview = {
+  checks: ReviewCheck[];
+  state: ReviewState;
+  passed: number;
+  failed: number;
+  unverified: number;
+  /** Bound plan fingerprint so stale/cross-plan reviews are detected (CF-218). */
+  planFingerprint?: string | null;
+};
+
+export type SecuringMethod =
+  | "lashing-straps"
+  | "blocking-chocking"
+  | "dunnage-airbags"
+  | "anti-slip-mats"
+  | "shoring-bars"
+  | "twist-locks";
+
+export const SECURING_METHODS: readonly { id: SecuringMethod; zh: string; en: string }[] = [
+  { id: "lashing-straps", zh: "绑扎带 / 钢带", en: "Lashing straps / steel bands" },
+  { id: "blocking-chocking", zh: "挡木 / 楔块", en: "Blocking & chocking timber" },
+  { id: "dunnage-airbags", zh: "充气袋 / 填充气囊", en: "Dunnage airbags" },
+  { id: "anti-slip-mats", zh: "防滑垫", en: "Anti-slip friction mats" },
+  { id: "shoring-bars", zh: "支撑杆 / 顶杆", en: "Shoring / lock bars" },
+  { id: "twist-locks", zh: "扭锁 / 角件固定", en: "Twist-locks / corner lashings" },
+] as const;
+
+const VALID_SECURING_METHODS = new Set<string>(SECURING_METHODS.map((m) => m.id));
+
+/**
+ * Auditable on-site transport securing review & sign-off record (CF-219).
+ * Bound to an exact `planFingerprint` so any plan edit automatically revokes it.
+ */
+export type SignoffAuthorityLevel = "local-self-declaration" | "enterprise-authorized";
+
+export interface SecuringConfirmation {
+  planFingerprint: string;
+  reviewerName: string;
+  reviewerRole: string;
+  methods: SecuringMethod[];
+  ratedCapacityKg: number;
+  standardRef: string;
+  onSiteVerified: boolean;
+  verifiedAt: string;
+  /** Distinguishes local browser self-declaration from server-authenticated enterprise release (CF-229). */
+  authorityLevel?: SignoffAuthorityLevel;
+  /** Dynamic braking / acceleration lashing calculation is not verified by static rating entry alone. */
+  dynamicSecuringVerified?: boolean;
+  note?: string;
+}
+
+/**
+ * Explicit on-site unloading sequence confirmation when a plan has no physical
+ * path obstructions and only lacks multi-stop unload assignments (CF-219).
+ */
+export interface PathConfirmation {
+  planFingerprint: string;
+  reviewerName: string;
+  singleStopDirectUnload: boolean;
+  verifiedAt: string;
+  note?: string;
+}
+
+export interface PlanReviewEvidence {
+  securing?: SecuringConfirmation | null;
+  path?: PathConfirmation | null;
+}
+
+export function validateSecuringConfirmation(
+  confirmation: SecuringConfirmation | null | undefined,
+  expectedFingerprint: string | null,
+): { valid: boolean; reasonZh?: string; reasonEn?: string } {
+  if (!confirmation || typeof confirmation !== "object") {
+    return { valid: false, reasonZh: "未提交现场固定复核记录。", reasonEn: "No on-site securing confirmation provided." };
+  }
+  if (!expectedFingerprint || confirmation.planFingerprint !== expectedFingerprint) {
+    return {
+      valid: false,
+      reasonZh: "固定复核记录与当前方案指纹不一致（方案已修改），需重新确认。",
+      reasonEn: "Securing confirmation fingerprint does not match the current plan revision.",
+    };
+  }
+  if (typeof confirmation.reviewerName !== "string" || confirmation.reviewerName.trim().length < 2) {
+    return { valid: false, reasonZh: "请填写复核签核人姓名。", reasonEn: "Reviewer name is required." };
+  }
+  if (typeof confirmation.reviewerRole !== "string" || confirmation.reviewerRole.trim().length < 2) {
+    return { valid: false, reasonZh: "请填写复核人岗位/权限。", reasonEn: "Reviewer role/authority is required." };
+  }
+  if (
+    !Array.isArray(confirmation.methods) ||
+    confirmation.methods.length === 0 ||
+    confirmation.methods.some((m) => !VALID_SECURING_METHODS.has(m))
+  ) {
+    return { valid: false, reasonZh: "请至少选择一种有效的固定方式（绑扎/挡木/气袋等）。", reasonEn: "Select at least one valid securing method." };
+  }
+  if (!Number.isFinite(confirmation.ratedCapacityKg) || confirmation.ratedCapacityKg <= 0) {
+    return { valid: false, reasonZh: "请填写大于 0 的固定件额定承载力（kg）。", reasonEn: "Rated securing capacity (kg) must be > 0." };
+  }
+  if (typeof confirmation.standardRef !== "string" || confirmation.standardRef.trim().length < 2) {
+    return { valid: false, reasonZh: "请填写依据标准或作业规范（如 CTU Code / 企业装柜规范）。", reasonEn: "Reference standard or site SOP is required." };
+  }
+  if (confirmation.onSiteVerified !== true) {
+    return {
+      valid: false,
+      reasonZh: "必须勾选确认：软件仅校验几何与静态载荷，现场固定施工与动态制动由签核人负责。",
+      reasonEn: "On-site verification acknowledgment is required.",
+    };
+  }
+  if (typeof confirmation.verifiedAt !== "string" || Number.isNaN(Date.parse(confirmation.verifiedAt))) {
+    return { valid: false, reasonZh: "复核时间格式无效。", reasonEn: "Invalid verification timestamp." };
+  }
+  return { valid: true };
+}
+
+export function validatePathConfirmation(
+  confirmation: PathConfirmation | null | undefined,
+  expectedFingerprint: string | null,
+): boolean {
+  if (!confirmation || typeof confirmation !== "object") return false;
+  if (!expectedFingerprint || confirmation.planFingerprint !== expectedFingerprint) return false;
+  if (typeof confirmation.reviewerName !== "string" || confirmation.reviewerName.trim().length < 2) return false;
+  if (confirmation.singleStopDirectUnload !== true) return false;
+  if (typeof confirmation.verifiedAt !== "string" || Number.isNaN(Date.parse(confirmation.verifiedAt))) return false;
+  return true;
+}
 
 /** Adapt existing validators on the complete snapshot; never infer field readiness from a valid geometry flag. */
-export function reviewPlan(plan: PackingResult, products?: readonly ProductInput[], audit: ResultAudit = auditPackingResult(plan, products)): PlanReview {
+export function reviewPlan(
+  plan: PackingResult,
+  products?: readonly ProductInput[],
+  audit: ResultAudit = auditPackingResult(plan, products),
+  evidence?: PlanReviewEvidence,
+): PlanReview {
+  const fingerprint = computePlanFingerprint(plan);
   const checks: ReviewCheck[] = [], empty = !plan.placements.length;
   const add = (check: ReviewCheck) => checks.push(check);
   const data = audit.checks.filter(c => c.id !== "strength");
@@ -51,16 +182,57 @@ export function reviewPlan(plan: PackingResult, products?: readonly ProductInput
   } else if ((plan.palletization ? (plan.pallets?.length ?? 0)+plan.placements.filter(b=>!b.palletIds?.length).length : plan.placements.length) > 240) {
     add({ id: "path", state: "unverified", scope: ["装载单元超过摘要自动路径复核预算（240 件）；尚未核验完整装卸任务。", "Loading units exceed the automatic summary access-review budget (240); the complete handling task is unverified."], model: "review-budget", items: [] });
   } else {
-    const access = auditAccess(plan), blocked = access.issues.filter(i => !["unassigned", "search"].includes(i.reason));
-    add({ id: "path", state: blocked.length ? "fail" : !access.complete || access.issues.some(i => i.reason === "search") ? "unverified" : "pass",
-      scope: access.model === "bounded-maneuver"
-        ? ["有限搜索的货物包络通道；未找到路径不等于绝对不可装。具体装卸操作由现场安排。", "Bounded cargo-envelope access search; no route found does not prove impossibility. On-site teams arrange the actual loading operations."]
-        : access.model === "open-access"
-          ? ["检查开放装载面及卸货支撑顺序；具体装卸操作由现场安排。", "Checks open loading access and unloading support order; on-site teams arrange actual loading operations."]
-          : ["检查货物最终位置直线通过后门及卸货支撑顺序；具体装卸操作由现场安排。", "Checks straight rear-door cargo travel at the final position and unloading support order; on-site teams arrange actual loading operations."],
-      model: access.model, pathIssues: access.issues, items: access.issues.map(i => `${i.phase}/${i.id}: ${i.reason}${i.obstacles.length ? " (" + i.obstacles.join(", ") + ")" : ""}`) });
+    const access = auditAccess(plan);
+    const blocked = access.issues.filter(i => !["unassigned", "search"].includes(i.reason));
+    const onlyUnassigned = blocked.length === 0 && !access.issues.some(i => i.reason === "search") && access.issues.length > 0 && access.issues.every(i => i.reason === "unassigned");
+    const pathConfirmed = onlyUnassigned && validatePathConfirmation(evidence?.path, fingerprint);
+    const pathState: ReviewState = blocked.length ? "fail" : pathConfirmed ? "pass" : !access.complete || access.issues.some(i => i.reason === "search") ? "unverified" : "pass";
+    add({ id: "path", state: pathState,
+      scope: pathConfirmed
+        ? ["直线后门几何通道无阻挡；单站整柜卸货顺序已由现场复核人确认并绑定当前方案指纹。", "Straight rear-door geometric path is clear; single-stop unloading order confirmed by site reviewer for this plan fingerprint."]
+        : access.model === "bounded-maneuver"
+          ? ["有限搜索的货物包络通道；未找到路径不等于绝对不可装。具体装卸操作由现场安排。", "Bounded cargo-envelope access search; no route found does not prove impossibility. On-site teams arrange the actual loading operations."]
+          : access.model === "open-access"
+            ? ["检查开放装载面及卸货支撑顺序；具体装卸操作由现场安排。", "Checks open loading access and unloading support order; on-site teams arrange actual loading operations."]
+            : ["检查货物最终位置直线通过后门及卸货支撑顺序；具体装卸操作由现场安排。", "Checks straight rear-door cargo travel at the final position and unloading support order; on-site teams arrange actual loading operations."],
+      model: pathConfirmed ? `${access.model} + site-unload-confirmation` : access.model,
+      pathIssues: pathConfirmed ? [] : access.issues,
+      items: pathConfirmed
+        ? [`confirmed-by:${evidence!.path!.reviewerName.trim()}`, `verifiedAt:${evidence!.path!.verifiedAt}`]
+        : access.issues.map(i => `${i.phase}/${i.id}: ${i.reason}${i.obstacles.length ? " (" + i.obstacles.join(", ") + ")" : ""}`) });
   }
-  add({ id: "securing", state: empty || plan.workflow === "pallet-only" ? "not-applicable" : "unverified", scope: ["尚未建立绑扎、挡木、气袋和制动工况模型，需现场确认固定方案。", "Lashings, blocking, airbags and braking conditions are not modeled; confirm a securing plan on site."], model: "not-modeled", items: [] });
+  const securingValidation = validateSecuringConfirmation(evidence?.securing, fingerprint);
+  if (empty || plan.workflow === "pallet-only") {
+    add({ id: "securing", state: "not-applicable", scope: ["当前方案无车辆运输固定任务。", "No vehicle transport securing task applies."], model: "not-applicable", items: [] });
+  } else if (securingValidation.valid && evidence?.securing) {
+    const sc = evidence.securing;
+    const authority: SignoffAuthorityLevel = sc.authorityLevel === "enterprise-authorized" ? "enterprise-authorized" : "local-self-declaration";
+    const dynamicVerified = sc.dynamicSecuringVerified === true;
+    const authorityLabelZh = authority === "enterprise-authorized" ? "企业服务端授权" : "本地现场自声明（非服务端身份认证）";
+    const authorityLabelEn = authority === "enterprise-authorized" ? "Enterprise server-authorized" : "Local self-declaration (not server-authenticated)";
+    const dynZh = dynamicVerified ? "动态制动已核验" : "动态制动/加速度固定力未核验（额定值 > 0 不等同于动态安全）";
+    const dynEn = dynamicVerified ? "Dynamic braking verified" : "Dynamic braking/acceleration loads unverified (rated capacity > 0 does not prove dynamic safety)";
+    add({
+      id: "securing",
+      state: "pass",
+      scope: [
+        `[${authorityLabelZh}] 已登记现场运输固定复核（签核人：${sc.reviewerName.trim()} / ${sc.reviewerRole.trim()}，额定值 ${sc.ratedCapacityKg} kg，依据 ${sc.standardRef.trim()}，绑定方案指纹 ${fingerprint}）。${dynZh}。`,
+        `[${authorityLabelEn}] On-site transport securing review recorded (${sc.reviewerName.trim()} / ${sc.reviewerRole.trim()}, rated ${sc.ratedCapacityKg} kg, ref ${sc.standardRef.trim()}, bound to ${fingerprint}). ${dynEn}.`,
+      ],
+      model: `on-site-securing-signoff:${authority}`,
+      items: [
+        `authority:${authority}`,
+        `dynamicSecuringVerified:${dynamicVerified ? "true" : "false"}`,
+        `reviewer:${sc.reviewerName.trim()} (${sc.reviewerRole.trim()})`,
+        `methods:${sc.methods.join("+")}`,
+        `ratedCapacityKg:${sc.ratedCapacityKg}`,
+        `standard:${sc.standardRef.trim()}`,
+        `verifiedAt:${sc.verifiedAt}`,
+      ],
+    });
+  } else {
+    add({ id: "securing", state: "unverified", scope: ["尚未建立绑扎、挡木、气袋和制动工况模型，需现场确认固定方案。", "Lashings, blocking, airbags and braking conditions are not modeled; confirm a securing plan on site."], model: "not-modeled", items: [] });
+  }
   if(plan.pallets?.some(p=>p.packaging&&p.packaging.enclosure!=="none")){
     const check=checks.find(c=>c.id==="bearing")!;
     check.scope=["箱体静态上压与木箱实际四角传力列均按当前录入额定值核对，资料缺失仍未核验；材料、连接件、柜底局部压力与运输动态载荷未核验。","Carton top loads and actual four-path crate columns use current entered ratings. Missing evidence stays unverified. Material, joints, local floor pressure and transport dynamics are unverified."];
@@ -79,8 +251,14 @@ export function reviewPlan(plan: PackingResult, products?: readonly ProductInput
   }
   if(plan.container.exclusions?.some(z=>z.accessory)){
     const securing=checks.find(c=>c.id==="securing")!;
-    securing.scope=["已记录附件包络、计划重量与安装依赖；所有预留始终参与几何和路径检查。固定强度、安装可达、拆除动作和现场施工未核验。","Accessory envelopes, planned mass and installation dependencies are recorded. All reservations always constrain geometry and access. Securing strength, installation reach, removal and field work remain unverified."];
-    try{securing.items=accessoryInstallationPlan(plan).map(row=>[row.region.id,...row.missingProductIds].join(" / "));}catch{securing.state="fail";securing.scope=["附件安装依赖无效，请重新计算。","Accessory installation dependencies are invalid; recalculate."];securing.items=[];}
+    if (securing.state !== "pass") {
+      securing.scope=["已记录附件包络、计划重量与安装依赖；所有预留始终参与几何和路径检查。固定强度、安装可达、拆除动作和现场施工未核验。","Accessory envelopes, planned mass and installation dependencies are recorded. All reservations always constrain geometry and access. Securing strength, installation reach, removal and field work remain unverified."];
+    }
+    try{
+      const accessoryRows = accessoryInstallationPlan(plan).map(row=>[row.region.id,...row.missingProductIds].join(" / "));
+      if (securing.state === "pass") securing.items = [...securing.items, ...accessoryRows];
+      else securing.items = accessoryRows;
+    }catch{securing.state="fail";securing.scope=["附件安装依赖无效，请重新计算。","Accessory installation dependencies are invalid; recalculate."];securing.items=[];}
   }
   const supports=[...inspectAccessorySupports(plan,products),...inspectDeckSupports(plan,products)];
   if(supports.length){
@@ -101,5 +279,5 @@ export function reviewPlan(plan: PackingResult, products?: readonly ProductInput
     bearing.items.push(...longSupport.filter(r=>r.state!=="pass").map(r=>`${r.id}: ${r.issues.map(i=>SUPPORT_ISSUES[i][1]).join("; ")}`));
   }
   const passed = checks.filter(c => c.state === "pass").length, failed = checks.filter(c => c.state === "fail").length, unverified = checks.filter(c => c.state === "unverified").length;
-  return { checks, state: failed ? "fail" : unverified ? "unverified" : "pass", passed, failed, unverified };
+  return { checks, state: failed ? "fail" : unverified ? "unverified" : "pass", passed, failed, unverified, planFingerprint: fingerprint };
 }

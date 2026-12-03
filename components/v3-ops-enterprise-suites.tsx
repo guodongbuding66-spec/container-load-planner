@@ -30,6 +30,7 @@ interface V3OpsEnterpriseSuitesProps {
   products: readonly ProductInput[];
   rolePreset?: RoleWorkbenchPreset;
   onSelectContainerPreset?: (spec: ContainerSpec) => void;
+  focusSection?: "engineering" | "governance" | "roi" | "calibration" | "all";
   tr: (zh: string, en?: string) => string;
 }
 
@@ -61,6 +62,7 @@ export function V3OpsEnterpriseSuites({
   products,
   rolePreset = "pro",
   onSelectContainerPreset,
+  focusSection = "all",
   tr,
 }: V3OpsEnterpriseSuitesProps) {
   // D13: live switch feedback
@@ -91,6 +93,7 @@ export function V3OpsEnterpriseSuites({
     ),
   );
   const [govError, setGovError] = useState<string>("");
+  const [localDemoOpen, setLocalDemoOpen] = useState(false);
 
   // D22: Developer Center Live API / SDK Playground
   const [sdkTab, setSdkTab] = useState<"ts" | "py" | "mcp" | "webhook">("ts");
@@ -252,11 +255,11 @@ export function V3OpsEnterpriseSuites({
   );
   const maxRoiBar = Math.max(1, roi.baselineContainers, roi.optimizedContainers);
 
-  const showLogistics = rolePreset === "pro" || rolePreset === "packaging" || rolePreset === "field";
-  const showEnterprise = rolePreset === "enterprise" || rolePreset === "pro";
-  const showDeveloper = rolePreset === "developer" || rolePreset === "pro";
-  const showRoi = rolePreset === "quick" || rolePreset === "pro" || rolePreset === "enterprise";
-  const showFlywheel = rolePreset === "pro" || rolePreset === "enterprise" || rolePreset === "field";
+  const showLogistics = focusSection === "all" && (rolePreset === "pro" || rolePreset === "packaging" || rolePreset === "field");
+  const showEnterprise = focusSection === "governance" || (focusSection === "all" && (rolePreset === "enterprise" || rolePreset === "pro"));
+  const showDeveloper = false; // CF-155: Developer Center migrated to /integrations only
+  const showRoi = focusSection === "roi" || (focusSection === "all" && (rolePreset === "quick" || rolePreset === "pro" || rolePreset === "enterprise"));
+  const showFlywheel = focusSection === "calibration" || (focusSection === "all" && (rolePreset === "pro" || rolePreset === "enterprise" || rolePreset === "field"));
 
   if (!result.placements.length || !result.validation.valid) {
     return null;
@@ -483,13 +486,33 @@ export function V3OpsEnterpriseSuites({
             </span>
           </header>
 
-          <p role="note" style={{fontSize:12}}>{tr("以下为本地审批状态机演示，使用示例身份；未连接服务端权限与持久审计，不构成正式审批或签发。", "Local approval state-machine demo with example identities. Server permissions and persistent audit are not connected; this is not a formal approval or issue.")}</p>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-            <button type="button" className="button small ghost" onClick={() => handleGovTransition("pending_review")}>{tr("提交审核", "Submit Review")}</button>
-            <button type="button" className="button small" onClick={() => handleGovTransition("approved")}>{tr("审批通过", "Approve")}</button>
-            <button type="button" className="button small ghost" onClick={() => handleGovTransition("rejected")}>{tr("驳回修改", "Reject")}</button>
-            <button type="button" className="button small" onClick={() => handleGovTransition("issued")}>{tr("签发锁定（不可变）", "Issue Immutable")}</button>
+          <div role="status" style={{ fontSize: 12, padding: "8px 10px", borderRadius: 8, background: "rgba(245,158,11,0.10)", border: "1px solid rgba(245,158,11,0.35)", marginTop: 8 }}>
+            <strong>{tr("服务端审批状态：未接入企业组织权限", "Server Approval Status: Not Connected")}</strong>
+            <div style={{ marginTop: 3, opacity: 0.88 }}>
+              {tr("当前浏览器未连接服务端组织权限与不可变审计库，因此不会生成正式签发记录。如需演示状态机流转，请展开下方本地模拟区。", "No server organization RBAC or immutable audit backend is connected. No formal approval record will be created.")}
+            </div>
+            {!result.validation.valid && (
+              <div style={{ marginTop: 4, color: "#b91c1c", fontWeight: 600 }}>
+                {tr("阻断：当前方案存在复核/校验失败项，禁止正式签发。", "Blocked: Plan has validation failures and cannot be formally issued.")}
+              </div>
+            )}
           </div>
+          <div style={{ marginTop: 8 }}>
+            <button type="button" className="button small ghost" data-testid="toggle-local-approval-demo" onClick={() => setLocalDemoOpen((v) => !v)}>
+              {localDemoOpen ? tr("收起本地模拟演示", "Hide Local Simulation Demo") : tr("展开本地状态机模拟演示（非正式签发）", "Open Local Simulation Demo (Non-Formal)")}
+            </button>
+          </div>
+          {localDemoOpen && (
+            <div style={{ marginTop: 8, padding: "8px 10px", borderRadius: 8, border: "1px dashed rgba(148,163,184,0.55)" }}>
+              <p role="note" style={{ fontSize: 11, margin: "0 0 8px", opacity: 0.85 }}>{tr("【模拟演示模式】以下按钮仅在本地内存中演示流转，使用示例身份，绝不产生正式签发凭证。", "[SIMULATION ONLY] Local in-memory state demo using sample identities; does not create a formal release.")}</p>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button type="button" className="button small ghost" onClick={() => handleGovTransition("pending_review")}>{tr("模拟：提交审核", "Sim: Submit Review")}</button>
+                <button type="button" className="button small" onClick={() => handleGovTransition("approved")}>{tr("模拟：审批通过", "Sim: Approve")}</button>
+                <button type="button" className="button small ghost" onClick={() => handleGovTransition("rejected")}>{tr("模拟：驳回修改", "Sim: Reject")}</button>
+                <button type="button" className="button small" disabled={!result.validation.valid} title={!result.validation.valid ? tr("方案校验未通过，禁止签发", "Blocked by validation failure") : undefined} onClick={() => handleGovTransition("issued")}>{tr("模拟：签发锁定", "Sim: Issue Lock")}</button>
+              </div>
+            </div>
+          )}
           {govError && <div style={{ color: "#b91c1c", fontSize: 11, marginTop: 6 }}>⚠ {govError}</div>}
 
           <div style={{ fontSize: 11, marginTop: 8, padding: "6px 8px", borderRadius: 6, background: "rgba(15,23,42,0.04)" }}>
@@ -505,42 +528,6 @@ export function V3OpsEnterpriseSuites({
             ))}
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))", gap: 6, marginTop: 10, fontSize: 11 }}>
-            {[
-              { tier: tr("个人版", "Personal"), desc: tr("单人快速测算、全套核心算法与本地快照", "Core solver & local snapshots") },
-              { tier: tr("专业版", "Pro"), desc: tr("反向改箱、多柜混配、CAD 桥接与自定义模板", "Reverse pack, multi-fleet & CAD") },
-              { tier: tr("团队版", "Team"), desc: tr("部门权限、审批流、产品库共享与仓库移动端协同", "RBAC, approvals & crew sync") },
-              { tier: tr("企业版", "Enterprise"), desc: tr("SSO 单点登录、私有化部署、API/ERP/WMS 集成", "SSO, on-prem & ERP/WMS API") },
-            ].map((p) => (
-              <div key={p.tier} style={{ padding: "6px 8px", borderRadius: 6, border: "1px solid rgba(148,163,184,0.25)" }}>
-                <strong>{p.tier}</strong>
-                <div style={{ opacity: 0.78, marginTop: 2 }}>{p.desc}</div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* 配图 #26: CargoFit 八大模块化平台架构蓝图 */}
-      {showEnterprise && (
-        <section className="analytics-card" aria-label={tr("CargoFit 模块化平台架构", "CargoFit Modular Platform Architecture")}>
-          <div style={{ padding: "10px 14px", borderRadius: 8, background: "#1e3a8a", color: "#ffffff", textAlign: "center" }}>
-            <div style={{ fontSize: 15, fontWeight: 800 }}>CargoFit</div>
-            <div style={{ fontSize: 12, opacity: 0.92 }}>
-              {tr("全球智能装载与包装物流优化平台", "Global Intelligent Loading & Packaging Optimization Platform")}
-            </div>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 185px), 1fr))", gap: 8, marginTop: 10 }}>
-            {EIGHT_PLATFORM_MODULES.map((m) => (
-              <div key={m.name} style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(37,99,235,0.25)", background: "rgba(37,99,235,0.03)" }}>
-                <div style={{ fontWeight: 700, fontSize: 12, color: "#1d4ed8" }}>{m.name}</div>
-                <div style={{ fontSize: 11, opacity: 0.85, marginTop: 2 }}>{tr(m.zh, m.en)}</div>
-              </div>
-            ))}
-          </div>
-          <div style={{ marginTop: 10, padding: "8px 10px", borderRadius: 8, background: "rgba(15,23,42,0.06)", textAlign: "center", fontSize: 11, fontWeight: 600 }}>
-            {tr("统一产品库 · 统一几何引擎 · 统一规则校验  |  本机优先 · 云端协作 · 企业集成", "Unified Product Library · Geometry Engine · Rule Validator | Local-First · Cloud Collaboration · Enterprise Integration")}
-          </div>
         </section>
       )}
 
@@ -608,34 +595,6 @@ export function V3OpsEnterpriseSuites({
       {(showFlywheel || showRoi) && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 310px), 1fr))", gap: 12 }}>
           {showFlywheel && (
-            <section className="analytics-card" aria-label={tr("历史数据持续自我校准闭环", "Continuous Self-Calibration Flywheel")}>
-              <h4 style={{ margin: "0 0 8px" }}>{tr("历史数据与持续自我校准闭环（70% 校准 / 30% 独立回测隔离）", "Continuous Self-Calibration Flywheel (70/30 Split)")}</h4>
-              <svg viewBox="0 0 340 190" width="100%" role="img" aria-label={tr("五节点顺时针持续校准闭环图", "5-node calibration flywheel")} style={{ maxHeight: 190, display: "block" }}>
-                <circle cx="170" cy="96" r="42" fill="none" stroke="#3b82f6" strokeDasharray="4 3" strokeWidth="1.5" />
-                <text x="170" y="92" textAnchor="middle" fontSize="10" fontWeight="700" fill="#1d4ed8">{tr("持续优化", "Continuous")}</text>
-                <text x="170" y="106" textAnchor="middle" fontSize="10" fontWeight="700" fill="#1d4ed8">CargoFit</text>
-                {[
-                  { x: 170, y: 22, label: tr("产品与包装数据", "Product & Pack Data") },
-                  { x: 282, y: 74, label: tr("预测装柜方案", "Predicted Plan") },
-                  { x: 244, y: 162, label: tr("真实装柜记录", "Actual Field Log") },
-                  { x: 96, y: 162, label: tr("预测偏差分析", "Variance Analysis") },
-                  { x: 58, y: 74, label: tr("校准参数优化", "Parameter Tuning") },
-                ].map((node, i) => (
-                  <g key={i}>
-                    <rect x={node.x - 54} y={node.y - 14} width="108" height="28" rx="14" fill="#2563eb" />
-                    <text x={node.x} y={node.y + 4} textAnchor="middle" fontSize="9.5" fontWeight="600" fill="#ffffff">
-                      {node.label}
-                    </text>
-                  </g>
-                ))}
-              </svg>
-              <div style={{ fontSize: 11, opacity: 0.78 }}>
-                {tr("严格执行 70% 训练集校准 + 30% 独立测试集回测与 IQR 异常剔除，绝不复用同一批数据自证准确性。", "Strict 70/30 isolated calibration & backtest with IQR outlier rejection.")}
-              </div>
-            </section>
-          )}
-
-          {showRoi && (
             <section className="analytics-card" aria-label={tr("装柜优化经济收益计算器", "Loading Optimization ROI Calculator")}>
               <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                 <h4 style={{ margin: 0 }}>{tr("装柜优化经济收益计算器 (ROI)", "Loading Optimization ROI Calculator")}</h4>

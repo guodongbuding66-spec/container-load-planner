@@ -25,11 +25,17 @@ if [[ "${artifact_dir}" != "${SITES_PROJECT_ROOT}/dist" || "${artifact_dir}" == 
 fi
 rm -rf -- "${artifact_dir}"
 
+echo "Stamping source metadata..."
+node "${script_dir}/stamp-build-meta.mjs"
+
 echo "Running bounded vinext build..."
 timeout \
   --signal=TERM \
   --kill-after="${SITES_BUILD_KILL_AFTER:-10s}" \
   "${SITES_BUILD_TIMEOUT:-3m}" \
   "${vinext}" build
+
+echo "Stamping real post-build artifact manifest..."
+node "${script_dir}/stamp-build-meta.mjs" --artifact-dir=dist
 
 bash "${script_dir}/validate-artifact.sh"

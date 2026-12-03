@@ -358,6 +358,30 @@ export function diagnoseMoveFailure(
   }
 }
 
+export interface EditPlanOptions {
+  /**
+   * 3ds Max / Blender free-draft mode: moves selected cartons/pallets immediately even if temporarily
+   * overlapping or lifted, marking validation errors on the draft so the user can freely rearrange
+   * before dropping/resolving and applying. Formal adoption (`revisePackingResult`) still enforces strict physics.
+   */
+  freeDraft?: boolean;
+}
+
+export function resolveMovingPalletIds(
+  plan: PackingResult,
+  ids: string[],
+  group: EditGroup,
+  boxes: PlacedBox[],
+): Set<string> {
+  const known = new Set((plan.pallets ?? []).map((p) => p.id));
+  if (known.size === 0) return new Set();
+  const direct = ids.filter((id) => known.has(id));
+  if (group === "pallet" || direct.length > 0) {
+    return new Set([...boxes.flatMap((b) => b.palletIds ?? []), ...direct]);
+  }
+  return new Set();
+}
+
 export function editPlan(
   plan: PackingResult,
   products: ProductInput[],
@@ -367,22 +391,22 @@ export function editPlan(
   grid = 0,
   tolerance = 0,
   rotate = false,
+  options?: EditPlanOptions,
 ) {
   if (!Object.values(delta).every(Number.isFinite) || grid < 0 || tolerance < 0) {
     throw new Error("Invalid movement");
   }
   const boxes = expandSelection(plan, ids, group);
-  const palletIds = new Set(
-    (group === "pallet" || ids.some((id) => (plan.pallets ?? []).some((p) => p.id === id))) && plan.palletization
-      ? [...boxes.flatMap((b) => b.palletIds ?? []), ...ids.filter((id) => (plan.pallets ?? []).some((p) => p.id === id))]
-      : [],
-  );
+  const palletIds = resolveMovingPalletIds(plan, ids, group, boxes);
   const movingPallets = palletAnchors(plan.pallets ?? []).filter((p) => palletIds.has(p.id));
   const bounds = selectionBounds([...boxes, ...movingPallets]);
   if (!bounds) throw new Error("Select cargo first");
 
   if (boxes.some((b) => b.locked)) {
     throw new Error("Selected cargo is locked; unlock before moving");
+  }
+  if (plan.pallets?.some(p => p.locked && (palletIds.has(p.id) || boxes.some(box => box.palletIds?.includes(p.id))))) {
+    throw new Error("请先解除整托锁定 / Unlock the complete pallet first");
   }
 
   const selected = new Set(boxes.map((b) => b.id));
@@ -422,7 +446,23 @@ export function editPlan(
             : {}),
         },
   );
-  return revisePackingResult(plan, placements, products, pallets);
+  try {
+    return revisePackingResult(plan, placements, products, pallets);
+  } catch (err) {
+    if (!options?.freeDraft) throw err;
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      ...plan,
+      id: `manual-draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      placements,
+      pallets,
+      validation: {
+        valid: false,
+        errors: [msg],
+      },
+      warnings: [`自由试摆草稿存在待解决冲突：${msg}`],
+    };
+  }
 }
 
 /** 3ds Max Transform Type-In: move selection directly to absolute X/Y/Z coordinates without silent grid swallowing. */
@@ -433,9 +473,10 @@ export function moveToAbsolutePosition(
   group: EditGroup,
   target: Partial<Delta>,
   pivot: PivotMode = "min",
+  options?: EditPlanOptions,
 ) {
   const boxes = expandSelection(plan, ids, group);
-  const palletIds = new Set(group === "pallet" && plan.palletization ? boxes.flatMap((b) => b.palletIds ?? []) : []);
+  const palletIds = resolveMovingPalletIds(plan, ids, group, boxes);
   const movingPallets = palletAnchors(plan.pallets ?? []).filter((p) => palletIds.has(p.id));
   const bounds = selectionBounds([...boxes, ...movingPallets]);
   if (!bounds) throw new Error("Select cargo first");
@@ -456,7 +497,7 @@ export function moveToAbsolutePosition(
     y: target.y !== undefined ? target.y - refY : 0,
     z: target.z !== undefined ? target.z - refZ : 0,
   };
-  return editPlan(plan, products, ids, group, delta, 0, 0, false);
+  return editPlan(plan, products, ids, group, delta, 0, 0, false, options);
 }
 
 /** Rotate selection by 90°, 180°, or 270° around Z with full physical validation at every step. */
@@ -466,10 +507,11 @@ export function rotateSelection(
   ids: string[],
   group: EditGroup,
   quarterTurns: 1 | 2 | 3 = 1,
+  options?: EditPlanOptions,
 ) {
   let current = plan;
   for (let i = 0; i < quarterTurns; i++) {
-    current = editPlan(current, products, ids, group, { x: 0, y: 0, z: 0 }, 0, 0, true);
+    current = editPlan(current, products, ids, group, { x: 0, y: 0, z: 0 }, 0, 0, true, options);
   }
   return current;
 }
@@ -481,9 +523,10 @@ export function alignSelection(
   ids: string[],
   group: EditGroup,
   mode: AlignMode,
+  options?: EditPlanOptions,
 ) {
   const boxes = expandSelection(plan, ids, group);
-  const palletIds = new Set(group === "pallet" && plan.palletization ? boxes.flatMap((b) => b.palletIds ?? []) : []);
+  const palletIds = resolveMovingPalletIds(plan, ids, group, boxes);
   const movingPallets = palletAnchors(plan.pallets ?? []).filter((p) => palletIds.has(p.id));
   const bounds = selectionBounds([...boxes, ...movingPallets]);
   if (!bounds) throw new Error("Select cargo first");
@@ -514,7 +557,7 @@ export function alignSelection(
     delta.z = supportZ - bounds.z;
   }
 
-  return editPlan(plan, products, ids, group, delta, 0, 0, false);
+  return editPlan(plan, products, ids, group, delta, 0, 0, false, options);
 }
 
 /** Evenly distribute 3+ selected loose boxes along X or Y axis while conserving total bounds. */
@@ -655,4 +698,70 @@ export function removeSelectedToUnloadedPool(
   const removeIds = new Set(boxes.map((b) => b.id));
   const remaining = plan.placements.filter((b) => !removeIds.has(b.id));
   return finalizePoolChange(plan, remaining, products);
+}
+
+/**
+ * Finds the nearest collision-free valid placement in the container for the current selection
+ * (carton(s) or full pallet) starting from its current draft coordinates.
+ */
+export function findFreeSpotForSelection(
+  plan: PackingResult,
+  products: ProductInput[],
+  ids: string[],
+  group: EditGroup,
+): PackingResult {
+  const boxes = expandSelection(plan, ids, group);
+  const palletIds = resolveMovingPalletIds(plan, ids, group, boxes);
+  const movingPallets = palletAnchors(plan.pallets ?? []).filter((p) => palletIds.has(p.id));
+  const bounds = selectionBounds([...boxes, ...movingPallets]);
+  if (!bounds) throw new Error("Select cargo first");
+
+  const maxX = Math.max(0, plan.container.length - 2 * plan.clearance - bounds.dx);
+  const maxY = Math.max(0, plan.container.width - 2 * plan.clearance - bounds.dy);
+  const selectedIds = new Set([...boxes.map((b) => b.id), ...movingPallets.map((p) => p.id)]);
+  const others = [...plan.placements, ...palletAnchors(plan.pallets ?? [])].filter((o) => !selectedIds.has(o.id));
+
+  const xs = [...new Set([
+    Math.max(0, Math.min(maxX, Math.round(bounds.x))),
+    0,
+    maxX,
+    ...others.flatMap((o) => [o.x + o.dx, o.x - bounds.dx]).filter((v) => v >= 0 && v <= maxX),
+  ])];
+  const ys = [...new Set([
+    Math.max(0, Math.min(maxY, Math.round(bounds.y))),
+    0,
+    maxY,
+    ...others.flatMap((o) => [o.y + o.dy, o.y - bounds.dy]).filter((v) => v >= 0 && v <= maxY),
+  ])];
+  const zs = [...new Set([0, Math.max(0, Math.round(bounds.z)), ...others.map((o) => o.z + o.dz)])].sort((a, b) => a - b);
+
+  const candidates: Array<{ x: number; y: number; z: number; dist: number }> = [];
+  for (const z of zs) {
+    for (const x of xs) {
+      for (const y of ys) {
+        const dist = Math.hypot(x - bounds.x, y - bounds.y, (z - bounds.z) * 1.5);
+        candidates.push({ x, y, z, dist });
+      }
+    }
+  }
+  candidates.sort((a, b) => a.dist - b.dist);
+
+  for (const c of candidates.slice(0, 240)) {
+    try {
+      return editPlan(
+        plan,
+        products,
+        ids,
+        group,
+        { x: c.x - bounds.x, y: c.y - bounds.y, z: c.z - bounds.z },
+        0,
+        0,
+        false,
+        { freeDraft: false },
+      );
+    } catch {
+      // try next candidate
+    }
+  }
+  throw new Error("未在柜内找到无碰撞空闲落位，请先移开周边货物 / No collision-free spot found nearby");
 }

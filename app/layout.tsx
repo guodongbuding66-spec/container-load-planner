@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "./features.css";
 import "./scene-workbench.css";
+import "./cinematic-home.css";
 import "./compact-workspace.css";
 import "./cargo-workbench.css";
 import "./tokens.css";

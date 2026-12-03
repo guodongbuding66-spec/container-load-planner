@@ -24,6 +24,8 @@ import type { PackingRequest, ProductInput, WorkerResponse } from "../lib/packin
 import { tr, useLanguage } from "./language";
 import { ShippingMarkEditor } from "./shipping-mark-editor";
 import { PublicSiteFooter, PublicSiteHeader } from "./public-site-chrome";
+import { CartonDesignStudio } from "./carton-design-studio";
+import { PackagingOptimizerStudio } from "./packaging-optimizer-studio";
 import type { ShippingMark } from "../lib/packing/shipping-mark";
 
 type Labels = readonly [string, string];
@@ -887,10 +889,20 @@ function KitCalculator() {
 export function SeoToolInteractiveClient({ tool }: { tool: SeoToolDefinition }) {
   useLanguage();
   let content: ReactNode;
+  const matchedCalc = calculators[tool.slug];
   if (tool.slug === "shipping-mark-generator") content = <MarkCalculator />;
   else if (tool.slug === "multi-carton-kit-calculator") content = <KitCalculator />;
-  else if (tool.slug === "carton-box-designer") content = <CartonDielineStudio />;
-  else content = <MeasurementCalculator tool={tool} calculator={calculators[tool.slug] ?? calculators["container-load-calculator"]} />;
+  else if (tool.slug === "carton-box-designer") content = <CartonDesignStudio />;
+  else if (tool.slug === "packaging-size-optimizer") content = <PackagingOptimizerStudio />;
+  else if (matchedCalc) content = <MeasurementCalculator tool={tool} calculator={matchedCalc} />;
+  else content = (
+    <div role="alert" data-testid="unknown-tool-error" style={{ padding: 16, borderRadius: 10, background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b" }}>
+      <strong>{tr(`未找到工具计算器配置：${tool.slug}`, `Unknown tool calculator schema: ${tool.slug}`)}</strong>
+      <p style={{ margin: "6px 0 0", fontSize: 13 }}>
+        {tr("为防止误算，系统已禁止回退到默认装柜计算器。请返回工具目录选择有效工具。", "Silent fallback to the container calculator is disabled to prevent wrong calculations.")}
+      </p>
+    </div>
+  );
 
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", background: "#f8fafc", color: "#0f172a" }}>

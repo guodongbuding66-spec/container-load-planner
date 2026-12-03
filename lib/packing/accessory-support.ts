@@ -13,11 +13,11 @@ export function accessorySupportGeometry(c:ContainerSpec,clearance:number){
   const rows=new Map(accessoryRegions(c).filter(z=>z.accessory.support).map(z=>[`${SITE_EXCLUSION_PREFIX}${z.id}`,z]));
   if(!rows.size)return {boxes:[],products:[] as ProductInput[]};
   const boxes=siteExclusionBoxes(c,clearance).flatMap(b=>{
-    const z=rows.get(b.id);
+    const z=rows.get(b.productId);
     // Clipping the top at the usable ceiling cannot create a new support surface.
     return z&&Math.abs(b.z+b.dz-z.z-z.dz)<.0001?[{...b,supportEvidence:{source:z.accessory.source,revision:z.accessory.revision}}]:[];
   });
-  const products:ProductInput[]=boxes.map(b=>{const z=rows.get(b.id)!,limit=z.accessory.support!.maxLoadKg;return {
+  const products:ProductInput[]=boxes.map(b=>{const z=rows.get(b.productId)!,limit=z.accessory.support!.maxLoadKg;return {
     id:b.productId,sku:b.sku,name:b.name,color:b.color,length:b.dx,width:b.dy,height:b.dz,weight:0,quantity:0,priority:0,rotationPolicy:"fixed",stackable:true,maxStackLayers:0,...(limit===null?{}:{maxTopLoadKg:limit}),
   };});
   return {boxes,products};

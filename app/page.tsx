@@ -1,6 +1,5 @@
-import { PackingApp } from "../components/packing-app";
-import { TransportAppearanceProvider } from "../components/transport-appearance";
+import { CinematicLanding } from "../components/cinematic-landing";
 
 export default function Home() {
-  return <TransportAppearanceProvider><PackingApp /></TransportAppearanceProvider>;
+  return <CinematicLanding />;
 }

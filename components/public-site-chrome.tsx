@@ -8,7 +8,7 @@ import { BUILD_METADATA } from "../lib/packing/version-meta";
 import { setAppLanguage, SUPPORTED_LANGUAGES, tr, useLanguage, type UiLanguage } from "./language";
 
 const NAV_ITEMS = [
-  { href: "/landing", zh: "产品首页", en: "Overview" },
+  { href: "/", zh: "产品首页", en: "Overview" },
   { href: "/cases", zh: "行业案例", en: "Cases" },
   { href: "/tools", zh: "免费工具", en: "Free Tools" },
   { href: "/integrations", zh: "企业集成", en: "Integrations" },
@@ -130,7 +130,7 @@ export function PublicSiteHeader({ dark = false }: { dark?: boolean }) {
           }}
         >
           {NAV_ITEMS.map((item) => {
-            const active = pathname === item.href || (item.href === "/tools" && pathname?.startsWith("/tools"));
+            const active = pathname === item.href || (item.href === "/" && pathname === "/landing") || (item.href === "/tools" && pathname?.startsWith("/tools"));
             return (
               <Link
                 key={item.href}

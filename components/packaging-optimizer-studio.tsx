@@ -1,0 +1,298 @@
+"use client";
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { writeToolTransfer } from "../lib/packing/tool-transfer";
+import { CONTAINER_PRESETS } from "../lib/packing/presets";
+import { pack } from "../lib/packing/engine";
+import { tr, useLanguage } from "./language";
+
+interface CandidateResult {
+  id: string;
+  labelZh: string;
+  labelEn: string;
+  length: number;
+  width: number;
+  height: number;
+  dL: number;
+  dW: number;
+  dH: number;
+  loadedPerContainer: number;
+  volumeUtilPct: number;
+  annualContainers: number;
+  annualFreightUsd: number;
+  annualBoardCostUsd: number;
+  totalAnnualCostUsd: number;
+  savingsVsBaselineUsd: number;
+  isBaseline: boolean;
+}
+
+export function PackagingOptimizerStudio() {
+  useLanguage();
+  const router = useRouter();
+  const [netL, setNetL] = useState(460);
+  const [netW, setNetW] = useState(320);
+  const [netH, setNetH] = useState(270);
+  const [clearanceMm, setClearanceMm] = useState(10);
+  const [wallMm, setWallMm] = useState(4);
+  const [curL, setCurL] = useState(500);
+  const [curW, setCurW] = useState(360);
+  const [curH, setCurH] = useState(310);
+  const [weightKg, setWeightKg] = useState(14.5);
+  const [annualQty, setAnnualQty] = useState(12000);
+  const [containerId, setContainerId] = useState("40hq");
+  const [freightPerContainer, setFreightPerContainer] = useState(3500);
+  const [boardPricePerM2, setBoardPricePerM2] = useState(0.85);
+  const [stepMm, setStepMm] = useState(15);
+  const [selectedId, setSelectedId] = useState<string>("baseline");
+
+  const minL = netL + (clearanceMm + wallMm) * 2;
+  const minW = netW + (clearanceMm + wallMm) * 2;
+  const minH = netH + (clearanceMm + wallMm) * 2;
+
+  const container = useMemo(
+    () => CONTAINER_PRESETS.find((c) => c.id === containerId) ?? CONTAINER_PRESETS.find((c) => c.id === "40hq") ?? CONTAINER_PRESETS[0],
+    [containerId],
+  );
+
+  const candidates = useMemo<CandidateResult[]>(() => {
+    const safeCurL = Math.max(minL, curL);
+    const safeCurW = Math.max(minW, curW);
+    const safeCurH = Math.max(minH, curH);
+
+    const rawSpecs: Array<{ id: string; zh: string; en: string; l: number; w: number; h: number; isBaseline: boolean }> = [
+      { id: "baseline", zh: "当前外箱基线", en: "Current Baseline", l: safeCurL, w: safeCurW, h: safeCurH, isBaseline: true },
+      { id: "tight-all", zh: "三轴贴合净尺寸上限", en: "Tight Fit All Axes", l: minL, w: minW, h: minH, isBaseline: false },
+      { id: "step-l", zh: `长度压缩 -${stepMm}mm`, en: `Length -${stepMm}mm`, l: Math.max(minL, safeCurL - stepMm), w: safeCurW, h: safeCurH, isBaseline: false },
+      { id: "step-w", zh: `宽度压缩 -${stepMm}mm`, en: `Width -${stepMm}mm`, l: safeCurL, w: Math.max(minW, safeCurW - stepMm), h: safeCurH, isBaseline: false },
+      { id: "step-h", zh: `高度压缩 -${stepMm}mm`, en: `Height -${stepMm}mm`, l: safeCurL, w: safeCurW, h: Math.max(minH, safeCurH - stepMm), isBaseline: false },
+      { id: "step-wh", zh: `宽高联合 -${stepMm}mm`, en: `W & H -${stepMm}mm`, l: safeCurL, w: Math.max(minW, safeCurW - stepMm), h: Math.max(minH, safeCurH - stepMm), isBaseline: false },
+      { id: "step-lw", zh: `长宽联合 -${stepMm}mm`, en: `L & W -${stepMm}mm`, l: Math.max(minL, safeCurL - stepMm), w: Math.max(minW, safeCurW - stepMm), h: safeCurH, isBaseline: false },
+    ];
+
+    // Deduplicate identical (l,w,h) except always keep baseline
+    const seen = new Set<string>();
+    const unique = rawSpecs.filter((s) => {
+      const k = `${s.l}x${s.w}x${s.h}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+
+    const evalOne = (spec: (typeof unique)[number]): CandidateResult => {
+      const res = pack({
+        mode: "single",
+        strategy: "practical",
+        container,
+        clearance: 10,
+        products: [
+          {
+            id: "opt-sku",
+            sku: "OPT-CARTON",
+            name: "Optimized Carton",
+            length: spec.l,
+            width: spec.w,
+            height: spec.h,
+            weight: Math.max(0.1, weightKg),
+            quantity: 5000,
+            priority: 100,
+            rotationPolicy: "upright",
+            stackable: true,
+            maxStackLayers: 0,
+            color: "#0f766e",
+          },
+        ],
+      });
+      const loaded = Math.max(1, res.metrics.loadedCount);
+      const annualContainers = Math.ceil(Math.max(1, annualQty) / loaded);
+      const annualFreightUsd = annualContainers * Math.max(0, freightPerContainer);
+      // RSC blank area approximation: (2*(L+W)+40) * (W+H) in m²
+      const blankAreaM2 = ((2 * (spec.l + spec.w) + 40) * (spec.w + spec.h)) / 1e6;
+      const annualBoardCostUsd = Math.round(blankAreaM2 * Math.max(0, boardPricePerM2) * Math.max(1, annualQty));
+      return {
+        id: spec.id,
+        labelZh: spec.zh,
+        labelEn: spec.en,
+        length: spec.l,
+        width: spec.w,
+        height: spec.h,
+        dL: spec.l - safeCurL,
+        dW: spec.w - safeCurW,
+        dH: spec.h - safeCurH,
+        loadedPerContainer: res.metrics.loadedCount,
+        volumeUtilPct: Number((res.metrics.volumeUtilization * 100).toFixed(1)),
+        annualContainers,
+        annualFreightUsd,
+        annualBoardCostUsd,
+        totalAnnualCostUsd: annualFreightUsd + annualBoardCostUsd,
+        savingsVsBaselineUsd: 0,
+        isBaseline: spec.isBaseline,
+      };
+    };
+
+    const evaluated = unique.map(evalOne);
+    const baseline = evaluated.find((c) => c.isBaseline) ?? evaluated[0];
+    return evaluated
+      .map((c) => ({ ...c, savingsVsBaselineUsd: baseline.totalAnnualCostUsd - c.totalAnnualCostUsd }))
+      .sort((a, b) => (a.isBaseline ? -1 : b.isBaseline ? 1 : b.savingsVsBaselineUsd - a.savingsVsBaselineUsd));
+  }, [minL, minW, minH, curL, curW, curH, stepMm, container, weightKg, annualQty, freightPerContainer, boardPricePerM2]);
+
+  const bestCandidate = candidates.find((c) => !c.isBaseline && c.savingsVsBaselineUsd > 0) ?? null;
+  const chosen = candidates.find((c) => c.id === selectedId) ?? candidates[0];
+
+  return (
+    <div data-testid="packaging-optimizer-studio" style={{ display: "grid", gap: 16 }}>
+      {/* Engineering Input Grid */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+          gap: 12,
+          padding: 14,
+          borderRadius: 10,
+          background: "#f8fafc",
+          border: "1px solid #e2e8f0",
+          fontSize: 12,
+        }}
+      >
+        <div style={{ display: "grid", gap: 6 }}>
+          <strong>{tr("1. 产品净尺寸与保护下限 (mm)", "1. Product Net Size & Min Guard (mm)")}</strong>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 5 }}>
+            <label>L<input type="number" min={10} value={netL} onChange={(e) => setNetL(Math.max(10, Number(e.target.value) || 10))} style={{ width: "100%", height: 32 }} /></label>
+            <label>W<input type="number" min={10} value={netW} onChange={(e) => setNetW(Math.max(10, Number(e.target.value) || 10))} style={{ width: "100%", height: 32 }} /></label>
+            <label>H<input type="number" min={10} value={netH} onChange={(e) => setNetH(Math.max(10, Number(e.target.value) || 10))} style={{ width: "100%", height: 32 }} /></label>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5 }}>
+            <label>{tr("单侧保护间隙", "Clearance/side")}<input type="number" min={0} value={clearanceMm} onChange={(e) => setClearanceMm(Math.max(0, Number(e.target.value) || 0))} style={{ width: "100%", height: 32 }} /></label>
+            <label>{tr("纸板厚", "Board mm")}<input type="number" min={1} value={wallMm} onChange={(e) => setWallMm(Math.max(1, Number(e.target.value) || 1))} style={{ width: "100%", height: 32 }} /></label>
+          </div>
+          <div style={{ fontSize: 11, color: "#0f766e", fontWeight: 600 }}>
+            {tr(`硬性可制造下限：${minL} × ${minW} × ${minH} mm`, `Hard manufacturable floor: ${minL} × ${minW} × ${minH} mm`)}
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gap: 6 }}>
+          <strong>{tr("2. 当前外箱尺寸与步长 (mm)", "2. Current Outer Carton & Step (mm)")}</strong>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 5 }}>
+            <label>L<input type="number" min={minL} value={curL} onChange={(e) => setCurL(Math.max(minL, Number(e.target.value) || minL))} style={{ width: "100%", height: 32 }} /></label>
+            <label>W<input type="number" min={minW} value={curW} onChange={(e) => setCurW(Math.max(minW, Number(e.target.value) || minW))} style={{ width: "100%", height: 32 }} /></label>
+            <label>H<input type="number" min={minH} value={curH} onChange={(e) => setCurH(Math.max(minH, Number(e.target.value) || minH))} style={{ width: "100%", height: 32 }} /></label>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5 }}>
+            <label>{tr("单箱毛重 kg", "Gross kg")}<input type="number" step={0.5} min={0.1} value={weightKg} onChange={(e) => setWeightKg(Math.max(0.1, Number(e.target.value) || 0.1))} style={{ width: "100%", height: 32 }} /></label>
+            <label>{tr("搜索步长 mm", "Step mm")}<input type="number" min={5} max={100} value={stepMm} onChange={(e) => setStepMm(Math.max(5, Number(e.target.value) || 5))} style={{ width: "100%", height: 32 }} /></label>
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gap: 6 }}>
+          <strong>{tr("3. 柜型与年度成本假设", "3. Container & Annual Cost")}</strong>
+          <select value={containerId} onChange={(e) => setContainerId(e.target.value)} style={{ height: 32 }}>
+            {CONTAINER_PRESETS.filter((c) => ["20gp", "40gp", "40hq", "45hq"].includes(c.id)).map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} ({c.length}×{c.width}×{c.height} mm)
+              </option>
+            ))}
+          </select>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 5 }}>
+            <label>{tr("年出货箱", "Annual ctns")}<input type="number" min={10} value={annualQty} onChange={(e) => setAnnualQty(Math.max(10, Number(e.target.value) || 10))} style={{ width: "100%", height: 32 }} /></label>
+            <label>{tr("单柜运费$", "Freight $")}<input type="number" min={0} value={freightPerContainer} onChange={(e) => setFreightPerContainer(Math.max(0, Number(e.target.value) || 0))} style={{ width: "100%", height: 32 }} /></label>
+            <label>{tr("纸板$/m²", "Board $/m²")}<input type="number" step={0.05} min={0} value={boardPricePerM2} onChange={(e) => setBoardPricePerM2(Math.max(0, Number(e.target.value) || 0))} style={{ width: "100%", height: 32 }} /></label>
+          </div>
+        </div>
+      </div>
+
+      {/* Verdict Summary */}
+      <div
+        style={{
+          padding: "10px 14px",
+          borderRadius: 10,
+          background: bestCandidate ? "#ecfdf5" : "#f8fafc",
+          border: bestCandidate ? "1px solid #6ee7b7" : "1px solid #cbd5e1",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 10,
+          flexWrap: "wrap",
+          fontSize: 13,
+        }}
+      >
+        <div>
+          {bestCandidate ? (
+            <>
+              <strong>{tr("真实 3D 求解推荐候选", "Recommended 3D-Solved Candidate")}:</strong>{" "}
+              {bestCandidate.length}×{bestCandidate.width}×{bestCandidate.height} mm ·{" "}
+              {tr(`单柜 ${bestCandidate.loadedPerContainer} 箱 · 预计年省 $${bestCandidate.savingsVsBaselineUsd.toLocaleString()}`, `${bestCandidate.loadedPerContainer} ctns/container · Est. $${bestCandidate.savingsVsBaselineUsd.toLocaleString()}/yr saved`)}
+            </>
+          ) : (
+            <strong>{tr("当前基线已达可制造下限或无更优整柜降本候选。", "Current baseline is already optimal within manufacturable bounds.")}</strong>
+          )}
+        </div>
+        <button
+          type="button"
+          className="button small primary"
+          data-testid="apply-opt-candidate-to-app"
+          onClick={() => {
+            const { url } = writeToolTransfer({
+              sourceTool: "packaging-size-optimizer",
+              containerId,
+              length: chosen.length,
+              width: chosen.width,
+              height: chosen.height,
+              weight: Math.max(0.01, weightKg),
+              quantity: Math.max(1, Math.round(chosen.loadedPerContainer || 100)),
+              sku: `OPT-${chosen.id.toUpperCase()}`,
+              name: tr(`优化外箱 (${chosen.labelZh})`, `Optimized Carton (${chosen.labelEn})`),
+            });
+            window.location.assign(url);
+          }}
+        >
+          {tr(`选用 ${chosen.length}×${chosen.width}×${chosen.height} 进入 3D 装柜 →`, `Open ${chosen.length}×${chosen.width}×${chosen.height} in 3D Planner →`)}
+        </button>
+      </div>
+
+      {/* Candidate Comparison Table */}
+      <div style={{ overflowX: "auto" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontVariantNumeric: "tabular-nums" }}>
+          <thead>
+            <tr style={{ background: "#f1f5f9", textAlign: "left" }}>
+              <th style={{ padding: "8px 10px" }}>{tr("候选方案", "Candidate")}</th>
+              <th style={{ padding: "8px 10px" }}>{tr("外箱 L×W×H (mm)", "Outer mm")}</th>
+              <th style={{ padding: "8px 10px" }}>{tr("变化 (mm)", "Delta")}</th>
+              <th style={{ padding: "8px 10px" }}>{tr("单柜装量", "Loaded/Ctr")}</th>
+              <th style={{ padding: "8px 10px" }}>{tr("容积率", "Vol %")}</th>
+              <th style={{ padding: "8px 10px" }}>{tr("年整柜数", "Annual Ctrs")}</th>
+              <th style={{ padding: "8px 10px" }}>{tr("年综合成本 (运费+纸板)", "Annual Total")}</th>
+              <th style={{ padding: "8px 10px" }}>{tr("相对基线节省", "Savings")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {candidates.map((c) => (
+              <tr
+                key={c.id}
+                onClick={() => setSelectedId(c.id)}
+                style={{
+                  cursor: "pointer",
+                  borderBottom: "1px solid #e2e8f0",
+                  background: chosen.id === c.id ? "rgba(15,118,110,0.08)" : "transparent",
+                }}
+              >
+                <td style={{ padding: "8px 10px", fontWeight: c.isBaseline ? 700 : 500 }}>
+                  <input type="radio" name="opt-candidate" checked={chosen.id === c.id} onChange={() => setSelectedId(c.id)} style={{ marginRight: 6 }} />
+                  {tr(c.labelZh, c.labelEn)}
+                </td>
+                <td style={{ padding: "8px 10px" }}>{c.length}×{c.width}×{c.height}</td>
+                <td style={{ padding: "8px 10px" }}>{c.dL}/{c.dW}/{c.dH}</td>
+                <td style={{ padding: "8px 10px", fontWeight: 700 }}>{c.loadedPerContainer}</td>
+                <td style={{ padding: "8px 10px" }}>{c.volumeUtilPct}%</td>
+                <td style={{ padding: "8px 10px" }}>{c.annualContainers}</td>
+                <td style={{ padding: "8px 10px" }}>${c.totalAnnualCostUsd.toLocaleString()}</td>
+                <td style={{ padding: "8px 10px", fontWeight: 700, color: c.savingsVsBaselineUsd > 0 ? "#047857" : "#475569" }}>
+                  {c.isBaseline ? "—" : c.savingsVsBaselineUsd > 0 ? `+$${c.savingsVsBaselineUsd.toLocaleString()}` : `$${c.savingsVsBaselineUsd.toLocaleString()}`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

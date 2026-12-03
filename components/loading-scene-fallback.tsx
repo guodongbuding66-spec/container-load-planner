@@ -10,13 +10,14 @@ import { cargoShapeOf } from "../lib/packing/cargo-shape";
 import {cargoFootprintLabel} from "../lib/packing/cargo-surface-labels";
 import { cargoShapeFootprints } from "../lib/packing/cargo-shape-geometry";
 import type { OrientationCode } from "../lib/packing/types";
-import { useMemo, useRef, useId } from "react";
+import { useMemo, useRef, useId, useEffect, type PointerEvent } from "react";
 import * as THREE from "three";
 import { cameraDimensionProjector, projectDimensions, sceneMeasurement } from "../lib/packing/scene-dimensions";
 import { annotationFitScale, calculateCameraViewFit } from "../lib/packing/camera-fit";
 import { labelsOverlap, layoutSceneLabel, type LabelRect } from "../lib/packing/scene-labels";
 import type { PackingResult, PlacedBox } from "../lib/packing/types";
 import type { PlanEditor } from "./use-plan-editor";
+import type { EditGroup } from "../lib/packing/plan-edit";
 import type { AnalysisRegion } from "./scene-analysis-overlay";
 import { DimensionSvg } from "./dimension-svg";
 import { useModelViewport } from "./use-model-viewport";
@@ -36,7 +37,16 @@ export function topViewFootprints(placements:PlacedBox[],visibleProducts:Set<str
 }
 export function LoadingSceneFallback({result,visibleProducts,visibleCount,selected,onSelect,onClearSelection,palletPicking=true,section=EMPTY_SECTION,manualMeasurement,manualMeasurements=[],editor,regions=[],heatColors}:{result:PackingResult;visibleProducts:Set<string>;visibleCount:number;selected:PlacedBox|null;onSelect:(box:PlacedBox,point?:Point3,add?:boolean)=>void;onClearSelection?:()=>void;palletPicking?:boolean;section?:Section;manualMeasurement?:MeasurementOverlay|null;manualMeasurements?:MeasurementOverlay[];editor?:PlanEditor;regions?:AnalysisRegion[];heatColors?:Map<string,string>}) {
   useLanguage();
-  const drag=useRef<{x:number;y:number;rectangle:boolean;add:boolean}|null>(null),suppressClick=useRef(false);
+  const drag=useRef<{x:number;y:number;pointer:number;rectangle:boolean;add:boolean;ids:string[];group:EditGroup}|null>(null),suppressClick=useRef(false);
+  const clearPreview=editor?.setDragPreview;
+  useEffect(()=>{
+    const cancel=(event:KeyboardEvent)=>{
+      if(event.key!=="Escape"||!drag.current)return;
+      event.preventDefault();event.stopImmediatePropagation();drag.current=null;clearPreview?.(null);
+    };
+    window.addEventListener("keydown",cancel,true);
+    return()=>window.removeEventListener("keydown",cancel,true);
+  },[clearPreview]);
   const appearance=useTransportAppearance(),{host,viewport}=useModelViewport({width:720,height:340});
   const clipId=useId();
   const originalBoxes=useMemo(()=>new Map(result.placements.map(b=>[b.id,b])),[result.placements]);
@@ -67,6 +77,43 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
   const rectFor=(b:{x:number;y:number;z:number;dx:number;dy:number;dz:number})=>{
     const a=project([b.x*scale+offset[0],b.z*scale+offset[1],b.y*scale+offset[2]]),c=project([(b.x+b.dx)*scale+offset[0],(b.z+b.dz)*scale+offset[1],(b.y+b.dy)*scale+offset[2]]);
     return {x:Math.min(a.x,c.x),y:Math.min(a.y,c.y),width:Math.abs(c.x-a.x),height:Math.abs(c.y-a.y)};
+  };
+  function begin(event:PointerEvent<SVGElement>, box?:PlacedBox) {
+    if(event.button!==0||drag.current||!editor?.enabled||editor.disabled)return;
+    if(!editor.rectangle&&!box)return;
+    const palletId=box?.supportOnly?box.id:editor.group==="pallet"?box?.palletIds?.[0]:undefined;
+    const id=palletId??box?.id,group=palletId?"pallet":editor.group;
+    const ids=id?(event.shiftKey?[...new Set([...editor.ids,id])]:[id]):[];
+    if(!editor.rectangle&&id)editor.update({ids,group,lastDiagnostic:null});
+    drag.current={x:event.clientX,y:event.clientY,pointer:event.pointerId,rectangle:editor.rectangle,add:event.shiftKey,ids,group};
+    const svg=event.currentTarget instanceof SVGSVGElement?event.currentTarget:event.currentTarget.ownerSVGElement;
+    svg?.setPointerCapture(event.pointerId);
+    event.stopPropagation();
+  }
+  function updateDrag(event:PointerEvent<SVGSVGElement>, finish=false){
+    const start=drag.current,svg=event.currentTarget,matrix=svg.getScreenCTM();
+    if(!editor||!matrix||!start||start.pointer!==event.pointerId)return;
+    const point=svg.createSVGPoint();point.x=start.x;point.y=start.y;const a=point.matrixTransform(matrix.inverse());
+    point.x=event.clientX;point.y=event.clientY;const b=point.matrixTransform(matrix.inverse());
+    const moved=Math.hypot(event.clientX-start.x,event.clientY-start.y)>3;
+    if(finish){drag.current=null;suppressClick.current=true;editor.setDragPreview(null);}
+    if(start.rectangle){
+      if(finish&&moved)editor.selectMany(cartons.filter(box=>{const r=rectFor(box),x=r.x+r.width/2,y=r.y+r.height/2;return x>=Math.min(a.x,b.x)&&x<=Math.max(a.x,b.x)&&y>=Math.min(a.y,b.y)&&y<=Math.max(a.y,b.y);}).map(box=>box.id),start.add);
+      return;
+    }
+    if(!moved)return;
+    const r=rectFor({x:0,y:0,z:0,dx:100,dy:100,dz:1});
+    const lock=editor.axisLock;
+    const delta={x:lock==="y"||lock==="z"?0:(b.x-a.x)/r.width*100,y:lock==="x"||lock==="z"?0:(b.y-a.y)/r.height*100,z:0};
+    if(finish)editor.moveFloorSelection(start.ids,start.group,delta);else editor.setDragPreview(delta);
+  }
+  const dragged=editor?.previewDelta;
+  const picked=new Set(editor?.selected.map(b=>b.id));
+  const dragTransform=(id:string)=>{
+    if(!dragged||(!picked.has(id)&&!editor?.selectedPalletIds.has(id)))return undefined;
+    const base=project(offset as [number,number,number]);
+    const moved=project([offset[0]+dragged.x*scale,offset[1],offset[2]+dragged.y*scale]);
+    return `translate(${moved.x-base.x} ${moved.y-base.y})`;
   };
   const dimensionOptions = {unit: appearance.dimensionUnit, fontSize: appearance.dimensionFontSize, style: appearance.dimensionStyle, bottomInset: 12};
   const outerDimensions = appearance.dimensions && selected && !isolated
@@ -99,12 +146,11 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
     occupied.push(label);
     return [{ id: box.id, lines, image, label }];
   });
-  return <div className="scene-fallback"><div ref={host} className="fallback-model-stage"><svg viewBox={`0 0 ${viewport.width} ${viewport.height}`} role="img" aria-label={tr("真实坐标俯视图", "Actual-coordinate top view")} onPointerDown={e=>{if(editor?.enabled&&editor.rectangle){drag.current={x:e.clientX,y:e.clientY,rectangle:true,add:e.shiftKey};e.currentTarget.setPointerCapture(e.pointerId);}}} onPointerUp={e=>{const start=drag.current;drag.current=null;if(!start||!editor)return;const svg=e.currentTarget,matrix=svg.getScreenCTM();if(!matrix)return;const point=svg.createSVGPoint();point.x=start.x;point.y=start.y;const a=point.matrixTransform(matrix.inverse());point.x=e.clientX;point.y=e.clientY;const b=point.matrixTransform(matrix.inverse());const moved=Math.hypot(e.clientX-start.x,e.clientY-start.y)>3;suppressClick.current=true;
-      if(start.rectangle){const ids=inspectBoxes(result,visibleProducts,visibleCount,section).filter(box=>{const r=rectFor(box),x=r.x+r.width/2,y=r.y+r.height/2;return x>=Math.min(a.x,b.x)&&x<=Math.max(a.x,b.x)&&y>=Math.min(a.y,b.y)&&y<=Math.max(a.y,b.y);}).map(box=>box.id);editor.selectMany(ids,start.add);}else if(moved){const r=rectFor({x:0,y:0,z:0,dx:100,dy:100,dz:1});editor.move({x:(b.x-a.x)/r.width*100,y:(b.y-a.y)/r.height*100,z:0});}}} onPointerCancel={()=>{drag.current=null;}} onClick={event=>{if(event.target===event.currentTarget&&!editor?.rectangle)onClearSelection?.();}}>
+  return <div className="scene-fallback"><div ref={host} className="fallback-model-stage"><svg viewBox={`0 0 ${viewport.width} ${viewport.height}`} style={editor?.enabled ? { touchAction: "none" } : undefined} role="img" aria-label={tr("真实坐标俯视图", "Actual-coordinate top view")} onPointerDown={e=>begin(e)} onPointerMove={e=>updateDrag(e)} onPointerUp={e=>updateDrag(e,true)} onPointerCancel={()=>{drag.current=null;editor?.setDragPreview(null);}} onLostPointerCapture={()=>{if(drag.current){drag.current=null;editor?.setDragPreview(null);}}} onClick={event=>{if(suppressClick.current){suppressClick.current=false;return;}if(event.target===event.currentTarget&&!editor?.rectangle)onClearSelection?.();}}>
     {!isolated&&<rect className="fallback-container-outline" x={Math.min(corners[0].x,corners[1].x)} y={Math.min(corners[0].y,corners[1].y)} width={Math.abs(corners[1].x-corners[0].x)} height={Math.abs(corners[1].y-corners[0].y)} fill={result.workflow!=="pallet-only"&&appearance.mode==="model"?TRANSPORT_COLORS.body:"none"} fillOpacity={transportOpacity(appearance.transparency)} stroke="#70939d" strokeWidth={2} pointerEvents="none"/>}
-    {pallets.flatMap(p=>{const display=sectionBox(p,result,section);return display?[{original:p,display}]:[];}).map(({original:p,display})=><rect key={p.id} {...rectFor(display)} fill="#dbc099" stroke={selected?.id===p.id?"#da8c2e":"#b39670"} strokeWidth={selected?.id===p.id?3:1} role={palletPicking?"button":undefined} tabIndex={palletPicking?0:undefined} pointerEvents={palletPicking?"auto":"none"} aria-label={palletPicking?`${tr("托盘", "Pallet")} ${p.id}`:undefined} onClick={()=>onSelect({...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true})} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onSelect({...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true});}}}/>)}
-    {footprints.map(b=><rect key={b.id} {...rectFor(b)} fill={heatColors?.get(b.id)??b.color} fillOpacity={cargoShapeOf(result.cargoDetails?.[b.productId]??{})==="box"&&!result.cargoDetails?.[b.productId]?.solidModel?1:0} stroke={(editor?.enabled?editor.selected.some(s=>s.id===b.id):selected?.id===b.id)?"#da8c2e":"#ffffffaa"} strokeWidth={(editor?.enabled?editor.selected.some(s=>s.id===b.id):selected?.id===b.id)?3:1} role="button" tabIndex={0} aria-label={`${b.sku} ${b.id}`} onPointerDown={e=>{if(editor?.enabled&&!editor.rectangle&&!editor.disabled){editor.select(b.id,e.shiftKey);drag.current={x:e.clientX,y:e.clientY,rectangle:false,add:e.shiftKey};suppressClick.current=true;e.currentTarget.setPointerCapture(e.pointerId);}}} onClick={e=>{if(editor?.enabled){if(suppressClick.current){suppressClick.current=false;return;}onSelect(b,undefined,e.shiftKey);return;}const r=rectFor(b),svg=e.currentTarget.ownerSVGElement!,matrix=svg.getScreenCTM(),p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const local=matrix?p.matrixTransform(matrix.inverse()):{x:r.x+r.width/2,y:r.y+r.height/2};onSelect(b,[b.x+(local.x-r.x)/r.width*b.dx,b.y+(local.y-r.y)/r.height*b.dy,b.z+b.dz]);}} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onSelect(b,[b.x+b.dx/2,b.y+b.dy/2,b.z+b.dz],e.shiftKey);}}}/>)}
-    <g className="fallback-cargo-shapes" pointerEvents="none">{footprints.map((b,i)=>{const source=originalBoxes.get(b.id)??b,meta=result.cargoDetails?.[b.productId]??{},shape=cargoShapeOf(meta),points=silhouettes.get(`${b.productId}/${b.orientation}/${b.orientationSigns?.join("/")??""}`);if((shape==="box"||shape==="irregular")&&!meta.solidModel||!points)return null;const id=`${clipId}-${i}`,polygons=points.map(outline=>outline.map(([x,y])=>{const p=project([(source.x+(x+.5)*source.dx)*scale+offset[0],source.z*scale+offset[1],(source.y+(y+.5)*source.dy)*scale+offset[2]]);return `${p.x},${p.y}`;}).join(" "));return <g key={b.id} data-cargo-shape={shape}><defs><clipPath id={id}><rect {...rectFor(b)}/></clipPath></defs><path clipPath={`url(#${id})`} d={polygons.map(polygon=>`M${polygon.split(" ").join("L")}Z`).join(" ")} fillRule="nonzero" fill={heatColors?.get(b.id)??b.color}/></g>;})}</g>
+    {pallets.flatMap(p=>{const display=sectionBox(p,result,section);return display?[{original:p,display}]:[];}).map(({original:p,display})=><rect key={p.id} {...rectFor(display)} transform={dragTransform(p.id)} fill="#dbc099" stroke={selected?.id===p.id?"#da8c2e":"#b39670"} strokeWidth={selected?.id===p.id?3:1} role={palletPicking?"button":undefined} tabIndex={palletPicking?0:undefined} pointerEvents={palletPicking?"auto":"none"} aria-label={palletPicking?`${tr("托盘", "Pallet")} ${p.id}`:undefined} onPointerDown={e=>begin(e,{...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true})} onClick={()=>onSelect({...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true})} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onSelect({...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true});}}}/>)}
+    {footprints.map(b=><rect key={b.id} {...rectFor(b)} fill={heatColors?.get(b.id)??b.color} fillOpacity={cargoShapeOf(result.cargoDetails?.[b.productId]??{})==="box"&&!result.cargoDetails?.[b.productId]?.solidModel?1:0} stroke={(editor?.enabled?editor.selected.some(s=>s.id===b.id):selected?.id===b.id)?"#da8c2e":"#ffffffaa"} strokeWidth={(editor?.enabled?editor.selected.some(s=>s.id===b.id):selected?.id===b.id)?3:1} role="button" tabIndex={0} aria-label={`${b.sku} ${b.id}`} transform={dragTransform(b.id)} onPointerDown={e=>begin(e,b)} onClick={e=>{if(editor?.enabled){if(suppressClick.current){suppressClick.current=false;return;}onSelect(b,undefined,e.shiftKey);return;}const r=rectFor(b),svg=e.currentTarget.ownerSVGElement!,matrix=svg.getScreenCTM(),p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const local=matrix?p.matrixTransform(matrix.inverse()):{x:r.x+r.width/2,y:r.y+r.height/2};onSelect(b,[b.x+(local.x-r.x)/r.width*b.dx,b.y+(local.y-r.y)/r.height*b.dy,b.z+b.dz]);}} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onSelect(b,[b.x+b.dx/2,b.y+b.dy/2,b.z+b.dz],e.shiftKey);}}}/>)}
+    <g className="fallback-cargo-shapes" pointerEvents="none">{footprints.map((b,i)=>{const source=originalBoxes.get(b.id)??b,meta=result.cargoDetails?.[b.productId]??{},shape=cargoShapeOf(meta),points=silhouettes.get(`${b.productId}/${b.orientation}/${b.orientationSigns?.join("/")??""}`);if((shape==="box"||shape==="irregular")&&!meta.solidModel||!points)return null;const id=`${clipId}-${i}`,polygons=points.map(outline=>outline.map(([x,y])=>{const p=project([(source.x+(x+.5)*source.dx)*scale+offset[0],source.z*scale+offset[1],(source.y+(y+.5)*source.dy)*scale+offset[2]]);return `${p.x},${p.y}`;}).join(" "));return <g key={b.id} transform={dragTransform(b.id)} data-cargo-shape={shape}><defs><clipPath id={id}><rect {...rectFor(b)}/></clipPath></defs><path clipPath={`url(#${id})`} d={polygons.map(polygon=>`M${polygon.split(" ").join("L")}Z`).join(" ")} fillRule="nonzero" fill={heatColors?.get(b.id)??b.color}/></g>;})}</g>
     <g className="fallback-site-regions" pointerEvents="none">{!isolated&&siteExclusionBoxes(result.container,result.clearance).flatMap(b=>{const display=sectionBox(b,result,section);return display?[<rect key={b.id} {...rectFor(display)} fill={b.color} fillOpacity={.4} stroke={b.color} strokeDasharray="6 3"><title>{`${tr("柜内障碍或禁占区","Site exclusion")} · ${b.name}`}</title></rect>]:[];})}</g>
     <g className="fallback-packaging-walls" pointerEvents="none">{pallets.filter(p=>p.enclosureHeight).flatMap(p=>packagingReservations(p).filter(b=>b.kind==="wall").map((b,i)=><rect key={p.id+"-wall-"+i} {...rectFor(b)} fill={p.packaging?.color} fillOpacity={p.packaging?.opacity??.65} stroke={p.packaging?.color} strokeWidth={1}/>))}</g>
     <g className="fallback-measured-envelopes" pointerEvents="none">{pallets.filter(p=>p.measuredEnvelope).flatMap(p=>{const e=sectionBox(palletLoadEnvelope(p,palletCargo.get(p.id)??[]),result,section);return e?[<rect key={p.id} {...rectFor(e)} fill="none" stroke="#b87522" strokeWidth={2} strokeDasharray="7 4"><title>{`${tr("实测保守装载包络","Measured conservative loading envelope")} · ${p.id}`}</title></rect>]:[];})}</g>
@@ -112,7 +158,7 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
     <g className="fallback-sku-labels" pointerEvents="none">{labels.map(({id,lines,image,label})=>{
       const imageHeight = image ? label.height * (lines.length ? .48 : .92) : 0;
       const textHeight = (label.height - imageHeight) / Math.max(1, lines.length);
-      return <g key={id}>
+      return <g key={id} transform={dragTransform(id)}>
         <rect {...label} rx={Math.min(3,label.height/8)} fill="#fffffa"/>
         {image && <image href={image} x={label.x+label.width*.04} y={label.y+label.height*.04} width={label.width*.92} height={imageHeight} preserveAspectRatio="xMidYMid meet"/>}
         {lines.map((line,index)=><text key={index} x={label.x+label.width/2} y={label.y+imageHeight+textHeight*(index+.72)} textAnchor="middle" fill="#376272" fontSize={Math.min(textHeight*.68,label.width/Math.max(1,line.length*.7))} fontFamily="Arial, sans-serif">{line}</text>)}

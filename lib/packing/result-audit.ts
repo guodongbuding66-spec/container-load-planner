@@ -16,12 +16,13 @@ import { packagingReservedVolume, parsePackaging, placedPackagingParts } from ".
 import { validatePalletizedCargo } from "./prebuilt-pallets";
 import { independentPalletVolume } from "./pallet-specifications";
 import {reviewVehicleEngineering} from "./vehicle-engineering";
+import { computePlanFingerprint } from "./release-policy";
 import type { PackingResult, ProductInput } from "./types";
 
 export type AuditState = "pass" | "fail" | "unverified";
 export type AuditCheckId = "records" | "products" | "dimensions" | "quantities" | "weight" | "volume" | "capacity" | "packaging" | "kits" | "strength" | "engineering";
 export type AuditCheck = { id: AuditCheckId; state: AuditState; message: [string, string]; items: string[] };
-export type ResultAudit = { checks: AuditCheck[]; hasErrors: boolean; completeCoordinates: boolean; passed: number; failed: number; unverified: number };
+export type ResultAudit = { checks: AuditCheck[]; hasErrors: boolean; completeCoordinates: boolean; passed: number; failed: number; unverified: number; planFingerprint?: string | null };
 
 const EPS = .0001;
 const near = (a: number, b: number) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b) <= .00001 + Math.max(Math.abs(a),Math.abs(b)) * 1e-9;
@@ -176,5 +177,5 @@ export function auditPackingResult(plan: PackingResult, products?: readonly Prod
   add("strength",crateStatic.errors.length?"fail":!products||missing.length||crateUnknown?"unverified":"pass",crates?`木箱额定资料已核对 ${reviewedCrates}/${crateUnits.length}；当前叠放静载通过 ${crateStatic.cells.filter(c=>c.state==="passed").length}/${crateUnits.length}。仅四角传力与录入静载，材料及连接强度未核验。`:missing.length?"部分允许承托的 SKU 缺少额定上压资料。":products?"允许承托的 SKU 已填写承重资料；材料强度仍以实测为准。":"缺少原始产品承重资料。",crates?`Reviewed crate evidence: ${reviewedCrates}/${crateUnits.length}; actual static stacks passed ${crateStatic.cells.filter(c=>c.state==="passed").length}/${crateUnits.length}. Only four-path contacts and entered static ratings are checked, not material or joint strength.`:missing.length?"Some load-bearing SKUs have no declared top-load rating.":products?"Load-bearing SKU ratings are provided; material strength still depends on measured data.":"Original bearing data was not provided.",[...missing,...crateStatic.errors]);
   if(!boxes.length)for(const check of checks)if(check.state==="pass"&&check.id!=="records"&&check.id!=="products")check.state="unverified";
   const failed=checks.filter(c=>c.state==="fail").length,unverified=checks.filter(c=>c.state==="unverified").length;
-  return {checks,hasErrors:failed>0,completeCoordinates:full,passed:checks.length-failed-unverified,failed,unverified};
+  return {checks,hasErrors:failed>0,completeCoordinates:full,passed:checks.length-failed-unverified,failed,unverified,planFingerprint:computePlanFingerprint(plan)};
 }

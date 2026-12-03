@@ -131,7 +131,7 @@ export function V21EngineeringSuites({
   initialRole = "pro",
   controlledRole,
   onRoleChange,
-  hideRoleMatrix = false,
+  hideRoleMatrix = true,
   onAdoptPlan,
   onAddProduct,
   onSelectContainerPreset,
@@ -278,116 +278,6 @@ export function V21EngineeringSuites({
         </section>
       )}
 
-      {/* 配图 #2: CargoFit 12 项综合能力评估卡（企业管理视图） */}
-      {rolePreset === "enterprise" && (
-        <section className="analytics-card" aria-label={tr("CargoFit 当前综合能力评估", "CargoFit 12-Capability Assessment")}>
-          <h4 style={{ margin: "0 0 8px" }}>{tr("CargoFit 12 项综合能力成熟度评估（5 格分段状态）", "CargoFit 12-Capability Maturity Scorecard")}</h4>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 230px), 1fr))", gap: 8, fontSize: 11 }}>
-            {TWELVE_CAPABILITY_SCORES.map((cap) => (
-              <div key={cap.en} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "5px 8px", borderRadius: 6, border: "1px solid rgba(148,163,184,0.22)" }}>
-                <span>{tr(cap.zh, cap.en)}</span>
-                <span style={{ display: "inline-flex", gap: 3, alignItems: "center" }} aria-label={`${cap.score}/5`}>
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <span
-                      key={n}
-                      style={{
-                        width: 12,
-                        height: 8,
-                        borderRadius: 2,
-                        background: n <= cap.score ? "#2563eb" : "rgba(148,163,184,0.28)",
-                        display: "inline-block",
-                      }}
-                    />
-                  ))}
-                  <strong style={{ marginLeft: 4 }}>{cap.score}/5</strong>
-                </span>
-              </div>
-            ))}
-          </div>
-          <div style={{ fontSize: 10, opacity: 0.72, marginTop: 6 }}>
-            {tr("说明：4/5 表示软件核心已完整落地但仍受外部实机 GPU / 工厂实测样本 / 正式云凭据边界约束，严禁虚标满分。", "Note: 4/5 indicates full software implementation bounded by external hardware, lab/factory samples, or production cloud credentials.")}
-          </div>
-        </section>
-      )}
-
-      {/* 行业级测试体系：5 大公开测试集 + 配图 #25 10,000+ 横向进度分布卡 + 2×5 浏览器自动化清单 + 12 项竞品对照包 */}
-      {(rolePreset === "pro" || rolePreset === "developer") && (
-        <section className="analytics-card" aria-label={tr("行业级算法测试体系与竞品对照", "Industry Benchmark & Competitor Harness")}>
-          <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <h4 style={{ margin: 0 }}>{tr("行业级测试体系（内置格式示例 / 万级目标 / 竞品对照）", "Industry Benchmark Suite & Competitor Harness")}</h4>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <button type="button" className="button small primary" onClick={handleRunCorpus}>
-                {tr("实跑 6 类独立样本批次", "Run 6-Category Corpus Batch")}
-              </button>
-              <button type="button" className="button small ghost" onClick={handleRunCompetitorBaseline}>
-                {tr("生成 12 项基准记分卡", "Run 12-Metric Scorecard")}
-              </button>
-              <button type="button" className="button small ghost" onClick={() => handleDownloadCompetitorPacket("csv")}>
-                {tr("导出竞品对照包 CSV", "Export Competitor CSV")}
-              </button>
-            </div>
-          </header>
-
-          <div style={{ fontSize: 12, marginTop: 8, opacity: 0.85 }}>
-            {tr(
-              `阶段性研发目标：规划测试案例合计 ${PLANNED_CORPUS_TOTAL_TARGET.toLocaleString()} 组 + ${PLANNED_FACTORY_CASES_TARGET} 份真实工厂实装案例（诚实区分规划目标与当前已实跑验证数量）。`,
-              `Roadmap targets: ${PLANNED_CORPUS_TOTAL_TARGET.toLocaleString()} planned independent cases + ${PLANNED_FACTORY_CASES_TARGET} real factory cases.`,
-            )}
-          </div>
-
-          <p style={{fontSize: 12}}>{tr("当前合成批次按散箱流程求解；下列托盘、异形与多柜名称是研发分类，不代表已验证对应专项流程。记分卡仅评估本软件，未运行竞品。", "The synthetic batch currently solves direct cartons. Pallet, irregular and fleet labels are roadmap categories, not verified specialist workflows. The scorecard evaluates CargoFit only; competitors were not run.")}</p>
-          {/* Horizontal Blue Progress Distribution Bars matching Reference Diagram #25 */}
-          <div style={{ display: "grid", gap: 6, marginTop: 10, fontSize: 11 }}>
-            {INDEPENDENT_CORPUS_ROADMAP.map((cat) => {
-              const live = corpusReport?.categories.find((c) => c.id === cat.id);
-              const barPct = Math.max(8, Math.round((cat.plannedTarget / maxCorpusCategoryTarget) * 100));
-              return (
-                <div key={cat.id} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(24px, .8fr) minmax(70px, auto)", alignItems: "center", gap: 8 }}>
-                  <strong>{tr(cat.labelZh, cat.labelEn)}</strong>
-                  <div style={{ height: 10, borderRadius: 5, background: "rgba(148,163,184,0.22)", overflow: "hidden" }}>
-                    <div style={{ width: `${barPct}%`, height: "100%", background: "#2563eb" }} />
-                  </div>
-                  <span style={{ textAlign: "right" }}>
-                    {cat.plannedTarget.toLocaleString()}
-                    {live ? ` · ${live.passedCount}/${live.executedCount}` : ""}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-
-          {corpusReport && (
-            <div style={{ marginTop: 8, fontSize: 12, color: corpusReport.failedTotal ? "#b91c1c" : "#15803d" }}>
-              {corpusReport.failedTotal ? "!" : "✓"} {tr(corpusReport.honestStatusNoteZh, corpusReport.honestStatusNoteEn)} (P50={corpusReport.p50Ms}ms / P95={corpusReport.p95Ms}ms / P99={corpusReport.p99Ms}ms)
-            </div>
-          )}
-
-          {competitorCard && (
-            <div style={{ marginTop: 8, fontSize: 12, padding: 8, background: "rgba(37,99,235,0.06)", borderRadius: 6 }}>
-              <strong>CargoFit {competitorCard.softwareVersion} · {tr("12 项硬性验收记分卡", "12-Metric Verification Scorecard")}</strong>:{" "}
-              {tr("重叠", "Overlaps")} {competitorCard.overlapCount} / {tr("越界", "OOB")} {competitorCard.outOfBoundsCount} / {tr("数量守恒错", "Qty Err")} {competitorCard.quantityConservationErrors} / {tr("工程违规", "Rule Viol")} {competitorCard.engineeringRuleViolations} / {tr("利用率", "Util")} <strong>{competitorCard.volumeUtilizationPct}%</strong> / {tr("多次波动", "Variance")} {competitorCard.stabilityVariancePct === null ? "—" : `${competitorCard.stabilityVariancePct}%`} / P50 {competitorCard.latencyP50Ms}ms / P95 {competitorCard.latencyP95Ms === null ? "—" : `${competitorCard.latencyP95Ms}ms`}
-              <div style={{ fontSize: 11, opacity: 0.8 }}>{competitorCard.hardConstraintsPassed ? tr("基础校验通过", "Basic checks passed") : tr("基础校验失败", "Basic checks failed")} · {tr("悬空", "Unsupported")}: {competitorCard.unsupportedViolations} · {competitorCard.fieldErrorCalibrationStatus}</div>
-            </div>
-          )}
-
-          {/* 2×5 Browser Automation QA Coverage Checklist matching Reference Diagram #25 */}
-          <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid rgba(148,163,184,0.25)" }}>
-            <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
-              {tr("浏览器验收范围清单（需独立实测，以下不代表已通过）", "Browser QA scope (requires independent verification; not a pass report)")}
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 5, fontSize: 11 }}>
-              {TEN_AUTOMATED_QA_CHECKS.map((chk) => (
-                <div key={chk.en} style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  <span aria-hidden="true" style={{ opacity: 0.65 }}>○</span>
-                  <span>{tr(chk.zh, chk.en)}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {packetExportedNote && <div style={{ marginTop: 6, fontSize: 11, color: "#1d4ed8" }}>{packetExportedNote}</div>}
-        </section>
-      )}
     </div>
   );
 }

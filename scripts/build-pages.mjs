@@ -4,15 +4,24 @@ import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const next = fileURLToPath(new URL("../node_modules/next/dist/bin/next", import.meta.url));
+const stampScript = fileURLToPath(new URL("./stamp-build-meta.mjs", import.meta.url));
 const sha = process.env.NEXT_PUBLIC_GIT_COMMIT_SHA || process.env.CF_PAGES_COMMIT_SHA ||
   process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA;
+const buildTimestamp = process.env.NEXT_PUBLIC_BUILD_TIMESTAMP || new Date().toISOString();
+const sharedEnv = {
+  ...process.env,
+  CF_PAGES: "1",
+  NEXT_PUBLIC_BUILD_TIMESTAMP: buildTimestamp,
+  ...(sha ? { NEXT_PUBLIC_GIT_COMMIT_SHA: sha } : {}),
+};
+
+// CF-225: Always stamp source provenance BEFORE Next.js static export build
+const preStamp = spawnSync(process.execPath, [stampScript], { env: sharedEnv, stdio: "inherit" });
+if (preStamp.error) throw preStamp.error;
+if (preStamp.status !== 0) process.exit(preStamp.status ?? 1);
+
 const build = spawnSync(process.execPath, [next, "build", "--webpack"], {
-  env: {
-    ...process.env,
-    CF_PAGES: "1",
-    NEXT_PUBLIC_BUILD_TIMESTAMP: process.env.NEXT_PUBLIC_BUILD_TIMESTAMP || new Date().toISOString(),
-    ...(sha ? { NEXT_PUBLIC_GIT_COMMIT_SHA: sha } : {}),
-  },
+  env: sharedEnv,
   stdio: "inherit",
 });
 if (build.error) throw build.error;
@@ -31,3 +40,11 @@ if (process.platform === "win32") {
     await copyFile(source, join(dirname(segmentRoot), parts.slice(segmentStart).join(".")));
   }
 }
+
+// CF-225: Compute real post-build artifact file manifest & SHA-256 over `out/`
+const postStamp = spawnSync(process.execPath, [stampScript, "--artifact-dir=out"], {
+  env: sharedEnv,
+  stdio: "inherit",
+});
+if (postStamp.error) throw postStamp.error;
+if (postStamp.status !== 0) process.exit(postStamp.status ?? 1);

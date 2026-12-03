@@ -249,7 +249,7 @@ export default function CrewViewPage() {
             ? tr("该短链已过期或未找到，请让业务员重新生成分享链接。", "This short link has expired or was not found. Please request a fresh link.")
             : tr("未检测到有效的装柜分享数据。请从装柜智算第 7 步点击“扫码分享给工厂 (Crew View)”生成二维码后打开。", "No valid shared loading plan detected. Generate a QR code from Step 7 in CargoFit first.")}
         </p>
-        <Link href="/" style={{ color: "#0F766E", fontWeight: 600 }}>
+        <Link href="/app" style={{ color: "#0F766E", fontWeight: 600 }}>
           {tr("返回装柜智算工作台", "Back to CargoFit Workspace")} →
         </Link>
       </main>
@@ -691,7 +691,7 @@ export default function CrewViewPage() {
           >
             {tr("打印 / 保存装柜验货报告 PDF", "Print / Save PDF Inspection Report")}
           </button>
-          <Link href="/" style={{ padding: "10px 16px", border: "1px solid #CBD5E1", borderRadius: 8, color: "#334155", textDecoration: "none" }}>
+          <Link href="/app" style={{ padding: "10px 16px", border: "1px solid #CBD5E1", borderRadius: 8, color: "#334155", textDecoration: "none" }}>
             {tr("返回装柜工作台", "Back to CargoFit Workspace")}
           </Link>
         </div>

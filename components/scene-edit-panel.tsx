@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { PlanEditor } from "./use-plan-editor";
 import { NumericInput } from "./numeric-input";
 import { tr, trText, useLanguage } from "./language";
@@ -9,9 +9,9 @@ import { canEditPoolInventory } from "../lib/packing/plan-edit";
 type DisplayUnit = "mm" | "cm" | "in";
 
 function mmToDisplay(mm: number, unit: DisplayUnit): number {
-  if (unit === "cm") return mm / 10;
-  if (unit === "in") return mm / 25.4;
-  return mm;
+  if (unit === "cm") return Number((mm / 10).toFixed(3));
+  if (unit === "in") return Number((mm / 25.4).toFixed(4));
+  return Number(mm.toFixed(3));
 }
 
 function displayToMm(val: number, unit: DisplayUnit): number {
@@ -20,7 +20,19 @@ function displayToMm(val: number, unit: DisplayUnit): number {
   return val;
 }
 
-export function SceneEditPanel({ editor }: { editor: PlanEditor }) {
+const AXIS_META = [
+  { key: "x" as const, label: "X", color: "#dc2626", hintZh: "柜头→柜门", hintEn: "Front→Door" },
+  { key: "y" as const, label: "Y", color: "#16a34a", hintZh: "左壁→右壁", hintEn: "Left→Right" },
+  { key: "z" as const, label: "Z", color: "#2563eb", hintZh: "地板→顶板", hintEn: "Floor→Roof" },
+];
+
+export function SceneEditPanel({
+  editor,
+  onLocateBox,
+}: {
+  editor: PlanEditor;
+  onLocateBox?: (boxId: string) => void;
+}) {
   useLanguage();
   const [mode, setMode] = useState<"absolute" | "offset">("absolute");
   const [unit, setUnit] = useState<DisplayUnit>("mm");
@@ -28,6 +40,7 @@ export function SceneEditPanel({ editor }: { editor: PlanEditor }) {
   const [absDraft, setAbsDraft] = useState<Partial<Delta>>({});
   const [invalid, setInvalid] = useState<Record<string, boolean>>({});
   const [branchName, setBranchName] = useState("");
+  const [poolQuery, setPoolQuery] = useState("");
 
   const bounds = editor.bounds;
 
@@ -39,63 +52,168 @@ export function SceneEditPanel({ editor }: { editor: PlanEditor }) {
   if (prevSyncKey !== syncKey) {
     setPrevSyncKey(syncKey);
     setAbsDraft({});
-    setInvalid(fields => ({ grid: fields.grid, snap: fields.snap }));
+    setInvalid((fields) => ({ grid: fields.grid, snap: fields.snap }));
   }
 
-  const invalidMove = Object.entries(invalid).some(([field, isInvalid]) =>
-    isInvalid && (field === "grid" || field === "snap" || field.startsWith(mode === "absolute" ? "abs-" : "off-")),
+  const invalidMove = Object.entries(invalid).some(
+    ([field, isInvalid]) =>
+      isInvalid && (field === "grid" || field === "snap" || field.startsWith(mode === "absolute" ? "abs-" : "off-")),
   );
+
   const selectMode = (next: typeof mode) => {
     if (mode === next) return;
-    setInvalid(fields => ({ grid: fields.grid, snap: fields.snap }));
+    setInvalid((fields) => ({ grid: fields.grid, snap: fields.snap }));
     setMode(next);
   };
 
   const commitAbsolute = () => {
-    if (!editor.selected.length || !Object.keys(absDraft).length || invalidMove || editor.disabled) return;
-    editor.moveAbsolute(absDraft);
+    const payload = absDraft;
+    if (!editor.bounds || !Object.keys(payload).length || invalidMove || editor.disabled) return;
+    const ok = editor.moveAbsolute(payload);
+    if (ok) setAbsDraft({});
   };
 
   const commitOffset = () => {
-    if (!editor.selected.length || invalidMove || editor.disabled) return;
+    if (!editor.bounds || invalidMove || editor.disabled) return;
     const ok = editor.move(delta, false, true);
     if (ok) {
       setDelta({ x: 0, y: 0, z: 0 });
     }
   };
 
-  const unloadedSummaries = (editor.plan?.summaries ?? []).filter((s) => s.unloaded > 0);
-  const canMove = editor.selected.length > 0 && !editor.disabled;
+  // Keyboard shortcuts when editing is active (CF-169): R = rotate 90, Esc = clear draft
+  useEffect(() => {
+    if (!editor.enabled || editor.disabled) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") {
+        if (e.key === "Escape") {
+          setAbsDraft({});
+          setDelta({ x: 0, y: 0, z: 0 });
+        }
+        return;
+      }
+      if (e.key === "w" || e.key === "W" || e.key === "g" || e.key === "G") {
+        e.preventDefault();
+        editor.update({ transformMode: "translate" });
+      } else if (e.key === "e" || e.key === "E") {
+        e.preventDefault();
+        editor.update({ transformMode: "rotate" });
+      } else if (e.key === "x" || e.key === "X") {
+        e.preventDefault();
+        editor.update({ axisLock: editor.axisLock === "x" ? "all" : "x" });
+      } else if (e.key === "y" || e.key === "Y") {
+        e.preventDefault();
+        editor.update({ axisLock: editor.axisLock === "y" ? "all" : "y" });
+      } else if (e.key === "z" || e.key === "Z") {
+        if (!e.ctrlKey && !e.metaKey) {
+          e.preventDefault();
+          editor.update({ axisLock: editor.axisLock === "z" ? "all" : "z" });
+        }
+      } else if (e.key === "r" || e.key === "R") {
+        if (editor.selected.length) {
+          e.preventDefault();
+          editor.rotate(1);
+        }
+      } else if (e.key === "Escape") {
+        setAbsDraft({});
+        setDelta({ x: 0, y: 0, z: 0 });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [editor]);
+
+  const unloadedSummaries = useMemo(() => {
+    const q = poolQuery.trim().toLowerCase();
+    return (editor.plan?.summaries ?? []).filter(
+      (s) => s.unloaded > 0 && (!q || s.sku.toLowerCase().includes(q) || s.name.toLowerCase().includes(q)),
+    );
+  }, [editor.plan, poolQuery]);
+
+  const canMove = !!editor.bounds && !editor.disabled;
   const canUsePool = editor.plan !== null && canEditPoolInventory(editor.plan);
   const allLocked = editor.selected.length > 0 && editor.selected.every((b) => b.locked);
 
+  // Disabled reason explanation (CF-170)
+  const disabledReason = editor.disabled
+    ? tr("当前方案处于只读或未就绪状态", "Plan is read-only or not ready")
+    : !bounds
+      ? tr("请先在三维视图中点击选中箱体或整托", "Select a carton or pallet in 3D first")
+      : allLocked
+        ? tr("所选箱位已锁定，请先解除锁定", "Selected items are locked; unlock first")
+        : invalidMove
+          ? tr("存在非法数值，请修正后再提交", "Fix invalid numeric values before applying")
+          : null;
+
+  // Locate offending box from diagnostic message (CF-171)
+  const diagnosticBox = useMemo(() => {
+    if (!editor.lastDiagnostic || editor.lastDiagnostic.type === "none" || !editor.plan) return null;
+    const msg = `${editor.lastDiagnostic.messageZh} ${editor.lastDiagnostic.messageEn}`;
+    const byId = editor.plan.placements.find((p) => msg.includes(p.id));
+    if (byId) return byId;
+    const seqMatch = msg.match(/箱体\s*#?(\d+)|carton\s*#?(\d+)/i);
+    if (seqMatch) {
+      const seq = Number(seqMatch[1] || seqMatch[2]);
+      const bySeq = editor.plan.placements[seq - 1];
+      if (bySeq) return bySeq;
+    }
+    return editor.selected[0] ?? null;
+  }, [editor.lastDiagnostic, editor.plan, editor.selected]);
+
+  // Distance to container walls HUD for selected bounds (CF-173)
+  const wallClearances = useMemo(() => {
+    if (!bounds || !editor.plan) return null;
+    const c = editor.plan.container;
+    return {
+      front: Math.round(bounds.x),
+      door: Math.round(Math.max(0, c.length - (bounds.x + bounds.dx))),
+      left: Math.round(bounds.y),
+      right: Math.round(Math.max(0, c.width - (bounds.y + bounds.dy))),
+      floor: Math.round(bounds.z),
+      roof: Math.round(Math.max(0, c.height - (bounds.z + bounds.dz))),
+    };
+  }, [bounds, editor.plan]);
+
   return (
-    <section className="scene-inspector-section scene-edit-panel">
-      <h3>{tr("CAD 三维自由编辑", "CAD 3D Transform Editor")}</h3>
-      <label className="scene-inspector-check">
-        <input
-          type="checkbox"
-          checked={editor.enabled}
-          disabled={editor.disabled}
-          onChange={(e) => editor.update({ enabled: e.target.checked, rectangle: false })}
-        />
-        {tr("启用箱位与整托编辑", "Enable carton & pallet editing")}
-      </label>
+    <section className="scene-inspector-section scene-edit-panel" data-testid="cad-edit-panel">
+      <div className="cad-head">
+        <h3>{tr("CAD 三维自由编辑", "CAD 3D Transform Editor")}</h3>
+        <label className="cad-enable-toggle">
+          <input
+            type="checkbox"
+            data-testid="cad-enable-checkbox"
+            checked={editor.enabled}
+            disabled={editor.disabled}
+            onChange={(e) => editor.update({ enabled: e.target.checked, rectangle: false })}
+          />
+          <span>{tr("启用编辑", "Enable")}</span>
+        </label>
+      </div>
 
       {editor.enabled && (
-        <>
-          <p style={{ fontSize: 12, lineHeight: 1.45 }}>
-            {tr(
-              "拖动三轴手柄可实时跟随预览，松开自动校验提交；输入绝对坐标或偏移按 Enter 立即生效，Esc 取消。",
-              "Drag the 3-axis gizmo for live entity preview; press Enter on coordinates/offsets to commit immediately.",
-            )}
-          </p>
-
-          <div className="scene-inspector-actions" style={{ flexWrap: "wrap" }}>
-            <button aria-pressed={editor.rectangle} onClick={() => editor.update({ rectangle: !editor.rectangle })}>
-              {tr("框选货物", "Marquee select")}
+        <div className="cad-body">
+          {/* Row 1: Selection Mode + Edit Group + Unit */}
+          <div className="scene-inspector-actions" role="group" aria-label={tr("摆位操作", "Placement controls")}>
+            <button type="button" className="cad-btn" aria-pressed={editor.transformMode === "floor" && !editor.rectangle}
+              onClick={() => editor.update({ transformMode: "floor", rectangle: false })}>{tr("直接拖放", "Drag directly")}</button>
+            <button type="button" className="cad-btn" aria-pressed={editor.transformMode === "translate" && !editor.rectangle}
+              onClick={() => editor.update({ transformMode: "translate", rectangle: false })}>{tr("三轴手柄", "Axis gizmo")}</button>
+            <button type="button" className="cad-btn" aria-pressed={editor.transformMode === "rotate" && !editor.rectangle}
+              onClick={() => editor.update({ transformMode: "rotate", rectangle: false })}>{tr("旋转手柄", "Rotate gizmo")}</button>
+          </div>
+          <div className="cad-toolbar-row">
+            <button
+              type="button"
+              className={`cad-btn ${editor.rectangle ? "is-active" : ""}`}
+              aria-pressed={editor.rectangle}
+              onClick={() => editor.update({ rectangle: !editor.rectangle })}
+              title={tr("框选多个货物", "Marquee multi-select")}
+            >
+              {tr("框选", "Marquee")}
             </button>
             <select
+              className="cad-select"
               aria-label={tr("编辑移动范围", "Edit group")}
               value={editor.group}
               onChange={(e) => editor.update({ group: e.target.value as EditGroup })}
@@ -112,10 +230,10 @@ export function SceneEditPanel({ editor }: { editor: PlanEditor }) {
               ))}
             </select>
             <select
+              className="cad-select cad-unit-select"
               aria-label={tr("坐标单位", "Coordinate unit")}
               value={unit}
               onChange={(e) => setUnit(e.target.value as DisplayUnit)}
-              style={{ width: 68 }}
             >
               <option value="mm">mm</option>
               <option value="cm">cm</option>
@@ -123,223 +241,381 @@ export function SceneEditPanel({ editor }: { editor: PlanEditor }) {
             </select>
           </div>
 
-          <p style={{ fontSize: 12, margin: "4px 0" }}>
-            <strong>
-              {tr("已选", "Selected")} {editor.selected.length} {tr("箱", "cartons")}
-            </strong>
-            {editor.selectedPalletIds.size > 0 && (
-              <span>
-                {" "}
-                · {editor.selectedPalletIds.size} {tr("托", "pallets")}
-              </span>
-            )}
+          {/* Selection Summary Card */}
+          <div className="cad-selection-card" data-testid="cad-selection-summary">
+            <div className="cad-selection-main">
+              <strong>
+                {editor.selected.length
+                  ? `${tr("已选", "Selected")} ${editor.selected.length} ${tr("箱", "ctns")}`
+                  : tr("未选中货物", "No selection")}
+              </strong>
+              {editor.selectedPalletIds.size > 0 && (
+                <span className="cad-badge">
+                  {editor.selectedPalletIds.size} {tr("托", "plts")}
+                </span>
+              )}
+              {allLocked && <span className="cad-badge is-warn">{tr("已锁定", "Locked")}</span>}
+            </div>
             {bounds && (
-              <span style={{ opacity: 0.78 }}>
-                {" "}
-                · {Math.round(bounds.dx)}×{Math.round(bounds.dy)}×{Math.round(bounds.dz)} mm
-              </span>
+              <div className="cad-selection-dims">
+                {Math.round(bounds.dx)} × {Math.round(bounds.dy)} × {Math.round(bounds.dz)} mm
+                {wallClearances && (
+                  <span className="cad-wall-hud">
+                    {" "}
+                    · {tr("距门", "Door")} {wallClearances.door} · {tr("距顶", "Roof")} {wallClearances.roof}
+                  </span>
+                )}
+              </div>
             )}
-          </p>
-
-          {/* 3ds Max Transform Type-In: Absolute vs Relative Offset */}
-          <div
-            style={{
-              display: "flex",
-              gap: 4,
-              margin: "6px 0",
-              borderBottom: "1px solid var(--line, #e2e8f0)",
-              paddingBottom: 6,
-            }}
-          >
-            <button
-              type="button"
-              aria-pressed={mode === "absolute"}
-              onClick={() => selectMode("absolute")}
-              style={{ flex: 1, fontWeight: mode === "absolute" ? 700 : 400 }}
-            >
-              {tr("绝对坐标", "Absolute")}
-            </button>
-            <button
-              type="button"
-              aria-pressed={mode === "offset"}
-              onClick={() => selectMode("offset")}
-              style={{ flex: 1, fontWeight: mode === "offset" ? 700 : 400 }}
-            >
-              {tr("相对偏移", "Offset Δ")}
-            </button>
+            {disabledReason && (
+              <div className="cad-disabled-reason" role="status" data-testid="cad-disabled-reason">
+                {disabledReason}
+              </div>
+            )}
           </div>
 
-          {mode === "absolute" ? (
-            <div
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  commitAbsolute();
-                }
-              }}
-            >
-              <label style={{ fontSize: 12 }}>
-                {tr("基准点 Pivot", "Pivot")}
-                <select
-                  aria-label={tr("基准点", "Pivot")}
-                  value={editor.pivot}
-                  onChange={(e) => editor.update({ pivot: e.target.value as PivotMode })}
-                >
-                  <option value="min">{tr("最小角 (柜头/左壁/底面)", "Min corner")}</option>
-                  <option value="center">{tr("包络中心", "Bounds center")}</option>
-                </select>
-              </label>
-              {(["x", "y", "z"] as const).map((axis, index) => (
-                <label key={`abs-${index}-${syncKey}`}>
-                  {axis.toUpperCase()} ({unit})
-                  <NumericInput
-                    ariaLabel={`${axis.toUpperCase()} ${tr("绝对坐标", "absolute coordinate")}`}
-                    value={mmToDisplay(absDraft[axis] ?? (bounds ? bounds[axis] + (editor.pivot === "center" ? [bounds.dx, bounds.dy, bounds.dz][index] / 2 : 0) : 0), unit)}
-                    min={-100000}
-                    max={100000}
-                    onValueChange={(v) => setAbsDraft((s) => ({ ...s, [axis]: displayToMm(v, unit) }))}
-                    onValidityChange={(v) => setInvalid((s) => ({ ...s, [`abs-${axis}`]: !v }))}
-                  />
+          {/* 3ds Max Transform Type-In: Compact Segmented Tabs + 3-Col XYZ */}
+          <div className="cad-card">
+            <div className="cad-seg-tabs" role="tablist" aria-label={tr("坐标变换模式", "Transform mode")}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "absolute"}
+                aria-pressed={mode === "absolute"}
+                className={`cad-seg-btn ${mode === "absolute" ? "is-active" : ""}`}
+                onClick={() => selectMode("absolute")}
+              >
+                {tr("绝对坐标", "Absolute")}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "offset"}
+                aria-pressed={mode === "offset"}
+                className={`cad-seg-btn ${mode === "offset" ? "is-active" : ""}`}
+                onClick={() => selectMode("offset")}
+              >
+                {tr("相对偏移 Δ", "Offset Δ")}
+              </button>
+            </div>
+
+            {mode === "absolute" ? (
+              <div
+                className="cad-transform-form"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitAbsolute();
+                  }
+                }}
+              >
+                <label className="cad-field-inline">
+                  <span>{tr("基准点 Pivot", "Pivot")}</span>
+                  <select
+                    className="cad-select"
+                    aria-label={tr("基准点", "Pivot")}
+                    value={editor.pivot}
+                    onChange={(e) => editor.update({ pivot: e.target.value as PivotMode })}
+                  >
+                    <option value="min">{tr("最小角 (柜头/左壁/底面)", "Min corner")}</option>
+                    <option value="center">{tr("包络中心", "Bounds center")}</option>
+                  </select>
                 </label>
-              ))}
-              <div className="scene-inspector-actions">
-                <button disabled={!canMove || !Object.keys(absDraft).length || invalidMove} onClick={commitAbsolute}>
-                  {tr("立即定位 (Enter)", "Apply Position")}
+
+                <div className="cad-xyz-grid" data-testid="cad-xyz-grid">
+                  {AXIS_META.map((axis, index) => (
+                    <label key={`abs-${axis.key}-${syncKey}`} className="cad-axis-field" title={tr(axis.hintZh, axis.hintEn)}>
+                      <span className="cad-axis-label">
+                        <i className="cad-axis-dot" style={{ background: axis.color }} />
+                        {axis.label} <small>({unit})</small>
+                      </span>
+                      <NumericInput
+                        ariaLabel={`${axis.label} ${tr("绝对坐标", "absolute coordinate")}`}
+                        value={mmToDisplay(
+                          absDraft[axis.key] ??
+                            (bounds
+                              ? bounds[axis.key] + (editor.pivot === "center" ? [bounds.dx, bounds.dy, bounds.dz][index] / 2 : 0)
+                              : 0),
+                          unit,
+                        )}
+                        min={-100000}
+                        max={100000}
+                        onValueChange={(v) => setAbsDraft((s) => ({ ...s, [axis.key]: displayToMm(v, unit) }))}
+                        onValidityChange={(v) => setInvalid((s) => ({ ...s, [`abs-${axis.key}`]: !v }))}
+                      />
+                      <div className="cad-nudge-row">
+                        {([-100, -10, 10, 100] as const).map((step) => (
+                          <button
+                            key={step}
+                            type="button"
+                            className="cad-btn"
+                            disabled={!canMove}
+                            data-testid={`cad-nudge-${axis.key}-${step > 0 ? "p" : "m"}${Math.abs(step)}`}
+                            style={{ flex: 1, padding: "2px 0", fontSize: 10, minWidth: 0 }}
+                            onClick={() => editor.nudge(axis.key, step)}
+                          >
+                            {step > 0 ? `+${step}` : step}
+                          </button>
+                        ))}
+                      </div>
+                    </label>
+                  ))}
+                </div>
+
+                <div className="cad-action-row">
+                  <button
+                    type="button"
+                    className="cad-btn is-primary"
+                    disabled={!canMove || !Object.keys(absDraft).length || invalidMove}
+                    title={disabledReason ?? undefined}
+                    onClick={() => commitAbsolute()}
+                  >
+                    {tr("立即定位 (Enter)", "Apply Position")}
+                  </button>
+                  <button
+                    type="button"
+                    className="cad-btn"
+                    disabled={!canMove}
+                    data-testid="cad-find-free-spot"
+                    onClick={() => editor.findFreeSpot()}
+                    title={tr("自动寻找附近无碰撞合法空位", "Move to nearest collision-free valid spot")}
+                  >
+                    {tr("智能避让", "Free Spot")}
+                  </button>
+                  {Object.keys(absDraft).length > 0 && (
+                    <button type="button" className="cad-btn" onClick={() => setAbsDraft({})}>
+                      {tr("重置", "Reset")}
+                    </button>
+                  )}
+                </div>
+                <label className="cad-field-inline" style={{ marginTop: 6, fontSize: 11, cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    data-testid="cad-freedraft-checkbox"
+                    checked={editor.freeDraft}
+                    onChange={(e) => editor.update({ freeDraft: e.target.checked })}
+                  />
+                  <span>
+                    {tr(
+                      "自由试摆模式（类似 3ds Max / Blender：支持先自由拖移/输数再统一落地或避让；采用方案时仍执行严格校验）",
+                      "Free Draft mode (3ds Max / Blender style: move freely first, then Drop / Resolve; Apply still validates strictly)",
+                    )}
+                  </span>
+                </label>
+              </div>
+            ) : (
+              <div
+                className="cad-transform-form"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitOffset();
+                  }
+                }}
+              >
+                <div className="cad-xyz-grid">
+                  {AXIS_META.map((axis) => (
+                    <label key={`off-${axis.key}-${unit}`} className="cad-axis-field" title={tr(axis.hintZh, axis.hintEn)}>
+                      <span className="cad-axis-label">
+                        <i className="cad-axis-dot" style={{ background: axis.color }} />
+                        Δ{axis.label} <small>({unit})</small>
+                      </span>
+                      <NumericInput
+                        ariaLabel={`${axis.label} ${tr("三维偏移", "3D offset")}`}
+                        value={mmToDisplay(delta[axis.key], unit)}
+                        min={-100000}
+                        max={100000}
+                        onValueChange={(v) => setDelta((s) => ({ ...s, [axis.key]: displayToMm(v, unit) }))}
+                        onValidityChange={(v) => setInvalid((s) => ({ ...s, [`off-${axis.key}`]: !v }))}
+                      />
+                    </label>
+                  ))}
+                </div>
+                <div className="cad-action-row">
+                  <button
+                    type="button"
+                    className="cad-btn is-primary"
+                    disabled={!canMove || invalidMove}
+                    title={disabledReason ?? undefined}
+                    onClick={commitOffset}
+                  >
+                    {tr("应用偏移 (Enter)", "Apply Offset")}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Grid & Snap + Rotate & Align */}
+          <div className="cad-card">
+            <div className="cad-two-col">
+              <label className="cad-mini-field">
+                <span>{tr("网格 (mm)", "Grid (mm)")}</span>
+                <NumericInput
+                  ariaLabel={tr("编辑网格步长", "Edit grid step")}
+                  value={editor.grid}
+                  min={0}
+                  max={1000}
+                  onValueChange={(grid) => editor.update({ grid })}
+                  onValidityChange={(v) => setInvalid((s) => ({ ...s, grid: !v }))}
+                />
+              </label>
+              <label className="cad-mini-field">
+                <span>{tr("吸附 (mm)", "Snap (mm)")}</span>
+                <NumericInput
+                  ariaLabel={tr("编辑吸附距离", "Edit snap distance")}
+                  value={editor.tolerance}
+                  min={0}
+                  max={500}
+                  onValueChange={(tolerance) => editor.update({ tolerance })}
+                  onValidityChange={(v) => setInvalid((s) => ({ ...s, tolerance: !v }))}
+                />
+              </label>
+            </div>
+
+            <div className="cad-btn-grid-3">
+              <button type="button" className="cad-btn" disabled={!canMove} title={tr("快捷键 R", "Shortcut R")} onClick={() => editor.rotate(1)}>
+                {tr("转 90°", "Rot 90°")}
+              </button>
+              <button type="button" className="cad-btn" disabled={!canMove} onClick={() => editor.rotate(2)}>
+                180°
+              </button>
+              <button type="button" className={`cad-btn ${allLocked ? "is-active" : ""}`} disabled={!canMove} onClick={editor.lock}>
+                {tr(allLocked ? "解锁" : "锁定", allLocked ? "Unlock" : "Lock")}
+              </button>
+            </div>
+
+            <div className="cad-btn-grid-4">
+              {(
+                [
+                  ["minX", "贴柜头", "Front"],
+                  ["minY", "贴左壁", "Left"],
+                  ["maxY", "贴右壁", "Right"],
+                  ["drop", "落地", "Drop"],
+                ] as [AlignMode, string, string][]
+              ).map(([m, zh, en]) => (
+                <button key={m} type="button" className="cad-btn" disabled={!canMove} onClick={() => editor.align(m)}>
+                  {tr(zh, en)}
                 </button>
+              ))}
+            </div>
+
+            {editor.selected.length >= 3 && (
+              <div className="cad-two-col">
+                <button type="button" className="cad-btn" disabled={!canMove} onClick={() => editor.distribute("x")}>
+                  {tr("X 等距", "Dist X")}
+                </button>
+                <button type="button" className="cad-btn" disabled={!canMove} onClick={() => editor.distribute("y")}>
+                  {tr("Y 等距", "Dist Y")}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Actionable Error Diagnostic Banner (CF-171) */}
+          {editor.lastDiagnostic && editor.lastDiagnostic.type !== "none" ? (
+            <div className="cad-alert-box" role="alert" data-testid="cad-diagnostic-alert">
+              <div className="cad-alert-msg">
+                {tr(editor.lastDiagnostic.messageZh, editor.lastDiagnostic.messageEn)}
+              </div>
+              <div className="cad-alert-actions">
+                {diagnosticBox && onLocateBox && (
+                  <button
+                    type="button"
+                    className="cad-btn is-danger-ghost"
+                    data-testid="cad-locate-error-btn"
+                    onClick={() => onLocateBox(diagnosticBox.id)}
+                  >
+                    {tr(`定位箱体 ${diagnosticBox.sku}`, `Locate ${diagnosticBox.sku}`)}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="cad-btn"
+                  disabled={!canMove}
+                  data-testid="cad-fix-drop-btn"
+                  onClick={() => editor.align("drop")}
+                >
+                  {tr("一键落地修复", "Auto Drop")}
+                </button>
+                {editor.undo.length > 0 && (
+                  <button type="button" className="cad-btn" onClick={editor.undoEdit}>
+                    {tr("撤销恢复", "Undo")}
+                  </button>
+                )}
               </div>
             </div>
           ) : (
-            <div
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  commitOffset();
-                }
-              }}
-            >
-              {(["x", "y", "z"] as const).map((axis) => (
-                <label key={`off-${axis}-${unit}`}>
-                  Δ{axis.toUpperCase()} {tr("偏移", "offset")} ({unit})
-                  <NumericInput
-                    ariaLabel={`${axis.toUpperCase()} ${tr("三维偏移", "3D offset")}`}
-                    value={mmToDisplay(delta[axis], unit)}
-                    min={-100000}
-                    max={100000}
-                    onValueChange={(v) => setDelta((s) => ({ ...s, [axis]: displayToMm(v, unit) }))}
-                    onValidityChange={(v) => setInvalid((s) => ({ ...s, [`off-${axis}`]: !v }))}
-                  />
-                </label>
-              ))}
-              <div className="scene-inspector-actions">
-                <button disabled={!canMove || invalidMove} onClick={commitOffset}>
-                  {tr("验证移动 (Enter)", "Apply Offset")}
-                </button>
-              </div>
-            </div>
+            editor.message && (
+              <p className="cad-status-note" role="status">
+                {trText(editor.message)}
+              </p>
+            )
           )}
 
-          {/* Snap & Grid */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 6 }}>
-            <label>
-              {tr("网格 mm", "Grid mm")}
-              <NumericInput
-                ariaLabel={tr("编辑网格步长", "Edit grid step")}
-                value={editor.grid}
-                min={0}
-                max={1000}
-                onValueChange={(grid) => editor.update({ grid })}
-                onValidityChange={(v) => setInvalid((s) => ({ ...s, grid: !v }))}
-              />
-            </label>
-            <label>
-              {tr("吸附 mm", "Snap mm")}
-              <NumericInput
-                ariaLabel={tr("编辑吸附距离", "Edit snap distance")}
-                value={editor.tolerance}
-                min={0}
-                max={500}
-                onValueChange={(tolerance) => editor.update({ tolerance })}
-                onValidityChange={(v) => setInvalid((s) => ({ ...s, tolerance: !v }))}
-              />
-            </label>
-          </div>
-
-          {/* Rotation, Lock, Align, Drop, Distribute */}
-          <div className="scene-inspector-actions" style={{ flexWrap: "wrap", marginTop: 6 }}>
-            <button disabled={!canMove} onClick={() => editor.rotate(1)}>
-              {tr("水平转 90°", "Rotate 90°")}
-            </button>
-            <button disabled={!canMove} onClick={() => editor.rotate(2)}>
-              180°
-            </button>
-            <button disabled={!canMove} onClick={editor.lock}>
-              {tr(allLocked ? "解除锁定" : "锁定箱位", allLocked ? "Unlock" : "Lock")}
-            </button>
-          </div>
-
-          <div className="scene-inspector-actions" style={{ flexWrap: "wrap", marginTop: 4 }}>
-            {(
-              [
-                ["minX", "贴柜头", "Front"],
-                ["minY", "贴左壁", "Left"],
-                ["maxY", "贴右壁", "Right"],
-                ["drop", "自动落地", "Drop"],
-              ] as [AlignMode, string, string][]
-            ).map(([m, zh, en]) => (
-              <button key={m} disabled={!canMove} onClick={() => editor.align(m)}>
-                {tr(zh, en)}
+          {/* Unloaded Cargo Pool (CF-172) */}
+          <div className="cad-card">
+            <div className="cad-card-title">
+              <span>{tr("未装货物池（库存守恒）", "Unloaded Pool")}</span>
+              <button
+                type="button"
+                className="cad-btn"
+                disabled={!canMove || !canUsePool}
+                onClick={editor.removeToPool}
+              >
+                {tr("退回余量", "Return")}
               </button>
-            ))}
-            {editor.selected.length >= 3 && (
-              <>
-                <button disabled={!canMove} onClick={() => editor.distribute("x")}>
-                  {tr("X等距", "Dist X")}
-                </button>
-                <button disabled={!canMove} onClick={() => editor.distribute("y")}>
-                  {tr("Y等距", "Dist Y")}
-                </button>
-              </>
-            )}
-          </div>
-
-          {/* Unloaded Cargo Pool (Inventory Conserving) */}
-          <div style={{ marginTop: 8, paddingTop: 6, borderTop: "1px solid var(--line, #e2e8f0)" }}>
-            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
-              {tr("未装货物池（库存守恒）", "Unloaded Pool (Inventory Safe)")}
             </div>
-            <div className="scene-inspector-actions" style={{ flexWrap: "wrap" }}>
-              <button disabled={!canMove || !canUsePool} onClick={editor.removeToPool}>
-                {tr("移出选中到余量", "Return Selected")}
-              </button>
-              {unloadedSummaries.slice(0, 4).map((s) => (
+            {(editor.plan?.summaries ?? []).some((s) => s.unloaded > 0) && (
+              <input
+                type="search"
+                className="cad-input"
+                value={poolQuery}
+                onChange={(e) => setPoolQuery(e.target.value)}
+                placeholder={tr("搜索未装 SKU...", "Filter unloaded SKU...")}
+                aria-label={tr("搜索未装 SKU", "Filter unloaded SKU")}
+              />
+            )}
+            <div className="cad-pool-list">
+              {unloadedSummaries.slice(0, 6).map((s) => (
                 <button
                   key={s.productId}
+                  type="button"
+                  className="cad-pool-chip"
                   disabled={editor.disabled || !canUsePool}
                   onClick={() => editor.addFromPool(s.productId)}
                   title={`${s.sku}: ${s.unloaded}`}
                 >
-                  + {s.sku} ({s.unloaded})
+                  <span>+ {s.sku}</span>
+                  <b>{s.unloaded}</b>
                 </button>
               ))}
+              {!unloadedSummaries.length && (
+                <span className="cad-muted">
+                  {canUsePool
+                    ? tr("当前无匹配未装余货。", "No matching unloaded cartons.")
+                    : tr("余量调拨适用于未交接的散箱混装方案。", "Pool transfers apply to loose mixed-order plans.")}
+                </span>
+              )}
             </div>
-            {!canUsePool && <p>{tr("余量调拨适用于未交接的散箱混装完整方案。", "Inventory transfers require a complete loose mixed-order plan before handover.")}</p>}
           </div>
 
-          {/* Multi-Scenario A/B/C Branches */}
-          <div style={{ marginTop: 8, paddingTop: 6, borderTop: "1px solid var(--line, #e2e8f0)" }}>
-            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
-              {tr("多方案分支实验 (A/B/C)", "Scenario Branches (A/B/C)")}
+          {/* Scenario Branches A/B/C (CF-172) */}
+          <div className="cad-card">
+            <div className="cad-card-title">
+              <span>{tr("多方案分支 (A/B/C)", "Branches (A/B/C)")}</span>
             </div>
-            <div style={{ display: "flex", gap: 4 }}>
+            <div className="cad-branch-create">
               <input
                 type="text"
+                className="cad-input"
                 value={branchName}
                 onChange={(e) => setBranchName(e.target.value)}
                 placeholder={tr("分支名如 方案A", "e.g. Plan A")}
-                style={{ flex: 1, minWidth: 0, fontSize: 12, padding: "4px 6px" }}
               />
               <button
                 type="button"
+                className="cad-btn"
                 disabled={editor.disabled || !editor.plan}
                 onClick={() => {
                   editor.saveBranch(branchName);
@@ -350,79 +626,53 @@ export function SceneEditPanel({ editor }: { editor: PlanEditor }) {
               </button>
             </div>
             {editor.branches.length > 0 && (
-              <div style={{ display: "grid", gap: 4, marginTop: 6 }}>
+              <div className="cad-branch-list">
                 {editor.branches.map((br) => (
                   <div
                     key={br.id}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: 4,
-                      fontSize: 11,
-                      padding: "4px 6px",
-                      borderRadius: 6,
-                      border:
-                        editor.activeBranchId === br.id
-                          ? "1px solid var(--teal, #0f766e)"
-                          : "1px solid var(--line, #e2e8f0)",
-                    }}
+                    className={`cad-branch-row ${editor.activeBranchId === br.id ? "is-active" : ""}`}
                   >
-                    <span>
-                      <strong>{br.name}</strong> · {br.plan.metrics.loadedCount} {tr("箱", "ctns")} ·{" "}
-                      {(br.plan.metrics.volumeUtilization * 100).toFixed(1)}%
-                    </span>
-                    <span style={{ display: "flex", gap: 4 }}>
-                      <button type="button" onClick={() => editor.switchBranch(br.id)}>
+                    <div className="cad-branch-info">
+                      <strong>{br.name}</strong>
+                      <span>
+                        {br.plan.metrics.loadedCount} {tr("箱", "ctns")} · {(br.plan.metrics.volumeUtilization * 100).toFixed(1)}% · {Math.round(br.plan.metrics.grossWeight)} kg
+                      </span>
+                    </div>
+                    <div className="cad-branch-ops">
+                      <button type="button" className="cad-btn" onClick={() => editor.switchBranch(br.id)}>
                         {tr("切换", "Load")}
                       </button>
-                      <button type="button" aria-label={`${tr("删除分支", "Delete branch")} ${br.name}`} onClick={() => editor.deleteBranch(br.id)}>
+                      <button
+                        type="button"
+                        className="cad-btn"
+                        aria-label={`${tr("删除分支", "Delete branch")} ${br.name}`}
+                        onClick={() => editor.deleteBranch(br.id)}
+                      >
                         ×
                       </button>
-                    </span>
+                    </div>
                   </div>
                 ))}
               </div>
             )}
           </div>
 
-          {/* Undo / Redo / Apply / Discard */}
-          <div className="scene-inspector-actions" style={{ marginTop: 8 }}>
-            <button disabled={!editor.undo.length || editor.disabled} onClick={editor.undoEdit}>
+          {/* Footer: Undo / Redo / Apply / Discard */}
+          <div className="cad-footer-actions">
+            <button type="button" className="cad-btn" disabled={!editor.undo.length || editor.disabled} onClick={editor.undoEdit}>
               {tr("撤销", "Undo")}
             </button>
-            <button disabled={!editor.redo.length || editor.disabled} onClick={editor.redoEdit}>
+            <button type="button" className="cad-btn" disabled={!editor.redo.length || editor.disabled} onClick={editor.redoEdit}>
               {tr("重做", "Redo")}
             </button>
-            <button disabled={!editor.changed || editor.disabled} onClick={editor.apply}>
-              {tr("采用手动方案", "Apply edits")}
+            <button type="button" className="cad-btn is-primary" disabled={!editor.changed || editor.disabled || !editor.plan?.validation.valid} onClick={editor.apply}>
+              {tr("采用方案", "Apply")}
             </button>
-            <button disabled={!editor.changed} onClick={editor.discard}>
-              {tr("放弃调整", "Discard edits")}
+            <button type="button" className="cad-btn" disabled={!editor.changed} onClick={editor.discard}>
+              {tr("放弃", "Discard")}
             </button>
           </div>
-
-          {/* Conflict / Status Feedback */}
-          {editor.lastDiagnostic && editor.lastDiagnostic.type !== "none" ? (
-            <div
-              role="alert"
-              style={{
-                marginTop: 6,
-                padding: "6px 8px",
-                borderRadius: 6,
-                background: "rgba(239, 68, 68, 0.12)",
-                border: "1px solid rgba(239, 68, 68, 0.45)",
-                color: "#b91c1c",
-                fontSize: 12,
-                fontWeight: 600,
-              }}
-            >
-              {tr(editor.lastDiagnostic.messageZh, editor.lastDiagnostic.messageEn)}
-            </div>
-          ) : (
-            editor.message && <p role="status">{trText(editor.message)}</p>
-          )}
-        </>
+        </div>
       )}
     </section>
   );

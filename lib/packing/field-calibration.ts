@@ -25,7 +25,7 @@ export interface FieldFeedbackRecord {
 
 export interface CalibrationSummary {
   sampleCount: number;
-  meanFillAchievementPct: number;
+  meanFillAchievementPct: number | null;
   meanWeightBiasPct: number | null;
   meanTailVoidDeltaMm: number | null;
   recommendedClearanceDeltaMm: number;
@@ -115,7 +115,7 @@ export function summarizeFieldCalibration(records: readonly FieldFeedbackRecord[
   if (!records.length) {
     return {
       sampleCount: 0,
-      meanFillAchievementPct: 100,
+      meanFillAchievementPct: null,
       meanWeightBiasPct: null,
       meanTailVoidDeltaMm: null,
       recommendedClearanceDeltaMm: 0,
@@ -130,7 +130,7 @@ export function summarizeFieldCalibration(records: readonly FieldFeedbackRecord[
     .map((r) => (r.actualCartons / r.plannedCartons) * 100);
   const meanFillAchievementPct = fillPcts.length
     ? Number((fillPcts.reduce((a, b) => a + b, 0) / fillPcts.length).toFixed(1))
-    : 100;
+    : null;
 
   const weightBiases = records
     .filter((r) => r.actualWeighedKg !== null && r.plannedWeightKg > 0)
@@ -148,23 +148,23 @@ export function summarizeFieldCalibration(records: readonly FieldFeedbackRecord[
 
   // Conservative engineering heuristic: if actual cartons fall short (<98%) or actual tail void shrinks significantly (boxes bulged), suggest adding clearance
   let recommendedClearanceDeltaMm = 0;
-  if (meanFillAchievementPct < 95) recommendedClearanceDeltaMm = 6;
-  else if (meanFillAchievementPct < 98) recommendedClearanceDeltaMm = 3;
+  if (meanFillAchievementPct !== null && meanFillAchievementPct < 95) recommendedClearanceDeltaMm = 6;
+  else if (meanFillAchievementPct !== null && meanFillAchievementPct < 98) recommendedClearanceDeltaMm = 3;
   else if (meanTailVoidDeltaMm !== null && meanTailVoidDeltaMm < -120) recommendedClearanceDeltaMm = 4;
 
   const recommendedPracticalCapPct = Math.min(
     96,
-    Math.max(85, Math.round(95 * Math.min(1, meanFillAchievementPct / 100))),
+    Math.max(85, Math.round(95 * Math.min(1, (meanFillAchievementPct ?? 100) / 100))),
   );
 
   const guidanceZh =
     recommendedClearanceDeltaMm > 0
-      ? `基于 ${records.length} 柜实装样本（平均达成率 ${meanFillAchievementPct}%），建议下柜将安全间隙调增 +${recommendedClearanceDeltaMm} mm，现场实用利用率上限参考 ${recommendedPracticalCapPct}%。`
-      : `基于 ${records.length} 柜实装样本（平均达成率 ${meanFillAchievementPct}%），当前装柜间隙模型与现场实装吻合度良好，可维持现有参数。`;
+      ? `基于 ${records.length} 柜实装样本（平均达成率 ${meanFillAchievementPct !== null ? `${meanFillAchievementPct}%` : "未评估"}），建议下柜将安全间隙调增 +${recommendedClearanceDeltaMm} mm，现场实用利用率上限参考 ${recommendedPracticalCapPct}%。`
+      : `基于 ${records.length} 柜实装样本（平均达成率 ${meanFillAchievementPct !== null ? `${meanFillAchievementPct}%` : "未评估"}），当前装柜间隙模型与现场实装吻合度良好，可维持现有参数。`;
   const guidanceEn =
     recommendedClearanceDeltaMm > 0
-      ? `Based on ${records.length} field sample(s) (mean fill ${meanFillAchievementPct}%), consider increasing clearance by +${recommendedClearanceDeltaMm} mm and setting practical cap near ${recommendedPracticalCapPct}%.`
-      : `Based on ${records.length} field sample(s) (mean fill ${meanFillAchievementPct}%), current clearance aligns well with on-site execution.`;
+      ? `Based on ${records.length} field sample(s) (mean fill ${meanFillAchievementPct !== null ? `${meanFillAchievementPct}%` : "N/A"}), consider increasing clearance by +${recommendedClearanceDeltaMm} mm and setting practical cap near ${recommendedPracticalCapPct}%.`
+      : `Based on ${records.length} field sample(s) (mean fill ${meanFillAchievementPct !== null ? `${meanFillAchievementPct}%` : "N/A"}), current clearance aligns well with on-site execution.`;
 
   return {
     sampleCount: records.length,

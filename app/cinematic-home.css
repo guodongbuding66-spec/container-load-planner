@@ -1,0 +1,143 @@
+.cargofit-hero {
+  isolation: isolate;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, .78fr) minmax(0, 1.22fr);
+  align-items: center;
+  gap: clamp(28px, 5vw, 76px);
+  width: min(100%, 1380px);
+  margin: auto;
+  padding: clamp(48px, 7vh, 108px) clamp(16px, 4vw, 56px) clamp(60px, 9vh, 124px);
+}
+
+.cargofit-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    conic-gradient(from 143deg at 72% -18%, transparent 0deg, #40a8e029 15deg, #315f9c16 28deg, transparent 37deg),
+    radial-gradient(ellipse at 74% 24%, #203e656b, transparent 65%);
+  mask-image: linear-gradient(black 45%, transparent);
+}
+
+.cargofit-hero-copy { min-width: 0; }
+
+.cargofit-hero-title {
+  display: grid;
+  gap: .08em;
+  margin: 0;
+  color: #f2f7ff;
+  font-size: clamp(3rem, 5.4vw, 6rem);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -.048em;
+  text-wrap: balance;
+}
+
+.cargofit-hero-title span:last-child {
+  color: #9de7e6;
+  background: linear-gradient(108deg, #effbff 2%, #9cdffe 40%, #73e4cd 95%);
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.cargofit-hero-copy p {
+  max-width: 34rem;
+  margin: 1.5rem 0 1.8rem;
+  color: #b8c9dd;
+  line-height: 1.65;
+  font-size: clamp(1rem, 1.3vw, 1.15rem);
+}
+
+.cargofit-hero-actions,
+.cargofit-hero-views { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cargofit-hero-actions { gap: 12px; }
+
+.cargofit-hero-cta, .cargofit-hero-secondary, .cargofit-hero-case-link {
+  display: inline-flex;
+  gap: .55rem;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.cargofit-hero-cta {
+  padding: 10px 16px;
+  border: 1px solid #a5e5f2;
+  border-radius: 10px;
+  color: #061826;
+  background: linear-gradient(112deg, #c4eeff, #7ee6d5);
+  box-shadow: 0 6px 24px #66c9e640;
+  transition: box-shadow .25s ease, transform .2s ease;
+}
+.cargofit-hero-cta:hover { transform: translateY(-2px); box-shadow: 0 10px 32px #66c9e678; }
+.cargofit-hero-cta:active { transform: translateY(0); }
+.cargofit-hero-secondary { padding: 8px 9px; color: #dbeafe; }
+.cargofit-hero-secondary:hover, .cargofit-hero-case-link:hover { color: #a7f3eb; }
+
+.cargofit-hero-stage {
+  min-width: 0;
+  border-radius: 20px;
+  background: linear-gradient(145deg, #142638ee, #0b1625f2 62%);
+  border: 1px solid #638bab58;
+  padding: clamp(10px, 1.4vw, 18px);
+  display: grid;
+  gap: 12px;
+  box-shadow: inset 0 1px 0 #dbeafe26, 0 29px 80px #02070f9e;
+  animation: cargofit-stage-enter 640ms cubic-bezier(.18,.73,.25,1) both;
+}
+
+.cargofit-hero-viewport { height: clamp(240px, 35vw, 430px); }
+.cargofit-hero-viewport::before {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background: linear-gradient(#94c3ed18 1px, transparent 1px), linear-gradient(90deg, #94c3ed18 1px, transparent 1px);
+  background-size: 26px 26px;
+  mask-image: radial-gradient(ellipse at center, #000, transparent 87%);
+  pointer-events: none;
+}
+
+.cargofit-hero-control {
+  min-height: 34px;
+  transform: translateY(0);
+  transition: transform .18s ease, box-shadow .2s ease, background .2s ease, border-color .2s ease, color .2s ease;
+}
+.cargofit-hero-control:hover { transform: translateY(-1px); box-shadow: 0 3px 12px #62cff43d; }
+.cargofit-hero-control:active { transform: translateY(0); }
+.cargofit-hero-control:focus-visible, .cargofit-hero-actions a:focus-visible, .cargofit-hero-case-link:focus-visible { outline: 2px solid #a5f3fc; outline-offset: 3px; }
+.cargofit-hero-views button, .cargofit-hero-pause:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; }
+.cargofit-hero-views button {
+  padding: 5px 9px;
+  background: #0b1727;
+  color: #ccdaec;
+  border: 1px solid #45637d;
+  border-radius: 8px;
+  font-size: .75rem;
+}
+.cargofit-hero-views button[aria-pressed="true"] { background: #163342; border-color: #67d6cd; color: #c5fbf5; }
+.cargofit-hero-case-link { min-height: 34px; font-size: .75rem; color: #b6d8f2; margin-inline-start: auto; }
+.cargofit-hero-stage input[type="range"] { width: 100%; min-width: 0; accent-color: #68d7d2; }
+
+@keyframes cargofit-stage-enter {
+  from { transform: translateY(14px); opacity: .38; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@media (max-width: 850px) {
+  .cargofit-hero { grid-template-columns: minmax(0, 1fr); padding-block: 46px 60px; }
+  .cargofit-hero-title { font-size: clamp(2.75rem, 8.65vw, 4.5rem); }
+  .cargofit-hero-copy p { margin-block: 1rem 1.25rem; }
+  .cargofit-hero-viewport { height: clamp(204px, 55vw, 395px); }
+}
+@media (pointer: coarse) {
+  .cargofit-hero-control, .cargofit-hero-case-link { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cargofit-hero-stage { animation: none; }
+  .cargofit-hero-cta, .cargofit-hero-control { transition: none; }
+  .cargofit-hero-cta:hover, .cargofit-hero-control:hover { transform: none; }
+}

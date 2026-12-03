@@ -7,6 +7,7 @@ import {
   distributeSelection,
   editPlan,
   expandSelection,
+  findFreeSpotForSelection,
   moveToAbsolutePosition,
   removeSelectedToUnloadedPool,
   rotateSelection,
@@ -43,6 +44,9 @@ type State = {
   enabled: boolean;
   rectangle: boolean;
   group: EditGroup;
+  freeDraft: boolean;
+  transformMode: "floor" | "translate" | "rotate";
+  axisLock: "all" | "x" | "y" | "z" | "xy";
   grid: number;
   tolerance: number;
   pivot: PivotMode;
@@ -70,6 +74,9 @@ const initial = (source: PackingResult | null, enabled: boolean): State => ({
   enabled,
   rectangle: false,
   group: "selection",
+  freeDraft: false,
+  transformMode: "translate",
+  axisLock: "all",
   grid: 10,
   tolerance: 30,
   pivot: "min",
@@ -124,7 +131,7 @@ export function usePlanEditor(
   }, [state.plan, state.ids, state.group, selected]);
 
   const bounds = useMemo(() => {
-    if (!state.plan || !selected.length) return null;
+    if (!state.plan) return null;
     const movingPallets = palletAnchors(state.plan.pallets ?? []).filter((p) => selectedPalletIds.has(p.id));
     return selectionBounds([...selected, ...movingPallets]);
   }, [state.plan, selected, selectedPalletIds]);
@@ -138,12 +145,25 @@ export function usePlanEditor(
       if (disabled) return false;
       try {
         const nextPlan = action();
+        const hasDraftError = nextPlan.validation && nextPlan.validation.valid === false;
+        const draftErrMsg = hasDraftError
+          ? (nextPlan.validation.errors?.[0] ?? tr("草稿存在冲突，请调整位置或点击一键落地/智能避让后再采用。", "Draft has conflicts; adjust or use Drop/Find Free Spot before applying."))
+          : message;
         update({
           plan: nextPlan,
           undo: [...state.undo.slice(-29), state.plan!],
           redo: [],
-          message,
-          lastDiagnostic: null,
+          message: hasDraftError
+            ? tr(`已移动（草稿待解决冲突：${draftErrMsg}）`, `Moved in draft (conflict: ${draftErrMsg})`)
+            : message,
+          lastDiagnostic: hasDraftError
+            ? {
+                type: "invalid",
+                conflictIds: state.ids,
+                messageZh: draftErrMsg,
+                messageEn: draftErrMsg,
+              }
+            : null,
           previewDelta: null,
           previewSnaps: [],
           previewDiagnostic: null,
@@ -162,7 +182,7 @@ export function usePlanEditor(
         return false;
       }
     },
-    [disabled, state.plan, state.undo, update],
+    [disabled, state.ids, state.plan, state.undo, update],
   );
 
   const revalidate = useCallback(
@@ -182,7 +202,7 @@ export function usePlanEditor(
       const target = (redo ? state.redo : state.undo).at(-1);
       if (!target) return;
       try {
-        const plan = revalidate(target);
+        const plan = target.validation?.valid === false ? target : revalidate(target);
         update(
           redo
             ? { plan, redo: state.redo.slice(0, -1), undo: [...state.undo, state.plan!], message: "", lastDiagnostic: null }
@@ -244,7 +264,7 @@ export function usePlanEditor(
       const target = state.branches.find((b) => b.id === branchId);
       if (!target || !state.plan) return;
       try {
-        const checked = revalidate(target.plan);
+        const checked = target.plan.validation.valid ? revalidate(target.plan) : target.plan;
         update({
           plan: checked,
           undo: [...state.undo.slice(-29), state.plan],
@@ -280,9 +300,20 @@ export function usePlanEditor(
     changed: state.plan !== state.source,
     update,
     setDragPreview,
+    moveFloorSelection: (ids: string[], group: EditGroup, delta: Delta) =>
+      !!state.plan && attempt(() => editPlan(
+        state.plan!, products, ids, group, delta, state.grid, state.tolerance, false,
+        { freeDraft: state.freeDraft },
+      )),
     select: (id: string, add = false) =>
       update({
         ids: add ? (state.ids.includes(id) ? state.ids.filter((x) => x !== id) : [...state.ids, id]) : [id],
+        lastDiagnostic: null,
+      }),
+    selectPallet: (palletId: string, add = false) =>
+      update({
+        group: "pallet",
+        ids: add ? (state.ids.includes(palletId) ? state.ids.filter((x) => x !== palletId) : [...state.ids, palletId]) : [palletId],
         lastDiagnostic: null,
       }),
     selectMany: (ids: string[], add = false) =>
@@ -308,6 +339,7 @@ export function usePlanEditor(
             bypassSnap ? 0 : state.grid,
             bypassSnap ? 0 : state.tolerance,
             rotate,
+            { freeDraft: state.freeDraft },
           ),
         rotate
           ? tr("旋转已校验并更新草稿。", "Rotation validated in draft.")
@@ -317,7 +349,7 @@ export function usePlanEditor(
     moveAbsolute: (target: Partial<Delta>) =>
       !!state.plan &&
       attempt(
-        () => moveToAbsolutePosition(state.plan!, products, state.ids, state.group, target, state.pivot),
+        () => moveToAbsolutePosition(state.plan!, products, state.ids, state.group, target, state.pivot, { freeDraft: state.freeDraft }),
         tr("绝对坐标定位已校验并更新草稿。", "Absolute coordinate move validated in draft."),
         () => {
           const ref = bounds;
@@ -334,15 +366,38 @@ export function usePlanEditor(
     rotate: (quarterTurns: 1 | 2 | 3 = 1) =>
       !!state.plan &&
       attempt(
-        () => rotateSelection(state.plan!, products, state.ids, state.group, quarterTurns),
+        () => rotateSelection(state.plan!, products, state.ids, state.group, quarterTurns, { freeDraft: state.freeDraft }),
         tr(`已水平旋转 ${quarterTurns * 90}° 并通过校验。`, `Rotated ${quarterTurns * 90}° and validated.`),
         () => diagnoseMoveFailure(state.plan!, products, state.ids, state.group, { x: 0, y: 0, z: 0 }, true),
       ),
     align: (mode: AlignMode) =>
       !!state.plan &&
       attempt(
-        () => alignSelection(state.plan!, products, state.ids, state.group, mode),
+        () => alignSelection(state.plan!, products, state.ids, state.group, mode, { freeDraft: state.freeDraft }),
         tr("对齐/落地操作已校验并更新草稿。", "Alignment validated in draft."),
+      ),
+    nudge: (axis: "x" | "y" | "z", stepMm: number) =>
+      !!state.plan &&
+      attempt(
+        () =>
+          editPlan(
+            state.plan!,
+            products,
+            state.ids,
+            state.group,
+            { x: axis === "x" ? stepMm : 0, y: axis === "y" ? stepMm : 0, z: axis === "z" ? stepMm : 0 },
+            0,
+            0,
+            false,
+            { freeDraft: state.freeDraft },
+          ),
+        tr(`已沿 ${axis.toUpperCase()} 轴微调 ${stepMm > 0 ? "+" : ""}${stepMm} mm。`, `Nudged ${axis.toUpperCase()} by ${stepMm > 0 ? "+" : ""}${stepMm} mm.`),
+      ),
+    findFreeSpot: () =>
+      !!state.plan &&
+      attempt(
+        () => findFreeSpotForSelection(state.plan!, products, state.ids, state.group),
+        tr("已自动避让并落位至最近无碰撞位置。", "Moved to nearest collision-free valid spot."),
       ),
     distribute: (axis: "x" | "y") =>
       !!state.plan &&

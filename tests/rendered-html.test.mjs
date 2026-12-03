@@ -49,13 +49,22 @@ test("includes arbitrary multi-carton set creation and traceability", async () =
 
 test("blocks stale or invalid exports and discards obsolete worker results", async () => {
   const source = await readFile(new URL("../components/packing-app.tsx", import.meta.url), "utf8");
+  const releasePolicySource = await readFile(new URL("../lib/packing/release-policy.ts", import.meta.url), "utf8");
   const calculationState = await readFile(new URL("../lib/packing/calculation-state.ts", import.meta.url), "utf8");
 
-  assert.match(source, /const canExport = Boolean\(!importingOrder && result\?\.validation\.valid && result\.metrics\.loadedCount > 0 && !resultAudit\?\.hasErrors && !dirty && !hasPendingDimensionChanges\)/);
+  assert.match(source, /const canExport = releasePolicy\.canExportDraft;/);
+  assert.match(source, /const canFormalRelease = releasePolicy\.canFormalRelease;/);
+  assert.match(source, /evaluateReleasePolicy\(/);
   assert.match(source, /disabled=\{!canExport\}/);
   assert.match(source, /discardObsoleteCalculation/);
   assert.match(source, /旧结果已安全丢弃/);
-  assert.match(source, /selectedPlanOnly = \{ \.\.\.result, strategyPlans: undefined \}/);
+  assert.match(source, /selectedPlanOnly = \{[\s\S]*?strategyPlans: undefined,[\s\S]*?releaseStatus:/);
+
+  assert.match(releasePolicySource, /!importingOrder/);
+  assert.match(releasePolicySource, /result\.validation\.valid/);
+  assert.match(releasePolicySource, /result\.metrics\.loadedCount > 0/);
+  assert.match(releasePolicySource, /!dirty/);
+  assert.match(releasePolicySource, /!hasPendingDimensionChanges/);
   assert.match(calculationState, /activeRevision !== null && activeRevision !== inputRevision/);
 });
 

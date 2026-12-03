@@ -72,6 +72,8 @@ describe("complete-plan pallet contents transactions",()=>{
     expect(()=>editPalletContents(locked,[product],q.id,{type:"remove",ids:[top.id]})).toThrow(/锁定/);
     expect(()=>editPlan(locked,[product],other.map(b=>b.id),"pallet",{x:1,y:0,z:0})).toThrow(/锁定/);
     expect(()=>editPlan(locked,[product],[other[0].id],"selection",{x:1,y:0,z:0})).toThrow(/锁定/);
+    expect(()=>editPlan(locked,[product],[q.id],"pallet",{x:1,y:0,z:0},0,0,false,{freeDraft:true})).toThrow(/锁定/);
+    expect(()=>editPlan(locked,[product],[other[0].id],"selection",{x:1,y:0,z:0},0,0,false,{freeDraft:true})).toThrow(/锁定/);
     const next=editPalletContents(locked,[product],p.id,{type:"remove",ids:locked.placements.filter(b=>b.palletIds?.includes(p.id)&&b.z===300).map(b=>b.id)});
     expect(next.placements.filter(b=>b.palletIds?.includes(q.id))).toEqual(other);
   });

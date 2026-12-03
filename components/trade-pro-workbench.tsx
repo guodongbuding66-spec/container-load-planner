@@ -288,9 +288,7 @@ export function TradeProWorkbench({
           <button type="button" className={`button small ${tab === "vgm" ? "primary" : "ghost"}`} onClick={() => setTab("vgm")}>
             <Scale size={14} aria-hidden="true" />{tr("重心偏载 · VGM · 批量箱唛", "CoG · VGM & Marks")}
           </button>
-          <button type="button" className={`button small ${tab === "analytics" ? "primary" : "ghost"}`} onClick={() => setTab("analytics")}>
-            <Activity size={14} aria-hidden="true" />{tr("热力图 · 多目标 & ROI", "Heatmaps · Multi-Obj & ROI")}
-          </button>
+
         </div>
       </div>
 
@@ -854,8 +852,7 @@ export function TradeProWorkbench({
           </div>
         </div>
       )}
-      {tab === "analytics" && disabled && <p role="status">{tr("输入已变更，请重新计算后使用工程分析。", "Inputs changed. Recalculate before using engineering analysis.")}</p>}
-      {tab === "analytics" && !disabled && <EngineeringAnalyticsPanel controlledRole={rolePreset} onRoleChange={onRoleChange} plan={plan} products={products} onAdoptPlan={onAdoptPlan} onApplyQuantities={onApplyQuantities} onReplaceProducts={onReplaceProducts} onSelectContainerPreset={onSelectContainerPreset} />}
+
     </section>
   );
 }

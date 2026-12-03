@@ -21,6 +21,15 @@ export const PUBLIC_WORKBENCH_CASES: Record<string, Pick<IndustryCase, "containe
     container: case20gp,
     products: [row("CRATE-01", "Prepacked crate", 2260, 680, 534, 225, 12, { cargoType: "crate", stackable: false })],
   },
+  "mixed-loose": {
+    container: case40hq,
+    products: [
+      row("MIX-01", "Standard export carton A", 600, 400, 380, 14.5, 110),
+      row("MIX-02", "Medium appliance carton B", 520, 420, 460, 18.2, 95),
+      row("MIX-03", "Flat pack carton C", 960, 480, 220, 16.0, 105),
+      row("MIX-04", "Compact accessory carton D", 400, 320, 280, 8.8, 110),
+    ],
+  },
   "mixed-tail": {
     container: { ...case40hq, exclusions: [{ id: "demo-door", name: "Door keep-clear", kind: "reserved", x: case40hq.length - 300, y: 0, z: 0, dx: 300, dy: case40hq.width, dz: case40hq.height }] },
     products: [

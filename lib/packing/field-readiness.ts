@@ -2,7 +2,7 @@ import { accessoryRegions } from "./container-accessories";
 import { deliveryIdentityState } from "./delivery-identity";
 import { boxBounds, measureWall, type WallSide } from "./inspection";
 import { clipPolygon, polygonArea, triangulatePolygon, type V2 } from "./solid-math";
-import { siteExclusionBoxes, SITE_EXCLUSION_PREFIX } from "./site-exclusions";
+import { exclusionRegionIdOf, siteExclusionBoxes } from "./site-exclusions";
 import { regularSurface, regularSurfaceSpec } from "./surface-inspection";
 import type { PackingResult } from "./types";
 
@@ -48,10 +48,15 @@ export function reviewShippingMark(plan: PackingResult, input: MarkInput) {
   })[0];
   if (!label) return { status: "does-not-fit" as const, cartonId: box.id, clearanceMm: null, obstruction: null };
 
-  const obstacles = new Set(plan.container.exclusions?.filter(region => region.kind === "obstacle").map(region => SITE_EXCLUSION_PREFIX + region.id));
+  const obstacleRegionIds = new Set(
+    plan.container.exclusions?.filter(region => region.kind === "obstacle").map(region => region.id) ?? [],
+  );
   const nearby = [
     ...plan.placements.filter(other => other.id !== box.id), ...plan.pallets ?? [],
-    ...siteExclusionBoxes(plan.container, plan.clearance).filter(region => obstacles.has(region.id)),
+    ...siteExclusionBoxes(plan.container, plan.clearance).filter(region => {
+      const regionId = exclusionRegionIdOf(region);
+      return regionId !== null && obstacleRegionIds.has(regionId);
+    }),
   ];
   let clearanceMm = measureWall(box, plan, input.face).distance;
   let obstruction = "vehicle-boundary";

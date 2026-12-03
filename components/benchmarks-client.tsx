@@ -78,7 +78,7 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
                 <option key={opt.code} value={opt.code}>{opt.label}</option>
               ))}
             </select>
-            <Link href="/" style={{ fontSize: 13, color: "#0f766e", fontWeight: 600, textDecoration: "none" }}>
+            <Link href="/app" style={{ fontSize: 13, color: "#0f766e", fontWeight: 600, textDecoration: "none" }}>
               {tr("返回装柜工作台", "Load Planner")}
             </Link>
             <Link href="/tools" style={{ fontSize: 13, color: "#334155", textDecoration: "none" }}>

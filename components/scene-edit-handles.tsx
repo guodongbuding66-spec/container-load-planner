@@ -21,7 +21,11 @@ export function SceneEditHandles({
   offset: THREE.Vector3;
   onDragging: (v: boolean) => void;
 }) {
-  const { gl, camera, size } = useThree();
+  const { gl, camera, size, get } = useThree();
+  const setOrbitEnabled = (enabled: boolean) => {
+    const ctrl = get().controls as unknown as { enabled?: boolean } | null;
+    if (ctrl && "enabled" in ctrl) ctrl.enabled = enabled;
+  };
   const anchor = useMemo(() => new THREE.Object3D(), []);
   const start = useRef<THREE.Vector3 | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -39,6 +43,8 @@ export function SceneEditHandles({
   const selectionKey = (editor.ids ?? []).join(",");
   const planRef = editor.plan;
 
+  const startRotY = useRef<number>(0);
+
   // Sync anchor to selection bounds when not actively dragging
   useEffect(() => {
     if (bounds && !start.current) {
@@ -47,8 +53,28 @@ export function SceneEditHandles({
         (bounds.z + bounds.dz / 2) * scale + offset.y,
         (bounds.y + bounds.dy / 2) * scale + offset.z,
       );
+      anchor.rotation.set(0, 0, 0);
     }
   }, [anchor, bounds, scale, offset]);
+
+  // Synchronously lock OrbitControls on Three.js native dragging-changed event so camera never steals gizmo drags
+  useEffect(() => {
+    const tc = controls.current as unknown as {
+      addEventListener?: (type: string, fn: (e: { value: boolean }) => void) => void;
+      removeEventListener?: (type: string, fn: (e: { value: boolean }) => void) => void;
+    } | null;
+    if (!tc?.addEventListener) return;
+    const onDragChanged = (e: { value: boolean }) => {
+      const draggingNow = Boolean(e.value);
+      setOrbitEnabled(!draggingNow);
+      onDraggingRef.current(draggingNow);
+    };
+    tc.addEventListener("dragging-changed", onDragChanged);
+    return () => {
+      tc.removeEventListener?.("dragging-changed", onDragChanged);
+      setOrbitEnabled(true);
+    };
+  }, [get, generation, bounds, editor.rectangle]);
 
   // Cancel active drag ONLY if plan or selection identity changes externally
   const prevDragContext = useRef<{ plan: PlanEditor["plan"]; sel: string }>({ plan: planRef, sel: selectionKey });
@@ -195,6 +221,12 @@ export function SceneEditHandles({
     };
   }, [originEdgeGeo]);
 
+  const isRotate = editor.transformMode === "rotate";
+  const lock = editor.axisLock ?? "all";
+  const showX = isRotate ? false : lock === "all" || lock === "x" || lock === "xy";
+  const showY = isRotate ? true : lock === "all" || lock === "z";
+  const showZ = isRotate ? false : lock === "all" || lock === "y" || lock === "xy";
+
   return (
     <>
       <primitive object={anchor} />
@@ -273,50 +305,77 @@ export function SceneEditHandles({
         </group>
       )}
 
-      {bounds && !editor.rectangle && (
-        <TransformControls
-          key={generation}
-          ref={controls}
-          object={anchorObject}
-          mode="translate"
-          size={0.85}
-          translationSnap={editor.grid > 0 ? editor.grid * scale : undefined}
-          onMouseDown={() => {
-            start.current = anchor.position.clone();
-            onDraggingRef.current(true);
-          }}
-          onObjectChange={() => {
-            if (!start.current) return;
-            const p = start.current;
-            const d = anchor.position.clone().sub(p);
-            const rawDelta = { x: d.x / scale, y: d.z / scale, z: d.y / scale };
-            if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-            rafRef.current = requestAnimationFrame(() => {
-              rafRef.current = null;
-              if (start.current) {
-                editorRef.current.setDragPreview?.(rawDelta);
-              }
-            });
-          }}
-          onMouseUp={() => {
-            if (rafRef.current !== null) {
-              cancelAnimationFrame(rafRef.current);
-              rafRef.current = null;
-            }
-            const p = start.current;
-            start.current = null;
-            onDraggingRef.current(false);
-            if (p) {
+      {bounds && !editor.rectangle && editor.transformMode !== "floor" && (
+          <TransformControls
+            key={generation}
+            ref={controls}
+            object={anchorObject}
+            mode={isRotate ? "rotate" : "translate"}
+            showX={showX}
+            showY={showY}
+            showZ={showZ}
+            size={0.95}
+            translationSnap={editor.grid > 0 ? editor.grid * scale : undefined}
+            rotationSnap={Math.PI / 2}
+            onMouseDown={() => {
+              start.current = anchor.position.clone();
+              startRotY.current = anchor.rotation.y;
+              setOrbitEnabled(false);
+              onDraggingRef.current(true);
+            }}
+            onObjectChange={() => {
+              if (!start.current || isRotate) return;
+              const p = start.current;
               const d = anchor.position.clone().sub(p);
-              const rawDelta = { x: d.x / scale, y: d.z / scale, z: d.y / scale };
-              editorRef.current.setDragPreview?.(null);
-              if (Math.abs(rawDelta.x) > 0.1 || Math.abs(rawDelta.y) > 0.1 || Math.abs(rawDelta.z) > 0.1) {
-                editorRef.current.move(rawDelta);
+              const rawDelta = {
+                x: showX ? d.x / scale : 0,
+                y: showZ ? d.z / scale : 0,
+                z: showY ? d.y / scale : 0,
+              };
+              if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+              rafRef.current = requestAnimationFrame(() => {
+                rafRef.current = null;
+                if (start.current) {
+                  editorRef.current.setDragPreview?.(rawDelta);
+                }
+              });
+            }}
+            onMouseUp={() => {
+              if (rafRef.current !== null) {
+                cancelAnimationFrame(rafRef.current);
+                rafRef.current = null;
               }
-              anchor.position.copy(p);
-            }
-          }}
-        />
+              const p = start.current;
+              start.current = null;
+              setOrbitEnabled(true);
+              onDraggingRef.current(false);
+              if (isRotate) {
+                const rotDelta = anchor.rotation.y - startRotY.current;
+                anchor.rotation.set(0, 0, 0);
+                const turns = (((Math.round(-rotDelta / (Math.PI / 2)) % 4) + 4) % 4) as 0 | 1 | 2 | 3;
+                if (turns === 1 || turns === 2 || turns === 3) {
+                  editorRef.current.rotate(turns);
+                }
+                return;
+              }
+              if (p) {
+                const d = anchor.position.clone().sub(p);
+                const rawDelta = {
+                  x: showX ? d.x / scale : 0,
+                  y: showZ ? d.z / scale : 0,
+                  z: showY ? d.y / scale : 0,
+                };
+                editorRef.current.setDragPreview?.(null);
+                let moved = false;
+                if (Math.abs(rawDelta.x) > 0.1 || Math.abs(rawDelta.y) > 0.1 || Math.abs(rawDelta.z) > 0.1) {
+                  moved = editorRef.current.move(rawDelta);
+                }
+                if (!moved) {
+                  anchor.position.copy(p);
+                }
+              }
+            }}
+          />
       )}
     </>
   );

@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { BUILD_METADATA } from "../lib/packing/version-meta";
-import { TOOL_TRANSFER_KEY, parseToolTransfer } from "../lib/packing/tool-transfer";
+import { TOOL_TRANSFER_CONSUMED_KEY, TOOL_TRANSFER_KEY, parseToolTransferDetailed } from "../lib/packing/tool-transfer";
+import { computePlanFingerprint, evaluateReleasePolicy } from "../lib/packing/release-policy";
 import { PUBLIC_WORKBENCH_CASES } from "../lib/packing/industry-cases";
 import { CenterOfGravityMap } from "./center-of-gravity-map";
 import { CommandPalette, type CommandItem } from "./command-palette";
@@ -16,6 +17,7 @@ import {CargoSpaceWarnings} from "./cargo-space-warnings";
 import {SmartPasteImporter} from "./smart-paste-importer";
 import {SkuLibraryDrawer} from "./sku-library-drawer";
 import {TradeProWorkbench} from "./trade-pro-workbench";
+import { EngineeringAnalyticsPanel } from "./engineering-analytics-panel";
 import {CrewShareButton} from "./crew-share-panel";
 import {ROAD_WEIGHT_PRESETS,recommendedPayloadLimitKg,type RoadWeightPreset} from "../lib/packing/trade-compliance";
 import {issueDeliveryIdentity} from "../lib/packing/delivery-identity";
@@ -164,8 +166,8 @@ import { PalletManifest } from "./pallet-manifest";
 import { PalletOrderConsolidationButton } from "./pallet-order-consolidation";
 import { PlacementManifest } from "./placement-manifest";
 import { LongSupportPanel } from "./long-support-panel";
-import { PlanReviewPanel, ResultAuditPanel } from "./result-audit-panel";
-import { reviewPlan } from "../lib/packing/plan-review";
+import { PlanReviewPanel, ResultAuditPanel, SecuringReviewSignoffPanel } from "./result-audit-panel";
+import { reviewPlan, type PlanReviewEvidence } from "../lib/packing/plan-review";
 import {ResultOverview} from "./result-overview";
 import {SkuResultSummary} from "./sku-result-summary";
 import { withSetCode } from "../lib/packing/set-utils";
@@ -465,6 +467,7 @@ export function PackingApp() {
   const [simpleModePreference,setSimpleMode]=useState(false);
   const simpleMode=navigationMode(simpleModePreference,workflowStep);
   const [rolePreset,setRolePreset]=useState<"quick"|"pro"|"packaging"|"field"|"enterprise"|"developer">("pro");
+  const [resultDrawer,setResultDrawer]=useState<null|"optimize"|"ai"|"calibration"|"governance">(null);
   const [mobileMenuOpen,setMobileMenuOpen]=useState(false);
   const [commandOpen,setCommandOpen]=useState(false);
   useEffect(() => {
@@ -837,7 +840,13 @@ export function PackingApp() {
   const activeProducts = useMemo(() => selectProductsForMode(products, mode), [mode, products]);
   const resultAudit = useMemo(() => result ? auditPackingResult(result, activeProducts) : null, [result, activeProducts]);
   const centerOfGravityReport = useMemo(()=>result?computeCenterOfGravity(result):null,[result]);
-  const planReview = useMemo(() => result && resultAudit ? reviewPlan(result, activeProducts, resultAudit) : null, [result, activeProducts, resultAudit]);
+  const [reviewEvidenceByFingerprint, setReviewEvidenceByFingerprint] = useState<Record<string, PlanReviewEvidence>>({});
+  const currentPlanFingerprint = useMemo(() => computePlanFingerprint(result), [result]);
+  const activeReviewEvidence = currentPlanFingerprint ? reviewEvidenceByFingerprint[currentPlanFingerprint] : undefined;
+  const planReview = useMemo(
+    () => (result && resultAudit ? reviewPlan(result, activeProducts, resultAudit, activeReviewEvidence) : null),
+    [result, activeProducts, resultAudit, activeReviewEvidence],
+  );
   const demoOrder=isDemoOrder(activeProducts);
   const exampleOrder=demoOrder||activeProducts.length===SAMPLE_PRODUCTS.length&&activeProducts.every((p,i)=>{
     const sample=SAMPLE_PRODUCTS[i];
@@ -1761,9 +1770,21 @@ export function PackingApp() {
 
   const exportJson = () => {
     if (!canExport || !result) return;
-    const selectedPlanOnly = { ...result, strategyPlans: undefined };
+    const selectedPlanOnly = {
+      ...result,
+      strategyPlans: undefined,
+      releaseStatus: {
+        tier: releasePolicy.tier,
+        draftStamp: releasePolicy.draftStamp,
+        canFormalRelease: releasePolicy.canFormalRelease,
+        planFingerprint: releasePolicy.planFingerprint,
+        reasonZh: releasePolicy.formalBlockReasonZh ?? null,
+        reasonEn: releasePolicy.formalBlockReasonEn ?? null,
+      },
+    };
+    const prefix = releasePolicy.canFormalRelease ? "" : `${releasePolicy.draftStamp}_`;
     downloadFile(
-      tt`装柜方案_${result.container.id}_${result.strategy}_${new Date().toISOString().slice(0, 10)}.json`,
+      `${prefix}${tt`装柜方案_${result.container.id}_${result.strategy}_${new Date().toISOString().slice(0, 10)}.json`}`,
       JSON.stringify(selectedPlanOnly, null, 2),
       "application/json",
     );
@@ -1771,7 +1792,12 @@ export function PackingApp() {
 
   const exportCsv = () => {
     if (!canExport || !result) return;
-    downloadFile(tt`装柜坐标_${result.container.id}.csv`, `\uFEFF${buildPlacementCsv(result)}`, "text/csv;charset=utf-8");
+    const prefix = releasePolicy.canFormalRelease ? "" : `${releasePolicy.draftStamp}_`;
+    downloadFile(
+      `${prefix}${tt`装柜坐标_${result.container.id}.csv`}`,
+      `\uFEFF${buildPlacementCsv(result, releasePolicy.draftStamp)}`,
+      "text/csv;charset=utf-8",
+    );
   };
 
   const downloadTemplate = () => {
@@ -1936,6 +1962,7 @@ export function PackingApp() {
     markDirty();
   };
   const adoptDeliveryVersion=(next:PackingResult)=>{
+    if(!canFormalRelease){setMessage(tr(releasePolicy.formalBlockReasonZh ?? "当前方案未通过正式签发门禁，禁止登记正式交付版本。", releasePolicy.formalBlockReasonEn ?? "Formal release gate not passed; cannot issue a formal delivery version."), "error");return;}
     if(result?.deliveryIdentity&&next.deliveryIdentity?.planId===result.deliveryIdentity.planId){const id=result.deliveryIdentity,known=fieldRecordsRef.current.get(`${id.planId}/${id.revisionId}`)??readVersionFieldRecords(id,localStorage),prior=id.previousRevisionId?(fieldRecordsRef.current.get(`${id.planId}/${id.previousRevisionId}`)??readRevisionFieldRecords({planId:id.planId,revisionId:id.previousRevisionId},localStorage)):null;requireKnownFieldHandover(result,known,prior);guardFieldRevision(result,next,known);}
     const inputs=parseWorkspaceBackup(workspaceBackup);
     const backup=serializeWorkspaceBackup(inputs,ENGINE_VERSION,next,{[next.strategy]:next});
@@ -1955,11 +1982,16 @@ export function PackingApp() {
     setMessage(tr("正在生成标准外贸装箱单 Excel…", "Generating commercial Packing List Excel…"));
     try {
       const { createPackingListWorkbook } = await import("../lib/packing/packing-list-export");
-      const bytes = await createPackingListWorkbook(result, activeProducts);
+      const bytes = await createPackingListWorkbook(result, activeProducts, {
+        draftStamp: releasePolicy.draftStamp,
+        releaseNote: tr(releasePolicy.formalBlockReasonZh ?? "", releasePolicy.formalBlockReasonEn ?? ""),
+      });
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
       const a = document.createElement("a");
       a.href = url;
-      a.download = `CargoFit_Packing_List_${result.container.id}.xlsx`;
+      a.download = releasePolicy.canFormalRelease
+        ? `CargoFit_Packing_List_${result.container.id}.xlsx`
+        : `CargoFit_${releasePolicy.draftStamp}_Packing_List_${result.container.id}.xlsx`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1969,7 +2001,7 @@ export function PackingApp() {
       setMessage(e instanceof Error ? e.message : tr("装箱单导出失败。", "Packing List export failed."), "error");
     }
   };
-  const downloadPdf = async () => { if(!result?.validation.valid||resultAudit?.hasErrors||dirty||hasPendingDimensionChanges)return;setExportingPdf(true);try{const {downloadPdfGuide}=await import("../lib/packing/pdf-guide");await downloadPdfGuide(result,getAppLanguage(),activeProducts);}catch(e){setMessage(e instanceof Error?e.message:tr("PDF 导出失败。","The PDF could not be exported."), "error");}finally{setExportingPdf(false);} };
+  const downloadPdf = async () => { if(!canExport||!result)return;setExportingPdf(true);try{const {downloadPdfGuide}=await import("../lib/packing/pdf-guide");await downloadPdfGuide(result,getAppLanguage(),activeProducts,{draftStamp:releasePolicy.draftStamp,reasonZh:releasePolicy.formalBlockReasonZh,reasonEn:releasePolicy.formalBlockReasonEn});}catch(e){setMessage(e instanceof Error?e.message:tr("PDF 导出失败。","The PDF could not be exported."), "error");}finally{setExportingPdf(false);} };
   const loadIndustryCase = (example: Pick<IndustryCase, "container" | "products">, step: WorkflowStep = 1) => {
     setRestoredLocalDraft(false);setToolsOpen(false);setPreparedPalletLayout(undefined);setWorkflowStep(step);modePackagingDrafts.current={};setPalletSetupSpec("primary");palletDraftRef.current=null;rulesDraftRef.current=null;clearNumericDraftErrors();setMode("mixed");setLoadingWorkflow("direct");setContainer({...example.container});setProducts(example.products.map(p=>({...p})));setFloorPallets(undefined);setLoadingRules({...DEFAULT_LOADING_RULES});setClearance(10);setProductPage(0);setAutoCalculate(false);setPracticalTargetPercent(recommendedPracticalTarget(example.container)*100);markDirty();scrollTo("workspace");
   };
@@ -1978,32 +2010,64 @@ export function PackingApp() {
     if (!hydrated) return;
     const url = new URL(window.location.href);
     const source = url.searchParams.get("transfer");
-    const example = url.searchParams.get("demo");
+    const token = url.searchParams.get("token");
+    const example = url.searchParams.get("demo") ?? url.searchParams.get("preset");
     if (!source && !example) return;
     const timer = window.setTimeout(() => {
       url.searchParams.delete("transfer");
+      url.searchParams.delete("token");
       url.searchParams.delete("demo");
+      url.searchParams.delete("preset");
       window.history.replaceState(window.history.state, "", url);
-      if (example && Object.hasOwn(PUBLIC_WORKBENCH_CASES, example)) {
-        setWorkspaceConfirmation({ kind: "case", input: PUBLIC_WORKBENCH_CASES[example], description: tr("载入案例将替换本机当前草稿；取消可继续原工作。", "Loading this case replaces the current draft. Cancel to continue your current work.") });
+      if (example) {
+        if (Object.hasOwn(PUBLIC_WORKBENCH_CASES, example)) {
+          setWorkspaceConfirmation({
+            kind: "case",
+            input: PUBLIC_WORKBENCH_CASES[example],
+            description: tr("载入案例将替换本机当前草稿；取消可继续原工作。", "Loading this case replaces the current draft. Cancel to continue your current work."),
+          });
+        } else {
+          setMessage(tr(`未找到对应案例「${example}」，已保留当前草稿。`, `Unknown case preset "${example}"; current draft preserved.`), "error");
+        }
         return;
       }
       if (!source) return;
       try {
+        const consumedRaw = sessionStorage.getItem(TOOL_TRANSFER_CONSUMED_KEY);
+        const consumed: string[] = consumedRaw ? (JSON.parse(consumedRaw) as string[]) : [];
         const stored = sessionStorage.getItem(TOOL_TRANSFER_KEY);
+        const parsed = parseToolTransferDetailed(stored, source, token, consumed);
+        if (!parsed.ok) {
+          setMessage(parsed.message, "error");
+          return;
+        }
         sessionStorage.removeItem(TOOL_TRANSFER_KEY);
-        const transfer = parseToolTransfer(stored, source);
-        const target = TRANSPORT_PRESETS.find(preset => preset.id === transfer?.containerId);
-        if (!transfer || !target) throw new Error("Invalid calculator parameters");
+        if (token) {
+          try {
+            sessionStorage.setItem(TOOL_TRANSFER_CONSUMED_KEY, JSON.stringify([...consumed.slice(-19), token]));
+          } catch {}
+        }
+        const transfer = parsed.transfer;
+        const target = TRANSPORT_PRESETS.find((preset) => preset.id === transfer.containerId) ?? TRANSPORT_PRESETS[0];
+        if (!target) throw new Error("Invalid container preset");
+        const boxMeta = transfer.boxType ? ` [${transfer.boxType}]` : "";
         const product = {
           ...createProduct(0),
-          name: tr("计算器导入纸箱", "Carton from calculator"),
-          length: transfer.length, width: transfer.width, height: transfer.height,
-          quantity: transfer.quantity, weight: transfer.weight, declaredVolumeCbm: undefined,
+          sku: transfer.sku || createProduct(0).sku,
+          name: (transfer.name || tr("计算器导入纸箱", "Carton from calculator")) + boxMeta,
+          length: transfer.length,
+          width: transfer.width,
+          height: transfer.height,
+          quantity: transfer.quantity,
+          weight: transfer.weight,
+          declaredVolumeCbm: undefined,
         };
         setWorkspaceConfirmation({
           kind: "tool",
-          description: tr("导入将替换当前箱规、柜型和装载方案。取消可保留当前草稿。", "Import replaces the current carton data, container and loading plan. Cancel to keep the current draft."),
+          description: tr(
+            `即将导入 ${product.sku}（${transfer.length}×${transfer.width}×${transfer.height} mm · ${transfer.weight} kg × ${transfer.quantity} 箱）至 ${target.name}。确认将替换当前草稿，取消可保留原草稿。`,
+            `Import ${product.sku} (${transfer.length}×${transfer.width}×${transfer.height} mm · ${transfer.weight} kg × ${transfer.quantity}) into ${target.name}? Cancel to keep current draft.`,
+          ),
           input: { container: target, products: [product] },
         });
       } catch {
@@ -2209,7 +2273,16 @@ export function PackingApp() {
     setResultPane("view");setWorkflowStep(7);setAutoCalculate(false);setManualRun(v=>v+1);
     window.requestAnimationFrame(()=>document.getElementById("workflow-navigation")?.scrollIntoView({behavior:"smooth",block:"start"}));
   };
-  const canExport = Boolean(!importingOrder && result?.validation.valid && result.metrics.loadedCount > 0 && !resultAudit?.hasErrors && !dirty && !hasPendingDimensionChanges);
+  const releasePolicy = evaluateReleasePolicy({
+    result: result ?? null,
+    resultAudit: resultAudit ?? null,
+    planReview: planReview ?? null,
+    dirty,
+    hasPendingDimensionChanges,
+    importingOrder,
+  });
+  const canExport = releasePolicy.canExportDraft;
+  const canFormalRelease = releasePolicy.canFormalRelease;
   const planDownloadBlock = canExport ? undefined
     : importingOrder ? tr("订单正在导入，完成后可重新计算。","Wait for the order to finish importing before calculating again.")
     : status==="working" ? tr("方案正在计算，完成后可打印或导出。", "The plan is calculating. Print and export become available when it is ready.")
@@ -2343,7 +2416,7 @@ export function PackingApp() {
         {showRules && <LoadingRuleSettings rules={loadingRules} products={products} onSave={(rules,next)=>{persistDraft({loadingRules:rules,products:next});setLoadingRules(rules);setProducts(next);markDirty();}} onClose={()=>setShowRules(false)}/>}
         {activeOrderLine&&products.find(p=>p.id===activeOrderLine)&&<OrderLineEditor key={activeOrderLine} product={products.find(p=>p.id===activeOrderLine)!} delivery={result?.delivery} onSave={line=>{setProducts(current=>current.map(p=>p.id===activeOrderLine?{...p,orderLine:line}:p));setActiveOrderLine(null);markDirty();}} onCopy={()=>duplicateOrderRow(activeOrderLine)} onClose={()=>setActiveOrderLine(null)}/>}
         {activeCargo && products.find(p=>p.id===activeCargo) && <CargoSettings product={products.find(p=>p.id===activeCargo)!} mode={mode} lengthUnit={lengthUnit} weightUnit={weightUnit} container={container} clearance={clearance} strategy={strategy} onSave={product=>{if(product.cargoType !== products.find(p=>p.id===product.id)?.cargoType) product = {...product,minimumSupportRatio:loadingRules.supportByType?.[product.cargoType ?? "carton"]};persistDraft({products:products.map(p=>p.id===product.id?product:p)});clearNumericDraftErrors();setProducts(current=>current.map(p=>p.id===product.id?product:p));markDirty();}} onClose={()=>setActiveCargo(null)}/>}
-        {showViewer && result && <PlanViewer plans={[result]} exportsBlocked={!canExport} onClose={()=>setShowViewer(false)}/>}
+        {showViewer && result && <PlanViewer plans={[result]} exportsBlocked={!canExport} release={{ draftStamp: releasePolicy.draftStamp, reasonZh: releasePolicy.formalBlockReasonZh, reasonEn: releasePolicy.formalBlockReasonEn }} onClose={()=>setShowViewer(false)}/>}
 
         <div className="workspace-flow" hidden={toolsOpen}>
         <WorkflowSteps
@@ -3155,31 +3228,129 @@ export function PackingApp() {
                   setViewRevision(v=>v+1);
                   scrollTo("result", true);
                 }}/>}
+                {planReview && (
+                  <SecuringReviewSignoffPanel
+                    key={currentPlanFingerprint ?? "none"}
+                    planFingerprint={currentPlanFingerprint}
+                    report={planReview}
+                    evidence={activeReviewEvidence}
+                    onSave={(nextEvidence) => {
+                      if (!currentPlanFingerprint) return;
+                      setReviewEvidenceByFingerprint((prev) => ({ ...prev, [currentPlanFingerprint]: nextEvidence }));
+                      setMessage(tr("已登记现场运输固定复核并绑定当前方案指纹。", "On-site securing review recorded and bound to current plan fingerprint."), "done");
+                    }}
+                    onRevoke={() => {
+                      if (!currentPlanFingerprint) return;
+                      setReviewEvidenceByFingerprint((prev) => {
+                        const copy = { ...prev };
+                        delete copy[currentPlanFingerprint];
+                        return copy;
+                      });
+                      setMessage(tr("已撤销当前方案的现场复核签核，恢复草稿状态。", "Site sign-off revoked; plan returned to draft status."));
+                    }}
+                  />
+                )}
                 <LongSupportPanel plan={result} products={activeProducts}/>
                 {resultAudit && <ResultAuditPanel report={resultAudit}/>}
                 {result.container.engineering&&<VehicleEngineeringReview plan={result}/>}
+                {resultPane === "review" && (
+                  <section id="review-heatmap" data-testid="review-heatmap-section" style={{ marginTop: 16 }} aria-label={tr("工程热力图与安全分析", "Engineering Heatmap & Safety Analysis")}>
+                    <EngineeringAnalyticsPanel
+                      viewMode="heatmap"
+                      controlledRole={rolePreset}
+                      onRoleChange={setRolePreset}
+                      plan={result}
+                      products={activeProducts}
+                      onAdoptPlan={adoptManualPlan}
+                      onApplyQuantities={(updates) => {
+                        const next = products.map((p) => updates[p.id] !== undefined ? { ...p, quantity: updates[p.id] } : p);
+                        replaceProductInputs(next);
+                        setMessage(tr("已应用补单数量，请重新计算装柜方案以做 3D 终验。", "Applied gap-fill quantities; recalculate to verify in 3D."), "done");
+                      }}
+                      onReplaceProducts={(next, note) => {
+                        replaceProductInputs(next);
+                        setMessage(note ?? tr("已更新货物列表，请重新计算装柜方案。", "Updated order lines; recalculate to verify in 3D."), "done");
+                      }}
+                      onSelectContainerPreset={(spec) => {
+                        clearNumericDraftErrors();
+                        setContainer({ ...spec });
+                        setPracticalTargetPercent(recommendedPracticalTarget(spec) * 100);
+                        markDirty();
+                        setMessage(tr(`已切换装载空间为「${spec.name}」，请重新计算装柜。`, `Switched load space to ${spec.name}; recalculate to verify.`), "done");
+                      }}
+                    />
+                  </section>
+                )}
             </section>
 
             </div>
-            <div className="workbench-pane result-export-pane" hidden={resultPane!=="exports"}>
-            <div className="feature-action-bar">{result&&<PalletOrderConsolidationButton plan={result} products={activeProducts} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors} onAdopt={adoptManualPlan}/>}<button className="button" disabled={!canExport} onClick={()=>setShowViewer(true)}><Layers3 size={16}/>{tr("方案查看器","Plan viewer")}</button><button className="button" disabled={!canExport||exportingPdf} onClick={()=>void downloadPdf()}><Download size={16}/>{tr("下载 PDF")}</button><button className="button primary" disabled={!canExport} onClick={()=>void downloadPackingListExcel()}><FileSpreadsheet size={16}/>{tr("导出外贸装箱单 (PL)","Export Packing List")}</button>{result && <CrewShareButton plan={result} disabled={!canExport} />}</div>
-            {result && <TradeProWorkbench key={rolePreset} rolePreset={rolePreset} onRoleChange={setRolePreset} plan={result} products={activeProducts} disabled={!canExport} onAdoptPlan={adoptManualPlan} onApplyQuantities={(updates) => {
-              const next = products.map((p) => updates[p.id] !== undefined ? { ...p, quantity: updates[p.id] } : p);
-              replaceProductInputs(next);
-              setMessage(tr("已应用补单数量，请重新计算装柜方案以做 3D 终验。", "Applied gap-fill quantities; recalculate to verify in 3D."), "done");
-            }} onApplyPayloadLimit={(limitKg) => {
-              updateContainer("maxWeight", limitKg);
-              setMessage(tr(`已套用公路限重 ${limitKg} kg，请重新计算装柜。`, `Applied ${limitKg} kg road payload limit; recalculate to verify.`), "done");
-            }} onReplaceProducts={(next, note) => {
-              replaceProductInputs(next);
-              setMessage(note ?? tr("已更新货物列表，请重新计算装柜方案。", "Updated order lines; recalculate to verify in 3D."), "done");
-            }} onSelectContainerPreset={(spec) => {
-              clearNumericDraftErrors();
-              setContainer({ ...spec });
-              setPracticalTargetPercent(recommendedPracticalTarget(spec) * 100);
-              markDirty();
-              setMessage(tr(`已切换装载空间为「${spec.name}」，请重新计算装柜。`, `Switched load space to ${spec.name}; recalculate to verify.`), "done");
-            }} />}
+            {resultPane === "exports" && (
+            <div className="workbench-pane result-export-pane" data-testid="result-export-pane">
+            {/* CF-160: Export Status Stratification Banner (Draft vs Executable Release) */}
+            <section
+              className="v7-export-gate-banner"
+              data-testid="export-status-gate"
+              data-release-tier={releasePolicy.tier}
+              style={{
+                padding: "12px 14px",
+                borderRadius: 10,
+                marginBottom: 12,
+                border: !canFormalRelease ? "1px solid rgba(220,38,38,0.45)" : "1px solid rgba(16,185,129,0.4)",
+                background: !canFormalRelease ? "rgba(254,242,242,0.85)" : "rgba(236,253,245,0.8)",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 12,
+                flexWrap: "wrap",
+              }}
+            >
+              <div style={{ display: "grid", gap: 3 }}>
+                <strong style={{ fontSize: 13, color: !canFormalRelease ? "#991b1b" : "#065f46" }}>
+                  {releasePolicy.tier === "blocked"
+                    ? tr("导出分层：校验未通过（导出与正式签发均已阻断）", "Export Gate: Blocked (Validation / Audit Failed)")
+                    : releasePolicy.tier === "draft-only"
+                      ? tr("导出分层：仅允许带草稿标记导出（工程复核失败，正式签发与现场扫码已阻断）", "Export Gate: Draft Only (Engineering Review Failed — Formal Release & Crew Share Blocked)")
+                      : releasePolicy.tier === "validated-with-remainder"
+                        ? tr("导出分层：复核通过（含未装余货，建议核对后签发）", "Export Gate: Validated with Unloaded Remainder")
+                        : tr("导出分层：复核通过，可执行正式导出与现场签发", "Export Gate: Passed — Ready for Formal Release")}
+                </strong>
+                <span style={{ fontSize: 12, opacity: 0.9 }}>
+                  {tr(
+                    `已装 ${result.metrics.loadedCount} 箱 · 未装 ${Math.max(0, result.metrics.requestedCount - result.metrics.loadedCount)} 箱 · 工程复核失败 ${releasePolicy.failedReviewChecks.length} 项 · 未核验 ${releasePolicy.unverifiedReviewChecks.length} 项 · 导出标记：${releasePolicy.draftStamp}`,
+                    `Loaded ${result.metrics.loadedCount} · Unloaded ${Math.max(0, result.metrics.requestedCount - result.metrics.loadedCount)} · Review Failed: ${releasePolicy.failedReviewChecks.length} · Unverified: ${releasePolicy.unverifiedReviewChecks.length} · Stamp: ${releasePolicy.draftStamp}`,
+                  )}
+                </span>
+                {releasePolicy.formalBlockReasonZh && (
+                  <span style={{ fontSize: 11, color: "#991b1b", fontWeight: 600 }}>
+                    {tr(releasePolicy.formalBlockReasonZh, releasePolicy.formalBlockReasonEn)}
+                  </span>
+                )}
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {!canFormalRelease && (
+                  <button
+                    type="button"
+                    className="button small"
+                    data-testid="export-jump-to-review"
+                    onClick={() => setResultPane("review")}
+                  >
+                    {tr("前往复核定位失败项", "Go to Review & Locate Failures")}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="button small ghost"
+                  data-testid="export-jump-to-heatmap"
+                  onClick={() => {
+                    setResultPane("review");
+                    window.setTimeout(() => document.getElementById("review-heatmap")?.scrollIntoView({ behavior: "smooth" }), 60);
+                  }}
+                >
+                  {tr("查看工程热力图", "Open Engineering Heatmap")}
+                </button>
+              </div>
+            </section>
+            <div className="feature-action-bar">{result&&<PalletOrderConsolidationButton plan={result} products={activeProducts} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors} onAdopt={adoptManualPlan}/>}<button className="button" disabled={!canExport} onClick={()=>setShowViewer(true)}><Layers3 size={16}/>{tr("方案查看器","Plan viewer")}</button><button className="button" disabled={!canExport||exportingPdf} onClick={()=>void downloadPdf()}><Download size={16}/>{tr("下载 PDF")}</button><button className="button primary" disabled={!canExport} onClick={()=>void downloadPackingListExcel()}><FileSpreadsheet size={16}/>{tr("导出外贸装箱单 (PL)","Export Packing List")}</button>{result && <CrewShareButton plan={result} disabled={!canFormalRelease} />}</div>
             <ContainerAccessoryManifest result={result} products={activeProducts} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors}/>
             <PalletManifest anchor="loaded-pallets" printing={renderPrintViews} layerTemplates={palletLayerTemplates} onLayerTemplatesChange={setPalletLayerTemplates} result={result} products={activeProducts} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors} onAdopt={adoptManualPlan}/>
             <PlacementManifest result={result} printing={renderPrintViews} actions={<div className="panel-actions">
@@ -3188,6 +3359,83 @@ export function PackingApp() {
               <button className="button primary small" onClick={exportCsv} disabled={!canExport}><FileSpreadsheet size={15}/>{tr("导出坐标 CSV")}</button>
             </div>}/>
             </div>
+            )}
+
+            {/* CF-152 / CF-154 / CF-158 / CF-203: Focused On-Demand Task Extensions Bar & Drawer (Never mounted on Exports tab) */}
+            {resultPane !== "exports" && <section className="v7-task-extensions" data-testid="result-task-extensions" style={{ marginTop: 14, padding: "10px 12px", borderRadius: 10, border: "1px solid var(--border-subtle, rgba(148,163,184,0.28))", background: "var(--surface-panel, rgba(248,250,252,0.7))" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 12, fontWeight: 700, opacity: 0.85 }}>{tr("扩展任务工作区（按需展开，不干扰主结果与导出）", "Task Extensions (On-Demand, Isolated from Exports)")}</span>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <button type="button" data-testid="ext-btn-optimize" className={`button small ${resultDrawer === "optimize" ? "primary" : "ghost"}`} onClick={() => setResultDrawer((d) => d === "optimize" ? null : "optimize")}>
+                    {tr("成本与空间优化 (ROI / 凑满柜 / 改箱)", "Optimize & ROI")}
+                  </button>
+                  <button type="button" data-testid="ext-btn-ai" className={`button small ${resultDrawer === "ai" ? "primary" : "ghost"}`} onClick={() => setResultDrawer((d) => d === "ai" ? null : "ai")}>
+                    {tr("智能装柜助手（确定性引擎）", "Deterministic Copilot")}
+                  </button>
+                  <button type="button" data-testid="ext-btn-calibration" className={`button small ${resultDrawer === "calibration" ? "primary" : "ghost"}`} onClick={() => setResultDrawer((d) => d === "calibration" ? null : "calibration")}>
+                    {tr("实装校准与历史快照", "Field Calibration")}
+                  </button>
+                  <button type="button" data-testid="ext-btn-governance" className={`button small ${resultDrawer === "governance" ? "primary" : "ghost"}`} onClick={() => setResultDrawer((d) => d === "governance" ? null : "governance")}>
+                    {tr("审批状态与版本", "Governance")}
+                  </button>
+                  <a href="/integrations" className="button small ghost" data-testid="ext-link-integrations">{tr("开发者中心 / API ↗", "Developer / API ↗")}</a>
+                  <a href="/benchmarks" className="button small ghost" data-testid="ext-link-benchmarks">{tr("公开基准 ↗", "Benchmarks ↗")}</a>
+                </div>
+              </div>
+
+              {resultDrawer === "optimize" && (
+                <div style={{ marginTop: 12 }} data-testid="drawer-optimize">
+                  <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 6 }}>
+                    <button type="button" className="button small ghost" onClick={() => setResultDrawer(null)}>{tr("收起优化抽屉", "Close Optimize Drawer")}</button>
+                  </div>
+                  <TradeProWorkbench key={`opt-${result.id}`} rolePreset={rolePreset} onRoleChange={setRolePreset} plan={result} products={activeProducts} disabled={!canExport} onAdoptPlan={adoptManualPlan} onApplyQuantities={(updates) => {
+                    const next = products.map((p) => updates[p.id] !== undefined ? { ...p, quantity: updates[p.id] } : p);
+                    replaceProductInputs(next);
+                    setMessage(tr("已应用补单数量，请重新计算装柜方案以做 3D 终验。", "Applied gap-fill quantities; recalculate to verify in 3D."), "done");
+                  }} onApplyPayloadLimit={(limitKg) => {
+                    updateContainer("maxWeight", limitKg);
+                    setMessage(tr(`已套用公路限重 ${limitKg} kg，请重新计算装柜。`, `Applied ${limitKg} kg road payload limit; recalculate to verify.`), "done");
+                  }} onReplaceProducts={(next, note) => {
+                    replaceProductInputs(next);
+                    setMessage(note ?? tr("已更新货物列表，请重新计算装柜方案。", "Updated order lines; recalculate to verify in 3D."), "done");
+                  }} onSelectContainerPreset={(spec) => {
+                    clearNumericDraftErrors();
+                    setContainer({ ...spec });
+                    setPracticalTargetPercent(recommendedPracticalTarget(spec) * 100);
+                    markDirty();
+                    setMessage(tr(`已切换装载空间为「${spec.name}」，请重新计算装柜。`, `Switched load space to ${spec.name}; recalculate to verify.`), "done");
+                  }} />
+                </div>
+              )}
+
+              {resultDrawer === "ai" && (
+                <div style={{ marginTop: 12 }} data-testid="drawer-ai">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                    <span style={{ fontSize: 12, fontWeight: 600 }}>{tr("确定性诊断引擎（本地离线运行，非生成式大模型）", "Deterministic Diagnostic Engine (Offline, Non-LLM)")}</span>
+                    <button type="button" className="button small ghost" onClick={() => setResultDrawer(null)}>{tr("收起助手", "Close Assistant")}</button>
+                  </div>
+                  <EngineeringAnalyticsPanel viewMode="ai" controlledRole={rolePreset} onRoleChange={setRolePreset} plan={result} products={activeProducts} onAdoptPlan={adoptManualPlan} />
+                </div>
+              )}
+
+              {resultDrawer === "calibration" && (
+                <div style={{ marginTop: 12 }} data-testid="drawer-calibration">
+                  <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 6 }}>
+                    <button type="button" className="button small ghost" onClick={() => setResultDrawer(null)}>{tr("收起校准", "Close Calibration")}</button>
+                  </div>
+                  <EngineeringAnalyticsPanel viewMode="calibration" controlledRole={rolePreset} onRoleChange={setRolePreset} plan={result} products={activeProducts} onAdoptPlan={adoptManualPlan} />
+                </div>
+              )}
+
+              {resultDrawer === "governance" && (
+                <div style={{ marginTop: 12 }} data-testid="drawer-governance">
+                  <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 6 }}>
+                    <button type="button" className="button small ghost" onClick={() => setResultDrawer(null)}>{tr("收起审批", "Close Governance")}</button>
+                  </div>
+                  <EngineeringAnalyticsPanel viewMode="governance" controlledRole="enterprise" plan={result} products={activeProducts} onAdoptPlan={adoptManualPlan} />
+                </div>
+              )}
+            </section>}
           </section>
         ) : (
           <section className="empty-result"><PackageOpen size={30} /><div><strong>{status === "working" || (dirty && autoCalculate) ? tr("正在生成最新方案") : tr("等待计算")}</strong><span>{!autoCalculate ? tr("当前为手动计算，请完成录入后点击“计算方案”。") : tr("系统会自动生成双算法坐标并执行独立校验。")}</span></div></section>
@@ -3250,13 +3498,19 @@ export function PackingApp() {
             </> : <p className="tool-empty">{tr("计算方案后，可诊断余货并手动调整箱位。")}</p>}
           </>}
           delivery={result && !hasPendingDimensionChanges ? <>
-            <DeliveryVersionPanel plan={result} disabled={!canExport} onIssue={adoptDeliveryVersion} backup={workspaceBackup}/>
-            <WeighingPanel plan={result} disabled={!canExport} getRecords={getWeighingRecords} onRecords={receiveWeighingRecords}/>
-            <EngineeringChecks plan={result} products={activeProducts} onAdopt={next=>adoptDeliveryVersion(issueDeliveryIdentity(next))} disabled={!canExport} getDocument={getEngineeringDocument} onDocument={receiveEngineeringDocument}/>
-            <OperationsPanel plan={result} disabled={!canExport} getRecords={getOperationRecords} onRecords={receiveOperationRecords}/>
-            <FieldJournalPanel plan={result} disabled={!canExport} onRecords={receiveFieldRecords} onLockLoaded={adoptLoadedLocks} getRecords={getKnownFieldRecords}/>
-            {canExport ? <FieldGuide key={`field-${result.id}`} result={result} products={activeProducts}/> : null}
-            <CustomerReportPanel plan={result} products={activeProducts} disabled={!canExport}/>
+            {!canFormalRelease && (
+              <div data-testid="delivery-formal-gate-banner" role="alert" style={{ padding: "10px 14px", borderRadius: 8, marginBottom: 12, border: "1px solid rgba(220,38,38,0.45)", background: "rgba(254,242,242,0.9)", color: "#991b1b", fontSize: 13 }}>
+                <strong>{tr(`正式签发门禁已锁定（${releasePolicy.draftStamp}）`, `Formal Release Gate Locked (${releasePolicy.draftStamp})`)}</strong>
+                <div style={{ marginTop: 4 }}>{tr(releasePolicy.formalBlockReasonZh ?? "请先完成全部工程复核项核验，再登记正式交付版本与签发。", releasePolicy.formalBlockReasonEn ?? "Complete all engineering review checks before issuing a formal delivery version.")}</div>
+              </div>
+            )}
+            <DeliveryVersionPanel plan={result} disabled={!canFormalRelease} onIssue={adoptDeliveryVersion} backup={workspaceBackup}/>
+            <WeighingPanel plan={result} disabled={!canFormalRelease} getRecords={getWeighingRecords} onRecords={receiveWeighingRecords}/>
+            <EngineeringChecks plan={result} products={activeProducts} onAdopt={next=>adoptDeliveryVersion(issueDeliveryIdentity(next))} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors} getDocument={getEngineeringDocument} onDocument={receiveEngineeringDocument}/>
+            <OperationsPanel plan={result} disabled={!canFormalRelease} getRecords={getOperationRecords} onRecords={receiveOperationRecords}/>
+            <FieldJournalPanel plan={result} disabled={!canFormalRelease} onRecords={receiveFieldRecords} onLockLoaded={adoptLoadedLocks} getRecords={getKnownFieldRecords}/>
+            {canFormalRelease ? <FieldGuide key={`field-${result.id}`} result={result} products={activeProducts}/> : null}
+            <CustomerReportPanel plan={result} products={activeProducts} disabled={!canFormalRelease}/>
           </> : <p className="tool-empty">{tr("先完成一次装柜计算，再生成客户报告和现场指导书。")}</p>}
         />
 

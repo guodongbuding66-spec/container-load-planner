@@ -52,6 +52,7 @@ import { SceneLoadPanel } from "./scene-load-panel";
 import { SceneAccessPanel } from "./scene-access-panel";
 import { SceneEditPanel } from "./scene-edit-panel";
 import { SceneEditHandles } from "./scene-edit-handles";
+import { SceneFloorDrag } from "./scene-floor-drag";
 import { SceneAnalysisOverlay, type AnalysisRegion } from "./scene-analysis-overlay";
 import type { PlanEditor } from "./use-plan-editor";
 import type { PackingResult, ProductInput, PlacedBox, OrientationCode } from "../lib/packing/types";
@@ -178,37 +179,28 @@ export function ContainerModel({ result, visibleProducts, visibleCount, reducedR
   const baseCartons=useMemo(()=>inspectBoxes(result,visibleProducts,visibleCount,section),[result,visibleProducts,visibleCount,section]);
   const basePallets=useMemo(()=>inspectionPallets(result,visibleCount,section,baseCartons),[result,visibleCount,section,baseCartons]);
   const basePalletCargo=useMemo(()=>indexPalletCargo(result.placements),[result.placements]);
-  const editorIds=editor?.ids;
+  const editorIds=useMemo(()=>editor?.selected.map(box=>box.id),[editor?.selected]);
   const dragDelta=editor?.enabled&&editorIds&&editorIds.length>0?editor.previewDelta:null;
   const draggedIds=useMemo(()=>dragDelta&&editorIds&&editorIds.length>0?new Set(editorIds):null,[dragDelta,editorIds]);
-  const draggedPalletIds=useMemo(()=>{
-    const set=new Set<string>();
-    if(!dragDelta||!draggedIds)return set;
-    for(const p of basePallets){
-      if(draggedIds.has(p.id)){set.add(p.id);continue;}
-      const members=basePalletCargo.get(p.id)??[];
-      if(members.length>0&&members.every(m=>draggedIds.has(m.id)))set.add(p.id);
-    }
-    return set;
-  },[dragDelta,draggedIds,basePallets,basePalletCargo]);
+  const draggedPalletIds=editor?.selectedPalletIds;
   const cartons=useMemo(()=>{
     if(!dragDelta||!draggedIds)return baseCartons;
-    return baseCartons.map(b=>draggedIds.has(b.id)||b.palletIds?.some(pid=>draggedPalletIds.has(pid))?{...b,x:b.x+dragDelta.x,y:b.y+dragDelta.y,z:b.z+dragDelta.z}:b);
-  },[baseCartons,dragDelta,draggedIds,draggedPalletIds]);
+    return baseCartons.map(b=>draggedIds.has(b.id)?{...b,x:b.x+dragDelta.x,y:b.y+dragDelta.y,z:b.z+dragDelta.z}:b);
+  },[baseCartons,dragDelta,draggedIds]);
   const pallets=useMemo(()=>{
-    if(!dragDelta||draggedPalletIds.size===0)return basePallets;
+    if(!dragDelta||!draggedPalletIds?.size)return basePallets;
     return basePallets.map(p=>draggedPalletIds.has(p.id)?{...p,x:p.x+dragDelta.x,y:p.y+dragDelta.y,z:p.z+dragDelta.z}:p);
   },[basePallets,dragDelta,draggedPalletIds]);
   const livePlacements=useMemo(()=>{
     if(!dragDelta||!draggedIds)return result.placements;
-    return result.placements.map(b=>draggedIds.has(b.id)||b.palletIds?.some(pid=>draggedPalletIds.has(pid))?{...b,x:b.x+dragDelta.x,y:b.y+dragDelta.y,z:b.z+dragDelta.z}:b);
-  },[result.placements,dragDelta,draggedIds,draggedPalletIds]);
+    return result.placements.map(b=>draggedIds.has(b.id)?{...b,x:b.x+dragDelta.x,y:b.y+dragDelta.y,z:b.z+dragDelta.z}:b);
+  },[result.placements,dragDelta,draggedIds]);
   const palletCargo=useMemo(()=>indexPalletCargo(livePlacements),[livePlacements]);
   const sourceById=useMemo(()=>new Map(livePlacements.map(b=>[b.id,b])),[livePlacements]);
   const selectedEnvelope=useMemo(()=>{
     const env=selectedBounds(result,selected,basePalletCargo);
     if(!env||!dragDelta||!draggedIds||!selected)return env;
-    const isMoving=draggedIds.has(selected.id)||(selected.supportOnly&&draggedPalletIds.has(selected.id))||Boolean(selected.palletIds?.some(pid=>draggedPalletIds.has(pid)));
+    const isMoving=draggedIds.has(selected.id)||(selected.supportOnly&&draggedPalletIds?.has(selected.id));
     return isMoving?{...env,x:env.x+dragDelta.x,y:env.y+dragDelta.y,z:env.z+dragDelta.z}:env;
   },[result,selected,basePalletCargo,dragDelta,draggedIds,draggedPalletIds]);
   const dimensionTarget=useMemo(()=>isolatedBounds(result,section,cartons,pallets,palletCargo)??selectedEnvelope,[result,section,cartons,pallets,selectedEnvelope,palletCargo]);
@@ -332,6 +324,8 @@ export function ContainerModel({ result, visibleProducts, visibleCount, reducedR
       <SceneAnalysisOverlay regions={pallets.filter(p=>p.measuredEnvelope).flatMap(p=>{const e=sectionBox({...palletLoadEnvelope(p,palletCargo.get(p.id)??[]),id:p.id},result,section);return e?[{...e,id:`measured-envelope/${p.id}`,color:"#b87522"}]:[];})} scale={scale} offset={offset}/>
       {!isolated&&<SceneAnalysisOverlay regions={regions} scale={scale} offset={offset}/>}
       {editor?.enabled&&!editor.disabled&&onDragging&&<SceneEditHandles editor={editor} boxes={cartons} scale={scale} offset={offset} onDragging={onDragging}/>}
+      {editor?.enabled&&!editor.disabled&&!editor.rectangle&&editor.transformMode==="floor"&&onDragging&&
+        <SceneFloorDrag editor={editor} boxes={palletPicking?[...baseCartons,...palletAnchors(basePallets)]:baseCartons} scale={scale} offset={offset} onDragging={onDragging}/>}
       {!isolated&&!presentation && modelMode === "wireframe" && <gridHelper args={[Math.max(size[0], size[2]) * 1.25, 16, "#91a6ab", "#d9e1e3"]} position={[0, -0.02, 0]} />}
     </group>
   );
@@ -385,6 +379,19 @@ export function ContainerScene({
     setFocusId(null);
     if (editor?.enabled) editor.selectMany([]);
   };
+  const startPlacement = (direct: boolean) => {
+    if (!result || !editor || editor.disabled) return;
+    setTool("edit");
+    setFocusId(null);
+    if (direct && (cameraView === "door" || cameraView === "side" || cameraView === "rear" || cameraView === "left" || cameraView === "bottom")) onCameraViewChange("top");
+    onVisibleCountChange?.(result.placements.length);
+    inspection.update({ mode: "off", section: EMPTY_SECTION });
+    const ids = editor.ids.length ? editor.ids : selected ? [selected.id] : [];
+    editor.update({ enabled: true, freeDraft: true, rectangle: false, ids,
+      group: selected?.supportOnly || palletMode ? "pallet" : editor.group,
+      ...(direct ? { transformMode: "floor", grid: 0, tolerance: 0 } as const : {}),
+    });
+  };
   const restoreView = () => {
     clearSelection();
     inspection.update({ section: { ...section, isolation: "all", target: "" } });
@@ -394,8 +401,7 @@ export function ContainerScene({
     if (editor?.enabled) {
       if (!editor.rectangle) {
         if (box.supportOnly) {
-          editor.update({ group: "pallet" });
-          editor.select(box.id, add);
+          editor.selectPallet(box.id, add);
         } else {
           editor.select(box.id, add);
         }
@@ -500,7 +506,7 @@ export function ContainerScene({
       onSave={() => void saveImage()}
     />} fullscreenFooter={result&&onVisibleCountChange&&<footer className="scene-progress"><span>{tr("装载进度")}</span><input type="range" min={0} max={fullscreenProgress.max} value={fullscreenProgress.value} disabled={!fullscreenProgress.max} aria-label={playback.isPalletMode?tr("全屏逐托装柜进度","Fullscreen pallet loading progress"):tr("全屏装载进度", "Fullscreen loading progress")} onChange={e=>onVisibleCountChange(fullscreenProgress.toCartonCount(Number(e.target.value)))}/><output>{playback.isPalletMode?`${fullscreenProgress.value} / ${fullscreenProgress.max} ${tr("装载步骤","loading steps")} · `:""}{visibleCount} / {result.placements.length} {tr("箱")}</output></footer>}>
 {editor?.changed&&<p className="scene-draft-notice" role="status">{tr("正在预览编辑草稿；采用后更新指标与导出。","Previewing edit draft. Apply to update totals and exports.")}</p>}
-<SceneWorkbench editor={editor} result={result} boxes={palletMode?palletRows:inspection.displayBoxes} palletMode={palletMode} selectionTools={selectionTools} onClearSelection={clearSelection} selected={selected} onSelect={selectBox} inspector={result&&<><nav className="scene-inspector-tabs" aria-label={tr("装载视图工具","Loading view tools")}>{[["inspect","属性与测量","Inspect & measure"],["edit","编辑","Edit"],["space","空隙","Gaps"],["load","承重","Loads"],["access","装卸","Access"]].map(([id,zh,en])=><button title={tr(zh,en)} key={id} disabled={id!=="inspect"&&(!products.length||result.metrics.loadedCount!==result.placements.length)||id==="edit"&&!editor||id==="space"&&result.workflow==="pallet-only"} aria-pressed={tool===id} onClick={()=>{setTool(id);if(id!=="edit"&&editor?.enabled)editor.update({enabled:false,rectangle:false});}}>{id==="inspect"?tr("属性","Info"):tr(zh,en)}</button>)}</nav>{tool==="edit"&&editor&&<SceneEditPanel editor={editor}/>} {tool==="space"&&<SceneSpacePanel plan={result} products={products} report={spaces} selected={gapId} onSelect={setGapId} onOpen={setSpaceOpen}/>} {tool==="load"&&<SceneLoadPanel report={loads} mode={heat} onMode={setHeat} selected={selected}/>} {tool==="access"&&<SceneAccessPanel key={result.id} plan={result} products={products} onAdopt={onAdopt} onHighlight={setHighlight} disabled={!!editor?.disabled||!!editor?.changed}/>} {tool==="inspect"&&<SceneInspector result={result} selected={selected} inspection={inspection} onClearSelection={clearSelection} onFocus={webglSupported!==false&&selected?()=>{setFocusId(selected.id);onCameraViewChange("perspective");onProjectionModeChange("perspective");}:undefined}/>}</>}>
+<SceneWorkbench editor={editor} onStartEdit={editor&&result?()=>startPlacement(true):undefined} result={result} boxes={palletMode?palletRows:inspection.displayBoxes} palletMode={palletMode} selectionTools={selectionTools} onClearSelection={clearSelection} selected={selected} onSelect={selectBox} inspector={result&&<><nav className="scene-inspector-tabs" aria-label={tr("装载视图工具","Loading view tools")}>{[["inspect","属性与测量","Inspect & measure"],["edit","编辑","Edit"],["space","空隙","Gaps"],["load","承重","Loads"],["access","装卸","Access"]].map(([id,zh,en])=><button title={tr(zh,en)} key={id} disabled={id!=="inspect"&&(!products.length||result.metrics.loadedCount!==result.placements.length)||id==="edit"&&!editor||id==="space"&&result.workflow==="pallet-only"} aria-pressed={tool===id} onClick={()=>{setTool(id);if(id==="edit"&&editor&&!editor.disabled){startPlacement(false);}else if(id!=="edit"&&editor?.enabled){editor.update({enabled:false,rectangle:false});}}}>{id==="inspect"?tr("属性","Info"):tr(zh,en)}</button>)}</nav>{tool==="edit"&&editor&&<SceneEditPanel editor={editor} onLocateBox={(id)=>{const box=result.placements.find(b=>b.id===id);if(box){selectBox(box);setFocusId(id);}}}/>} {tool==="space"&&<SceneSpacePanel plan={result} products={products} report={spaces} selected={gapId} onSelect={setGapId} onOpen={setSpaceOpen}/>} {tool==="load"&&<SceneLoadPanel report={loads} mode={heat} onMode={setHeat} selected={selected}/>} {tool==="access"&&<SceneAccessPanel key={result.id} plan={result} products={products} onAdopt={onAdopt} onHighlight={setHighlight} disabled={!!editor?.disabled||!!editor?.changed}/>} {tool==="inspect"&&<SceneInspector result={result} selected={selected} inspection={inspection} onClearSelection={clearSelection} onFocus={webglSupported!==false&&selected?()=>{setFocusId(selected.id);onCameraViewChange("perspective");onProjectionModeChange("perspective");}:undefined}/>}</>}>
     <div className="scene-shell" role="region" tabIndex={0} onPointerDown={event=>{if((event.target as Element).closest("canvas,svg")&&!event.currentTarget.contains(document.activeElement))event.currentTarget.focus({preventScroll:true});}}
       aria-label={webglSupported === false ? tr("交互俯视图","Interactive top view") : tr("可交互三维装柜视图")}>
       {!result ? (
@@ -514,7 +520,7 @@ export function ContainerScene({
           <div className="scene-canvas">
             <Canvas
               onCreated={({gl})=>{gl.localClippingEnabled=true;}}
-              onPointerMissed={event=>{if(event.button===0&&!editor?.rectangle)clearSelection();}}
+              onPointerMissed={event=>{if(event.button===0&&!editor?.rectangle&&!(editor?.enabled&&editor.transformMode==="floor"))clearSelection();}}
               shadows={!reducedRendering}
               dpr={reducedRendering ? [1, 1.1] : [1, 1.6]}
               gl={{ antialias: !reducedRendering, alpha: true, powerPreference: reducedRendering ? "low-power" : "high-performance" }}
@@ -540,6 +546,119 @@ export function ContainerScene({
           </div>
 
           {captureError && <p role="alert" className="scene-export-error">{captureError}</p>}
+          {editor?.enabled && !editor.disabled && !presentation && (
+            <div
+              className="cad-viewport-hud"
+              data-testid="cad-viewport-hud"
+              style={{
+                position: "absolute",
+                top: 10,
+                left: 10,
+                zIndex: 12,
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: 4,
+                padding: "5px 8px",
+                borderRadius: 10,
+                background: "rgba(15, 23, 42, 0.86)",
+                backdropFilter: "blur(8px)",
+                color: "#f8fafc",
+                fontSize: 11,
+                border: "1px solid rgba(148, 163, 184, 0.28)",
+                boxShadow: "0 8px 20px rgba(0,0,0,0.28)",
+              }}
+            >
+              <button
+                type="button"
+                data-testid="cad-mode-floor"
+                aria-pressed={editor.transformMode === "floor"}
+                onClick={() => editor.update({ transformMode: "floor", rectangle: false })}
+              >
+                {tr("拖放", "Drag")}
+              </button>
+              <button
+                type="button"
+                data-testid="cad-mode-translate"
+                onClick={() => editor.update({ transformMode: "translate" })}
+                style={{ padding: "3px 7px", borderRadius: 6, border: "none", cursor: "pointer", fontWeight: 600, background: editor.transformMode === "translate" ? "#0ea5e9" : "rgba(255,255,255,0.1)", color: "#fff" }}
+                title={tr("移动手柄 (快捷键 W / G)", "Move gizmo (W / G)")}
+              >
+                W {tr("移动", "Move")}
+              </button>
+              <button
+                type="button"
+                data-testid="cad-mode-rotate"
+                onClick={() => editor.update({ transformMode: "rotate" })}
+                style={{ padding: "3px 7px", borderRadius: 6, border: "none", cursor: "pointer", fontWeight: 600, background: editor.transformMode === "rotate" ? "#0ea5e9" : "rgba(255,255,255,0.1)", color: "#fff" }}
+                title={tr("旋转手柄 (快捷键 E)", "Rotate gizmo (E)")}
+              >
+                E {tr("旋转", "Rotate")}
+              </button>
+              <span style={{ opacity: 0.35 }}>|</span>
+              {(["all", "x", "y", "z", "xy"] as const).map((ax) => (
+                <button
+                  key={ax}
+                  type="button"
+                  data-testid={`cad-axis-${ax}`}
+                  onClick={() => editor.update({ axisLock: ax })}
+                  style={{
+                    padding: "3px 6px",
+                    borderRadius: 5,
+                    border: "none",
+                    cursor: "pointer",
+                    fontWeight: 600,
+                    background: editor.axisLock === ax ? (ax === "x" ? "#dc2626" : ax === "y" ? "#16a34a" : ax === "z" ? "#2563eb" : "#38bdf8") : "rgba(255,255,255,0.08)",
+                    color: "#fff",
+                  }}
+                >
+                  {ax === "all" ? tr("全轴", "XYZ") : ax.toUpperCase()}
+                </button>
+              ))}
+              <span style={{ opacity: 0.35 }}>|</span>
+              <button
+                type="button"
+                data-testid="cad-freedraft-toggle"
+                onClick={() => editor.update({ freeDraft: !editor.freeDraft })}
+                style={{ padding: "3px 7px", borderRadius: 6, border: "none", cursor: "pointer", fontWeight: 600, background: editor.freeDraft ? "#10b981" : "#f59e0b", color: "#0f172a" }}
+                title={tr("自由试摆允许先自由移动再统一落地或避让；采用方案时仍执行严格校验", "Free Draft lets you move freely like 3ds Max/Blender before resolving; Apply still enforces strict physics")}
+              >
+                {editor.freeDraft ? tr("自由试摆", "Free Draft") : tr("严格防撞", "Strict Lock")}
+              </button>
+              <button
+                type="button"
+                disabled={!editor.selected.length}
+                onClick={() => editor.align("drop")}
+                style={{ padding: "3px 7px", borderRadius: 6, border: "none", cursor: editor.selected.length ? "pointer" : "not-allowed", background: "rgba(255,255,255,0.12)", color: "#fff", opacity: editor.selected.length ? 1 : 0.45 }}
+              >
+                {tr("落地", "Drop")}
+              </button>
+              <button
+                type="button"
+                disabled={!editor.selected.length}
+                onClick={() => editor.findFreeSpot()}
+                style={{ padding: "3px 7px", borderRadius: 6, border: "none", cursor: editor.selected.length ? "pointer" : "not-allowed", background: "rgba(255,255,255,0.12)", color: "#fff", opacity: editor.selected.length ? 1 : 0.45 }}
+              >
+                {tr("避让", "Free Spot")}
+              </button>
+              <button
+                type="button"
+                disabled={!editor.undo.length}
+                onClick={() => editor.undoEdit()}
+                style={{ padding: "3px 6px", borderRadius: 6, border: "none", cursor: editor.undo.length ? "pointer" : "not-allowed", background: "rgba(255,255,255,0.1)", color: "#fff", opacity: editor.undo.length ? 1 : 0.4 }}
+              >
+                ↶
+              </button>
+              <button
+                type="button"
+                disabled={!editor.redo.length}
+                onClick={() => editor.redoEdit()}
+                style={{ padding: "3px 6px", borderRadius: 6, border: "none", cursor: editor.redo.length ? "pointer" : "not-allowed", background: "rgba(255,255,255,0.1)", color: "#fff", opacity: editor.redo.length ? 1 : 0.4 }}
+              >
+                ↷
+              </button>
+            </div>
+          )}
           {!presentation && <div className="scene-hint">
             <span>{tr("拖动旋转")}</span>
             <span>{tr("滚轮缩放")}</span>
