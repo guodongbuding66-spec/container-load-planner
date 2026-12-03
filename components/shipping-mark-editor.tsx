@@ -531,7 +531,7 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
   const apply=()=>onApply(parseShippingMark({artwork:history.current}));
   const safe=MARK_SAFE_AREA;
 
-  return <FeatureDialog wide fullscreen title={tr("唛头设计工作台","Shipping mark studio")} subtitle={product.sku} onClose={onClose}
+  return <FeatureDialog wide title={tr("唛头设计工作台","Shipping mark studio")} subtitle={product.sku} onClose={onClose}
     footer={<><p role="status">{error||codeIssues[0]||(invalidFields.size?tr("请修正当前标红的数字。","Correct the highlighted numbers."):tr("应用后仍需在货物设置中保存。SVG 保留毫米尺寸。","Apply the marks, then save Cargo settings. SVG retains physical dimensions."))}</p><button type="button" className="button" onClick={onClose}>{tr("取消","Cancel")}</button><button type="button" className="button primary" disabled={busy||invalidFields.size>0||MARK_FACES.some(f=>markCodeIssues(boards[f]).length)} onClick={apply}>{tr("应用到当前 SKU","Apply to SKU")}</button></>}>
     <div className="mark-studio" aria-busy={busy} onPaste={event=>{
       const file=Array.from(event.clipboardData.files).find(item=>item.type.startsWith("image/"));

@@ -15,7 +15,7 @@ import { tr, trText, useLanguage } from "./language";
 
 type Props = {
   request: PackingRequest; value: PalletBuildOptions; specId: string; disabled: boolean; active?: boolean;
-  appearance?: ReactNode; empty?: ReactNode;
+  appearance?: ReactNode; empty?: ReactNode; trialStatus?: string;
   preparedLayout?: PreparedPalletLayout; onPreparedLayoutChange?: (layout: PreparedPalletLayout | undefined) => void;
   layerTemplates?: PalletLayerTemplate[]; onLayerTemplatesChange?: (templates: PalletLayerTemplate[]) => void;
   onReadyChange?: (ready:boolean) => void;
@@ -23,7 +23,7 @@ type Props = {
 
 type Preview = { key: string; attempt: number; plan?: PackingResult; error?: string };
 
-export function PalletBuildPreview({request,value,specId,disabled,active=true,appearance,empty,preparedLayout,onPreparedLayoutChange,layerTemplates,onLayerTemplatesChange,onReadyChange}:Props) {
+export function PalletBuildPreview({request,value,specId,disabled,active=true,appearance,empty,trialStatus,preparedLayout,onPreparedLayoutChange,layerTemplates,onLayerTemplatesChange,onReadyChange}:Props) {
   useLanguage();
   const [preview,setPreview] = useState<Preview>();
   const [attempt,setAttempt] = useState(0);
@@ -87,7 +87,7 @@ export function PalletBuildPreview({request,value,specId,disabled,active=true,ap
   }
   const stagedProducts = useMemo(() => input ? (JSON.parse(input) as PackingRequest).products : [], [input]);
   const error = matches ? preview.error : "";
-  const status = disabled ? tr("完成当前输入后自动更新预览。","Complete the current input to refresh the preview.")
+  const status = disabled ? trialStatus||tr("完成当前输入后自动更新预览。","Complete the current input to refresh the preview.")
     : issue === "cargo" ? tr("在货物清单中添加待打托的箱子。","Add cartons for palletizing in the cargo list.")
     : issue === "stock" ? tr("至少一种包装需要有库存。","Enter stock for at least one packaging specification.")
     : issue ? trText(issue)

@@ -1,13 +1,12 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Activity, Sparkles, Ruler, Ship, ShieldCheck, Copy, Check, FileSpreadsheet, Scale } from "lucide-react";
-import type { RoleWorkbenchPreset } from "./v3-visual-suites";
-import { EngineeringAnalyticsPanel } from "./engineering-analytics-panel";
+import { Copy, Check, FileSpreadsheet } from "lucide-react";
+import { WorkbenchTabs } from "./workbench-tabs";
 import { buildShippingMarksHtml, buildVgmDeclarationHtml, computeCenterOfGravity } from "../lib/packing/vgm-cog";
 import { computeLandedCostBreakdown } from "../lib/packing/landed-cost";
 import { analyzeOogCargo } from "../lib/packing/oog-calculator";
 import { SUPPORTED_LANGUAGES, type UiLanguage } from "./language";
-import type { ContainerSpec, PackingResult, ProductInput } from "../lib/packing/types";
+import type { PackingResult, ProductInput } from "../lib/packing/types";
 import {
   analyzePinwheelPallets,
   calculateConsigneeFreightSplit,
@@ -37,7 +36,7 @@ import { CenterOfGravityMap } from "./center-of-gravity-map";
 import { rebalancePackingPlan } from "../lib/packing/rebalance-plan";
 import { UnitInput } from "./ui/unit-input";
 
-type TabId = "gapfill" | "carton" | "freight" | "compliance" | "advisory" | "vgm" | "analytics";
+type TabId = "gapfill" | "carton" | "freight" | "compliance" | "advisory" | "vgm";
 
 export function TradeProWorkbench({
   plan,
@@ -45,25 +44,19 @@ export function TradeProWorkbench({
   onApplyQuantities,
   onApplyPayloadLimit,
   onAdoptPlan,
-  onReplaceProducts,
-  onSelectContainerPreset,
+  onTryCartonDimensions,
   disabled = false,
-  rolePreset,
-  onRoleChange,
 }: {
-  rolePreset?: RoleWorkbenchPreset;
-  onRoleChange?: (role: RoleWorkbenchPreset) => void;
   plan: PackingResult;
   products: readonly ProductInput[];
   onApplyQuantities?: (updates: Record<string, number>) => void;
   onApplyPayloadLimit?: (maxWeightKg: number) => void;
   onAdoptPlan?: (next: PackingResult) => void;
-  onReplaceProducts?: (next: ProductInput[], note?: string) => void;
-  onSelectContainerPreset?: (spec: ContainerSpec) => void;
+  onTryCartonDimensions?: (skuId:string, dims:Pick<ProductInput,"length"|"width"|"height">)=>void;
   disabled?: boolean;
 }) {
   useLanguage();
-  const [tab, setTab] = useState<TabId>(rolePreset && rolePreset !== "pro" ? "analytics" : "gapfill");
+  const [tab, setTab] = useState<TabId>("gapfill");
   const [strategy, setStrategy] = useState<"max_volume" | "max_value" | "balanced_ratio">("max_volume");
   const [targetPct, setTargetPct] = useState(94);
   const [skuPrices, setSkuPrices] = useState<Record<string, number>>({});
@@ -104,7 +97,7 @@ export function TradeProWorkbench({
   const [vgmBookingNo, setVgmBookingNo] = useState("");
   const [vgmContainerNo, setVgmContainerNo] = useState("");
   const [vgmSealNo, setVgmSealNo] = useState("");
-  const [vgmTareKg, setVgmTareKg] = useState<number>(3800);
+  const [vgmTareKg, setVgmTareKg] = useState(0);
   const [vgmShipper, setVgmShipper] = useState("");
   const [markConsignee, setMarkConsignee] = useState("BUYER IMPORT LLC");
   const [markDest, setMarkDest] = useState("LOS ANGELES, USA");
@@ -164,21 +157,23 @@ export function TradeProWorkbench({
   );
 
   const selectedProduct = products.find((p) => p.id === selectedSkuId) ?? products[0];
+  const canTryCarton=!!onTryCartonDimensions&&!!selectedProduct&&(!selectedProduct.cargoType||selectedProduct.cargoType==="carton")
+    &&(!selectedProduct.cargoShape||selectedProduct.cargoShape==="box")&&!selectedProduct.solidModel;
   const cartonOpt = useMemo(
     () =>
-      selectedProduct
+      selectedProduct&&tab==="carton"
         ? optimizeCartonDimensions(selectedProduct, plan.container, plan.clearance, {
             maxDeltaMm: 30,
             stepMm: 5,
             containerFreightUsd: freightTotal,
           })
         : { baselineCount: 0, candidates: [] },
-    [selectedProduct, plan.container, plan.clearance, freightTotal],
+    [selectedProduct, plan.container, plan.clearance, freightTotal, tab],
   );
 
   const unitToCarton = useMemo(
     () =>
-      optimizeMasterCartonFromUnit(
+      tab==="carton"?optimizeMasterCartonFromUnit(
         {
           unitLengthMm: unitL,
           unitWidthMm: unitW,
@@ -190,8 +185,8 @@ export function TradeProWorkbench({
         },
         plan.container,
         plan.clearance,
-      ),
-    [unitL, unitW, unitH, unitWt, maxCtnWt, plan.container, plan.clearance],
+      ):[],
+    [unitL, unitW, unitH, unitWt, maxCtnWt, plan.container, plan.clearance, tab],
   );
 
   const pinwheel = useMemo(() => analyzePinwheelPallets(plan.container, 1200, 1000, plan.clearance), [plan.container, plan.clearance]);
@@ -267,29 +262,13 @@ export function TradeProWorkbench({
 
   return (
     <section className="v1-panel trade-pro-workbench" aria-label={tr("外贸增效工具箱", "Foreign-Trade Pro Workbench")}>
-      <div className="v1-panel-head">
-        <h3>{tr("外贸实战增效工具箱（凑满柜 · 改箱/彩盒反推 · 多客户运费分摊 · 合规与耗材 BOM）", "Foreign-Trade Pro Suite (Gap-Fill · Carton Fit · Freight Split · Compliance BOM)")}</h3>
-        <div className="v1-actions" style={{ marginTop: 0 }}>
-          <button type="button" className={`button small ${tab === "gapfill" ? "primary" : "ghost"}`} onClick={() => setTab("gapfill")}>
-            <Sparkles size={14} />{tr("一键凑满柜", "Gap-Fill")}
-          </button>
-          <button type="button" className={`button small ${tab === "carton" ? "primary" : "ghost"}`} onClick={() => setTab("carton")}>
-            <Ruler size={14} />{tr("改箱增容 & 彩盒反推", "Carton & Unit Fit")}
-          </button>
-          <button type="button" className={`button small ${tab === "freight" ? "primary" : "ghost"}`} onClick={() => setTab("freight")}>
-            <Ship size={14} />{tr("多客户 LIFO 运费分摊", "LIFO & Freight Split")}
-          </button>
-          <button type="button" className={`button small ${tab === "compliance" ? "primary" : "ghost"}`} onClick={() => setTab("compliance")}>
-            <ShieldCheck size={14} />{tr("限重 / 耗材 BOM", "Compliance & BOM")}
-          </button>
-          <button type="button" className={`button small ${tab === "advisory" ? "primary" : "ghost"}`} onClick={() => setTab("advisory")}>
-            <FileSpreadsheet size={14} />{tr("整拼对比 · 危品/IPPC · 客户邮件", "FCL/LCL · IMDG · Email")}
-          </button>
-          <button type="button" className={`button small ${tab === "vgm" ? "primary" : "ghost"}`} onClick={() => setTab("vgm")}>
-            <Scale size={14} aria-hidden="true" />{tr("重心偏载 · VGM · 批量箱唛", "CoG · VGM & Marks")}
-          </button>
-
-        </div>
+      <div className="trade-pro-heading">
+        <h3>{tr("外贸实战工具","Shipment planning tools")}</h3>
+        <p>{tr("基于当前装柜方案试算装量、费用、用料和交付单据。","Use this load to estimate capacity, costs, supplies and shipping documents.")}</p>
+        <WorkbenchTabs<TabId> label={tr("选择试算工具","Choose a planning tool")} value={tab} onChange={setTab} items={[
+          ["gapfill",tr("补单试算","Gap-fill")],["carton",tr("改箱增容","Carton sizing")],["freight",tr("运费分摊","Freight split")],
+          ["compliance",tr("限重与耗材","Limits and supplies")],["advisory",tr("整拼与外贸单据","FCL/LCL and documents")],["vgm",tr("重心、VGM 与箱唛","CoG, VGM and marks")],
+        ]}/>
       </div>
 
       {tab === "gapfill" && (
@@ -356,6 +335,7 @@ export function TradeProWorkbench({
             <div className="v1-kpi"><small>{tr("补单后载重占比", "Projected payload")}</small><strong>{gapFill.afterWeightPct}%</strong></div>
           </div>
           <p style={{ fontSize: 13 }}>{tr(gapFill.messageZh, gapFill.messageEn)}</p>
+          <p className="helper-text">{tr("增补量基于体积、限重和整套比例估算。应用后会重新生成三维箱位，复核具体可装数量。","The estimate uses volume, payload and kit ratios. Applying it recalculates the 3D load so you can verify what fits.")}</p>
           {gapFill.suggestions.length > 0 && (
             <>
               <div className="v1-table-scroll"><table className="v1-table">
@@ -389,6 +369,7 @@ export function TradeProWorkbench({
                   <button
                     type="button"
                     className="button primary small"
+                    disabled={disabled}
                     onClick={() =>
                       onApplyQuantities(
                         Object.fromEntries(gapFill.suggestions.map((s) => [s.productId, s.newTotalQty])),
@@ -421,6 +402,7 @@ export function TradeProWorkbench({
                   ))}
                 </select>
               </label>
+              <p className="helper-text">{tr("建议尺寸需要核对商品净空与包装强度。采用后，用当前整个订单重新计算。","Check product clearance and packaging strength before applying. The current order is recalculated together.")}</p>
               <p className="helper-text" style={{ marginTop: 6 }}>
                 {tr(`当前规格理论整柜装量：${cartonOpt.baselineCount} 箱`, `Baseline capacity: ${cartonOpt.baselineCount} ctns`)}
               </p>
@@ -432,6 +414,7 @@ export function TradeProWorkbench({
                       <th>{tr("微调", "Delta")}</th>
                       <th className="num">{tr("装量", "Cap.")}</th>
                       <th className="num">{tr("增容", "Gain")}</th>
+                      {canTryCarton&&<th>{tr("重新试算","Recalculate")}</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -441,6 +424,10 @@ export function TradeProWorkbench({
                         <td>{[c.deltaL && `L${c.deltaL}`, c.deltaW && `W${c.deltaW}`, c.deltaH && `H${c.deltaH}`].filter(Boolean).join("/")}</td>
                         <td className="num">{c.cartonsPerContainer}</td>
                         <td className="num">+{c.gainCartons} (+{c.gainPercent}%)</td>
+                        {canTryCarton&&<td><button type="button" className="button small" disabled={disabled}
+                          onClick={()=>onTryCartonDimensions?.(selectedProduct.id,{length:c.lengthMm,width:c.widthMm,height:c.heightMm})}>
+                          {tr("采用尺寸并试算","Apply size and recalculate")}
+                        </button></td>}
                       </tr>
                     ))}
                   </tbody>

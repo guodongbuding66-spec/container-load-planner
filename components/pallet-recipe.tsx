@@ -20,6 +20,7 @@ type Props = {
   onApply: (patch: PalletRecipePatch) => void;
   onPendingChange?: (pending: boolean) => void;
   onTrialPreview?: (preview: PalletRecipePreview | undefined) => void;
+  onTrialStatus?: (message:string)=>void;
   initialCartons?: number;
   applyLabel?: string;
   onFineTune?: (patch: PalletRecipePatch) => void;
@@ -51,7 +52,8 @@ export function usePalletRecipe({request, spec, disabled, onApply, onPendingChan
   const canRedesign = !request.palletBuild || palletSpecifications(request.palletBuild).length < MAX_PACKAGING_SPECIFICATIONS;
   const [selected, setSelected] = useState("");
   const [method, setMethod] = useState<PalletRecipeInput["mode"]>(initialCartons !== undefined ? "suggest" : spec.cartonLimit ? "current" : "suggest");
-  const [response, setResponse] = useState<{key:string; preview?:PalletRecipePreview; error?:string}>();
+  const [attempt, setAttempt] = useState(0);
+  const [response, setResponse] = useState<{key:string; attempt:number; preview?:PalletRecipePreview; error?:string; retryable?:boolean}>();
   const groups = palletRecipeGroups(request.products, undefined, request.palletBuild?.looseQuantities);
   const group = groups.find(items => packagingGroupKey(items[0]) === selected) ?? groups.find(items=>items.every(p=>spec.productIds?.includes(p.id))) ?? groups[0];
   const groupKey = group ? packagingGroupKey(group[0]) : "";
@@ -71,7 +73,7 @@ export function usePalletRecipe({request, spec, disabled, onApply, onPendingChan
   const key = !disabled && stackingValid && !fineInvalid && !archiveBlocked && groupKey && cartons !== undefined
     ? JSON.stringify({request, spec:{...recipeSpec,productIds:group.map(p=>p.id)}, groupKey, cartons, mode} satisfies PalletRecipeInput)
     : "";
-  const current = response?.key === key ? response : undefined;
+  const current = response?.key === key && response.attempt === attempt ? response : undefined;
 
   useEffect(() => {
     onPendingChange?.(pending);
@@ -83,23 +85,26 @@ export function usePalletRecipe({request, spec, disabled, onApply, onPendingChan
     let active = true;
     let worker: Worker | undefined;
     let timeout: number | undefined;
-    const finish = (result: {preview?:PalletRecipePreview; error?:string}) => {
+    const finish = (result: {preview?:PalletRecipePreview; error?:string; retryable?:boolean}) => {
       if (!active) return;
       active = false;
       worker?.terminate();
       worker = undefined;
       window.clearTimeout(timeout);
-      setResponse({key, ...result});
+      setResponse({key, attempt, ...result});
     };
     const timer = window.setTimeout(() => {
       try {
         worker = new Worker(new URL("../lib/packing/palletize.worker.ts", import.meta.url), {type:"module"});
         worker.onmessage = e => e.data.ok ? finish({preview:e.data.result}) : finish({error:e.data.error});
-        worker.onerror = () => finish({error:"打托预览未完成 / Pallet preview could not finish"});
-        timeout = window.setTimeout(() => finish({error:"打托预览超时，请减少每托箱数 / Preview timed out. Try fewer cartons per pallet"}), 12000);
+        worker.onerror = worker.onmessageerror = () => finish({
+          error:"打托预览运行中断，请重试 / The pallet preview worker was interrupted. Retry the preview.",
+          retryable:true,
+        });
+        timeout = window.setTimeout(() => finish({error:"打托预览超时，可以重试或减少每托箱数 / Pallet preview timed out. Retry or reduce the carton count.",retryable:true}), 12000);
         worker.postMessage({recipe:JSON.parse(key)});
       } catch {
-        finish({error:"无法启动打托预览 / Could not start pallet preview"});
+        finish({error:"无法启动打托预览，可以重试 / Could not start the pallet preview. You can retry.",retryable:true});
       }
     }, 180);
     return () => {
@@ -108,7 +113,7 @@ export function usePalletRecipe({request, spec, disabled, onApply, onPendingChan
       window.clearTimeout(timeout);
       worker?.terminate();
     };
-  }, [key]);
+  }, [key,attempt]);
 
   const preview = current?.preview;
   const errors = archiveBlocked ? tr("包装规格已达上限，请先腾出一个位置保留旧包装。","Free one specification slot to retain the old packaging.")
@@ -148,15 +153,15 @@ export function usePalletRecipe({request, spec, disabled, onApply, onPendingChan
     setRedesigned(redesigned || documented);
     setFine({config,values:Object.fromEntries(fineFields.map(field=>[field,String(config[field]??0)])) as Record<FineField,string>});
   };
-  return {stacking,setStacking,automaticQuantity,setAutomaticQuantity,setStackingValid,draft,setDraft,redesigned,canRedesign,selected,setSelected,groups,group,groupKey,canSuggest,mode,parsed,cartons,pending,key,current,preview,errors,applyPreview,cancel,suggest,restoreCurrent,fine,fineTune,fineInvalid,fitsTarget,
+  return {stacking,setStacking,automaticQuantity,setAutomaticQuantity,setStackingValid,draft,setDraft,redesigned,canRedesign,selected,setSelected,groups,group,groupKey,canSuggest,mode,parsed,cartons,pending,key,current,preview,errors,applyPreview,cancel,suggest,restoreCurrent,fine,fineTune,fineInvalid,fitsTarget,retry:()=>setAttempt(value=>value+1),
     updateFine:(field:FineField,value:string)=>setFine(previous=>previous?{...previous,values:{...previous.values,[field]:value}}:previous),
     removeLimit:()=>{setStacking(undefined);setQuantityDirty(false);setFine(undefined);setRedesigned(false);setDraft("");setMethod("current");onApply({cartonLimit:undefined});}};
 }
 
 export function PalletRecipe(props:Props) {
   useLanguage();
-  const {request,spec,disabled,initialCartons,applyLabel,onFineTune,onTrialPreview}=props;
-  const {stacking,setStacking,automaticQuantity,setAutomaticQuantity,setStackingValid,draft,redesigned,canRedesign,setSelected,groups,group,groupKey,canSuggest,mode,parsed,cartons,pending,key,current,preview,errors,applyPreview,cancel,suggest,restoreCurrent,fine,fineTune,fitsTarget,updateFine,removeLimit}=usePalletRecipe(props);
+  const {request,spec,disabled,initialCartons,applyLabel,onFineTune,onTrialPreview,onTrialStatus}=props;
+  const {stacking,setStacking,automaticQuantity,setAutomaticQuantity,setStackingValid,draft,redesigned,canRedesign,setSelected,groups,group,groupKey,canSuggest,mode,parsed,cartons,pending,key,current,preview,errors,applyPreview,cancel,suggest,restoreCurrent,fine,fineTune,fitsTarget,updateFine,removeLimit,retry}=usePalletRecipe(props);
   const height = Math.min(request.container.height,request.container.loadingAccess==="open"?request.container.height:request.container.doorHeight)-request.clearance;
   const tiers = preview ? Math.max(0,Math.min(stacking.maxLayers||99, Math.floor(height/preview.height))) : 0;
   const kitCartons=request.palletBuild?.oneKitPerPallet&&group&&normalizedSetCode(group[0])
@@ -165,6 +170,12 @@ export function PalletRecipe(props:Props) {
     onTrialPreview?.(pending?preview:undefined);
     return ()=>onTrialPreview?.(undefined);
   },[onTrialPreview,pending,preview]);
+  const previewStatus=pending&&!preview
+    ? errors || (key&&!current
+      ? tr("正在按每托箱数试排…","Arranging cartons for the requested count…")
+      : tr("完成左侧的试排输入后自动更新。","Complete the trial inputs on the left to update the model."))
+    : "";
+  useEffect(()=>{onTrialStatus?.(previewStatus);return ()=>onTrialStatus?.("");},[onTrialStatus,previewStatus]);
 
   return <section id="pallet-recipe" className="pallet-recipe" aria-label={tr("按箱数自动打托","Pallet sizing by carton count")}>
     <h3>{tr("按箱数自动打托","Pallet sizing by carton count")}</h3>
@@ -225,6 +236,7 @@ export function PalletRecipe(props:Props) {
     </fieldset>}
     {preview&&!fitsTarget&&<p role="alert">{tr("当前微调尺寸装不下目标箱数，请增大尺寸或减少每托箱数后再采用。","These dimensions do not fit the target count. Enlarge them or reduce cartons per pallet before applying.")}</p>}
     <div className="packaging-preview-actions pallet-recipe-actions">
+      {current?.retryable&&<button type="button" className="button small" onClick={retry}>{tr("重试打托预览","Retry pallet preview")}</button>}
       {pending && <>{parsed.state === "empty" && spec.cartonLimit
         ? <button type="button" className="button small" onClick={removeLimit}>{tr("取消每托箱数限制","Remove the carton limit")}</button>
         : <button type="button" className="button primary small" disabled={disabled||!preview||!fitsTarget} onClick={()=>applyPreview()}>{applyLabel ?? (mode === "suggest" || fine ? tr("采用打托方案","Apply pallet design") : tr("采用每托箱数","Apply cartons per pallet"))}</button>}

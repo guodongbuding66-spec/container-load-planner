@@ -1404,53 +1404,6 @@ body:has(.cargo-workbench) { background:#f4f6f8; }
   color: #fca5a5;
 }
 
-.role-workbench-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin: 0 0 10px;
-  padding: 6px 12px;
-  border: 1px solid var(--border-divider);
-  border-radius: 10px;
-  background: var(--bg-panel);
-}
-.role-workbench-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-.role-workbench-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.role-workbench-pill {
-  border: 1px solid var(--border-divider);
-  background: var(--bg-subtle);
-  color: var(--text-main);
-  border-radius: 999px;
-  padding: 4px 11px;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
-}
-.role-workbench-pill:hover {
-  border-color: #0f766e;
-}
-.role-workbench-pill.is-active {
-  background: #0f766e;
-  border-color: #0f766e;
-  color: #ffffff;
-  font-weight: 600;
-}
-:root[data-theme="dark"] .role-workbench-pill.is-active {
-  background: #14b8a6;
-  border-color: #14b8a6;
-  color: #042f2e;
-}
 .public-benchmark-box {
   margin: 0 0 18px;
   padding: 14px;

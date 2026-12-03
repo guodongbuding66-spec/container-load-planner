@@ -2385,14 +2385,31 @@ export function PackingApp() {
               <option value="imperial">in/lb</option>
             </select>
             <button type="button" className="button ghost topbar-theme-btn" onClick={toggleTheme} aria-label={tr("切换深浅色主题","Toggle light/dark theme")} title={theme === "dark" ? tr("切换浅色模式","Switch to light mode") : tr("切换深色模式","Switch to dark mode")}>{theme === "dark" ? <Sun size={15}/> : <Moon size={15}/>}</button>
-        <details className="workspace-other-menu workspace-resources">
-  <summary className="button">{tr("资源","Resources")} <ChevronDown size={14}/></summary>
-  <nav className="workspace-other-panel resource-links" aria-label={tr("装柜资源","Planning resources")}>
-    <Link href="/tools">{tr("免费装柜工具","Free planning tools")}</Link>
-    <Link href="/benchmarks" data-testid="ext-link-benchmarks">{tr("公开基准","Public benchmarks")}</Link>
-    <Link href="/integrations" data-testid="ext-link-integrations">{tr("开发者中心与 API","Developer center and API")}</Link>
-  </nav>
-</details>
+            <details className="workspace-other-menu workspace-role-menu" name="workspace-menus">
+              <summary className="button ghost"><Layers3 size={16} aria-hidden="true"/>{tr("工作台","Workbench")}<ChevronDown size={14} aria-hidden="true"/></summary>
+              <div className="workspace-file-panel workspace-compact-menu" role="group" aria-label={tr("选择工作角色","Select role")}>
+                {([
+                  ["quick","快速测算","Quick Estimate"],["pro","专业装柜","Pro Loading"],
+                  ["packaging","包装工程","Packaging Eng"],["field","现场执行","Field Execution"],
+                  ["enterprise","企业管理","Enterprise"],["developer","开发者中心","Developer"],
+                ] as const).map(([id,zh,en])=><button key={id} type="button" className="workspace-file-action"
+                  aria-pressed={rolePreset===id} onClick={event=>{
+                    const menu=event.currentTarget.closest("details");
+                    if(menu){menu.open=false;menu.querySelector("summary")?.focus({preventScroll:true});}
+                    applyRoleWorkbench(id);
+                  }}>
+                  <span>{tr(zh,en)}</span>{rolePreset===id&&<CheckCircle2 size={15} aria-hidden="true"/>}
+                </button>)}
+              </div>
+            </details>
+            <details className="workspace-other-menu workspace-resources" name="workspace-menus">
+              <summary className="button ghost">{tr("资源","Resources")}<ChevronDown size={14} aria-hidden="true"/></summary>
+              <nav className="workspace-file-panel workspace-compact-menu" aria-label={tr("装柜资源","Planning resources")}>
+                <Link className="workspace-file-action" href="/tools"><PackageOpen size={16} aria-hidden="true"/>{tr("免费装柜工具","Free planning tools")}</Link>
+                <Link className="workspace-file-action" href="/benchmarks" data-testid="ext-link-benchmarks"><Gauge size={16} aria-hidden="true"/>{tr("公开基准","Public benchmarks")}</Link>
+                <Link className="workspace-file-action" href="/integrations" data-testid="ext-link-integrations"><FileJson size={16} aria-hidden="true"/>{tr("开发者中心与 API","Developer center and API")}</Link>
+              </nav>
+            </details>
         <div className="workspace-other-entry"/>
         <LearningHub guide={guide} onGuideChange={setGuide} onCase={loadIndustryCase} onStep={tutorialAction} integration={JSON.stringify({schema:"cargo-fit-integration-v1",units:{length:"mm",weight:"kg",volume:"mm3"},runtime:"local-web-worker",request:fleetRequest,result:result?{...result,strategyPlans:undefined}:null},null,2)}/>
           </div>
@@ -2436,30 +2453,6 @@ export function PackingApp() {
           simpleMode={simpleMode}
           onToggleSimpleMode={toggleSimpleMode}
         />
-
-        <div className="role-workbench-bar" role="region" aria-label={tr("角色工作台快捷切换","Role workbench presets")}>
-          <span className="role-workbench-label">{tr("角色工作台","Workbench")}</span>
-          <div className="role-workbench-pills" role="group" aria-label={tr("选择工作角色","Select role")}>
-            {([
-              ["quick", "快速测算", "Quick Estimate"],
-              ["pro", "专业装柜", "Pro Loading"],
-              ["packaging", "包装工程", "Packaging Eng"],
-              ["field", "现场执行", "Field Execution"],
-              ["enterprise", "企业管理", "Enterprise"],
-              ["developer", "开发者中心", "Developer"],
-            ] as const).map(([id, zh, en]) => (
-              <button
-                key={id}
-                type="button"
-                className={`role-workbench-pill${rolePreset === id ? " is-active" : ""}`}
-                aria-pressed={rolePreset === id}
-                onClick={() => applyRoleWorkbench(id)}
-              >
-                {tr(zh, en)}
-              </button>
-            ))}
-          </div>
-        </div>
 
                 {!toolsOpen && workStatus}
 
@@ -3332,25 +3325,16 @@ export function PackingApp() {
               className="v7-export-gate-banner"
               data-testid="export-status-gate"
               data-release-tier={releasePolicy.tier}
-              style={{
-                padding: "12px 14px",
-                borderRadius: 10,
-                marginBottom: 12,
-                border: !canFormalRelease ? "1px solid rgba(220,38,38,0.45)" : "1px solid rgba(16,185,129,0.4)",
-                background: !canFormalRelease ? "rgba(254,242,242,0.85)" : "rgba(236,253,245,0.8)",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: 12,
-                flexWrap: "wrap",
-              }}
+              data-release-severity={releasePolicy.tier==="blocked"||releasePolicy.draftStamp==="DRAFT_REVIEW_FAILED"?"error":canFormalRelease?"success":"warning"}
             >
               <div style={{ display: "grid", gap: 3 }}>
-                <strong style={{ fontSize: 13, color: !canFormalRelease ? "#991b1b" : "#065f46" }}>
+                <strong className="export-gate-heading">
                   {releasePolicy.tier === "blocked"
                     ? tr("导出分层：校验未通过（导出与正式签发均已阻断）", "Export Gate: Blocked (Validation / Audit Failed)")
                     : releasePolicy.tier === "draft-only"
-                      ? tr("导出分层：仅允许带草稿标记导出（工程复核失败，正式签发与现场扫码已阻断）", "Export Gate: Draft Only (Engineering Review Failed — Formal Release & Crew Share Blocked)")
+                      ? releasePolicy.draftStamp==="DRAFT_REVIEW_FAILED"
+                      ? tr("复核未通过 · 限草稿导出","Review failed · draft exports only")
+                      : tr("等待复核 · 限草稿导出","Review pending · draft exports only")
                       : releasePolicy.tier === "validated-with-remainder"
                         ? tr("导出分层：复核通过（含未装余货，建议核对后签发）", "Export Gate: Validated with Unloaded Remainder")
                         : tr("导出分层：复核通过，可执行正式导出与现场签发", "Export Gate: Passed — Ready for Formal Release")}
@@ -3362,7 +3346,7 @@ export function PackingApp() {
                   )}
                 </span>
                 {releasePolicy.formalBlockReasonZh && (
-                  <span style={{ fontSize: 11, color: "#991b1b", fontWeight: 600 }}>
+                  <span className="export-gate-reason">
                     {tr(releasePolicy.formalBlockReasonZh, releasePolicy.formalBlockReasonEn)}
                   </span>
                 )}
@@ -3375,7 +3359,9 @@ export function PackingApp() {
                     data-testid="export-jump-to-review"
                     onClick={() => setResultPane("review")}
                   >
-                    {tr("前往复核定位失败项", "Go to Review & Locate Failures")}
+                    {releasePolicy.draftStamp==="DRAFT_REVIEW_FAILED"
+                      ? tr("定位复核失败项", "Locate failed checks")
+                      : tr("查看待核验项目","Review pending checks")}
                   </button>
                 )}
                 <button
@@ -3403,23 +3389,19 @@ export function PackingApp() {
             )}
 
             {resultPane === "optimize" && <section className="workbench-pane result-optimize-pane" data-testid="drawer-optimize">
-                  <TradeProWorkbench key={`opt-${result.id}`} rolePreset={rolePreset} onRoleChange={setRolePreset} plan={result} products={activeProducts} disabled={!canExport} onAdoptPlan={adoptManualPlan} onApplyQuantities={(updates) => {
-                    const next = products.map((p) => updates[p.id] !== undefined ? { ...p, quantity: updates[p.id] } : p);
-                    replaceProductInputs(next);
-                    setMessage(tr("已应用补单数量，请重新计算装柜方案以做 3D 终验。", "Applied gap-fill quantities; recalculate to verify in 3D."), "done");
-                  }} onApplyPayloadLimit={(limitKg) => {
-                    updateContainer("maxWeight", limitKg);
-                    setMessage(tr(`已套用公路限重 ${limitKg} kg，请重新计算装柜。`, `Applied ${limitKg} kg road payload limit; recalculate to verify.`), "done");
-                  }} onReplaceProducts={(next, note) => {
-                    replaceProductInputs(next);
-                    setMessage(note ?? tr("已更新货物列表，请重新计算装柜方案。", "Updated order lines; recalculate to verify in 3D."), "done");
-                  }} onSelectContainerPreset={(spec) => {
-                    clearNumericDraftErrors();
-                    setContainer({ ...spec });
-                    setPracticalTargetPercent(recommendedPracticalTarget(spec) * 100);
-                    markDirty();
-                    setMessage(tr(`已切换装载空间为「${spec.name}」，请重新计算装柜。`, `Switched load space to ${spec.name}; recalculate to verify.`), "done");
-                  }} />
+                  <TradeProWorkbench plan={result} products={activeProducts} disabled={!canExport}
+                    onAdoptPlan={adoptManualPlan}
+                    onApplyQuantities={result.deliveryIdentity||hasManualPreparation?undefined:updates=>{
+                      applyCapacityStock(products.map(p=>updates[p.id]===undefined?p:{...p,quantity:updates[p.id]}));
+                    }}
+                    onApplyPayloadLimit={limitKg=>{
+                      updateContainer("maxWeight",limitKg);
+                      setMessage(tr(`已套用公路限重 ${limitKg} kg，请重新计算装柜。`,`Applied ${limitKg} kg road payload limit; recalculate to verify.`),"done");
+                    }}
+                    onTryCartonDimensions={result.deliveryIdentity||hasManualPreparation?undefined:(id,dimensions)=>{
+                      applyCapacityStock(products.map(p=>p.id===id?{...p,...dimensions}:p));
+                    }}/>
+
             </section>}
           </section>
         ) : (

@@ -86,3 +86,24 @@ it("keeps the user's three-carton target and automatically previews three layers
   for(const strategy of ["practical","maximum"] as const){const result=packLoadingWorkflow({...ui.request,palletBuild:next,strategy});expect(result.metrics.loadedCount).toBe(378);expect(result.pallets).toHaveLength(126);expect(result.pallets!.some(p=>p.z>0)).toBe(true);expect(result.validation.valid).toBe(true);}
  }finally{await ui.close();}
 }, 15_000);
+
+it("retries an interrupted pallet preview without changing the draft or applying stale positions",async()=>{
+ const ui=await mount(2);
+ try {
+  await act(async()=>vi.advanceTimersByTime(181));
+  const broken=FakeWorker.instances.at(-1)!;
+  await act(async()=>broken.onerror?.());
+  expect(ui.task.current?.retryable).toBe(true);
+  expect(ui.task.preview).toBeUndefined();
+  expect(ui.task.draft).toBe("2");
+  expect(ui.onApply).not.toHaveBeenCalled();
+  await act(async()=>ui.task.retry());
+  await act(async()=>broken.finish());
+  expect(ui.task.preview).toBeUndefined();
+  const recovered=await ui.finish();
+  expect(recovered).not.toBe(broken);
+  expect(ui.task.preview?.placements).toHaveLength(2);
+ } finally {
+  await ui.close();
+ }
+});

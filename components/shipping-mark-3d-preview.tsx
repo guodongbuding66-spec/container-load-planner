@@ -1,5 +1,6 @@
 "use client";
 
+import { Box } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { markArtworkUrl, type MarkBoard, type MarkFace } from "../lib/packing/shipping-mark-artwork";
 import { tr, useLanguage } from "./language";
@@ -14,6 +15,7 @@ const FACE_CAMERA_ANGLES: Record<MarkFace, { rx: number; ry: number; axis: strin
 };
 
 const DRAG_THRESHOLD_PX = 5;
+const limitZoom = (value:number) => Math.max(.5,Math.min(2.5,value));
 
 function facePhysicalDimsMm(
   face: MarkFace,
@@ -76,8 +78,17 @@ export function ShippingMark3DPreview({
     const observer=new ResizeObserver(([entry])=>{
       setViewport({width:entry.contentRect.width,height:entry.contentRect.height});
     });
+    const zoomWithWheel=(event:WheelEvent)=>{
+      event.preventDefault();
+      const pixels=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?stage.clientHeight:1);
+      setZoom(value=>limitZoom(value*Math.exp(-Math.max(-120,Math.min(120,pixels))*.003)));
+    };
     observer.observe(stage);
-    return ()=>observer.disconnect();
+    stage.addEventListener("wheel",zoomWithWheel,{passive:false});
+    return ()=>{
+      observer.disconnect();
+      stage.removeEventListener("wheel",zoomWithWheel);
+    };
   },[]);
 
   useEffect(() => {
@@ -132,7 +143,7 @@ export function ShippingMark3DPreview({
   const safeW = Math.max(1, productDims.width);
   const safeH = Math.max(1, productDims.height);
   const maxDim = Math.max(safeL, safeW, safeH);
-  const baseScale = Math.max(96,Math.min(viewport.width*.65,viewport.height*.65)) * zoom / maxDim;
+  const baseScale = Math.max(96,Math.min(viewport.width*.69,viewport.height*.80)) * zoom / maxDim;
   const W = Math.max(2, safeL * baseScale); // front width = L
   const H = Math.max(2, safeH * baseScale); // height = H
   const D = Math.max(2, safeW * baseScale); // depth = W
@@ -234,25 +245,25 @@ export function ShippingMark3DPreview({
         color: "var(--text-primary)",
       }}
     >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, marginBottom: 6, gap: 6, flexWrap: "wrap" }}>
+      <div className="mark-preview-toolbar">
         <strong style={{ color: "var(--brand-primary)" }}>
           {tr("3D 实时联动预览", "Live 3D Preview")} · {tr(activeInfo.zh, activeInfo.en)} ({activeInfo.axis})
         </strong>
-        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        <div className="mark-preview-actions">
           <button
             type="button"
             aria-label={tr("缩小预览", "Zoom out preview")}
             onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
-            style={{ padding: "1px 6px", fontSize: 11, borderRadius: 4, border: "1px solid #334155", background: "#1e293b", color: "#fff", cursor: "pointer" }}
+            className="button small mark-camera-button"
           >
             −
           </button>
-          <span style={{ fontSize: 11, color: "var(--text-secondary)", minWidth: 34, textAlign: "center" }}>{Math.round(zoom * 100)}%</span>
+          <output className="mark-preview-zoom" aria-label={tr("三维缩放比例","3D zoom level")}>{Math.round(zoom * 100)}%</output>
           <button
             type="button"
             aria-label={tr("放大预览", "Zoom in preview")}
             onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
-            style={{ padding: "1px 6px", fontSize: 11, borderRadius: 4, border: "1px solid #334155", background: "#1e293b", color: "#fff", cursor: "pointer" }}
+            className="button small mark-camera-button"
           >
             +
           </button>
@@ -260,7 +271,7 @@ export function ShippingMark3DPreview({
             type="button"
             aria-label={tr("适配三维视图", "Fit 3D view")}
             onClick={() => {setZoom(1);setRot({rx:activeInfo.rx,ry:activeInfo.ry});}}
-            style={{ padding: "1px 6px", fontSize: 10, borderRadius: 4, border: "1px solid #334155", background: "#1e293b", color: "#94a3b8", cursor: "pointer" }}
+            className="button small mark-camera-button"
           >
             {tr("适配","Fit")}
           </button>
@@ -278,7 +289,11 @@ export function ShippingMark3DPreview({
         tabIndex={0}
         aria-label={tr("三维箱体旋转画布，可用方向键旋转", "3D carton orbit stage, use arrow keys to rotate")}
         onKeyDown={(e) => {
-          if (e.key === "ArrowLeft") {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === "+" || e.key === "=" || e.key === "-") {
+            e.preventDefault();
+            setZoom(value=>limitZoom(value+(e.key==="-"?-.25:.25)));
+          } else if (e.key === "ArrowLeft") {
             e.preventDefault();
             setRot((r) => ({ ...r, ry: r.ry - 15 }));
           } else if (e.key === "ArrowRight") {
@@ -396,7 +411,9 @@ export function ShippingMark3DPreview({
         </div>
       </div>
 
-      {/* 2D Unfolded Carton Net Orientation Map */}
+      <p className="mark-preview-hint">{tr("拖动旋转 · 滚轮缩放 · 方向键旋转 · + / − 缩放","Drag to orbit · wheel to zoom · use arrow keys and + / −")}</p>
+
+      {/* Unfolded carton face selector. */}
       <div className="mark-3d-face-net">
         <div className="mark-3d-net-caption">
           <span>{tr("箱体展开方位图（点击任意面定位 3D）", "Unfolded Box Net (Click any face)")}</span>
@@ -404,68 +421,16 @@ export function ShippingMark3DPreview({
             {safeL}×{safeW}×{safeH} mm
           </span>
         </div>
-        <div className="mark-3d-net-grid">
-          <div />
-          <button
-            type="button"
-            aria-pressed={activeFace === "top"}
-            onClick={() => onSelectFace("top")}
-            style={{
-              padding: "3px 4px",
-              borderRadius: 4,
-              border: activeFace === "top" ? "1.5px solid #2dd4bf" : "1px solid #334155",
-              background: activeFace === "top" ? "#0f766e" : "#1e293b",
-              color: "#fff",
-              cursor: "pointer",
-            }}
-          >
-            {tr("顶 +H", "Top")}
-          </button>
-          <div />
-          <div />
-
-          {(["oppositeSide", "front", "side", "back"] as MarkFace[]).map((f) => {
-            const info = FACE_CAMERA_ANGLES[f];
-            const active = activeFace === f;
-            return (
-              <button
-                key={f}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onSelectFace(f)}
-                style={{
-                  padding: "4px 3px",
-                  borderRadius: 4,
-                  border: active ? "1.5px solid #2dd4bf" : "1px solid #334155",
-                  background: active ? "#0f766e" : "#1e293b",
-                  color: "#fff",
-                  cursor: "pointer",
-                  fontWeight: active ? 700 : 500,
-                }}
-              >
-                {tr(info.zh, info.en)} {info.axis}
-              </button>
-            );
+        <div className="mark-3d-net-grid" role="group" aria-label={tr("箱面定位","Orient to carton face")}>
+          {(["top", "oppositeSide", "front", "side", "back", "bottom"] as const).map(face=>{
+            const info=FACE_CAMERA_ANGLES[face];
+            return <button key={face} type="button" className="mark-net-face" data-face={face}
+              aria-label={`${tr(info.zh, info.en)} ${info.axis}`} aria-pressed={activeFace===face}
+              onClick={()=>onSelectFace(face)}>
+              <Box size={15} aria-hidden="true"/>
+              <span>{tr(info.zh, info.en)}</span><small>{info.axis}</small>
+            </button>;
           })}
-
-          <div />
-          <button
-            type="button"
-            aria-pressed={activeFace === "bottom"}
-            onClick={() => onSelectFace("bottom")}
-            style={{
-              padding: "3px 4px",
-              borderRadius: 4,
-              border: activeFace === "bottom" ? "1.5px solid #2dd4bf" : "1px solid #334155",
-              background: activeFace === "bottom" ? "#0f766e" : "#1e293b",
-              color: "#fff",
-              cursor: "pointer",
-            }}
-          >
-            {tr("底 −H", "Bottom")}
-          </button>
-          <div />
-          <div />
         </div>
       </div>
     </section>

@@ -507,7 +507,7 @@ export function SiteExclusion3DViewport({
       data-testid="site-exclusion-3d-canvas"
       style={{
         width: "100%",
-        height: "clamp(285px, 28vw, 420px)",
+        height: "clamp(285px, 50dvh, 560px)",
         borderRadius: 10,
         overflow: "hidden",
         background: "#ffffff",

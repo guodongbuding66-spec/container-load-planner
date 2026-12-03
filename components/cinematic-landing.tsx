@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { ArrowDown, ArrowUpRight, Box, DoorOpen, Focus, Pause, Play } from "lucide-react";
+import { ArrowDown, ArrowUpRight, Box, ClipboardList, DoorOpen, Focus, Move3D, PackageCheck, Pause, Play, RotateCcw, ScanLine } from "lucide-react";
 import * as THREE from "three";
 import { PublicSiteFooter, PublicSiteHeader } from "./public-site-chrome";
 import { tr, useLanguage } from "./language";
@@ -196,19 +196,22 @@ function IndustrialContainer3D({
   cursorParallax?: { x: number; y: number };
 }) {
   const groupRef = useRef<THREE.Group | null>(null);
+  const cartonsRef=useRef<THREE.InstancedMesh>(null);
   const s = 0.00055;
   const L = dimsMm[0] * s;
   const W = dimsMm[1] * s;
   const H = dimsMm[2] * s;
 
   const timeRef = useRef(0);
+  const lastFit = useRef("");
   useFrame(({ camera, size }, delta) => {
     const scene = groupRef.current;
     if (!scene) return;
     if (camera instanceof THREE.OrthographicCamera) {
-      const zoom = Math.min(size.width / (L + W + 0.4), size.height / (L * 0.56 + H + 0.45));
-      if (camera.zoom !== zoom) {
-        camera.zoom = zoom;
+      const fitKey = [size.width,size.height,L,W,H].join("/");
+      if (lastFit.current !== fitKey) {
+        lastFit.current = fitKey;
+        camera.zoom = Math.min(size.width / (L + W + 0.3), size.height / (L * .33 + H + W * .75));
         camera.updateProjectionMatrix();
       }
     }
@@ -225,7 +228,6 @@ function IndustrialContainer3D({
   // CF-211: Render real solved placement coordinates directly from engine.ts (zero synthetic grid)
   const blocks = useMemo(() => {
     return placements.map((b) => ({
-      id: b.id,
       pos: [
         -L / 2 + (b.x + b.dx / 2) * s,
         -H / 2 + (b.z + b.dz / 2) * s,
@@ -239,6 +241,22 @@ function IndustrialContainer3D({
       color: b.color || "#0f766e",
     }));
   }, [placements, L, W, H, s]);
+
+  useLayoutEffect(()=>{
+    const mesh=cartonsRef.current;
+    if(!mesh)return;
+    const pose=new THREE.Object3D(), color=new THREE.Color();
+    for(const [index,block] of blocks.entries()){
+      pose.position.set(...block.pos);
+      pose.scale.set(...block.size);
+      pose.updateMatrix();
+      mesh.setMatrixAt(index,pose.matrix);
+      mesh.setColorAt(index,color.set(block.color));
+    }
+    mesh.instanceMatrix.needsUpdate=true;
+    if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+    mesh.computeBoundingSphere();
+  },[blocks]);
 
   const doorAngle = doorOpen * (Math.PI * 0.62);
   const outline = useMemo(() => new THREE.BoxGeometry(L, H, W), [L, H, W]);
@@ -305,12 +323,10 @@ function IndustrialContainer3D({
         </mesh>
       </group>
 
-      {blocks.map((b) => (
-        <mesh key={b.id} position={b.pos} castShadow>
-          <boxGeometry args={b.size} />
-          <meshStandardMaterial color={b.color} roughness={0.62} metalness={0.12} />
-        </mesh>
-      ))}
+      <instancedMesh ref={cartonsRef} args={[undefined,undefined,blocks.length]}>
+        <boxGeometry args={[1,1,1]}/>
+        <meshStandardMaterial roughness={.62} metalness={.12}/>
+      </instancedMesh>
     </group>
   );
 }
@@ -457,10 +473,41 @@ export function CinematicLanding() {
   const solvedCases = useMemo(() => buildSolvedHeroCases(), []);
   const [selectedCaseId, setSelectedCaseId] = useState(HERO_CASE_CONFIGS[0].id);
   const [progress, setProgress] = useState(82);
+  const [playbackRequested,setPlaybackRequested]=useState(false);
+  const playbackStarted=useRef(false);
+  const playing=playbackRequested&&progress<100;
+  useEffect(()=>{
+    if(!playing)return;
+    const timer=window.setTimeout(()=>setProgress(value=>Math.min(100,value+2)),55);
+    return ()=>window.clearTimeout(timer);
+  },[playing,progress]);
+  const playLoad=()=>{
+    if(playing){setPlaybackRequested(false);return;}
+    if(!playbackStarted.current||progress>=100)setProgress(0);
+    playbackStarted.current=true;
+    setPlaybackRequested(true);
+  };
   const [doorOpen, setDoorOpen] = useState(0.85);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [paused, setPaused] = useState(false);
   const [viewId, setViewId] = useState<HeroView["id"]>("overview");
+  const [viewRevision, setViewRevision] = useState(0);
+  const [inspectScene, setInspectScene] = useState(false);
+  const [demoVisible,setDemoVisible]=useState(true);
+  const demoRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const stage=demoRef.current;
+    if(!stage)return;
+    const observer=new IntersectionObserver(([entry])=>setDemoVisible(entry.isIntersecting));
+    observer.observe(stage);
+    return ()=>observer.disconnect();
+  },[]);
+  const inspect = () => { setInspectScene(true); setPaused(true); };
+  const fit = (next:HeroView["id"])=>{
+    setViewId(next);
+    setViewRevision(value=>value+1);
+    setCursorParallax({x:0,y:0});
+  };
   const view = HERO_VIEWS.find((option) => option.id === viewId) ?? HERO_VIEWS[0];
   const [activeAct, setActiveAct] = useState(0);
   const [scrollProgress, setScrollProgress] = useState(0);
@@ -553,7 +600,7 @@ export function CinematicLanding() {
       />
       <PublicSiteHeader />
 
-      <main style={{ flex: 1 }}>
+      <main className="cargofit-landing-content">
         {/* ============================================================
             ACT 01 HERO: Full-Bleed Industrial 3D Digital Twin (CF-161, CF-163)
            ============================================================ */}
@@ -578,13 +625,13 @@ export function CinematicLanding() {
               <Link href="/app" className="cargofit-hero-cta" data-testid="hero-cta-app">
                 {tr("打开 3D 装柜工作台", "Launch 3D Planner")} <ArrowUpRight size={17} aria-hidden="true" />
               </Link>
-              <a href="#replayable-cases" className="cargofit-hero-secondary">
+              <a href="#cargofit-live-demo" className="cargofit-hero-secondary">
                 {tr("查看演示", "Explore examples")} <ArrowDown size={16} aria-hidden="true" />
               </a>
             </div>
           </div>
 
-          <div className="cargofit-hero-stage" data-testid="hero-3d-stage">
+          <div className="cargofit-hero-stage" id="cargofit-live-demo" data-testid="hero-3d-stage">
             {/* Case Selector Tabs */}
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -636,6 +683,10 @@ export function CinematicLanding() {
             {/* Real WebGL 3D Container Canvas with Clean Poster Fallback */}
             <div
               className="cargofit-hero-viewport"
+              ref={demoRef}
+              data-inspecting={inspectScene}
+              data-playing={playing}
+              onPointerDown={event=>{if(event.pointerType!=="touch" && event.target instanceof Element && !event.target.closest(".cargofit-viewport-help"))inspect();}}
               onPointerMove={(e) => {
                 if (reducedMotion || paused || e.pointerType === "touch") return;
                 const r = e.currentTarget.getBoundingClientRect();
@@ -669,8 +720,11 @@ export function CinematicLanding() {
               >
                 {tr(currentCase.containerZh, currentCase.containerEn)} · {tr("真实求解器实时计算坐标", "Live Solver Coordinates")}
               </div>
-              {webglSupported === true && !reducedMotion ? (
-                <Canvas orthographic camera={{ position: [3.4, 3.9, 8.2], near: 0.1, far: 80 }}>
+              {webglSupported === true ? (
+                <Canvas key={viewRevision} orthographic frameloop={demoVisible?"always":"never"}
+                  camera={{ position: [3.4, 3.9, 8.2], near: 0.1, far: 80 }}
+                  dpr={[1,1.5]}>
+
                   <ambientLight intensity={0.7} />
                   <directionalLight position={[8, 10, 6]} intensity={1.15} color="#f8fafc" />
                   <directionalLight position={[-6, 4, -6]} intensity={0.45} color="#38bdf8" />
@@ -683,7 +737,8 @@ export function CinematicLanding() {
                     doorOpen={doorOpen}
                     cursorParallax={reducedMotion ? { x: 0, y: 0 } : cursorParallax}
                   />
-                  <OrbitControls enableZoom={false} makeDefault />
+                  <OrbitControls makeDefault enableDamping={!reducedMotion}
+                    minZoom={10} maxZoom={260} enableZoom={inspectScene} enablePan={inspectScene} onStart={inspect} />
                 </Canvas>
               ) : (
                 <div style={{ height: "100%", display: "flex", flexDirection: "column", justifyContent: "center", padding: "28px 16px 12px" }}>
@@ -749,35 +804,51 @@ export function CinematicLanding() {
                   </svg>
                 </div>
               )}
+              {webglSupported===true&&<div className="cargofit-viewport-help">
+                <button type="button" className="cargofit-hero-control" aria-pressed={inspectScene}
+                  onClick={()=>inspectScene?setInspectScene(false):inspect()}>
+                  <ScanLine size={15} aria-hidden="true"/>
+                  {inspectScene?tr("退出交互","Exit interaction"):tr("操作三维模型","Explore 3D")}
+                </button>
+                <span>{inspectScene?tr("拖动旋转 · 滚轮缩放 · 右键平移","Orbit · scroll to zoom · right-drag to pan"):tr("可旋转、缩放和查看柜门","Rotate, zoom and inspect the doors")}</span>
+              </div>}
             </div>
 
             <div className="cargofit-hero-views" role="group" aria-label={tr("演示视角", "Demo viewpoints")}>
               {HERO_VIEWS.map(({ id, icon: Icon, zh, en }) => (
-                <button key={id} type="button" className="cargofit-hero-control" data-testid={`hero-view-${id}`} aria-pressed={id === viewId} onClick={() => setViewId(id)}>
+                <button key={id} type="button" className="cargofit-hero-control" data-testid={`hero-view-${id}`} aria-pressed={id === viewId} onClick={() => fit(id)}>
                   <Icon size={15} aria-hidden="true" />{tr(zh, en)}
                 </button>
               ))}
+              {webglSupported===true&&<button type="button" className="cargofit-hero-control" onClick={()=>fit("overview")}>
+                <RotateCcw size={15} aria-hidden="true"/>{tr("适配视图","Fit view")}
+              </button>}
               <Link href="/cases" className="cargofit-hero-case-link" data-testid="hero-cta-cases">
                 {tr("全部案例", "All cases")} <ArrowUpRight size={14} aria-hidden="true" />
               </Link>
             </div>
 
-            {/* Interactive Scrubbers: Loading Step + Door Angle */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, fontSize: 12 }}>
+            <div className="cargofit-playback-controls">
+              <button type="button" className="cargofit-hero-control button small" onClick={playLoad}>
+                {playing?<Pause size={14} aria-hidden="true"/>:<Play size={14} aria-hidden="true"/>}
+                {playing?tr("暂停装柜","Pause loading"):tr("播放装柜","Play loading")}
+              </button>
+              <div className="cargofit-hero-scrubbers">
               <label style={{ display: "grid", gap: 4 }}>
                 <span style={{ display: "flex", justifyContent: "space-between", color: "#526578" }}>
                   <span>{tr("装柜进度", "Load Progress")}</span>
-                  <strong style={{ color: "#f8fafc", fontVariantNumeric: "tabular-nums" }}>{progress}%</strong>
+                  <strong style={{ color: "#164f5d", fontVariantNumeric: "tabular-nums" }}>{progress}%</strong>
                 </span>
-                <input type="range" min={10} max={100} value={progress} onChange={(e) => setProgress(Number(e.target.value))} />
+                <input type="range" min={0} max={100} value={progress} onChange={(e) => {setPlaybackRequested(false);setProgress(Number(e.target.value));}} />
               </label>
               <label style={{ display: "grid", gap: 4 }}>
                 <span style={{ display: "flex", justifyContent: "space-between", color: "#526578" }}>
                   <span>{tr("集装箱门开合", "Container Doors")}</span>
-                  <strong style={{ color: "#f8fafc", fontVariantNumeric: "tabular-nums" }}>{Math.round(doorOpen * 100)}%</strong>
+                  <strong style={{ color: "#164f5d", fontVariantNumeric: "tabular-nums" }}>{Math.round(doorOpen * 100)}%</strong>
                 </span>
                 <input type="range" min={0} max={100} value={Math.round(doorOpen * 100)} onChange={(e) => setDoorOpen(Number(e.target.value) / 100)} />
               </label>
+              </div>
             </div>
 
             {/* Traceable Case KPIs */}
@@ -835,6 +906,38 @@ export function CinematicLanding() {
               </div>
               <SevenActVisualStage actIndex={activeAct} solvedCase={currentCase}/>
             </article>
+          </div>
+        </section>
+        <section className="landing-capabilities landing-section-inner" aria-labelledby="landing-capabilities-title">
+          <header className="landing-section-heading">
+            <h2 id="landing-capabilities-title">{tr("三个容易返工的环节，先在屏幕上确认","Check three common sources of rework")}</h2>
+            <p>{tr("从能不能装、怎么改，到现场照哪一份方案装。","Check what fits, what to adjust and which plan the crew should follow.")}</p>
+          </header>
+          <div className="landing-capabilities-grid">
+            {[
+              {icon:PackageCheck,title:tr("过门洞，再核对能装多少","Check the doors and usable capacity"),
+                points:[
+                  tr("选柜型或录入自定义净尺寸。把门框、轮包、固定件和预留区加入布局。","Choose a container or enter measured dimensions. Include doors, wheel arches, fittings and reserved space."),
+                  tr("导入订单并核对箱规、自重与朝向。设置整套、散箱混装、整托堆叠与承载上下限。","Import orders, check weights and orientations, and set kits, pallets, loose cartons and load limits."),
+                  tr("比较现场易执行与高密度方案。看已装、未装和空隙，确认再补哪些货。","Compare practical and high-density plans, then review loaded quantities, leftovers and gaps."),
+                ],link:"/cases",action:tr("用真实算例比较","Compare worked examples")},
+              {icon:Move3D,title:tr("把包装与摆位改动直接试出来","Try packaging and placement changes"),
+                points:[
+                  tr("托盘和木箱在填写时实时预览。按每托箱数试排并对照模型尺寸。","Preview pallets and crates while editing. Size by carton count and check the model dimensions."),
+                  tr("在三维里拖动散箱、整托或输入毫米坐标，开吸附、防撞和一键复位。","Drag cartons or whole pallets, enter exact coordinates, and use snapping, collision checks and reset."),
+                  tr("在纸箱制版和唛头工具里检查开合与印刷面的方向，再导出刀模和图稿。","Check how the carton folds and where marks print, then export dielines and artwork."),
+                ],link:"/tools/carton-box-designer",action:tr("打开纸箱制版","Open carton dielines")},
+              {icon:ClipboardList,title:tr("把复核和交付接到同一份方案","Review and hand off the same plan"),
+                points:[
+                  tr("复核重心、承载、装卸方向与多站顺序，定位具体箱位。","Review balance, support and unloading order with links to specific cargo positions."),
+                  tr("对照箱型改尺寸、补单、分摊运费和耗材用量，再按实际资料核对。","Compare carton trims, top-up quantities, freight allocation and consumables against shipment data."),
+                  tr("导出外贸装箱单、箱位 CSV/JSON、装柜指导书。正式签发需要通过方案复核。","Export the packing list, coordinates and loading guide. Formal release requires completed review."),
+                ],link:"/help",action:tr("看复核与交付流程","See the handoff workflow")},
+            ].map(({icon:Icon,title,points,link,action})=><article key={link} className="landing-capability">
+              <Icon size={23} aria-hidden="true"/><h3>{title}</h3>
+              <ul>{points.map(point=><li key={point}>{point}</li>)}</ul>
+              <Link href={link}>{action}<ArrowUpRight size={16} aria-hidden="true"/></Link>
+            </article>)}
           </div>
         </section>
         {/* ============================================================
@@ -921,8 +1024,8 @@ export function CinematicLanding() {
                   code: "T10 · 6-Face Live 3D",
                   titleZh: "六面专业唛头与批量制版工作台",
                   titleEn: "6-Face Shipping Mark & Batch Studio",
-                  descZh: "六面物理毫米画板与 Three.js 箱体实时联动，Code 128-B / ITF-14 / QR 编码与 Worker 批量预检导出 ZIP。",
-                  descEn: "6-face physical mm boards synced with Three.js, vector barcodes/QR, Worker batch validation & ZIP.",
+                  descZh: "六面物理毫米画板与三维箱体实时联动，Code 128-B / ITF-14 / QR 编码与 Worker 批量预检导出 ZIP。",
+                  descEn: "6-face physical mm boards synced with the 3D carton, vector barcodes/QR, Worker batch validation & ZIP.",
                 },
                 {
                   slug: "packaging-size-optimizer",

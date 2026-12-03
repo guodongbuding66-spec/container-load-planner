@@ -31,6 +31,7 @@ export function PalletBuildSettings({value,only,products=NO_PRODUCTS,request,pre
   useLanguage();
   const [recipePending,setRecipePending]=useState(false);
   const [trialPreview,setTrialPreview]=useState<PalletRecipePreview>();
+  const [trialStatus,setTrialStatus]=useState("");
   const recipeValidity=useCallback((pending:boolean)=>{setRecipePending(pending);onRecipePending?.(pending);},[onRecipePending]);
   const [localSelected,setSelected]=useState(initialSpecId),[draftErrors,setDraftErrors]=useState(()=>({token:resetToken,keys:new Set<string>()}));
   const selected=onSelectSpec?initialSpecId:localSelected;
@@ -64,7 +65,7 @@ export function PalletBuildSettings({value,only,products=NO_PRODUCTS,request,pre
   ] as const;
   const recipe=request&&!preparedLayout&&<PalletRecipe key={`${current.id}/${resetToken}`} request={request} spec={current}
       disabled={(invalid&&issue!=="height")||draftInvalid}
-      onApply={patch=>{const next=withPalletRecipe(value,current.id,patch,products);onChange(next);const saved=palletSpecifications(next).find(s=>s.config===patch.config);if(saved)select(saved.id);}} onPendingChange={recipeValidity} onTrialPreview={setTrialPreview}/>;
+      onApply={patch=>{const next=withPalletRecipe(value,current.id,patch,products);onChange(next);const saved=palletSpecifications(next).find(s=>s.config===patch.config);if(saved)select(saved.id);}} onPendingChange={recipeValidity} onTrialPreview={setTrialPreview} onTrialStatus={setTrialStatus}/>;
   const activeTrial=request&&recipePending&&previewActive?trialPreview:undefined;
   const spec=current.config.packaging??DEFAULT_PACKAGING;
   const basePreset=BASE_PRESETS.find(preset=>spec.base===preset.base&&
@@ -155,7 +156,7 @@ export function PalletBuildSettings({value,only,products=NO_PRODUCTS,request,pre
           <p>{activeTrial.placements.length} {tr("箱","cartons")} · {activeTrial.layerCount} {tr("层","layers")}</p>
           <SpaceModelPreview pallet={activeTrial.config} trial={activeTrial}/>
         </section>:
-        <PalletBuildPreview request={request} value={value} specId={current.id} active={previewActive} appearance={appearance} empty={empty} disabled={invalid||draftInvalid||recipePending}
+        <PalletBuildPreview request={request} value={value} specId={current.id} active={previewActive} appearance={appearance} empty={empty} trialStatus={recipePending?trialStatus:undefined} disabled={invalid||draftInvalid||recipePending}
           preparedLayout={preparedLayout} onPreparedLayoutChange={onPreparedLayoutChange} layerTemplates={layerTemplates} onLayerTemplatesChange={onLayerTemplatesChange} onReadyChange={onPreviewReady}/>:undefined}>
     <div className="pallet-build-grid packaging-dimensions" key={`dimensions-${current.id}`}>{fields.map(([key,label,unit,min])=><label key={key}>{label}<UnitInput unit={unit} showError resetToken={resetToken} ariaLabel={label} value={current.config[key]??0} min={min} max={key==="gap"||key==="weight"?10000:100000} precision={1} onValueChange={v=>update({config:{...current.config,[key]:v}})} onValidityChange={valid=>fieldValidity(`pallet-build:${key}`,valid)}/>
       {key==="maxCargoHeight"&&!only&&!crate&&<small>{tr("0 = 按柜内和柜门净高自动","0 = use vehicle and door clearance")}</small>}</label>)}
