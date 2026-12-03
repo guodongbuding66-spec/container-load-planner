@@ -13,7 +13,16 @@ try{
   const context=await browser.newContext({viewport:{width,height},locale:language==='zh'?'zh-CN':'en-US',acceptDownloads:true});
   await context.addInitScript(({language,graphics})=>{localStorage.setItem('cargo-fit-language',language);if(graphics==='forced-fallback'){const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(kind,...args){if(kind==='webgl'||kind==='webgl2'||kind==='experimental-webgl')return null;return original.call(this,kind,...args);};}},{language,graphics});
   const page=await context.newPage();page.on('pageerror',e=>row.errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')row.errors.push(m.text());});
-  const capture=async(name)=>{const path=`${output}/${id}-${name}.png`;await page.screenshot({path,fullPage:true,animations:'disabled',timeout:60000});row.screenshots.push(path);const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);assert.ok(overflow<=2,`${name}: horizontal overflow ${overflow}px`);};
+  const capture=async(name,target=page)=>{
+   const path=`${output}/${id}-${name}.png`;
+   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
+   assert.ok(overflow<=2,`${name}: horizontal overflow ${overflow}px`);
+   const options={path,animations:'disabled',timeout:60000};
+   row.capture=name;
+   await (target===page?page.screenshot({...options,fullPage:true}):target.screenshot(options));
+   row.screenshots.push(path);
+   delete row.capture;
+  };
   try{
    const extraRoutes=['/cases','/help','/pricing','/integrations','/tools','/tools/container-load-calculator','/tools/pallet-stacking-calculator','/tools/cbm-calculator','/tools/vgm-weight-calculator','/tools/truck-axle-load-calculator','/tools/packaging-size-optimizer','/tools/space-utilization-calculator','/tools/unit-freight-calculator','/tools/multi-carton-kit-calculator','/tools/shipping-mark-generator','/tools/carton-box-designer','/tools/logistics-unit-converter'];
    if(graphics==='webgl2'&&language==='zh'){
@@ -103,9 +112,10 @@ try{
    await page.getByRole('tab',{name:/清单与导出|exports/i}).click().catch(async()=>{await page.getByRole('button',{name:/清单与导出|exports/i}).first().click();});
    await page.locator('[data-testid="export-status-gate"]').waitFor({state:'visible',timeout:15000});
    assert.equal(await page.locator('[data-testid="result-task-extensions"]').count(),0,'Exports tab must not mount task extensions');
-   await capture('result-exports');
+   // Capture the rendered export panel without resizing the WebGL compositor's page.
+   await capture('result-exports',page.getByTestId('result-export-pane'));
    assert.deepEqual(row.errors,[]);row.status='passed';
   }catch(error){row.failure=String(error);await page.screenshot({path:`${output}/${id}-failure.png`,fullPage:true,timeout:10000}).catch(()=>{});}finally{await context.close();}
  }
 }catch(error){report.push({id:'infrastructure',status:'failed',failure:String(error)});}finally{await browser?.close();await release?.close();await writeFile(`${output}/results.json`,JSON.stringify(report,null,2));}
-console.log(JSON.stringify(report.map(({id,status,failure,errors})=>({id,status,failure,errors})),null,2));if(report.length!==8||report.some(r=>r.status!=='passed'))process.exitCode=1;
+console.log(JSON.stringify(report.map(({id,status,failure,capture,errors})=>({id,status,failure,capture,errors})),null,2));if(report.length!==8||report.some(r=>r.status!=='passed'))process.exitCode=1;
