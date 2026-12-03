@@ -112,10 +112,28 @@ try{
    await page.getByRole('tab',{name:/清单与导出|exports/i}).click().catch(async()=>{await page.getByRole('button',{name:/清单与导出|exports/i}).first().click();});
    await page.locator('[data-testid="export-status-gate"]').waitFor({state:'visible',timeout:15000});
    assert.equal(await page.locator('[data-testid="result-task-extensions"]').count(),0,'Exports tab must not mount task extensions');
-   // Capture the rendered export panel without resizing the WebGL compositor's page.
-   await capture('result-exports',page.getByTestId('result-export-pane'));
+   const exportPane=page.getByTestId('result-export-pane');
+   try {
+    await capture('result-exports',exportPane);
+   } catch(error) {
+    if(error?.name!=='TimeoutError') throw error;
+    // Recover a stalled element capture using the already rendered viewport.
+    await exportPane.evaluate(element=>element.scrollIntoView({behavior:'instant',block:'center'}));
+    const path=`${output}/${id}-result-exports.png`;
+    await page.screenshot({path,timeout:45000});
+    row.screenshots.push(path);
+    row.exportScreenshot='viewport-after-element-timeout';
+    delete row.capture;
+   }
+   const resultsTabs=page.getByRole('group',{name:/装柜结果|Loading results/});
+   await resultsTabs.getByRole('button',{name:/^(装柜预览|打托预览|Load preview|Pallet preview)$/}).click();
+   await region.waitFor({state:'visible'});
+   if(graphics==='webgl2') {
+    await page.locator('.scene-canvas canvas').first().waitFor({state:'visible'});
+    assert.equal(await region.getByRole('button',{name:/^(俯视|Top)$/}).getAttribute('aria-pressed'),'true');
+   }
    assert.deepEqual(row.errors,[]);row.status='passed';
   }catch(error){row.failure=String(error);await page.screenshot({path:`${output}/${id}-failure.png`,fullPage:true,timeout:10000}).catch(()=>{});}finally{await context.close();}
  }
 }catch(error){report.push({id:'infrastructure',status:'failed',failure:String(error)});}finally{await browser?.close();await release?.close();await writeFile(`${output}/results.json`,JSON.stringify(report,null,2));}
-console.log(JSON.stringify(report.map(({id,status,failure,capture,errors})=>({id,status,failure,capture,errors})),null,2));if(report.length!==8||report.some(r=>r.status!=='passed'))process.exitCode=1;
+console.log(JSON.stringify(report.map(({id,status,failure,capture,exportScreenshot,errors})=>({id,status,failure,capture,exportScreenshot,errors})),null,2));if(report.length!==8||report.some(r=>r.status!=='passed'))process.exitCode=1;

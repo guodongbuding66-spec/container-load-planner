@@ -74,6 +74,7 @@ type Props = {
   onAdopt?:(plan:PackingResult)=>void;
   presentation?: boolean;
   compactPreview?: boolean;
+  active?: boolean;
   externalEditorControls?: boolean;
   result: PackingResult | null;
   visibleProducts: Set<string>;
@@ -337,6 +338,7 @@ export function ContainerScene({
   editor,products=[],onAdopt,
   presentation = false,
   compactPreview = false,
+  active = true,
   externalEditorControls = false,
   visibleProducts,
   visibleCount,
@@ -521,6 +523,7 @@ export function ContainerScene({
         <>
           <div className="scene-canvas">
             <Canvas
+              frameloop={active ? "always" : "never"}
               onCreated={({gl})=>{gl.localClippingEnabled=true;}}
               onPointerMissed={event=>{if(event.button===0&&!editor?.rectangle&&!(editor?.enabled&&editor.transformMode==="floor"))clearSelection();}}
               shadows={!reducedRendering}

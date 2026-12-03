@@ -3022,6 +3022,7 @@ export function PackingApp() {
                 viewRevision={viewRevision}
                 scene={              <SceneErrorBoundary resetKey={result.id}>
                 <ContainerScene
+                  active={resultPane === "view"}
                   result={result}
                   editor={planEditor}
                   locateRef={locateFromReviewRef}
