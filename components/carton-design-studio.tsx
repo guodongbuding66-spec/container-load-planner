@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { writeToolTransfer } from "../lib/packing/tool-transfer";
 import { Canvas } from "@react-three/fiber";
@@ -151,6 +151,20 @@ export function CartonDesignStudio({
   const [showBleed, setShowBleed] = useState(true);
   const [showSafe, setShowSafe] = useState(true);
   const [foldPct, setFoldPct] = useState(88);
+  const [folding,setFolding] = useState(false);
+  useEffect(()=>{
+    if(!folding)return;
+    let frame = 0;
+    const start=performance.now();
+    const animate=(now:number)=>{
+      const percent=Math.min(100,Math.round((now-start)/18));
+      setFoldPct(percent);
+      if(percent<100)frame=requestAnimationFrame(animate);
+      else setFolding(false);
+    };
+    frame=requestAnimationFrame(animate);
+    return ()=>cancelAnimationFrame(frame);
+  },[folding]);
   const [sku, setSku] = useState("CF-BOX-001");
   const [barcode, setBarcode] = useState("10012345678902");
   const [ectKNm, setEctKNm] = useState(5.6);
@@ -285,7 +299,7 @@ export function CartonDesignStudio({
   };
 
   return (
-    <div data-testid="carton-design-studio" style={{ display: "grid", gap: 16, maxWidth: "100%", overflowX: "hidden" }}>
+    <div data-testid="carton-design-studio" className="carton-design-studio">
       {/* Top Studio Toolbar */}
       <div
         style={{
@@ -314,7 +328,7 @@ export function CartonDesignStudio({
               type="button"
               data-testid={`box-type-${code}`}
               className={`button small ${boxType === code ? "primary" : "ghost"}`}
-              onClick={() => setBoxType(code)}
+              onClick={() => {setFolding(false);setBoxType(code);}}
             >
               {tr(zh, en)}
             </button>
@@ -350,15 +364,7 @@ export function CartonDesignStudio({
         </div>
       </div>
 
-      {/* 3-Column Professional Packaging Studio Layout (CF-183) */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "minmax(250px, 290px) minmax(0, 1.25fr) minmax(280px, 0.95fr)",
-          gap: 14,
-          alignItems: "start",
-        }}
-      >
+      <div className="carton-studio-grid">
         {/* Left: Box Dimensions, Material & Engineering Specs */}
         <div
           style={{
@@ -491,7 +497,8 @@ export function CartonDesignStudio({
           </div>
         </div>
 
-        {/* Center: 2D Physical Millimeter Dieline Canvas + Topology Check */}
+        <div className="carton-preview-stack">
+        {/* 2D Physical Millimeter Dieline Canvas + Topology Check */}
         <div
           style={{
             display: "grid",
@@ -595,9 +602,12 @@ export function CartonDesignStudio({
             background: "#ffffff",
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div className="carton-fold-toolbar">
             <strong style={{ fontSize: 13 }}>{tr("实时 3D 折叠预览", "Live 3D Folding Preview")}</strong>
-            <span style={{ fontSize: 12, fontVariantNumeric: "tabular-nums" }}>{foldPct}%</span>
+            <div>
+              <button type="button" className="button small" onClick={()=>{if(!folding)setFoldPct(0);setFolding(value=>!value);}}>{folding?tr("停止演示","Stop fold demo"):tr("播放折叠","Play folding")}</button>
+              <output>{foldPct}%</output>
+            </div>
           </div>
 
           <input
@@ -606,7 +616,7 @@ export function CartonDesignStudio({
             min={0}
             max={100}
             value={foldPct}
-            onChange={(e) => setFoldPct(Number(e.target.value))}
+            onChange={(e) => {setFolding(false);setFoldPct(Number(e.target.value));}}
           />
 
           <div
@@ -615,8 +625,8 @@ export function CartonDesignStudio({
               height: 280,
               borderRadius: 8,
               overflow: "hidden",
-              background: "linear-gradient(180deg, #0f172a 0%, #1e293b 100%)",
-              border: "1px solid #334155",
+              background: "#edf4f6",
+              border: "1px solid #d1e0e5",
             }}
           >
             {webglSupported === true ? (
@@ -636,7 +646,7 @@ export function CartonDesignStudio({
                 <OrbitControls makeDefault />
               </Canvas>
             ) : (
-              <div style={{ color: "#e2e8f0", padding: 16, fontSize: 12 }}>
+              <div style={{ color: "#334155", padding: 16, fontSize: 12 }}>
                 {tr("当前环境无 WebGL，已保留完整 2D 物理毫米刀模与折叠参数。", "WebGL unavailable; 2D physical millimeter dieline remains active.")}
               </div>
             )}
@@ -648,6 +658,7 @@ export function CartonDesignStudio({
               "Migrated from Carton Artwork Studio v2.0.0 (US Side-Seal, 4 board specs, Code 128-B / ITF-14 vector codes, 1:1 mm PDF) unified with CargoFit FEFCO 0201/0203/0427 topological dielines.",
             )}
           </div>
+        </div>
         </div>
       </div>
     </div>

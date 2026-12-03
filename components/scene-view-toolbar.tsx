@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, DoorOpen, Eye, ImageDown, RotateCcw, Ruler, ScanLine, Tag } from "lucide-react";
+import { Box, DoorOpen, Eye, ImageDown, RotateCcw, ScanLine, Tag } from "lucide-react";
 import type { ReactNode } from "react";
 import type { CameraPresetView, CameraProjection, CameraView } from "../lib/packing/camera-fit";
 import { DimensionControls } from "./dimension-controls";
@@ -60,12 +60,11 @@ export function SceneViewToolbar({
         <div className="scene-toolbar-buttons scene-toolbar-actions">
           <button type="button" onClick={onReset}><RotateCcw size={15}/>{tr("重置视图", "Reset view")}</button>
           {!topViewOnly && <button type="button" disabled={!webglSupported} onClick={onSave}><ImageDown size={15}/>{tr("保存图片", "Save image")}</button>}
-          {compact&&<button type="button" aria-pressed={appearance.dimensions} onClick={()=>appearance.setDimensions(!appearance.dimensions)}><Ruler size={15}/>{tr("尺寸","Dimensions")}</button>}
           {fullscreenToggle}
         </div>
       </div>
     </div>
-    {!compact&&<><div className="scene-toolbar-row" role="group" aria-label={tr("显示", "Display")}>
+    {!compact&&<div className="scene-toolbar-row" role="group" aria-label={tr("显示", "Display")}>
       <span className="scene-toolbar-label" aria-hidden="true">{tr("显示", "Display")}</span>
       <div className="scene-toolbar-content">
         <div className="scene-toolbar-buttons">
@@ -75,10 +74,10 @@ export function SceneViewToolbar({
         </div>
         {!palletOnly && <TransportModelControls/>}
       </div>
-    </div>
+    </div>}
     <div className="scene-toolbar-row" role="group" aria-label={tr("标尺", "Annotations")}>
       <span className="scene-toolbar-label" aria-hidden="true">{tr("标尺", "Annotations")}</span>
       <div className="scene-toolbar-content"><DimensionControls/></div>
-    </div></>}
+    </div>
   </section>;
 }

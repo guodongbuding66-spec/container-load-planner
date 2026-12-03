@@ -25,6 +25,7 @@ export type SceneCameraRequest = {
   projection: CameraProjection;
   focus?: { size: SceneSize; origin: SceneSize };
   annotationPadding?: number;
+  overviewDirection?: SceneSize;
 };
 
 /** One owner for camera pose and projection; OrbitControls owns subsequent user motion. */
@@ -37,8 +38,8 @@ export class SceneCameraController {
   private previous?: { key: string; boundsKey: string; camera: SceneCamera; controls: CameraControls };
 
   update(request: SceneCameraRequest, controls: CameraControls): boolean {
-    const { containerSize, sceneBounds, viewport, view, projection, focus, annotationPadding=0 } = request;
-    const boundsKey = JSON.stringify([containerSize, sceneBounds, viewport.width, viewport.height, projection, focus,annotationPadding]);
+    const { containerSize, sceneBounds, viewport, view, projection, focus, annotationPadding=0, overviewDirection } = request;
+    const boundsKey = JSON.stringify([containerSize, sceneBounds, viewport.width, viewport.height, projection, focus,annotationPadding,overviewDirection]);
     const key = JSON.stringify([boundsKey, view]);
     const previous = this.previous;
     const camera = this.cameras[projection];
@@ -61,6 +62,8 @@ export class SceneCameraController {
     if (view === "free" && previous) {
       const direction = previous.camera.position.clone().sub(previous.controls.target).normalize();
       fit = calculateCameraDirectionFit(size, viewport, direction.toArray() as SceneSize, previous.camera.up.toArray() as SceneSize);
+    } else if (overviewDirection && view === "perspective") {
+      fit = calculateCameraDirectionFit(size, viewport, overviewDirection, [0,1,0]);
     } else {
       fit = calculateCameraViewFit(size, viewport, view === "free" ? "perspective" : view);
     }

@@ -645,8 +645,9 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
   };
 
   return (
-    <>
-      {calculator.note && <p style={{ fontSize: 14, color: "#475569" }}>{tr(...calculator.note)}</p>}
+    <div className="public-tool-split">
+      <section aria-label={tr("计算参数","Calculation inputs")}>
+      {calculator.note && <p className="public-tool-note">{tr(...calculator.note)}</p>}
       <div className="public-tool-fields">
         {calculator.container && <ContainerField value={container} onChange={setContainer} />}
         {cbm && (
@@ -667,6 +668,8 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
         />
       </div>
 
+      </section>
+      <section className="public-tool-output" aria-label={tr("实时结果","Live results")}>
       {valid ? (
         <>
           <dl className="public-tool-results">
@@ -701,7 +704,8 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
           {tr("请填写大于 0 的有效数值并检查各项允许范围（负数或非法值已被拦截）。", "Check each numeric value and allowed range (negative or invalid inputs are blocked).")}
         </p>
       )}
-    </>
+      </section>
+    </div>
   );
 }
 
@@ -905,31 +909,25 @@ export function SeoToolInteractiveClient({ tool }: { tool: SeoToolDefinition }) 
   );
 
   return (
-    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", background: "#f8fafc", color: "#0f172a" }}>
+    <div className="public-tools-surface">
       <PublicSiteHeader />
-      <main style={{ flex: 1, maxWidth: 1120, width: "100%", margin: "0 auto", padding: "32px 20px 64px" }}>
-        <nav aria-label="Breadcrumb" style={{ fontSize: 13, marginBottom: 16, color: "#64748b" }}>
-          <Link href="/tools" style={{ color: "#0f766e", textDecoration: "none", fontWeight: 600 }}>
-            ← {tr("全部 12 免费工具", "All 12 Free Tools")}
+      <main className="public-tools-main public-tool-page">
+        <nav className="public-tool-breadcrumb" aria-label={tr("当前位置","Breadcrumb")}>
+          <Link href="/tools">
+            ← {tr("全部工具", "All tools")}
           </Link>
           <span style={{ margin: "0 8px" }}>/</span>
           <span>{tr(tool.titleZh, tool.titleEn)}</span>
         </nav>
 
-        <header style={{ marginBottom: 24 }}>
-          <h1 style={{ margin: "0 0 8px", fontSize: "clamp(24px, 3.5vw, 34px)" }}>{tr(tool.titleZh, tool.titleEn)}</h1>
-          <p style={{ margin: 0, color: "#475569", fontSize: 15 }}>{tr(tool.shortDescZh, tool.shortDescEn)}</p>
+        <header className="public-tools-heading">
+          <div>
+            <h1>{tr(tool.titleZh, tool.titleEn)}</h1>
+            <p>{tr(tool.shortDescZh, tool.shortDescEn)}</p>
+          </div>
         </header>
 
-        <section
-          style={{
-            background: "#ffffff",
-            border: "1px solid #e2e8f0",
-            borderRadius: 14,
-            padding: 24,
-            boxShadow: "0 2px 10px rgba(15,23,42,0.04)",
-          }}
-        >
+        <section className="public-tool-panel">
           {content}
         </section>
       </main>

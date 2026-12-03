@@ -19,9 +19,10 @@ type Template={name:string;config:FloorPalletConfig};
 function readTemplates(){try{return localStorage.getItem(STORAGE)??"[]";}catch{return "[]";}}
 function subscribeTemplates(callback:()=>void){window.addEventListener("storage",callback);return()=>window.removeEventListener("storage",callback);}
 
-export function PackagingEditor({value,onChange,onValidityChange,resetToken=0,onReset,invalid=false,children,recipe,preview}:{value:FloorPalletConfig;onChange:(v:FloorPalletConfig)=>void;onValidityChange:(key:string,valid:boolean)=>void;resetToken?:number;onReset?:()=>void;invalid?:boolean;children?:ReactNode;recipe?:ReactNode;preview?:(appearance:ReactNode,empty:ReactNode)=>ReactNode}) {
+export function PackagingEditor({value,onChange,onValidityChange,resetToken=0,onReset,invalid=false,children,recipe,preview,trialConfig}:{trialConfig?:FloorPalletConfig;value:FloorPalletConfig;onChange:(v:FloorPalletConfig)=>void;onValidityChange:(key:string,valid:boolean)=>void;resetToken?:number;onReset?:()=>void;invalid?:boolean;children?:ReactNode;recipe?:ReactNode;preview?:(appearance:ReactNode,empty:ReactNode)=>ReactNode}) {
   useLanguage();
   const spec=value.packaging??{...DEFAULT_PACKAGING,opacity:1},inner=packagingInterior(value);
+  const previewConfig=trialConfig??value,previewInterior=trialConfig?packagingInterior(trialConfig):inner;
   const rails=spec.enclosure==="slatted"||spec.enclosure==="frame";
   const engineering = useRef<HTMLDetailsElement>(null);
   const railCount=packagingRailCount(spec), panelCount=spec.panelSegments??1;
@@ -62,6 +63,7 @@ export function PackagingEditor({value,onChange,onValidityChange,resetToken=0,on
     </div>}
     <section className="packaging-fields">
     {children}
+    {recipe&&<div className="packaging-recipe-controls">{recipe}</div>}
     <details className="packaging-structure-options">
     <summary>{tr("包装结构、材质与模板","Packaging structure, materials and templates")}</summary>
     <div className="pallet-build-grid">
@@ -101,8 +103,11 @@ export function PackagingEditor({value,onChange,onValidityChange,resetToken=0,on
     {preview ? preview(appearance,<SpaceModelPreview pallet={shell} appearanceOnly/>) :
       <aside className="packaging-preview">{appearance}<SpaceModelPreview pallet={shell}/></aside>}
     <dl className="packaging-dimension-summary">
-      <div><dt>{inner.crate?tr("木箱外尺寸","Crate exterior"):tr("托盘尺寸","Pallet dimensions")}</dt><dd>{value.length} × {value.width} × {inner.crate?packagingHeight(value):value.height} mm</dd></div>
-      {inner.crate&&<div><dt>{tr("内部净尺寸","Clear interior")}</dt><dd>{inner.length} × {inner.width} × {value.maxCargoHeight} mm</dd></div>}
+      <div><dt>{previewInterior.crate
+        ? trialConfig?tr("试排木箱外尺寸","Trial crate exterior"):tr("木箱外尺寸","Crate exterior")
+        : trialConfig?tr("试排托盘底座尺寸","Trial pallet base dimensions"):tr("托盘尺寸","Pallet dimensions")}</dt>
+        <dd>{previewConfig.length} × {previewConfig.width} × {previewInterior.crate?packagingHeight(previewConfig):previewConfig.height} mm</dd></div>
+      {previewInterior.crate&&<div><dt>{tr("内部净尺寸","Clear interior")}</dt><dd>{previewInterior.length} × {previewInterior.width} × {previewConfig.maxCargoHeight} mm</dd></div>}
     </dl>
-  </div>{recipe&&<div className="packaging-recipe-wide">{recipe}</div>}</div>;
+  </div></div>;
 }

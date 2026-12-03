@@ -4,6 +4,7 @@ import { useThree } from "@react-three/fiber";
 import { Html, TransformControls } from "@react-three/drei";
 import * as THREE from "three";
 import type { PlacedBox } from "../lib/packing/types";
+import { formatEditableNumber } from "../lib/packing/numeric-draft";
 import { selectionBounds } from "../lib/packing/plan-edit";
 import type { PlanEditor } from "./use-plan-editor";
 import { tr } from "./language";
@@ -290,13 +291,13 @@ export function SceneEditHandles({
               }}
             >
               <div>
-                X {Math.round(bounds.x + previewDelta.x)} · Y {Math.round(bounds.y + previewDelta.y)} · Z{" "}
-                {Math.round(bounds.z + previewDelta.z)} mm
+                X {formatEditableNumber(bounds.x + previewDelta.x,3)} · Y {formatEditableNumber(bounds.y + previewDelta.y,3)} · Z{" "}
+                {formatEditableNumber(bounds.z + previewDelta.z,3)} mm
               </div>
               <div style={{ fontSize: 10, opacity: 0.9 }}>
                 {previewValid
                   ? editor.previewSnaps.length > 0
-                    ? `${tr("吸附", "Snap")}: ${editor.previewSnaps.map((s) => `${s.axis.toUpperCase()}→${s.source}`).join(", ")}`
+                    ? `${tr("吸附", "Snap")}: ${editor.previewSnaps.map((s) => `${s.axis.toUpperCase()} ${formatEditableNumber(s.snappedMm,3)} mm`).join(", ")}`
                     : tr("合法位置 · 松开提交", "Valid · release to commit")
                   : tr(editor.previewDiagnostic?.messageZh ?? "非法位置", editor.previewDiagnostic?.messageEn ?? "Invalid position")}
               </div>

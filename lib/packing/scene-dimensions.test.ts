@@ -157,8 +157,10 @@ describe("engineering dimensions attached to actual measured edges",()=>{
       // Every tick starts at a projection of a point on the measured 3D edge.
       const [a,b]=d.measuredEdge,coordinate=d.axis==="L"?0:d.axis==="W"?2:1;
       const worldA=new THREE.Vector3((a.x/viewport.width)*2-1,1-(a.y/viewport.height)*2,a.depth).unproject(camera),worldB=new THREE.Vector3((b.x/viewport.width)*2-1,1-(b.y/viewport.height)*2,b.depth).unproject(camera);
+      const [rulerStart] = d.segments[2];
+      const offset = (rulerStart.x - a.x) * d.normal.x + (rulerStart.y - a.y) * d.normal.y;
       for(const [tick] of d.segments.slice(5)){
-        const onLine={x:tick.x-d.normal.x*11,y:tick.y-d.normal.y*11};
+        const onLine={x:tick.x-d.normal.x*offset,y:tick.y-d.normal.y*offset};
         const dx=b.x-a.x,dy=b.y-a.y,t=((onLine.x-a.x)*dx+(onLine.y-a.y)*dy)/(dx*dx+dy*dy),depth=a.depth+(b.depth-a.depth)*t;
         const world=new THREE.Vector3(onLine.x/viewport.width*2-1,1-onLine.y/viewport.height*2,depth).unproject(camera);
         for(const i of [0,1,2].filter(i=>i!==coordinate))expect(world.getComponent(i)).toBeCloseTo(worldA.getComponent(i),6);

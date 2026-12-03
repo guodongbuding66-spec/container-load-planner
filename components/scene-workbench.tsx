@@ -7,12 +7,12 @@ import { tr, useLanguage } from "./language";
 import {compactSceneLayout} from "../lib/packing/scene-layout";
 import { useTransportAppearance } from "./transport-appearance";
 
-function DockResize({side}:{side:"left"|"right"}){
+function DockResize({side,inspectorOnLeft=false}:{side:"left"|"right";inspectorOnLeft?:boolean}){
   const a=useTransportAppearance(),key=side==="left"?"leftWidth":"rightWidth";
   const drag=useRef<{x:number;width:number}|null>(null);
   return <div className={`dock-resize dock-resize-${side}`} role="separator" tabIndex={0} aria-label={tr(side==="left"?"调整货物栏宽度":"调整属性栏宽度",side==="left"?"Resize cargo panel":"Resize inspector panel")} aria-orientation="vertical" aria-valuemin={side==="left"?160:220} aria-valuemax={side==="left"?300:380} aria-valuenow={a[key]}
     onPointerDown={e=>{drag.current={x:e.clientX,width:a[key]};e.currentTarget.setPointerCapture(e.pointerId);}}
-    onPointerMove={e=>{if(drag.current)a.updatePreferences({[key]:drag.current.width+(e.clientX-drag.current.x)*(side==="left"?1:-1)});}}
+    onPointerMove={e=>{if(drag.current)a.updatePreferences({[key]:drag.current.width+(e.clientX-drag.current.x)*(side==="left"||inspectorOnLeft?1:-1)});}}
     onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}
     onKeyDown={e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();a.updatePreferences({[key]:a[key]+(e.key==="ArrowRight"?16:-16)*(side==="left"?1:-1)});}}}/>;
 }
@@ -28,29 +28,32 @@ function CargoList({result,boxes,selected,onSelect,editor,palletMode}:{result:Pa
     {filtered.length>40&&<div className="scene-cargo-pages"><button disabled={current===0} aria-label={tr("上一页货物","Previous cargo page")} onClick={()=>setPage(current-1)}><ChevronLeft size={16}/></button><span>{current+1} / {Math.ceil(filtered.length/40)}</span><button disabled={(current+1)*40>=filtered.length} aria-label={tr("下一页货物","Next cargo page")} onClick={()=>setPage(current+1)}><ChevronRight size={16}/></button></div>}
   </aside>;
 }
-export function SceneWorkbench({result,boxes,selected,onSelect,inspector,children,editor,palletMode=false,selectionTools,onClearSelection,onStartEdit}:{result:PackingResult|null;boxes:PlacedBox[];selected:PlacedBox|null;onSelect:(box:PlacedBox,point?:undefined,add?:boolean)=>void;inspector:ReactNode;children:ReactNode;editor?:PlanEditor;palletMode?:boolean;selectionTools?:ReactNode;onClearSelection?:()=>void;onStartEdit?:()=>void}){
+export function SceneWorkbench({result,boxes,selected,onSelect,inspector,children,editor,palletMode=false,selectionTools,onClearSelection,onStartEdit,externalInspector=false}:{result:PackingResult|null;boxes:PlacedBox[];selected:PlacedBox|null;onSelect:(box:PlacedBox,point?:undefined,add?:boolean)=>void;inspector:ReactNode;children:ReactNode;editor?:PlanEditor;palletMode?:boolean;selectionTools?:ReactNode;onClearSelection?:()=>void;onStartEdit?:()=>void;externalInspector?:boolean}){
   useLanguage();const a=useTransportAppearance();
   const host=useRef<HTMLDivElement>(null),[hostWidth,setHostWidth]=useState(0),[compactPanel,setCompactPanel]=useState<"cargo"|"inspector"|null>(null);
   useEffect(()=>{const element=host.current;if(!element)return;const observer=new ResizeObserver(([entry])=>setHostWidth(entry.contentRect.width));observer.observe(element);return()=>observer.disconnect();},[]);
   const compact=compactSceneLayout(hostWidth,a,!!result);
-  const leftOpen=compact?compactPanel==="cargo":a.leftOpen,rightOpen=compact?compactPanel==="inspector":a.rightOpen;
+  const leftOpen=compact?compactPanel==="cargo":a.leftOpen,rightOpen=!externalInspector&&(compact?compactPanel==="inspector":a.rightOpen);
   return <div ref={host} className="scene-workbench-container">
     <div className="scene-dock-toolbar">
       <div className="scene-dock-toggles" role="group" aria-label={tr("查看面板","View panels")}>
         <button aria-pressed={leftOpen} onClick={()=>compact?setCompactPanel(leftOpen?null:"cargo"):a.updatePreferences({leftOpen:!a.leftOpen})}><PanelLeft size={15}/>{tr("货物栏","Cargo panel")}</button>
-        <button aria-pressed={rightOpen} onClick={()=>compact?setCompactPanel(rightOpen?null:"inspector"):a.updatePreferences({rightOpen:!a.rightOpen})}><PanelRight size={15}/>{tr("属性与测量","Inspect & measure")}</button>
+        {!externalInspector&&<button aria-pressed={rightOpen} onClick={()=>compact?setCompactPanel(rightOpen?null:"inspector"):a.updatePreferences({rightOpen:!a.rightOpen})}><PanelRight size={15}/>{tr("属性与测量","Inspect & measure")}</button>}
       </div>
       {selectionTools&&<div className="scene-selection-tools" role="group" aria-label={tr("选择与孤立查看","Selection and isolation")}>{selectionTools}{selected&&onClearSelection&&<button type="button" onClick={onClearSelection}><X size={14}/>{tr("取消选择","Clear selection")}</button>}</div>}
       {onStartEdit && <button type="button" className="scene-start-edit" aria-pressed={!!editor?.enabled} disabled={editor?.disabled} onClick={()=>{
-        if(compact)setCompactPanel("inspector");else a.updatePreferences({rightOpen:true});
+        if(!externalInspector){if(compact)setCompactPanel("inspector");else a.updatePreferences({rightOpen:true});}
         onStartEdit();
       }}>{tr("手动摆位", "Manual placement")}</button>}
+      {editor?.enabled && <button type="button" data-testid="reset-placement" disabled={!editor.changed || editor.disabled} onClick={editor.resetPlacement} title={tr("恢复本轮编辑前的位置和方向，可撤销", "Restore positions and rotations from before this edit session. Undo is available.")}><RotateCcw size={14}/>{tr("复位摆位","Reset placement")}</button>}
+      {editor?.enabled && editor.lastDiagnostic && editor.lastDiagnostic.type!=="none" &&
+        <span className="cad-move-feedback" role="status">{tr(editor.lastDiagnostic.messageZh,editor.lastDiagnostic.messageEn)}</span>}
       {a.saveFailed&&<span className="scene-preference-status" data-failed role="status">{tr("偏好仅保留本次会话","Preferences saved for this session only")}</span>}
       <button className="scene-preferences-reset" aria-label={tr("恢复查看默认值","Reset view preferences")} title={tr("恢复查看默认值","Reset view preferences")} onClick={()=>{a.resetPreferences();setCompactPanel(null);}}><RotateCcw size={14}/><span className="scene-reset-label">{tr("恢复查看默认值","Reset view preferences")}</span></button>
     </div>
-    <div className={`scene-workbench ${compact?"is-compact":""} ${leftOpen&&result?"has-cargo":""} ${rightOpen&&result?"has-inspector":""}`} style={{"--cargo-width":`${a.leftWidth}px`,"--inspector-width":`${a.rightWidth}px`} as CSSProperties}>
+    <div className={`scene-workbench ${editor?.enabled?"is-editing":""} ${compact?"is-compact":""} ${leftOpen&&result?"has-cargo":""} ${rightOpen&&result?"has-inspector":""}`} style={{"--cargo-width":`${a.leftWidth}px`,"--inspector-width":`${a.rightWidth}px`} as CSSProperties}>
       {leftOpen&&result&&<><CargoList key={String(palletMode)} editor={editor} result={result} boxes={boxes} selected={selected} onSelect={onSelect} palletMode={palletMode}/><DockResize side="left"/></>}
       <div className="scene-workbench-view">{children}</div>
-      {rightOpen&&result&&<><DockResize side="right"/><aside className="scene-inspector-dock" aria-label={tr("三维属性与测量","Scene inspector and measurements")}>{inspector}</aside></>}
+      {rightOpen&&result&&<><DockResize side="right" inspectorOnLeft={!!editor?.enabled}/><aside className="scene-inspector-dock" aria-label={tr("三维属性与测量","Scene inspector and measurements")}>{inspector}</aside></>}
     </div></div>;
 }

@@ -107,7 +107,7 @@ export function PalletBuildPreview({request,value,specId,disabled,active=true,ap
       <h3>{title}</h3>
       {preparedLayout && <span>{tr("已采用人工布置","Manual layout applied")}</span>}
     </header>
-    <p className="helper-text">{tr("下方汇总使用全部已保存包装；切换预览托盘只改变查看对象。最终计算继续使用同一批包装和货物规则。","Totals include all saved packaging. Selecting a preview changes only the inspected unit; final calculation uses the same packaging and cargo rules.")}</p>
+    <p className="helper-text">{tr("汇总覆盖全部包装规格。选择托盘可查看或编辑该托。","Totals cover all packaging specifications. Select a pallet to inspect or edit it.")}</p>
     {plan && <dl className="live-preview-metrics">
       <div><dt>{tr("已打托","Palletized")}</dt><dd>{plan.metrics.loadedCount.toLocaleString()} <small>{tr("箱","cartons")}</small></dd></div>
       <div><dt>{tr("整托数量","Pallets")}</dt><dd>{loadedUnits.size}</dd></div>
@@ -123,16 +123,16 @@ export function PalletBuildPreview({request,value,specId,disabled,active=true,ap
             {units.map((p,i)=><option key={p.id} value={p.id}>{tr("第","Pallet")} {i+1} {tr("托","")} · {p.name}</option>)}
           </select>
         </label>
-        {onPreparedLayoutChange && <button className="button small" disabled={!fresh} type="button" onClick={()=>setEditingId(sample.id)}><Pencil size={14}/>{tr("编辑托内摆放","Edit pallet layout")}</button>}
+        <div className="packaging-preview-actions">
+          {onPreparedLayoutChange && <button className="button small" disabled={!fresh} type="button" onClick={()=>setEditingId(sample.id)}><Pencil size={14}/>{tr("编辑托内摆放","Edit pallet layout")}</button>}
+          <button type="button" className="button ghost small" disabled={!fresh} onClick={()=>setShowManifest(true)}><Rows3 size={14}/>{tr("查看打托清单","View pallet manifest")}</button>
+          {onPreparedLayoutChange && (!plan.palletization?.oneKitPerPallet||plan.placements.some(box=>!box.setCode)) && <PalletOrderConsolidationButton plan={plan} products={stagedProducts} disabled={!fresh} preparation onAdopt={adopt}/>}
+        </div>
       </div>
       {sampleCartons.size>0&&<ul className="pallet-preview-contents" aria-label={tr("当前托内箱型","Cartons on selected pallet")}>
         {[...sampleCartons].map(([sku,count])=><li key={sku}>{sku} <b>× {count}</b></li>)}
       </ul>}
       {active && !(editingId && fresh) && !showManifest && <PalletUnitPreviewScene result={plan} id={sample.id} actions={appearance} products={stagedProducts}/>}
-      <div className="packaging-preview-actions">
-        <button type="button" className="button ghost small" disabled={!fresh} onClick={()=>setShowManifest(true)}><Rows3 size={14}/>{tr("查看打托清单","View pallet manifest")}</button>
-        {onPreparedLayoutChange && (!plan.palletization?.oneKitPerPallet||plan.placements.some(box=>!box.setCode)) && <PalletOrderConsolidationButton plan={plan} products={stagedProducts} disabled={!fresh} preparation onAdopt={adopt}/>}
-      </div>
     </> : active ? <>{appearance}{empty}</> : null}
     {preparedLayout && onPreparedLayoutChange && <button type="button" className="button ghost small" onClick={()=>onPreparedLayoutChange(undefined)}>{tr("恢复自动打托","Return to automatic palletizing")}</button>}
     {showManifest && plan && <FeatureDialog title={tr("打托清单","Pallet manifest")} wide onClose={()=>setShowManifest(false)}>

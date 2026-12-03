@@ -74,6 +74,7 @@ type Props = {
   onAdopt?:(plan:PackingResult)=>void;
   presentation?: boolean;
   compactPreview?: boolean;
+  externalEditorControls?: boolean;
   result: PackingResult | null;
   visibleProducts: Set<string>;
   visibleCount: number;
@@ -180,7 +181,7 @@ export function ContainerModel({ result, visibleProducts, visibleCount, reducedR
   const basePallets=useMemo(()=>inspectionPallets(result,visibleCount,section,baseCartons),[result,visibleCount,section,baseCartons]);
   const basePalletCargo=useMemo(()=>indexPalletCargo(result.placements),[result.placements]);
   const editorIds=useMemo(()=>editor?.selected.map(box=>box.id),[editor?.selected]);
-  const dragDelta=editor?.enabled&&editorIds&&editorIds.length>0?editor.previewDelta:null;
+  const dragDelta=editor?.enabled&&(!editor.previewDiagnostic||editor.previewDiagnostic.type==="none")?editor.previewDelta:null;
   const draggedIds=useMemo(()=>dragDelta&&editorIds&&editorIds.length>0?new Set(editorIds):null,[dragDelta,editorIds]);
   const draggedPalletIds=editor?.selectedPalletIds;
   const cartons=useMemo(()=>{
@@ -285,11 +286,11 @@ export function ContainerModel({ result, visibleProducts, visibleCount, reducedR
         ));
       })()}
       <PalletStructures pallets={shellOpacityOverride != null ? pallets.map(p => ({ ...p, packaging: p.packaging ? { ...p.packaging, opacity: shellOpacityOverride / 100 } : undefined })) : pallets} scale={scale} offset={offset} reduced={reducedRendering} acceptPoint={point=>pointInSection(point,result,section)} onSelect={palletPicking?p=>onSelect(palletAnchors([p])[0]):undefined}/>
-      {labels && pallets.map((p) => {
+      {labels && selected?.supportOnly && pallets.filter(p => p.id === selected.id).map((p) => {
         const members = palletCargo.get(p.id) ?? [];
         if (!members.length) return null;
         const effectiveOpacity = shellOpacityOverride != null ? shellOpacityOverride / 100 : (p.packaging?.opacity ?? 1);
-        const isClosedShell = Boolean(p.enclosureHeight) || effectiveOpacity >= 0.75;
+        const isClosedShell = Boolean(p.enclosureHeight) && effectiveOpacity >= 0.75;
         if (!isClosedShell) return null;
         const skuCounts = new Map<string, number>();
         for (const m of members) skuCounts.set(m.sku, (skuCounts.get(m.sku) ?? 0) + 1);
@@ -301,7 +302,7 @@ export function ContainerModel({ result, visibleProducts, visibleCount, reducedR
           <MetricLabel
             key={`pallet-badge-${p.id}`}
             text={badgeText}
-            size={0.11}
+            size={0.075}
             position={[
               (env.x + env.dx / 2) * scale + offset.x,
               (env.z + env.dz) * scale + offset.y + 0.08,
@@ -318,9 +319,9 @@ export function ContainerModel({ result, visibleProducts, visibleCount, reducedR
       {selectedEnvelope && sectionBox(selectedEnvelope,result,section) && <SelectionOutline box={sectionBox(selectedEnvelope,result,section)!} scale={scale} offset={offset}/>}
       </SectionGeometry>
       {!isolated&&siteExclusionBoxes(result.container,result.clearance).flatMap(b=>{const clipped=sectionBox(b,result,section);return clipped?[<MetricLabel key={b.id} text={`${tr("禁占区","Site exclusion")} · ${b.name}`} size={.11} position={[(clipped.x+clipped.dx/2)*scale+offset.x,(clipped.z+clipped.dz)*scale+offset.y+.08,(clipped.y+clipped.dy/2)*scale+offset.z]}/>]:[];})}
-      {appearance.dimensions&&(!isolated||dimensionTarget)&&<SceneDimensions {...measurement} container={containerMeasurement} unit={appearance.dimensionUnit} fontSize={appearance.dimensionFontSize} style={appearance.dimensionStyle} lineColor={appearance.dimensionLineColor} textColor={appearance.dimensionTextColor}/>}
+      {appearance.dimensions&&(!isolated||dimensionTarget)&&<SceneDimensions {...measurement} container={containerMeasurement} unit={appearance.dimensionUnit} fontSize={appearance.dimensionFontSize} style={appearance.dimensionStyle} rulerStep={appearance.dimensionRulerStep} precision={appearance.dimensionPrecision} lineColor={appearance.dimensionLineColor} textColor={appearance.dimensionTextColor}/>}
       {appearance.dimensions&&[...(manualMeasurement?[manualMeasurement]:[]),...manualMeasurements].map((m,i)=><SceneMeasurement key={i} measurement={m} scale={scale} offset={offset}/>)}
-      {appearance.skuSummaries && annotations.map(([id,a])=><MetricLabel key={id} text={a.sku} size={.12} position={[(a.minX+a.maxX)/2*scale+offset.x,a.maxY*scale+offset.y+.15,(a.minZ+a.maxZ)/2*scale+offset.z]}/>)}
+      {appearance.skuSummaries && !editor?.previewDelta && annotations.slice(0, 8).map(([id,a])=><MetricLabel key={id} text={a.sku} size={.12} position={[(a.minX+a.maxX)/2*scale+offset.x,a.maxY*scale+offset.y+.15,(a.minZ+a.maxZ)/2*scale+offset.z]}/>)}
       <SceneAnalysisOverlay regions={pallets.filter(p=>p.measuredEnvelope).flatMap(p=>{const e=sectionBox({...palletLoadEnvelope(p,palletCargo.get(p.id)??[]),id:p.id},result,section);return e?[{...e,id:`measured-envelope/${p.id}`,color:"#b87522"}]:[];})} scale={scale} offset={offset}/>
       {!isolated&&<SceneAnalysisOverlay regions={regions} scale={scale} offset={offset}/>}
       {editor?.enabled&&!editor.disabled&&onDragging&&<SceneEditHandles editor={editor} boxes={cartons} scale={scale} offset={offset} onDragging={onDragging}/>}
@@ -336,6 +337,7 @@ export function ContainerScene({
   editor,products=[],onAdopt,
   presentation = false,
   compactPreview = false,
+  externalEditorControls = false,
   visibleProducts,
   visibleCount,
   onVisibleCountChange,
@@ -387,9 +389,9 @@ export function ContainerScene({
     onVisibleCountChange?.(result.placements.length);
     inspection.update({ mode: "off", section: EMPTY_SECTION });
     const ids = editor.ids.length ? editor.ids : selected ? [selected.id] : [];
-    editor.update({ enabled: true, freeDraft: true, rectangle: false, ids,
+    editor.update({ enabled: true, rectangle: false, ids,
       group: selected?.supportOnly || palletMode ? "pallet" : editor.group,
-      ...(direct ? { transformMode: "floor", grid: 0, tolerance: 0 } as const : {}),
+      ...(direct ? { transformMode: "floor" } as const : {}),
     });
   };
   const restoreView = () => {
@@ -506,7 +508,7 @@ export function ContainerScene({
       onSave={() => void saveImage()}
     />} fullscreenFooter={result&&onVisibleCountChange&&<footer className="scene-progress"><span>{tr("装载进度")}</span><input type="range" min={0} max={fullscreenProgress.max} value={fullscreenProgress.value} disabled={!fullscreenProgress.max} aria-label={playback.isPalletMode?tr("全屏逐托装柜进度","Fullscreen pallet loading progress"):tr("全屏装载进度", "Fullscreen loading progress")} onChange={e=>onVisibleCountChange(fullscreenProgress.toCartonCount(Number(e.target.value)))}/><output>{playback.isPalletMode?`${fullscreenProgress.value} / ${fullscreenProgress.max} ${tr("装载步骤","loading steps")} · `:""}{visibleCount} / {result.placements.length} {tr("箱")}</output></footer>}>
 {editor?.changed&&<p className="scene-draft-notice" role="status">{tr("正在预览编辑草稿；采用后更新指标与导出。","Previewing edit draft. Apply to update totals and exports.")}</p>}
-<SceneWorkbench editor={editor} onStartEdit={editor&&result?()=>startPlacement(true):undefined} result={result} boxes={palletMode?palletRows:inspection.displayBoxes} palletMode={palletMode} selectionTools={selectionTools} onClearSelection={clearSelection} selected={selected} onSelect={selectBox} inspector={result&&<><nav className="scene-inspector-tabs" aria-label={tr("装载视图工具","Loading view tools")}>{[["inspect","属性与测量","Inspect & measure"],["edit","编辑","Edit"],["space","空隙","Gaps"],["load","承重","Loads"],["access","装卸","Access"]].map(([id,zh,en])=><button title={tr(zh,en)} key={id} disabled={id!=="inspect"&&(!products.length||result.metrics.loadedCount!==result.placements.length)||id==="edit"&&!editor||id==="space"&&result.workflow==="pallet-only"} aria-pressed={tool===id} onClick={()=>{setTool(id);if(id==="edit"&&editor&&!editor.disabled){startPlacement(false);}else if(id!=="edit"&&editor?.enabled){editor.update({enabled:false,rectangle:false});}}}>{id==="inspect"?tr("属性","Info"):tr(zh,en)}</button>)}</nav>{tool==="edit"&&editor&&<SceneEditPanel editor={editor} onLocateBox={(id)=>{const box=result.placements.find(b=>b.id===id);if(box){selectBox(box);setFocusId(id);}}}/>} {tool==="space"&&<SceneSpacePanel plan={result} products={products} report={spaces} selected={gapId} onSelect={setGapId} onOpen={setSpaceOpen}/>} {tool==="load"&&<SceneLoadPanel report={loads} mode={heat} onMode={setHeat} selected={selected}/>} {tool==="access"&&<SceneAccessPanel key={result.id} plan={result} products={products} onAdopt={onAdopt} onHighlight={setHighlight} disabled={!!editor?.disabled||!!editor?.changed}/>} {tool==="inspect"&&<SceneInspector result={result} selected={selected} inspection={inspection} onClearSelection={clearSelection} onFocus={webglSupported!==false&&selected?()=>{setFocusId(selected.id);onCameraViewChange("perspective");onProjectionModeChange("perspective");}:undefined}/>}</>}>
+<SceneWorkbench editor={editor} externalInspector={externalEditorControls} onStartEdit={editor&&result?()=>startPlacement(true):undefined} result={result} boxes={palletMode?palletRows:inspection.displayBoxes} palletMode={palletMode} selectionTools={selectionTools} onClearSelection={clearSelection} selected={selected} onSelect={selectBox} inspector={result&&<><nav className="scene-inspector-tabs" aria-label={tr("装载视图工具","Loading view tools")}>{[["inspect","属性与测量","Inspect & measure"],["edit","编辑","Edit"],["space","空隙","Gaps"],["load","承重","Loads"],["access","装卸","Access"]].map(([id,zh,en])=><button title={tr(zh,en)} key={id} disabled={id!=="inspect"&&(!products.length||result.metrics.loadedCount!==result.placements.length)||id==="edit"&&!editor||id==="space"&&result.workflow==="pallet-only"} aria-pressed={tool===id} onClick={()=>{setTool(id);if(id==="edit"&&editor&&!editor.disabled){startPlacement(false);}else if(id!=="edit"&&editor?.enabled){editor.update({enabled:false,rectangle:false});}}}>{id==="inspect"?tr("属性","Info"):tr(zh,en)}</button>)}</nav>{tool==="edit"&&editor&&<SceneEditPanel editor={editor} onLocateBox={(id)=>{const box=result.placements.find(b=>b.id===id);if(box){selectBox(box);setFocusId(id);}}}/>} {tool==="space"&&<SceneSpacePanel plan={result} products={products} report={spaces} selected={gapId} onSelect={setGapId} onOpen={setSpaceOpen}/>} {tool==="load"&&<SceneLoadPanel report={loads} mode={heat} onMode={setHeat} selected={selected}/>} {tool==="access"&&<SceneAccessPanel key={result.id} plan={result} products={products} onAdopt={onAdopt} onHighlight={setHighlight} disabled={!!editor?.disabled||!!editor?.changed}/>} {tool==="inspect"&&<SceneInspector result={result} selected={selected} inspection={inspection} onClearSelection={clearSelection} onFocus={webglSupported!==false&&selected?()=>{setFocusId(selected.id);onCameraViewChange("perspective");onProjectionModeChange("perspective");}:undefined}/>}</>}>
     <div className="scene-shell" role="region" tabIndex={0} onPointerDown={event=>{if((event.target as Element).closest("canvas,svg")&&!event.currentTarget.contains(document.activeElement))event.currentTarget.focus({preventScroll:true});}}
       aria-label={webglSupported === false ? tr("交互俯视图","Interactive top view") : tr("可交互三维装柜视图")}>
       {!result ? (
@@ -616,15 +618,9 @@ export function ContainerScene({
                 </button>
               ))}
               <span style={{ opacity: 0.35 }}>|</span>
-              <button
-                type="button"
-                data-testid="cad-freedraft-toggle"
-                onClick={() => editor.update({ freeDraft: !editor.freeDraft })}
-                style={{ padding: "3px 7px", borderRadius: 6, border: "none", cursor: "pointer", fontWeight: 600, background: editor.freeDraft ? "#10b981" : "#f59e0b", color: "#0f172a" }}
-                title={tr("自由试摆允许先自由移动再统一落地或避让；采用方案时仍执行严格校验", "Free Draft lets you move freely like 3ds Max/Blender before resolving; Apply still enforces strict physics")}
-              >
-                {editor.freeDraft ? tr("自由试摆", "Free Draft") : tr("严格防撞", "Strict Lock")}
-              </button>
+              <span className="cad-snap-status">
+                {tr("防撞开启","Collision guard")} · {tr("吸附","Snap")} {editor.tolerance} mm
+              </span>
               <button
                 type="button"
                 disabled={!editor.selected.length}

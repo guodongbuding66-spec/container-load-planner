@@ -79,7 +79,7 @@ export type PlacedPallet = {
   orientation: "LWH" | "WLH";
 };
 export type LoadingRules = {
-  layout: "auto" | "deep-first" | "layers";
+  layout: "auto" | "deep-first" | "layers" | "compact-stacks";
   search: "smart" | "deep";
   cargoOrder: "auto" | "large-first" | "small-first";
   supportByType?: Partial<Record<CargoType, number>>;

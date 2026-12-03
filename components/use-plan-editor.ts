@@ -11,6 +11,7 @@ import {
   moveToAbsolutePosition,
   removeSelectedToUnloadedPool,
   rotateSelection,
+  resolveMovingPalletIds,
   selectionBounds,
   snapGroupTranslationDetailed,
   type AlignMode,
@@ -44,7 +45,6 @@ type State = {
   enabled: boolean;
   rectangle: boolean;
   group: EditGroup;
-  freeDraft: boolean;
   transformMode: "floor" | "translate" | "rotate";
   axisLock: "all" | "x" | "y" | "z" | "xy";
   grid: number;
@@ -74,7 +74,6 @@ const initial = (source: PackingResult | null, enabled: boolean): State => ({
   enabled,
   rectangle: false,
   group: "selection",
-  freeDraft: false,
   transformMode: "translate",
   axisLock: "all",
   grid: 10,
@@ -217,7 +216,7 @@ export function usePlanEditor(
 
   const setDragPreview = useCallback(
     (rawDelta: Delta | null) => {
-      if (!rawDelta || !state.plan || !selected.length) {
+      if (!rawDelta || !state.plan || !bounds) {
         update({ previewDelta: null, previewSnaps: [], previewDiagnostic: null });
         return;
       }
@@ -236,7 +235,7 @@ export function usePlanEditor(
         previewDiagnostic: diag,
       });
     },
-    [products, selected, selectedPalletIds, state.grid, state.group, state.ids, state.plan, state.tolerance, update],
+    [bounds, products, selected, selectedPalletIds, state.grid, state.group, state.ids, state.plan, state.tolerance, update],
   );
 
   const saveBranch = useCallback(
@@ -291,8 +290,34 @@ export function usePlanEditor(
     [state.activeBranchId, state.branches, update],
   );
 
+  const resetPlacement = () => {
+    if (disabled || !state.source || !state.plan || state.plan === state.source) return;
+    update({
+      plan: state.source, undo: [...state.undo.slice(-29), state.plan], redo: [], ids: [],
+      activeBranchId: null, lastDiagnostic: null, previewDelta: null, previewSnaps: [], previewDiagnostic: null,
+      message: tr("已复位到本轮编辑前的摆位。可撤销本次复位。", "Restored the arrangement from before this editing session. You can undo the reset."),
+    });
+  };
+
+  const moveChecked = (ids: string[], group: EditGroup, delta: Delta, snap: boolean, rotate: boolean) => {
+    const plan = state.plan;
+    if (!plan) return false;
+    const grid = snap ? state.grid : 0;
+    const tolerance = snap ? state.tolerance : 0;
+    return attempt(() => editPlan(plan, products, ids, group, delta, grid, tolerance, rotate),
+      undefined,
+      () => {
+        const cartons = expandSelection(plan, ids, group);
+        const palletIds = resolveMovingPalletIds(plan, ids, group, cartons);
+        const anchors = palletAnchors(plan.pallets ?? []).filter(p => palletIds.has(p.id));
+        const target = rotate ? delta : snapGroupTranslationDetailed(plan, [...cartons, ...anchors], delta, grid, tolerance).delta;
+        return diagnoseMoveFailure(plan, products, ids, group, target, rotate);
+      });
+  };
+
   return {
     ...state,
+    resetPlacement,
     selected,
     selectedPalletIds,
     bounds,
@@ -301,10 +326,7 @@ export function usePlanEditor(
     update,
     setDragPreview,
     moveFloorSelection: (ids: string[], group: EditGroup, delta: Delta) =>
-      !!state.plan && attempt(() => editPlan(
-        state.plan!, products, ids, group, delta, state.grid, state.tolerance, false,
-        { freeDraft: state.freeDraft },
-      )),
+      moveChecked(ids, group, delta, true, false),
     select: (id: string, add = false) =>
       update({
         ids: add ? (state.ids.includes(id) ? state.ids.filter((x) => x !== id) : [...state.ids, id]) : [id],
@@ -327,29 +349,11 @@ export function usePlanEditor(
       update({ ids: matching, group: "selection", lastDiagnostic: null });
     },
     move: (delta: Delta, rotate = false, bypassSnap = false) =>
-      !!state.plan &&
-      attempt(
-        () =>
-          editPlan(
-            state.plan!,
-            products,
-            state.ids,
-            state.group,
-            delta,
-            bypassSnap ? 0 : state.grid,
-            bypassSnap ? 0 : state.tolerance,
-            rotate,
-            { freeDraft: state.freeDraft },
-          ),
-        rotate
-          ? tr("旋转已校验并更新草稿。", "Rotation validated in draft.")
-          : tr("移动已校验并更新草稿；采用后同步统计与导出。", "Move validated in draft. Apply to sync metrics & exports."),
-        () => diagnoseMoveFailure(state.plan!, products, state.ids, state.group, delta, rotate),
-      ),
+      moveChecked(state.ids, state.group, delta, !bypassSnap, rotate),
     moveAbsolute: (target: Partial<Delta>) =>
       !!state.plan &&
       attempt(
-        () => moveToAbsolutePosition(state.plan!, products, state.ids, state.group, target, state.pivot, { freeDraft: state.freeDraft }),
+        () => moveToAbsolutePosition(state.plan!, products, state.ids, state.group, target, state.pivot),
         tr("绝对坐标定位已校验并更新草稿。", "Absolute coordinate move validated in draft."),
         () => {
           const ref = bounds;
@@ -366,14 +370,14 @@ export function usePlanEditor(
     rotate: (quarterTurns: 1 | 2 | 3 = 1) =>
       !!state.plan &&
       attempt(
-        () => rotateSelection(state.plan!, products, state.ids, state.group, quarterTurns, { freeDraft: state.freeDraft }),
+        () => rotateSelection(state.plan!, products, state.ids, state.group, quarterTurns),
         tr(`已水平旋转 ${quarterTurns * 90}° 并通过校验。`, `Rotated ${quarterTurns * 90}° and validated.`),
         () => diagnoseMoveFailure(state.plan!, products, state.ids, state.group, { x: 0, y: 0, z: 0 }, true),
       ),
     align: (mode: AlignMode) =>
       !!state.plan &&
       attempt(
-        () => alignSelection(state.plan!, products, state.ids, state.group, mode, { freeDraft: state.freeDraft }),
+        () => alignSelection(state.plan!, products, state.ids, state.group, mode),
         tr("对齐/落地操作已校验并更新草稿。", "Alignment validated in draft."),
       ),
     nudge: (axis: "x" | "y" | "z", stepMm: number) =>
@@ -389,7 +393,6 @@ export function usePlanEditor(
             0,
             0,
             false,
-            { freeDraft: state.freeDraft },
           ),
         tr(`已沿 ${axis.toUpperCase()} 轴微调 ${stepMm > 0 ? "+" : ""}${stepMm} mm。`, `Nudged ${axis.toUpperCase()} by ${stepMm > 0 ? "+" : ""}${stepMm} mm.`),
       ),
@@ -460,7 +463,7 @@ export function usePlanEditor(
     switchBranch,
     deleteBranch,
     apply: () => {
-      if (state.plan && !disabled) {
+      if (state.plan?.validation.valid && !disabled) {
         try {
           onAdopt(revalidate(state.plan));
         } catch (e) {

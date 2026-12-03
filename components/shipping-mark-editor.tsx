@@ -47,7 +47,7 @@ function initialArtwork(mark:ShippingMark|undefined,product:Bounds):MarkArtwork 
 }
 
 async function importMarkImage(file:File) {
-  if(!/\.(png|jpe?g|webp|svg)$/i.test(file.name)||file.size>8*1024*1024)throw new Error();
+  if(!(/\.(png|jpe?g|webp|svg)$/i.test(file.name)||/^image\/(png|jpeg|webp|svg\+xml)$/i.test(file.type))||file.size>8*1024*1024)throw new Error();
   // Image decoding keeps imported SVG in image mode. Persist only raster pixels.
   const url=URL.createObjectURL(file);
   try {
@@ -88,7 +88,7 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
     if(valid)next.delete(key);else next.add(key);
     return next;
   });
-  const [draft,setDraft]=useState<MarkElement>(),[grid,setGrid]=useState(true),[snap,setSnap]=useState(false);
+  const [draft,setDraft]=useState<MarkElement>(),[grid,setGrid]=useState(true),[snapMm,setSnapMm]=useState(5);
   const [error,setError]=useState(""),[busy,setBusy]=useState(false),[showSymbols,setShowSymbols]=useState(false);
   const [codeDialog,setCodeDialog]=useState<{element?:MarkElement;type?:CodeType}>();
   const artwork=history.current;
@@ -357,10 +357,13 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
       setBatchExportProgress(null);
     }
   };
-  const imageInput=useRef<HTMLInputElement>(null), projectInput=useRef<HTMLInputElement>(null);
+  const imageInput=useRef<HTMLInputElement>(null), replaceImageInput=useRef<HTMLInputElement>(null), projectInput=useRef<HTMLInputElement>(null);
   const svg=useRef<SVGSVGElement>(null),drag=useRef<Drag>(null);
   const current=draft??board.elements.find(e=>e.id===selected);
   const visualBoard=draft?{...board,elements:board.elements.map(e=>e.id===draft.id?draft:e)}:board;
+  const previewBoards=draft?{...boards,[face]:visualBoard,
+    ...(face==="front"&&!artwork.back?{back:visualBoard}:{}),
+    ...(face==="side"&&!artwork.oppositeSide?{oppositeSide:visualBoard}:{})}:boards;
   const source=markArtworkUrl(visualBoard);
   const faceDimensions=markFaceDimensions(face,product);
   const oversized=board.width>faceDimensions.width||board.height>faceDimensions.height;
@@ -445,7 +448,7 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
   const moveDrag=(event:PointerEvent<SVGSVGElement>)=>{
     const start=drag.current,rect=svg.current?.getBoundingClientRect();
     if(!start||!rect?.width||start.face!==face)return;
-    const round=(v:number)=>snap?Math.round(v/5)*5:Math.round(v*10)/10;
+    const round=(v:number)=>snapMm?Math.round(v/snapMm)*snapMm:Math.round(v*10)/10;
     const dx=(event.clientX-start.startX)*board.width/rect.width;
     const dy=(event.clientY-start.startY)*board.height/rect.height;
     if(!draft&&Math.hypot(event.clientX-start.startX,event.clientY-start.startY)<2)return;
@@ -458,7 +461,7 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
       const cy = rect.top + ((e.y + e.height / 2) / board.height) * rect.height;
       const deg = Math.round((Math.atan2(event.clientY - cy, event.clientX - cx) * 180) / Math.PI + 90);
       const norm = ((deg + 180) % 360 + 360) % 360 - 180;
-      candidate = { ...e, angle: snap ? Math.round(norm / 15) * 15 : norm };
+      candidate = { ...e, angle: snapMm ? Math.round(norm / 15) * 15 : norm };
     } else {
       // Project pointer delta onto element's local rotated axes so resize works at ANY angle!
       const rad = (-e.angle * Math.PI) / 180;
@@ -478,14 +481,20 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
     if(drag.current&&draft&&drag.current.id===draft.id)replace(draft);
     drag.current=null;setDraft(undefined);
   };
-  const addImage=async(file?:File)=>{
-    if(!file||full)return;
+  const addImage=async(file?:File,target?:MarkElement)=>{
+    if(!file||busy||(!target&&full))return;
     setBusy(true);setError("");
     try{
       const imported=await importMarkImage(file);
-      const scale=Math.min((board.width-12)/imported.width,(board.height-12)/imported.height);
-      add(markElement("image",imported.data,Math.max(1,imported.width*scale),Math.max(1,imported.height*scale)));
-    }catch{setError(tr("无法读取图片。请选择 BoxStudio 导出的 SVG/PNG，或 8 MB 以内的 JPG、WebP。","Choose a readable BoxStudio SVG/PNG or a JPG/WebP up to 8 MB."));}
+      if(target?.kind==="image"){
+        const scale=Math.min(target.width/imported.width,target.height/imported.height);
+        const width=imported.width*scale,height=imported.height*scale;
+        replace({...target,value:imported.data,width,height,x:target.x+(target.width-width)/2,y:target.y+(target.height-height)/2});
+      }else{
+        const scale=Math.min((board.width-12)/imported.width,(board.height-12)/imported.height);
+        add(markElement("image",imported.data,Math.max(1,imported.width*scale),Math.max(1,imported.height*scale)));
+      }
+    }catch{setError(tr("无法读取图片。请上传不超过 8 MB 的 PNG、JPEG、WebP 或 SVG。","Upload a readable PNG, JPEG, WebP or SVG up to 8 MB."));}
     finally{setBusy(false);}
   };
   const importProject=async(file?:File)=>{
@@ -524,7 +533,10 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
 
   return <FeatureDialog wide fullscreen title={tr("唛头设计工作台","Shipping mark studio")} subtitle={product.sku} onClose={onClose}
     footer={<><p role="status">{error||codeIssues[0]||(invalidFields.size?tr("请修正当前标红的数字。","Correct the highlighted numbers."):tr("应用后仍需在货物设置中保存。SVG 保留毫米尺寸。","Apply the marks, then save Cargo settings. SVG retains physical dimensions."))}</p><button type="button" className="button" onClick={onClose}>{tr("取消","Cancel")}</button><button type="button" className="button primary" disabled={busy||invalidFields.size>0||MARK_FACES.some(f=>markCodeIssues(boards[f]).length)} onClick={apply}>{tr("应用到当前 SKU","Apply to SKU")}</button></>}>
-    <div className="mark-studio" aria-busy={busy}>
+    <div className="mark-studio" aria-busy={busy} onPaste={event=>{
+      const file=Array.from(event.clipboardData.files).find(item=>item.type.startsWith("image/"));
+      if(file){event.preventDefault();void addImage(file);}
+    }}>
       <div className="mark-studio-top">
         <div className="mark-face-switch" role="group" aria-label={tr("唛头画板","Mark artboards")}>
           {MARK_FACES.map(f=><button type="button" key={f} className="button" aria-pressed={face===f} disabled={busy||invalidFields.size>0} onClick={()=>switchFace(f)}><Box size={15}/><span>{faceLabel(f)}<small>{boards[f].width} × {boards[f].height} mm</small></span></button>)}
@@ -539,13 +551,14 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
       </div>
       <p className="mark-face-note">{tr("背面与另一侧默认继承正唛与侧唛；编辑后独立保存。空画板显示默认 SKU。顶底面独立。六面精确贴标仅适用于普通矩形箱。","Back and opposite side inherit front and side until edited. Empty artboards show the default SKU. Top and bottom are independent. Exact six-face placement applies to rectangular cartons only.")}</p>
       <input ref={imageInput} hidden type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";void addImage(file);}}/>
+      <input ref={replaceImageInput} hidden type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";if(current?.kind==="image")void addImage(file,current);}}/>
       <input ref={projectInput} hidden type="file" accept="application/json,.json" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";void importProject(file);}}/>
       <div className="mark-workgrid">
         <section className="mark-stage-panel" aria-label={tr("设计画布","Design canvas")}>
           <div className="mark-toolbar">
             <div className="mark-actions" role="group" aria-label={tr("添加图层","Add layer")}>
               <button type="button" className="button small" disabled={busy||full} onClick={()=>add(markElement("text",product.sku.slice(0,120),Math.max(12,board.width*.55),Math.max(10,board.height*.25)))}><Type size={15}/>{kindLabel("text")}</button>
-              <button type="button" className="button small" disabled={busy||full} onClick={()=>imageInput.current?.click()}><ImagePlus size={15}/>{tr("图片 / SVG","Image / SVG")}</button>
+              <button type="button" className="button small" disabled={busy||full} onClick={()=>imageInput.current?.click()}><ImagePlus size={15}/>{tr("上传 Logo／图片","Upload logo or image")}</button>
               <button type="button" className="button small" disabled={busy||full} onClick={()=>setCodeDialog({type:"qrcode"})}><QrCode size={15}/>{kindLabel("qr")}</button>
               <button type="button" className="button small" disabled={busy||full} onClick={()=>setCodeDialog({})}><Barcode size={15}/>{tr("条码生成器","Code generator")}</button>
               <button type="button" className="button small" disabled={busy||full} onClick={()=>add(markElement("frame","",board.width-12,board.height-12))}><Frame size={15}/>{kindLabel("frame")}</button>
@@ -567,7 +580,13 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
               </button>;
             })}
           </div>}
-          <div className="mark-stage">
+          <div className="mark-stage" onDragOver={event=>{
+            if(event.dataTransfer.types.includes("Files")){event.preventDefault();event.dataTransfer.dropEffect="copy";}
+          }} onDrop={event=>{
+            if(!event.dataTransfer.files.length)return;
+            event.preventDefault();
+            void addImage(event.dataTransfer.files[0]);
+          }}>
             <svg ref={svg} tabIndex={0} aria-label={faceLabel(face)} viewBox={`0 0 ${board.width} ${board.height}`}
               style={{width:`min(100%, ${420 * board.width/board.height}px)`}}
               onPointerDown={()=>setSelected("")} onPointerMove={moveDrag} onPointerUp={finishDrag}
@@ -625,16 +644,13 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
           </div>
           <div className="mark-stage-footer">
             <span>{board.width} × {board.height} mm · {tr("安全边距","Safe margin")} {safe} mm</span>
-            <div className="mark-actions"><label><input type="checkbox" checked={grid} onChange={e=>setGrid(e.target.checked)}/>{tr("网格","Grid")}</label><label><input type="checkbox" checked={snap} onChange={e=>setSnap(e.target.checked)}/>{tr("吸附 5 mm","Snap 5 mm")}</label></div>
+            <div className="mark-actions"><label><input type="checkbox" checked={grid} onChange={e=>setGrid(e.target.checked)}/>{tr("网格","Grid")}</label>
+              <label>{tr("吸附步长","Snap interval")} <select aria-label={tr("唛头吸附步长","Artwork snap interval")} value={snapMm} onChange={e=>setSnapMm(Number(e.target.value))}>
+                <option value={0}>{tr("关闭","Off")}</option>{[1,2,5,10].map(mm=><option key={mm} value={mm}>{mm} mm</option>)}
+              </select></label></div>
           </div>
         </section>
         <aside className="mark-inspector">
-          <ShippingMark3DPreview
-            boards={boards}
-            activeFace={face}
-            productDims={{ length: product.length, width: product.width, height: product.height, sku: product.sku }}
-            onSelectFace={switchFace}
-          />
           <section>
             <h3>{faceLabel(face)} · {tr("画板","Artboard")}</h3>
             <div className="mark-property-grid">
@@ -655,6 +671,7 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
               {[...board.elements].reverse().map(e=><button key={e.id} type="button" className="button small" disabled={busy} aria-pressed={e.id===selected} onClick={()=>setSelected(e.id)}>{e.kind==="code"?e.codeType:kindLabel(e.kind)}{(e.kind==="text"||e.kind==="qr"||e.kind==="barcode"||e.kind==="code")&&<span>{e.value.split("\n")[0]}</span>}</button>)}
             </div>
             {current&&<div className="mark-layer-props" key={current.id}>
+              {current.kind==="image"&&<button type="button" className="button small" disabled={busy} onClick={()=>replaceImageInput.current?.click()}><ImagePlus size={14}/>{tr("替换图片","Replace image")}</button>}
               {current.kind==="code"&&<button type="button" className="button" onClick={()=>setCodeDialog({element:current})}>{tr("编辑编码、尺寸与文字","Edit code, size and caption")}</button>}
               {(current.kind==="text"||current.kind==="qr")&&<label>{current.kind==="qr"?tr("二维码内容","QR content"):kindLabel("text")}<textarea rows={current.kind==="text"?3:2} maxLength={current.kind==="qr"?160:480} disabled={busy} value={current.value} onChange={e=>replace({...current,value:e.target.value})}/></label>}
               {current.kind==="barcode"&&<label>Code 39
@@ -775,6 +792,9 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
             <a className="button small" href={BOXSTUDIO_MARKS} target="_blank" rel="noopener noreferrer"><ExternalLink size={14}/>{tr("外部 BoxStudio 参考","External BoxStudio reference")}</a>
           </section>
         </aside>
+        <div className="mark-live-preview">
+          <ShippingMark3DPreview boards={previewBoards} activeFace={face} productDims={product} onSelectFace={switchFace}/>
+        </div>
       </div>
       {codeDialog&&<CodeGeneratorDialog key={codeDialog.element?.id??codeDialog.type??"new"} variables={codeVariables} editing={!!codeDialog.element} initial={codeDialog.element?{codeType:codeDialog.element.codeType!,value:codeDialog.element.value,width:codeDialog.element.width,height:codeDialog.element.height,showText:codeDialog.element.codeShowText!==false}:codeDialog.type?{codeType:codeDialog.type,value:product.sku,width:40,height:40,showText:false}:undefined} onInsert={insertCode} onClose={()=>setCodeDialog(undefined)}/>}
     </div>

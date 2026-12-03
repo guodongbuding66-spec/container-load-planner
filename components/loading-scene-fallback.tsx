@@ -83,7 +83,7 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
     if(!editor.rectangle&&!box)return;
     const palletId=box?.supportOnly?box.id:editor.group==="pallet"?box?.palletIds?.[0]:undefined;
     const id=palletId??box?.id,group=palletId?"pallet":editor.group;
-    const ids=id?(event.shiftKey?[...new Set([...editor.ids,id])]:[id]):[];
+    const ids=id?(event.shiftKey?[...new Set([...editor.ids,id])]:editor.ids.includes(id)?editor.ids:[id]):[];
     if(!editor.rectangle&&id)editor.update({ids,group,lastDiagnostic:null});
     drag.current={x:event.clientX,y:event.clientY,pointer:event.pointerId,rectangle:editor.rectangle,add:event.shiftKey,ids,group};
     const svg=event.currentTarget instanceof SVGSVGElement?event.currentTarget:event.currentTarget.ownerSVGElement;
@@ -107,7 +107,7 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
     const delta={x:lock==="y"||lock==="z"?0:(b.x-a.x)/r.width*100,y:lock==="x"||lock==="z"?0:(b.y-a.y)/r.height*100,z:0};
     if(finish)editor.moveFloorSelection(start.ids,start.group,delta);else editor.setDragPreview(delta);
   }
-  const dragged=editor?.previewDelta;
+  const dragged=editor?.previewDiagnostic && editor.previewDiagnostic.type!=="none" ? null : editor?.previewDelta;
   const picked=new Set(editor?.selected.map(b=>b.id));
   const dragTransform=(id:string)=>{
     if(!dragged||(!picked.has(id)&&!editor?.selectedPalletIds.has(id)))return undefined;
@@ -115,7 +115,7 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
     const moved=project([offset[0]+dragged.x*scale,offset[1],offset[2]+dragged.y*scale]);
     return `translate(${moved.x-base.x} ${moved.y-base.y})`;
   };
-  const dimensionOptions = {unit: appearance.dimensionUnit, fontSize: appearance.dimensionFontSize, style: appearance.dimensionStyle, bottomInset: 12};
+  const dimensionOptions = {unit: appearance.dimensionUnit, fontSize: appearance.dimensionFontSize, style: appearance.dimensionStyle, rulerStep:appearance.dimensionRulerStep, precision:appearance.dimensionPrecision, bottomInset: 12};
   const outerDimensions = appearance.dimensions && selected && !isolated
     ? projectDimensions(outer.bounds, outer.values, project, viewport, dimensionOptions) : [];
   const occupied: LabelRect[] = outerDimensions.flatMap(d => [d.label, ...d.ticks.map(t => t.label)]);
@@ -146,7 +146,7 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
     occupied.push(label);
     return [{ id: box.id, lines, image, label }];
   });
-  return <div className="scene-fallback"><div ref={host} className="fallback-model-stage"><svg viewBox={`0 0 ${viewport.width} ${viewport.height}`} style={editor?.enabled ? { touchAction: "none" } : undefined} role="img" aria-label={tr("真实坐标俯视图", "Actual-coordinate top view")} onPointerDown={e=>begin(e)} onPointerMove={e=>updateDrag(e)} onPointerUp={e=>updateDrag(e,true)} onPointerCancel={()=>{drag.current=null;editor?.setDragPreview(null);}} onLostPointerCapture={()=>{if(drag.current){drag.current=null;editor?.setDragPreview(null);}}} onClick={event=>{if(suppressClick.current){suppressClick.current=false;return;}if(event.target===event.currentTarget&&!editor?.rectangle)onClearSelection?.();}}>
+  return <div className="scene-fallback">{editor?.previewDiagnostic && editor.previewDiagnostic.type!=="none" && <div className="cad-move-feedback" role="status">{tr(editor.previewDiagnostic.messageZh,editor.previewDiagnostic.messageEn)}</div>}<div ref={host} className="fallback-model-stage"><svg viewBox={`0 0 ${viewport.width} ${viewport.height}`} style={editor?.enabled ? { touchAction: "none" } : undefined} role="img" aria-label={tr("真实坐标俯视图", "Actual-coordinate top view")} onPointerDown={e=>begin(e)} onPointerMove={e=>updateDrag(e)} onPointerUp={e=>updateDrag(e,true)} onPointerCancel={()=>{drag.current=null;editor?.setDragPreview(null);}} onLostPointerCapture={()=>{if(drag.current){drag.current=null;editor?.setDragPreview(null);}}} onClick={event=>{if(suppressClick.current){suppressClick.current=false;return;}if(event.target===event.currentTarget&&!editor?.rectangle)onClearSelection?.();}}>
     {!isolated&&<rect className="fallback-container-outline" x={Math.min(corners[0].x,corners[1].x)} y={Math.min(corners[0].y,corners[1].y)} width={Math.abs(corners[1].x-corners[0].x)} height={Math.abs(corners[1].y-corners[0].y)} fill={result.workflow!=="pallet-only"&&appearance.mode==="model"?TRANSPORT_COLORS.body:"none"} fillOpacity={transportOpacity(appearance.transparency)} stroke="#70939d" strokeWidth={2} pointerEvents="none"/>}
     {pallets.flatMap(p=>{const display=sectionBox(p,result,section);return display?[{original:p,display}]:[];}).map(({original:p,display})=><rect key={p.id} {...rectFor(display)} transform={dragTransform(p.id)} fill="#dbc099" stroke={selected?.id===p.id?"#da8c2e":"#b39670"} strokeWidth={selected?.id===p.id?3:1} role={palletPicking?"button":undefined} tabIndex={palletPicking?0:undefined} pointerEvents={palletPicking?"auto":"none"} aria-label={palletPicking?`${tr("托盘", "Pallet")} ${p.id}`:undefined} onPointerDown={e=>begin(e,{...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true})} onClick={()=>onSelect({...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true})} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onSelect({...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true});}}}/>)}
     {footprints.map(b=><rect key={b.id} {...rectFor(b)} fill={heatColors?.get(b.id)??b.color} fillOpacity={cargoShapeOf(result.cargoDetails?.[b.productId]??{})==="box"&&!result.cargoDetails?.[b.productId]?.solidModel?1:0} stroke={(editor?.enabled?editor.selected.some(s=>s.id===b.id):selected?.id===b.id)?"#da8c2e":"#ffffffaa"} strokeWidth={(editor?.enabled?editor.selected.some(s=>s.id===b.id):selected?.id===b.id)?3:1} role="button" tabIndex={0} aria-label={`${b.sku} ${b.id}`} transform={dragTransform(b.id)} onPointerDown={e=>begin(e,b)} onClick={e=>{if(editor?.enabled){if(suppressClick.current){suppressClick.current=false;return;}onSelect(b,undefined,e.shiftKey);return;}const r=rectFor(b),svg=e.currentTarget.ownerSVGElement!,matrix=svg.getScreenCTM(),p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const local=matrix?p.matrixTransform(matrix.inverse()):{x:r.x+r.width/2,y:r.y+r.height/2};onSelect(b,[b.x+(local.x-r.x)/r.width*b.dx,b.y+(local.y-r.y)/r.height*b.dy,b.z+b.dz]);}} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onSelect(b,[b.x+b.dx/2,b.y+b.dy/2,b.z+b.dz],e.shiftKey);}}}/>)}

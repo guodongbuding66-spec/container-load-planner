@@ -2,6 +2,7 @@ import { palletQuarterTurns } from "./deck-support";
 import { bodyContactArea, quarterTurnOrientation } from "./cargo-body";
 import { getOrientations, rebuildPlacementLayers, restorePackingSnapshot, revisePackingResult } from "./engine";
 import { palletAnchors } from "./floor-pallets";
+import { siteExclusionBoxes } from "./site-exclusions";
 import type { PackingResult, PlacedBox, ProductInput } from "./types";
 
 export type Delta = { x: number; y: number; z: number };
@@ -11,7 +12,7 @@ export type AlignMode = "minX" | "maxX" | "centerX" | "minY" | "maxY" | "centerY
 
 export interface SnapMatch {
   axis: "x" | "y" | "z";
-  source: "wall" | "floor" | "box" | "pallet" | "grid";
+  source: "wall" | "floor" | "box" | "pallet" | "obstacle" | "grid";
   sourceId?: string;
   targetMm: number;
   snappedMm: number;
@@ -144,7 +145,9 @@ export function snapGroupTranslationDetailed(
   const snaps: SnapMatch[] = [];
   const ids = new Set(boxes.map((b) => b.id));
   const palletIdSet = new Set((plan.pallets ?? []).map((p) => p.id));
-  const others = [...plan.placements, ...palletAnchors(plan.pallets ?? [])].filter((b) => !ids.has(b.id));
+  const exclusionBoxes = siteExclusionBoxes(plan.container,plan.clearance);
+  const exclusionIds = new Set(exclusionBoxes.map(b=>b.id));
+  const others = [...plan.placements, ...palletAnchors(plan.pallets ?? []), ...exclusionBoxes].filter((b) => !ids.has(b.id));
 
   // Orthogonal proximity threshold: must overlap or be closely adjacent on the other two axes.
   const orthoMargin = Math.max(tolerance, 50);
@@ -180,7 +183,7 @@ export function snapGroupTranslationDetailed(
       });
       if (!isOrthogonallyRelevant) continue;
 
-      const src: SnapMatch["source"] = palletIdSet.has(other.id) ? "pallet" : "box";
+      const src: SnapMatch["source"] = palletIdSet.has(other.id) ? "pallet" : exclusionIds.has(other.id) ? "obstacle" : "box";
       candidates.push(
         { pos: other[axis] - bounds[d], source: src, sourceId: other.id },
         { pos: other[axis] + other[d], source: src, sourceId: other.id },
@@ -241,7 +244,9 @@ export function diagnoseMoveFailure(
   delta: Delta,
   rotate = false,
 ): MoveDiagnostic {
-  const boxes = expandSelection(plan, ids, group);
+  const cartons = expandSelection(plan, ids, group);
+  const movingPallets = resolveMovingPalletIds(plan, ids, group, cartons);
+  const boxes = [...cartons,...palletAnchors(plan.pallets ?? []).filter(p=>movingPallets.has(p.id))];
   if (!boxes.length) {
     return {
       type: "empty-selection",
@@ -250,7 +255,8 @@ export function diagnoseMoveFailure(
       messageEn: "Select at least one carton or pallet first.",
     };
   }
-  const lockedBoxes = boxes.filter((b) => b.locked);
+  const lockedPallets = new Set(plan.pallets?.filter(p=>p.locked).map(p=>p.id));
+  const lockedBoxes = boxes.filter(b => b.locked || lockedPallets.has(b.id) || b.palletIds?.some(id=>lockedPallets.has(id)));
   if (lockedBoxes.length > 0) {
     return {
       type: "locked",
@@ -286,6 +292,14 @@ export function diagnoseMoveFailure(
     };
   }
 
+  let message: string;
+  try {
+    editPlan(plan, products, ids, group, delta, 0, 0, rotate);
+    return { type: "none", conflictIds: [], messageZh: "合法位置", messageEn: "Valid position" };
+  } catch (err) {
+    message = err instanceof Error ? err.message : String(err);
+  }
+
   const selectedIds = new Set(boxes.map((b) => b.id));
   const collidingIds: string[] = [];
   for (const b of boxes) {
@@ -309,7 +323,7 @@ export function diagnoseMoveFailure(
       }
     }
   }
-  if (collidingIds.length > 0) {
+  if (collidingIds.length > 0 && /重叠|overlap|collision/i.test(message)) {
     const unique = [...new Set(collidingIds)];
     return {
       type: "collision",
@@ -319,11 +333,8 @@ export function diagnoseMoveFailure(
     };
   }
 
-  try {
-    editPlan(plan, products, ids, group, delta, 0, 0, rotate);
-    return { type: "none", conflictIds: [], messageZh: "合法位置", messageEn: "Valid position" };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+  {
+    const msg = message;
     const lower = msg.toLowerCase();
     if (lower.includes("support") || lower.includes("承托") || lower.includes("支撑") || lower.includes("悬空") || lower.includes("float")) {
       return {

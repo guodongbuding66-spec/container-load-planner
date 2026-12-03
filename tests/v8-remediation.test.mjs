@@ -242,5 +242,5 @@ test("CF-203: Engineering heatmap & governance views are strictly isolated from 
   assert.ok(panelSrc.includes('focusSection="governance"'), "governance must pass focusSection=governance");
 
   const appSrc = readFileSync(resolve("components/packing-app.tsx"), "utf8");
-  assert.ok(appSrc.includes('{resultPane !== "exports" && <section className="v7-task-extensions"'), "exports tab must not mount task extensions");
+  assert.match(appSrc, /resultPane === "review" && <section[^>]*data-testid="result-task-extensions"/, "review tools must mount only on the review tab");
 });

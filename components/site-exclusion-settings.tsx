@@ -1,13 +1,18 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { DimensionControls } from "./dimension-controls";
+import { useTransportAppearance } from "./transport-appearance";
+import { formatDimension, rulerGraduations } from "../lib/packing/scene-dimensions";
 import { NumericInput } from "./numeric-input";
 import { tr, useLanguage } from "./language";
 import {
   EXCLUSION_SHAPES,
   MAX_SITE_EXCLUSIONS,
+  collidingSiteRegion,
   exclusionShapeVolumeMm3,
   exclusionVolumeBreakdown,
   parseSiteExclusions,
+  snapSiteRegionAxis,
   siteExcludedVolume,
   type ExclusionShape,
   type SiteExclusion,
@@ -41,6 +46,9 @@ export function SiteExclusionSettings({
   only = false,
   invalid = false,
   resetToken,
+  accessoryEditor,
+  activeAccessoryId,
+  onSelectAccessory,
   onChange,
   onValidityChange,
 }: {
@@ -49,10 +57,14 @@ export function SiteExclusionSettings({
   only?: boolean;
   invalid?: boolean;
   resetToken?: number;
+  accessoryEditor?: ReactNode;
+  activeAccessoryId?: string | null;
+  onSelectAccessory?: (id: string | null) => void;
   onChange: (v: ContainerSpec) => void;
   onValidityChange: (key: string, valid: boolean) => void;
 }) {
   useLanguage();
+  const appearance = useTransportAppearance();
   const webglSupported = useWebGLSupport();
   const allExclusions = useMemo(() => container.exclusions ?? [], [container.exclusions]);
   const zones = useMemo(() => allExclusions.filter((z) => !z.accessory), [allExclusions]);
@@ -63,6 +75,12 @@ export function SiteExclusionSettings({
   );
 
   const [selectedId, setSelectedId] = useState<string | null>(zones[0]?.id ?? null);
+  const [motionBlocked, setMotionBlocked] = useState(false);
+  const selectRegion = (id: string) => {
+    setSelectedId(id);
+    if (activeAccessoryId !== id) onSelectAccessory?.(accessories.some(item => item.id === id) ? id : null);
+    setMotionBlocked(false);
+  };
   const [view, setView] = useState<ViewPlane>("iso");
   const [snapStep, setSnapStep] = useState<number>(50);
   const [history, setHistory] = useState<SiteExclusion[][]>([]);
@@ -97,7 +115,8 @@ export function SiteExclusionSettings({
   let reserved = 0;
   try {
     parseSiteExclusions(zones, container);
-    reserved = siteExcludedVolume(container, clearance);
+    try { reserved = siteExcludedVolume(container, clearance); }
+    catch { reserved = siteExcludedVolume({ ...container, exclusions: zones }, clearance); }
     if (
       zones.length &&
       reserved >=
@@ -177,7 +196,7 @@ export function SiteExclusionSettings({
           dz: Math.min(400, container.height),
         };
     commit([...zones, z]);
-    setSelectedId(id);
+    selectRegion(id);
   };
 
   const updateZone = (id: string, patch: Partial<SiteExclusion>, pushUndo = false) => {
@@ -187,8 +206,16 @@ export function SiteExclusionSettings({
     );
   };
 
-  const updateAnyExclusion = (id: string, patch: Partial<SiteExclusion>) => {
-    writeExclusions(allExclusions.map((z) => z.id === id ? { ...z, ...patch } : z));
+  const updateAnyExclusion = (id: string, patch: Partial<SiteExclusion>, cancel = false) => {
+    if (only) return false;
+    const original = allExclusions.find(zone => zone.id === id);
+    if (!original || (original.locked && !cancel)) return false;
+    const next = { ...original, ...patch };
+    const collides = !cancel && (!!collidingSiteRegion(next, allExclusions) || (!!next.accessory?.support && next.z !== 0));
+    setMotionBlocked(collides);
+    if (collides) return false;
+    writeExclusions(allExclusions.map(zone => zone.id === id ? next : zone));
+    return true;
   };
 
   const duplicateZone = (z: SiteExclusion) => {
@@ -201,7 +228,7 @@ export function SiteExclusionSettings({
       x: clamp(z.x + 200, 0, Math.max(0, container.length - z.dx)),
     };
     commit([...zones, copy]);
-    setSelectedId(id);
+    selectRegion(id);
   };
 
   const removeZone = (id: string) => {
@@ -243,7 +270,7 @@ export function SiteExclusionSettings({
 
   const svgW = 540;
   const svgH = 260;
-  const pad = 28;
+  const pad = 42;
   const scale2d = Math.min((svgW - pad * 2) / Math.max(1, orthoDims.uMax), (svgH - pad * 2) / Math.max(1, orthoDims.vMax));
   const boxW = orthoDims.uMax * scale2d;
   const boxH = orthoDims.vMax * scale2d;
@@ -259,7 +286,7 @@ export function SiteExclusionSettings({
     const point = localPoint(e);
     if (!point) return;
     e.stopPropagation();
-    setSelectedId(z.id);
+    selectRegion(z.id);
     dragRef.current = { id: z.id, mode, pointer: e.pointerId, startX: point.x, startY: point.y, orig: z, snapshot: allExclusions, changed: false };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
@@ -270,17 +297,19 @@ export function SiteExclusionSettings({
     const duMm = (point.x - d.startX) / scale2d;
     const dvMm = (point.y - d.startY) / scale2d;
     const dvSigned = view === "side" || view === "front" ? -dvMm : dvMm;
+    const position = { ...d.orig, [orthoDims.uKey]: d.orig[orthoDims.uKey] + duMm, [orthoDims.vKey]: d.orig[orthoDims.vKey] + dvSigned };
     const patch: Partial<SiteExclusion> = d.mode === "move"
       ? {
-          [orthoDims.uKey]: clamp(snap(d.orig[orthoDims.uKey] + duMm, snapStep), 0, Math.max(0, orthoDims.uMax - d.orig[orthoDims.duKey])),
-          [orthoDims.vKey]: clamp(snap(d.orig[orthoDims.vKey] + dvSigned, snapStep), 0, Math.max(0, orthoDims.vMax - d.orig[orthoDims.dvKey])),
+          [orthoDims.uKey]: snapSiteRegionAxis(d.orig, position, orthoDims.uKey, orthoDims.uMax, snapStep, allExclusions),
+          [orthoDims.vKey]: snapSiteRegionAxis(d.orig, position, orthoDims.vKey, orthoDims.vMax, snapStep, allExclusions),
         }
       : {
           [orthoDims.duKey]: clamp(snap(d.orig[orthoDims.duKey] + duMm, snapStep), 1, Math.max(1, orthoDims.uMax - d.orig[orthoDims.uKey])),
           [orthoDims.dvKey]: clamp(snap(d.orig[orthoDims.dvKey] + dvSigned, snapStep), 1, Math.max(1, orthoDims.vMax - d.orig[orthoDims.vKey])),
         };
-    d.changed = Object.entries(patch).some(([key, value]) => d.orig[key as keyof SiteExclusion] !== value);
-    updateZone(d.id, patch);
+    if (updateAnyExclusion(d.id, patch)) {
+      d.changed = Object.entries(patch).some(([key, value]) => d.orig[key as keyof SiteExclusion] !== value);
+    }
   };
   const endOrthoDrag = (e: React.PointerEvent, cancel = false) => {
     const drag = dragRef.current;
@@ -293,7 +322,7 @@ export function SiteExclusionSettings({
   const innerVolM3 = (container.length * container.width * container.height) / 1e9;
   const reservedM3 = reserved / 1e9;
   const remainingPct = innerVolM3 > 0 ? Math.max(0, (1 - reservedM3 / innerVolM3) * 100) : 100;
-  const selectedZone = zones.find((z) => z.id === selectedId) ?? zones[0] ?? null;
+  const selectedZone = allExclusions.find(z => z.id === activeAccessoryId || (!activeAccessoryId && z.id === selectedId)) ?? zones[0] ?? accessories[0] ?? null;
 
   return (
     <details className="site-exclusion-panel" open={zones.length > 0 || invalid || Boolean(error)} data-testid="site-exclusion-panel">
@@ -470,7 +499,8 @@ export function SiteExclusionSettings({
         {/* Compact 2-column layout: Left 320px list & inspector, Right flex:1 real 3D/Ortho viewport (CF-176) */}
         <div className="site-exclusion-editor-grid">
           {/* Left column: Compact Region List + Inline Property Inspector */}
-          <div style={{ display: "grid", gap: 8 }}>
+          <div className="site-exclusion-properties">
+            {accessoryEditor}
             {zones.length === 0 ? (
               <div
                 style={{
@@ -496,7 +526,6 @@ export function SiteExclusionSettings({
                 {zones.map((z, idx) => {
                   const isSel = selectedZone?.id === z.id;
                   const exactVolM3 = exclusionShapeVolumeMm3(z) / 1e9;
-                  const aabbVolM3 = (z.dx * z.dy * z.dz) / 1e9;
                   const isNonRect = z.shape && z.shape !== "box";
                   return (
                     <div
@@ -515,7 +544,7 @@ export function SiteExclusionSettings({
                       <div className="site-exclusion-entry-head">
                         <button
                           type="button"
-                          onClick={() => setSelectedId(z.id)}
+                          onClick={() => selectRegion(z.id)}
                           style={{
                             border: "none",
                             background: "transparent",
@@ -622,8 +651,11 @@ export function SiteExclusionSettings({
             )}
           </div>
 
-          {/* Right column: Real 3D Container + Synced Orthographic Views (CF-174, CF-177) */}
-          <div style={{ display: "grid", gap: 8 }}>
+          <div className="site-exclusion-preview" style={{ display: "grid", gap: 8 }}>
+            <div className="site-exclusion-extents" aria-label={tr("柜内三轴尺寸","Container axes")}>
+              {appearance.dimensions && [["X",container.length],["Y",container.width],["Z",container.height]].map(([axis,size])=>
+                <span key={axis}><b>{axis}</b> {formatDimension(Number(size),appearance.dimensionUnit,appearance.dimensionPrecision)}</span>)}
+            </div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <div className="site-exclusion-view-modes">
                 {(
@@ -665,13 +697,15 @@ export function SiteExclusionSettings({
               </div>
             </div>
 
+            <DimensionControls />
+            {motionBlocked && <p role="status" className="site-exclusion-feedback">{tr("发生实体碰撞或支承件离地，已保留最后有效的位置或尺寸。","Physical overlap or raised floor support. The last valid position or size has been kept.")}</p>}
             {view === "iso" && webglSupported === true ? (
               <SiteExclusion3DViewport
                 container={container}
                 zones={allExclusions}
-                selectedId={allExclusions.find((z) => z.id === selectedId)?.id ?? selectedZone?.id ?? null}
+                selectedId={selectedZone?.id ?? null}
                 snapStep={snapStep}
-                onSelect={setSelectedId}
+                onSelect={selectRegion}
                 onMoveZone={updateAnyExclusion}
                 onCommitDrag={(original) => {
                   recordHistory(allExclusions.map(zone => zone.id === original.id ? original : zone));
@@ -681,8 +715,8 @@ export function SiteExclusionSettings({
               <div
                 style={{
                   borderRadius: 10,
-                  background: "#0f172a",
-                  border: "1px solid rgba(148,163,184,0.3)",
+                  background: "#ffffff",
+                  border: "1px solid #d8e3e9",
                   padding: 8,
                 }}
               >
@@ -699,14 +733,25 @@ export function SiteExclusionSettings({
                   width="100%"
                   style={{ display: "block", touchAction: "none", maxHeight: 320 }}
                   onPointerMove={moveOrthoDrag}
-                  onPointerUp={endOrthoDrag}
+                  onPointerUp={event => endOrthoDrag(event)}
                   onPointerCancel={event => endOrthoDrag(event, true)}
                 >
-                  <rect x={offX} y={offY} width={boxW} height={boxH} fill="rgba(51,65,85,0.35)" stroke="#94a3b8" strokeWidth={1.5} />
-                  <text x={offX} y={offY - 8} fill="#cbd5e1" fontSize="11">
-                    {orthoDims.uLabel}: {orthoDims.uMax} mm · {orthoDims.vLabel}: {orthoDims.vMax} mm
-                  </text>
-                  {zones.map((z) => {
+                  <rect x={offX} y={offY} width={boxW} height={boxH} fill="#f1f6f8" stroke="#7891a1" strokeWidth={1.5} />
+                  {appearance.dimensions && <text x={offX} y={Math.max(18,offY-8)} fill="#315467" fontSize="11">
+                    {orthoDims.uLabel} {formatDimension(orthoDims.uMax,appearance.dimensionUnit,appearance.dimensionPrecision)} · {orthoDims.vLabel} {formatDimension(orthoDims.vMax,appearance.dimensionUnit,appearance.dimensionPrecision)}
+                  </text>}
+                  {appearance.dimensions && appearance.dimensionStyle==="ruler" &&
+                    <g data-testid="site-exclusion-ortho-ruler" stroke={appearance.dimensionLineColor} strokeWidth=".75" fontSize="10">
+                      {rulerGraduations(orthoDims.uMax,boxW,appearance.dimensionRulerStep).map(({value,major})=>{
+                        const x=offX+value*scale2d,y=offY+boxH;
+                        return <g key={value}><path d={`M${x} ${y} v${major?7:4}`} />{major&&<text textAnchor="middle" stroke="none" fill={appearance.dimensionTextColor} x={x} y={y+19}>{formatDimension(value,appearance.dimensionUnit,appearance.dimensionPrecision).split(" ")[0]}</text>}</g>;
+                      })}
+                      {rulerGraduations(orthoDims.vMax,boxH,appearance.dimensionRulerStep).map(({value,major})=>{
+                        const y=offY+((view==="side"||view==="front") ? orthoDims.vMax-value : value)*scale2d;
+                        return <g key={value}><path d={`M${offX} ${y} h-${major?7:4}`} />{major&&<text textAnchor="end" stroke="none" fill={appearance.dimensionTextColor} x={offX-9} y={y+4}>{formatDimension(value,appearance.dimensionUnit,appearance.dimensionPrecision).split(" ")[0]}</text>}</g>;
+                      })}
+                    </g>}
+                  {allExclusions.map((z) => {
                     const u = z[orthoDims.uKey];
                     const v = z[orthoDims.vKey];
                     const du = z[orthoDims.duKey];

@@ -579,3 +579,39 @@
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
+.scene-workbench .cad-snap-status,.cad-snap-status { color:#dbf5ef; padding:3px 6px; }
+.dimension-step { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; }
+.dimension-step input { width:5.25em; min-width:0; }
+.dimension-step small { opacity:.75; }
+.scene-layer-summary { display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:.8rem; }
+.site-exclusion-panel { max-inline-size:1440px; margin-inline:auto; }
+.site-exclusion-properties { display:grid; gap:10px; min-width:0; }
+.site-exclusion-properties .container-accessory-settings { padding:12px; min-width:0; }
+.site-exclusion-properties .accessory-fields,
+.site-exclusion-properties .accessory-envelope,
+.site-exclusion-properties .accessory-secondary-fields {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+.site-exclusion-properties .accessory-main-grid:has(.accessory-support-settings) { grid-template-columns:minmax(0,1fr); }
+.site-exclusion-properties .accessory-fields > *, .site-exclusion-properties .accessory-envelope > * { min-width:0; }
+.site-exclusion-properties fieldset[data-active="true"] { border-color:var(--teal,#0f766e); }
+.site-exclusion-properties .accessory-locate { margin:0 0 8px; }
+.site-exclusion-feedback { color:#9a3412; font-size:.78rem; margin:0; }
+.site-exclusion-selection-label { background:#f5fafc; color:#274a5d; border-color:#b5c9d3; }
+@container (min-width:690px) {
+  .site-exclusion-editor-grid { grid-template-columns:minmax(290px, .85fr) minmax(0, 1.15fr); }
+  .site-exclusion-preview { position:sticky; top:12px; }
+}
+.space-model-section .fitted-model-preview {
+  height:clamp(240px,32vw,355px);
+  max-inline-size:920px;
+  width:100%;
+  margin-inline:auto;
+}
+.space-model-section .model-preview-guide { display:flex; align-items:center; justify-content:center; gap:9px; flex-wrap:wrap; }
+.site-exclusion-extents { display:flex; gap:8px; flex-wrap:wrap; color:#315467; font-size:.79rem; }
+.site-exclusion-extents span { border:1px solid #d8e3e9; background:#f7fafb; padding:5px 9px; border-radius:6px; }
+@media (prefers-reduced-motion:reduce) {
+  .scene-dock-toolbar button { transition:none; }
+}
+.cad-move-feedback { flex:1 0 100%; display:block; color:#9a3412; background:#fff4eb; padding:5px 9px; border-radius:6px; font-size:.78rem; overflow-wrap:anywhere; }

@@ -1,11 +1,14 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Html, Line, OrbitControls } from "@react-three/drei";
+import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import type { ContainerSpec } from "../lib/packing/types";
-import type { SiteExclusion } from "../lib/packing/site-exclusions";
+import { snapSiteRegionAxis, type SiteExclusion } from "../lib/packing/site-exclusions";
 import { tr } from "./language";
+import { SceneDimensions } from "./scene-dimensions";
+import { useTransportAppearance } from "./transport-appearance";
+import { calculateCameraDirectionFit } from "../lib/packing/camera-fit";
 
 const SCALE = 0.001; // 1000 mm = 1 world unit (meter)
 
@@ -28,24 +31,6 @@ interface ActiveDrag {
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
-}
-
-function snapWithWalls(
-  val: number,
-  size: number,
-  limit: number,
-  step: number,
-  otherEdges: number[],
-  tol = 35,
-): number {
-  if (Math.abs(val) <= tol) return 0;
-  if (Math.abs(val + size - limit) <= tol) return Math.max(0, limit - size);
-  for (const edge of otherEdges) {
-    if (Math.abs(val - edge) <= tol) return clamp(edge, 0, Math.max(0, limit - size));
-    if (Math.abs(val + size - edge) <= tol) return clamp(edge - size, 0, Math.max(0, limit - size));
-  }
-  const snapped = step > 0 ? Math.round(val / step) * step : Math.round(val);
-  return clamp(snapped, 0, Math.max(0, limit - size));
 }
 
 function snapSize(val: number, minVal: number, maxVal: number, step: number): number {
@@ -259,13 +244,6 @@ function ContainerShell({ container }: { container: ContainerSpec }) {
   const W = container.width * SCALE;
   const H = container.height * SCALE;
 
-  const ticks = useMemo(() => {
-    const arr: number[] = [];
-    for (let mm = 0; mm <= container.length; mm += 2000) arr.push(mm);
-    if (arr[arr.length - 1] !== container.length) arr.push(container.length);
-    return arr;
-  }, [container.length]);
-
   return (
     <group>
       <mesh position={[L / 2, -0.02, W / 2]} receiveShadow>
@@ -291,21 +269,7 @@ function ContainerShell({ container }: { container: ContainerSpec }) {
         color="#22c55e"
         lineWidth={2}
       />
-      {ticks.map((mm) => (
-        <group key={mm} position={[mm * SCALE, 0.01, W + 0.14]}>
-          <Line
-            points={[
-              [0, 0, -0.14],
-              [0, 0, 0],
-            ]}
-            color="#94a3b8"
-            lineWidth={1}
-          />
-          <Html center zIndexRange={[2, 0]} style={{ pointerEvents: "none" }}>
-            <span style={{ fontSize: 10, color: "#cbd5e1", fontVariantNumeric: "tabular-nums" }}>{mm}</span>
-          </Html>
-        </group>
-      ))}
+
     </group>
   );
 }
@@ -331,13 +295,14 @@ function ExclusionSceneContent({
   selectedId: string | null;
   snapStep: number;
   onSelect: (id: string) => void;
-  onMoveZone: (id: string, patch: Partial<Pick<SiteExclusion, "x" | "y" | "z" | "dx" | "dy" | "dz">>) => void;
+  onMoveZone: (id: string, patch: Partial<Pick<SiteExclusion, "x" | "y" | "z" | "dx" | "dy" | "dz">>, cancel?: boolean) => boolean;
   onCommitDrag?: (original: SiteExclusion) => void;
   activeDragRef: React.MutableRefObject<ActiveDrag | null>;
   dragging: boolean;
   setDragging: (v: boolean) => void;
 }) {
   const { camera, gl, size, get } = useThree();
+  const appearance = useTransportAppearance();
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const ndc = useMemo(() => new THREE.Vector2(), []);
 
@@ -348,9 +313,10 @@ function ExclusionSceneContent({
   useEffect(() => {
     const sceneCamera = get().camera;
     if (!(sceneCamera instanceof THREE.OrthographicCamera)) return;
-    sceneCamera.zoom = Math.min(size.width / (L + W + 0.8), size.height / (H + L * 0.5 + W * 0.4 + 0.8));
+    const fit = calculateCameraDirectionFit([L,H,W], size, [0.62,0.54,1], [0,1,0]);
+    sceneCamera.zoom = Math.max(1, size.height-72) / (2 * fit.orthographicHalfHeight);
     sceneCamera.updateProjectionMatrix();
-  }, [get, camera, size.width, size.height, L, W, H]);
+  }, [get, camera, size, L, W, H]);
 
   const startDrag = useCallback(
     (e: ThreeEvent<PointerEvent>, mode: DragMode, zone: SiteExclusion) => {
@@ -397,29 +363,36 @@ function ExclusionSceneContent({
       const dWorldZ = (hit.z - drag.startHit.z) / SCALE; // Cargo Y
       const dWorldY = (hit.y - drag.startHit.y) / SCALE; // Cargo Z (height/elevation)
 
-      const otherX = zones.filter((z) => z.id !== drag.id).flatMap((z) => [z.x, z.x + z.dx]);
-      const otherY = zones.filter((z) => z.id !== drag.id).flatMap((z) => [z.y, z.y + z.dy]);
-      const otherZ = zones.filter((z) => z.id !== drag.id).flatMap((z) => [z.z, z.z + z.dz]);
+      const position = { x: drag.orig.x + dWorldX, y: drag.orig.y + dWorldZ, z: drag.orig.z + dWorldY };
+      if (drag.mode === "move-x") position.y = drag.orig.y;
+      if (drag.mode === "move-y") position.x = drag.orig.x;
+      if (drag.mode !== "move-z") position.z = drag.orig.z;
+      if (drag.mode === "move-z") {
+        position.x = drag.orig.x;
+        position.y = drag.orig.y;
+      }
+      const snap = (axis: "x" | "y" | "z", limit: number) =>
+        snapSiteRegionAxis(drag.orig, position, axis, limit, snapStep, zones);
 
       switch (drag.mode) {
         case "move-xy": {
-          const nextX = snapWithWalls(drag.orig.x + dWorldX, drag.orig.dx, container.length, snapStep, otherX);
-          const nextY = snapWithWalls(drag.orig.y + dWorldZ, drag.orig.dy, container.width, snapStep, otherY);
+          const nextX = snap("x", container.length);
+          const nextY = snap("y", container.width);
           onMoveZone(drag.id, { x: nextX, y: nextY });
           break;
         }
         case "move-x": {
-          const nextX = snapWithWalls(drag.orig.x + dWorldX, drag.orig.dx, container.length, snapStep, otherX);
+          const nextX = snap("x", container.length);
           onMoveZone(drag.id, { x: nextX });
           break;
         }
         case "move-y": {
-          const nextY = snapWithWalls(drag.orig.y + dWorldZ, drag.orig.dy, container.width, snapStep, otherY);
+          const nextY = snap("y", container.width);
           onMoveZone(drag.id, { y: nextY });
           break;
         }
         case "move-z": {
-          const nextZ = snapWithWalls(drag.orig.z + dWorldY, drag.orig.dz, container.height, snapStep, otherZ);
+          const nextZ = snap("z", container.height);
           onMoveZone(drag.id, { z: nextZ });
           break;
         }
@@ -457,16 +430,21 @@ function ExclusionSceneContent({
         const { id, orig } = activeDragRef.current;
         activeDragRef.current = null;
         setDragging(false);
-        onMoveZone(id, { x: orig.x, y: orig.y, z: orig.z, dx: orig.dx, dy: orig.dy, dz: orig.dz });
+        onMoveZone(id, { x: orig.x, y: orig.y, z: orig.z, dx: orig.dx, dy: orig.dy, dz: orig.dz }, true);
       }
     };
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
+    const cancel = () => onKeyDown(new KeyboardEvent("keydown",{key:"Escape"}));
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("blur", cancel);
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("blur", cancel);
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [gl, camera, raycaster, ndc, zones, container, snapStep, onMoveZone, onCommitDrag, activeDragRef, setDragging]);
@@ -477,6 +455,11 @@ function ExclusionSceneContent({
       <directionalLight position={[L, H * 3, W * 2]} intensity={0.95} />
       <directionalLight position={[-L, H * 2, -W]} intensity={0.35} />
       <ContainerShell container={container} />
+      {appearance.dimensions && <SceneDimensions bounds={{min:[0,0,0],max:[L,H,W]}}
+        values={{L:container.length,W:container.width,H:container.height}} unit={appearance.dimensionUnit}
+        fontSize={appearance.dimensionFontSize} style={appearance.dimensionStyle}
+        rulerStep={appearance.dimensionRulerStep} precision={appearance.dimensionPrecision}
+        lineColor={appearance.dimensionLineColor} textColor={appearance.dimensionTextColor} />}
 
       {zones.map((z) => (
         <ExclusionMesh
@@ -507,7 +490,7 @@ export function SiteExclusion3DViewport({
   selectedId: string | null;
   snapStep: number;
   onSelect: (id: string) => void;
-  onMoveZone: (id: string, patch: Partial<Pick<SiteExclusion, "x" | "y" | "z" | "dx" | "dy" | "dz">>) => void;
+  onMoveZone: (id: string, patch: Partial<Pick<SiteExclusion, "x" | "y" | "z" | "dx" | "dy" | "dz">>, cancel?: boolean) => boolean;
   onCommitDrag?: (original: SiteExclusion) => void;
 }) {
   const [dragging, setDragging] = useState(false);
@@ -524,10 +507,10 @@ export function SiteExclusion3DViewport({
       data-testid="site-exclusion-3d-canvas"
       style={{
         width: "100%",
-        height: 360,
+        height: "clamp(285px, 28vw, 420px)",
         borderRadius: 10,
         overflow: "hidden",
-        background: "linear-gradient(180deg, #0b1322 0%, #111c30 100%)",
+        background: "#ffffff",
         position: "relative",
         isolation: "isolate",
         border: "1px solid rgba(148,163,184,0.28)",
@@ -540,8 +523,8 @@ export function SiteExclusion3DViewport({
           left: 10,
           zIndex: 4,
           fontSize: 11,
-          color: "#e2e8f0",
-          background: "rgba(15,23,42,0.82)",
+          color: "#315467",
+          background: "#f4f8fa",
           padding: "4px 8px",
           borderRadius: 6,
           pointerEvents: "none",
@@ -562,7 +545,7 @@ export function SiteExclusion3DViewport({
       <Canvas
         orthographic
         camera={{
-          position: [L * 0.55 + camDist * 0.55, H + camDist * 0.45, W * 0.5 + camDist * 0.72],
+          position: [L / 2 + camDist * .62, H * .4 + camDist * .54, W / 2 + camDist],
           near: 0.05,
           far: 200,
         }}

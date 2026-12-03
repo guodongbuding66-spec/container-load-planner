@@ -52,6 +52,6 @@ describe("real-coordinate measurement and view-only sectioning",()=>{
     expect(parseViewPreferences(null)).toEqual(DEFAULT_VIEW_PREFERENCES);
     const p=parseViewPreferences({dimensionLineColor:"#ab1234",dimensionTextColor:"url(javascript:bad)",leftWidth:99999,rightWidth:-1,measurePrecision:8,transparency:Infinity,labels:false,dimensionFontSize:100,measureSnap:"edge"});
     expect(p.dimensionLineColor).toBe("#ab1234");expect(p.dimensionTextColor).toBe(DEFAULT_VIEW_PREFERENCES.dimensionTextColor);
-    expect(p.leftWidth).toBe(300);expect(p.rightWidth).toBe(220);expect(p.measurePrecision).toBe(3);expect(p.transparency).toBe(65);expect(p.labels).toBe(false);expect(p.dimensionFontSize).toBe(18);expect(p.measureSnap).toBe("edge");
+    expect(p.leftWidth).toBe(300);expect(p.rightWidth).toBe(220);expect(p.measurePrecision).toBe(3);expect(p.transparency).toBe(65);expect(p.labels).toBe(false);expect(p.dimensionFontSize).toBe(DEFAULT_VIEW_PREFERENCES.dimensionFontSize);expect(p.measureSnap).toBe("edge");
   });
 });

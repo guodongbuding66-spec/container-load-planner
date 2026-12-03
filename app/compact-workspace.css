@@ -861,15 +861,6 @@
 .order-consolidation-diagnostics h3 { font-size:13px;margin:0 0 5px; }
 .order-consolidation-diagnostics ul { padding-inline-start:20px;margin:0; }
 
-/* v4.2.0 layout polish: align-start packaging & anti-truncation KPI */
-.packaging-editor-with-preview {
-  align-items: start !important;
-}
-.packaging-editor-with-preview .packaging-preview-column {
-  align-self: start;
-  position: sticky;
-  top: 16px;
-}
 .summary-cards,
 .result-kpi-grid,
 .kpi-grid {

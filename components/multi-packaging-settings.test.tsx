@@ -31,6 +31,6 @@ it("offers one live preview area with opacity alongside the current model",()=>{
   expect(models[1]).toContain('class="pallet-build-preview live-pallet-preview"');
   expect(models[1]).toContain("实时打托预览");
   expect(models[1]).toContain('aria-label="包装模型不透明度"');
-  expect(models[1].match(/class="space-model-preview"/g)).toHaveLength(1);
+  expect(models[1].match(/class="space-model-preview\s+fitted-model-preview"/g)).toHaveLength(1);
   expect(models[1]).not.toContain("生成整体打托预览");
 });

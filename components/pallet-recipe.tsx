@@ -19,6 +19,7 @@ type Props = {
   disabled: boolean;
   onApply: (patch: PalletRecipePatch) => void;
   onPendingChange?: (pending: boolean) => void;
+  onTrialPreview?: (preview: PalletRecipePreview | undefined) => void;
   initialCartons?: number;
   applyLabel?: string;
   onFineTune?: (patch: PalletRecipePatch) => void;
@@ -154,12 +155,16 @@ export function usePalletRecipe({request, spec, disabled, onApply, onPendingChan
 
 export function PalletRecipe(props:Props) {
   useLanguage();
-  const {request,spec,disabled,initialCartons,applyLabel,onFineTune}=props;
+  const {request,spec,disabled,initialCartons,applyLabel,onFineTune,onTrialPreview}=props;
   const {stacking,setStacking,automaticQuantity,setAutomaticQuantity,setStackingValid,draft,redesigned,canRedesign,setSelected,groups,group,groupKey,canSuggest,mode,parsed,cartons,pending,key,current,preview,errors,applyPreview,cancel,suggest,restoreCurrent,fine,fineTune,fitsTarget,updateFine,removeLimit}=usePalletRecipe(props);
   const height = Math.min(request.container.height,request.container.loadingAccess==="open"?request.container.height:request.container.doorHeight)-request.clearance;
   const tiers = preview ? Math.max(0,Math.min(stacking.maxLayers||99, Math.floor(height/preview.height))) : 0;
   const kitCartons=request.palletBuild?.oneKitPerPallet&&group&&normalizedSetCode(group[0])
     ? group.reduce((sum,product)=>sum+normalizedUnitsPerSet(product),0):0;
+  useEffect(()=>{
+    onTrialPreview?.(pending?preview:undefined);
+    return ()=>onTrialPreview?.(undefined);
+  },[onTrialPreview,pending,preview]);
 
   return <section id="pallet-recipe" className="pallet-recipe" aria-label={tr("按箱数自动打托","Pallet sizing by carton count")}>
     <h3>{tr("按箱数自动打托","Pallet sizing by carton count")}</h3>

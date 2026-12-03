@@ -5,6 +5,7 @@ import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import {ContainerAccessorySettings} from "./container-accessory-settings";
 import {ContainerAccessoryManifest} from "./container-accessory-manifest";
 import {SiteExclusionSettings} from "./site-exclusion-settings";
+import {TransportAppearanceProvider} from "./transport-appearance";
 import {RemainingCapacity} from "./remaining-capacity";
 import {setAppLanguage} from "./language";
 import {pack} from "../lib/packing/engine";
@@ -17,7 +18,7 @@ const props={container:c,products:[p],onChange:()=>{},onValidityChange:()=>{}};
 beforeEach(()=>vi.stubGlobal("document",{documentElement:{lang:""}}));afterEach(()=>{setAppLanguage("zh");vi.unstubAllGlobals();});
 it("renders distinct editable material and reservation entries in English",()=>{
  setAppLanguage("en");const html=renderToStaticMarkup(<ContainerAccessorySettings {...props}/>);expect(html).toContain("Container accessories and securing reservations");expect(html).toContain('aria-label="Accessory 1 planned unit mass"');expect(html).toContain("&lt;wood&gt;");expect(html).toContain("Planned mass is not a scale reading");expect(html).not.toMatch(/[\u3400-\u9fff]/u);
- const basic=renderToStaticMarkup(<SiteExclusionSettings container={c} clearance={0} onChange={()=>{}} onValidityChange={()=>{}}/>);expect(basic).not.toContain('aria-label="Region name 1"');
+ const basic=renderToStaticMarkup(<TransportAppearanceProvider><SiteExclusionSettings container={c} clearance={0} onChange={()=>{}} onValidityChange={()=>{}}/></TransportAppearanceProvider>);expect(basic).not.toContain('aria-label="Region name 1"');
 });
 it("does not default missing mass to known zero and keeps a removal action available",()=>{
  const container={...c,exclusions:[{...z,accessory:{...z.accessory!,unitWeightKg:null}}]},html=renderToStaticMarkup(<ContainerAccessorySettings {...props} container={container}/>);expect(html).toContain("尚未填写");expect(html).toContain("确认零重量");expect(html).toContain('role="alert"');expect(html).toContain("删除附件及其依赖引用");expect(html).toContain('disabled=""');

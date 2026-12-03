@@ -49,6 +49,8 @@ export function ShippingMark3DPreview({
     ry: FACE_CAMERA_ANGLES[activeFace].ry,
   }));
   const [zoom, setZoom] = useState(1);
+  const [viewport, setViewport] = useState({width:420,height:320});
+  const [expanded, setExpanded] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   const [prevActiveFace, setPrevActiveFace] = useState(activeFace);
@@ -68,6 +70,15 @@ export function ShippingMark3DPreview({
     moved: boolean;
     captured: boolean;
   } | null>(null);
+  useEffect(()=>{
+    const stage=stageRef.current;
+    if(!stage)return;
+    const observer=new ResizeObserver(([entry])=>{
+      setViewport({width:entry.contentRect.width,height:entry.contentRect.height});
+    });
+    observer.observe(stage);
+    return ()=>observer.disconnect();
+  },[]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
@@ -121,7 +132,7 @@ export function ShippingMark3DPreview({
   const safeW = Math.max(1, productDims.width);
   const safeH = Math.max(1, productDims.height);
   const maxDim = Math.max(safeL, safeW, safeH);
-  const baseScale = (136 * zoom) / maxDim;
+  const baseScale = Math.max(96,Math.min(viewport.width*.65,viewport.height*.65)) * zoom / maxDim;
   const W = Math.max(2, safeL * baseScale); // front width = L
   const H = Math.max(2, safeH * baseScale); // height = H
   const D = Math.max(2, safeW * baseScale); // depth = W
@@ -212,18 +223,19 @@ export function ShippingMark3DPreview({
 
   return (
     <section
+      className="mark-3d-preview"
+      data-expanded={expanded}
       aria-label={tr("实时三维六面箱体预览", "Live 3D six-face carton preview")}
       style={{
         border: "1px solid var(--line, #cbd5e1)",
         borderRadius: 10,
         padding: 10,
-        background: "#0f172a",
-        color: "#f8fafc",
-        marginBottom: 10,
+        background: "var(--bg-surface)",
+        color: "var(--text-primary)",
       }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, marginBottom: 6, gap: 6, flexWrap: "wrap" }}>
-        <strong style={{ color: "#5eead4" }}>
+        <strong style={{ color: "var(--brand-primary)" }}>
           {tr("3D 实时联动预览", "Live 3D Preview")} · {tr(activeInfo.zh, activeInfo.en)} ({activeInfo.axis})
         </strong>
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
@@ -235,7 +247,7 @@ export function ShippingMark3DPreview({
           >
             −
           </button>
-          <span style={{ fontSize: 11, color: "#cbd5e1", minWidth: 34, textAlign: "center" }}>{Math.round(zoom * 100)}%</span>
+          <span style={{ fontSize: 11, color: "var(--text-secondary)", minWidth: 34, textAlign: "center" }}>{Math.round(zoom * 100)}%</span>
           <button
             type="button"
             aria-label={tr("放大预览", "Zoom in preview")}
@@ -246,11 +258,14 @@ export function ShippingMark3DPreview({
           </button>
           <button
             type="button"
-            aria-label={tr("重置缩放", "Reset zoom")}
-            onClick={() => setZoom(1)}
+            aria-label={tr("适配三维视图", "Fit 3D view")}
+            onClick={() => {setZoom(1);setRot({rx:activeInfo.rx,ry:activeInfo.ry});}}
             style={{ padding: "1px 6px", fontSize: 10, borderRadius: 4, border: "1px solid #334155", background: "#1e293b", color: "#94a3b8", cursor: "pointer" }}
           >
-            1:1
+            {tr("适配","Fit")}
+          </button>
+          <button type="button" className="button small mark-expand-preview" aria-pressed={expanded} onClick={()=>setExpanded(value=>!value)}>
+            {expanded?tr("返回编辑","Return to editing"):tr("展开预览","Expand preview")}
           </button>
         </div>
       </div>
@@ -258,6 +273,7 @@ export function ShippingMark3DPreview({
       {/* Interactive 3D Box Stage — captures pointer only after drag threshold so face clicks are never swallowed */}
       <div
         ref={stageRef}
+        className="mark-3d-stage"
         role="region"
         tabIndex={0}
         aria-label={tr("三维箱体旋转画布，可用方向键旋转", "3D carton orbit stage, use arrow keys to rotate")}
@@ -324,14 +340,13 @@ export function ShippingMark3DPreview({
         onPointerCancel={clearDrag}
         onLostPointerCapture={clearDrag}
         style={{
-          height: 184,
-          perspective: 680,
+          perspective: 960,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
           cursor: isDragging ? "grabbing" : "grab",
           touchAction: "none",
-          background: "radial-gradient(circle at 50% 45%, #1e293b 0%, #090e16 100%)",
+          background: "radial-gradient(circle at 50% 45%, #ffffff 0%, #e7f0f2 100%)",
           borderRadius: 8,
           overflow: "hidden",
         }}
@@ -382,14 +397,14 @@ export function ShippingMark3DPreview({
       </div>
 
       {/* 2D Unfolded Carton Net Orientation Map */}
-      <div style={{ marginTop: 8 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#94a3b8", marginBottom: 4 }}>
+      <div className="mark-3d-face-net">
+        <div className="mark-3d-net-caption">
           <span>{tr("箱体展开方位图（点击任意面定位 3D）", "Unfolded Box Net (Click any face)")}</span>
           <span>
             {safeL}×{safeW}×{safeH} mm
           </span>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 3, fontSize: 10 }}>
+        <div className="mark-3d-net-grid">
           <div />
           <button
             type="button"

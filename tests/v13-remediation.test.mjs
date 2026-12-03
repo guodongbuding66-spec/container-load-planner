@@ -252,9 +252,10 @@ test("CAD-01 & CAD-02: 3ds Max / Blender free-draft move, full-pallet absolute m
   );
 });
 
-test("UI-01 (CF-235): Cinematic landing uses dark glass header, scroll ribbon, and cursor parallax", () => {
+test("UI-01 (CF-235): Landing shares the public header and keeps the interactive demo", () => {
   const src = readFileSync("components/cinematic-landing.tsx", "utf-8");
-  assert.ok(src.includes("<PublicSiteHeader dark />"), "Landing must use dark glass header");
+  assert.ok(src.includes("<PublicSiteHeader />"), "Landing shares navigation with the other public pages");
+  assert.ok(src.includes("landing-workflow-detail"), "Workflow steps have an illustrated detail panel");
   assert.ok(src.includes("landing-scroll-progress"), "Landing must render GPU scroll progress ribbon");
   assert.ok(src.includes("cursorParallax"), "Landing must support bounded cursor parallax on 3D hero");
 });

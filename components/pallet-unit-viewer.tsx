@@ -16,8 +16,8 @@ import { FeatureDialog } from "./feature-dialog";
 import { tr, trText, useLanguage } from "./language";
 import { usePlanEditor, type PlanEditor } from "./use-plan-editor";
 import { NumericInput } from "./numeric-input";
-import { palletLayers, palletLocalBox, palletLocalDelta, palletOrderPool } from "../lib/packing/pallet-edit";
-import { snapGroupTranslation, type Delta } from "../lib/packing/plan-edit";
+import { editPalletContents, palletLayers, palletLocalBox, palletLocalDelta, palletOrderPool } from "../lib/packing/pallet-edit";
+import { selectionBounds, snapGroupTranslationDetailed, type Delta } from "../lib/packing/plan-edit";
 import { specificationForPallet } from "../lib/packing/pallet-specifications";
 import { packagingInterior } from "../lib/packing/packaging";
 import { SceneErrorBoundary } from "./scene-error-boundary";
@@ -43,7 +43,7 @@ function PalletUnitScene({plan,products,editor,actions,compact=false}:{plan:Pack
     primaryCountLabel={`${plan.placements.length} ${tr("箱","cartons")}`} activeView={projection==="orthographic"?view:"free"}
     onViewSelect={next=>{setProjection("orthographic");setView(next);}} actions={actions}
     scene={<SceneErrorBoundary resetKey={plan.id}>
-      <Scene editor={editor} products={products} result={plan} visibleProducts={visible} visibleCount={plan.placements.length} compactPreview={compact}
+      <Scene editor={editor} externalEditorControls={!!editor} products={products} result={plan} visibleProducts={visible} visibleCount={plan.placements.length} compactPreview={compact}
         cameraView={view} projectionMode={projection} onCameraViewChange={setView} onProjectionModeChange={setProjection}/>
     </SceneErrorBoundary>}/>;
 }
@@ -56,6 +56,8 @@ export function PalletEditorControls({editor,products,id,onPendingChange,onViewP
   const plan=editor.plan!,p=plan.pallets!.find(p=>p.id===id)!;
   const config=specificationForPallet(plan.palletization!,p).config,inside=packagingInterior(config);
   const [offset,setOffset]=useState<Delta>({x:0,y:0,z:0}),[position,setPosition]=useState<Delta>({x:inside.inset,y:inside.inset,z:0});
+  const [positionMode,setPositionMode]=useState<"offset"|"absolute">("absolute");
+  const [absoluteDraft,setAbsoluteDraft]=useState<{key:string;values:Partial<Delta>}>();
   const [invalid,setInvalid]=useState<Record<string,boolean>>({}),[sku,setSku]=useState(products[0]?.id??""),[target,setTarget]=useState("");
   const layers=palletLayers(plan,id),[bottom,setBottom]=useState(0),[query,setQuery]=useState(""),[page,setPage]=useState(0);
   const pool=palletOrderPool(plan,products),cargo=plan.placements.filter(b=>b.palletIds?.includes(id)),selected=editor.selected.filter(b=>b.palletIds?.includes(id));
@@ -69,11 +71,23 @@ export function PalletEditorControls({editor,products,id,onPendingChange,onViewP
   const bad=invalidOffset||invalidPosition;
   const activeLayer=layers.find(l=>l.bottom===bottom)??layers[0];
   const fromPool=pool.find(row=>row.productId===sku);
+  const selectedBounds=selectionBounds(selected.map(box=>palletLocalBox(box,p)));
+  const selectedKey=selected.map(box=>box.id).join("|");
+  const absolute=absoluteDraft?.key===selectedKey?absoluteDraft.values:{};
+  const moveSelected=()=>{
+    if(!selectedBounds||invalidOffset)return;
+    const delta=positionMode==="offset"?offset:{
+      x:(absolute.x??selectedBounds.x)-selectedBounds.x,
+      y:(absolute.y??selectedBounds.y)-selectedBounds.y,
+      z:(absolute.z??selectedBounds.z)-selectedBounds.z,
+    };
+    if(editor.palletEdit(id,{type:"move",ids:selected.map(box=>box.id),delta}))setAbsoluteDraft(undefined);
+  };
   const targetPallet=plan.pallets!.find(q=>q.id===target&&!q.locked);
   useEffect(()=>onPendingChange?.(bad||layerPending||repackPending||refillPending||consolidationPending),[bad,layerPending,repackPending,refillPending,consolidationPending,onPendingChange]);
   const checked=(key:string)=>(valid:boolean)=>setInvalid(s=>({...s,[key]:!valid}));
   return <section className="pallet-editor" aria-label={tr("托内编辑","Pallet contents editor")}>
-    <div className="upgrade-actions"><label><input type="checkbox" checked={editor.enabled} disabled={editor.disabled} onChange={e=>editor.update({enabled:e.target.checked,rectangle:false})}/>{tr("启用托内编辑","Enable pallet editing")}</label><button className="button" disabled={editor.disabled} onClick={()=>editor.palletEdit(id,{type:"lock",locked:!p.locked})}>{p.locked?tr("解除本托锁定","Unlock this pallet"):tr("锁定本托","Lock this pallet")}</button><button className="button" disabled={editor.disabled} onClick={()=>editor.palletEdit(id,{type:"lock-others",locked:true})}>{tr("锁定其他托盘","Lock other pallets")}</button><button className="button" disabled={!editor.undo.length||editor.disabled} onClick={editor.undoEdit}>{tr("撤销","Undo")}</button><button className="button" disabled={!editor.redo.length||editor.disabled} onClick={editor.redoEdit}>{tr("重做","Redo")}</button><button className="button" disabled={!editor.changed} onClick={editor.discard}>{tr("放弃调整","Discard edits")}</button></div>
+    <div className="upgrade-actions"><label><input type="checkbox" checked={editor.enabled} disabled={editor.disabled} onChange={e=>editor.update({enabled:e.target.checked,rectangle:false})}/>{tr("启用托内编辑","Enable pallet editing")}</label><button className="button" disabled={editor.disabled} onClick={()=>editor.palletEdit(id,{type:"lock",locked:!p.locked})}>{p.locked?tr("解除本托锁定","Unlock this pallet"):tr("锁定本托","Lock this pallet")}</button><button className="button" disabled={editor.disabled} onClick={()=>editor.palletEdit(id,{type:"lock-others",locked:true})}>{tr("锁定其他托盘","Lock other pallets")}</button><button className="button" disabled={!editor.undo.length||editor.disabled} onClick={editor.undoEdit}>{tr("撤销","Undo")}</button><button className="button" disabled={!editor.redo.length||editor.disabled} onClick={editor.redoEdit}>{tr("重做","Redo")}</button><button className="button" disabled={!editor.changed||editor.disabled} onClick={editor.resetPlacement} title={tr("恢复本轮编辑前的摆位，可撤销","Restore the arrangement from before editing. Undo is available.")}>{tr("复位托内摆位","Reset pallet layout")}</button></div>
     <p className="helper-text">{tr("在预览中选箱，用拖动手柄或输入偏移调整位置。X／Y 沿托盘长／宽，Z 从托面起算。","Select a carton, then drag its handles or enter offsets. X/Y follow the pallet length/width. Z starts at the deck surface.")}</p>
     {editor.disabled&&<p role="status">{tr("当前输入或方案未就绪，请先完成录入并重新计算。", "Inputs or the plan are not ready. Complete input and recalculate first.")}</p>}
     <p>{tr("本托","This pallet")} {cargo.length} {tr("箱，已选","cartons; selected")} {selected.length} · {tr("编辑版本","Edit revision")} {plan.palletization?.editRevision??0}{p.locked&&` · ${tr("整托已锁定","Pallet locked")}`}</p>
@@ -81,9 +95,18 @@ export function PalletEditorControls({editor,products,id,onPendingChange,onViewP
     <PalletRefillControls editor={editor} products={products} id={id} blocked={blocked||bad||layerPending||repackPending||consolidationPending} onPendingChange={setRefillPending}/>
     <div className="pallet-editor-operations">
       <fieldset disabled={blocked}><legend>{tr("调整所选货物","Adjust selected cargo")}</legend>
-        <div className="tool-form-grid">{(["x","y","z"] as const).map(axis=><label key={axis}>{axis.toUpperCase()} {tr("偏移 mm","offset mm")}<NumericInput ariaLabel={`${tr("托内偏移","Pallet offset")} ${axis.toUpperCase()}`} value={offset[axis]} min={-100000} max={100000} onValueChange={v=>setOffset(s=>({...s,[axis]:v}))} onValidityChange={checked(`offset-${axis}`)}/></label>)}</div>
+        <div className="upgrade-actions" role="group" aria-label={tr("定位方式","Position mode")}>
+          <button type="button" className="button small" aria-pressed={positionMode==="absolute"} onClick={()=>{setPositionMode("absolute");setInvalid(old=>({...old,"offset-x":false,"offset-y":false,"offset-z":false}));}}>{tr("绝对坐标","Absolute coordinates")}</button>
+          <button type="button" className="button small" aria-pressed={positionMode==="offset"} onClick={()=>{setPositionMode("offset");setInvalid(old=>({...old,"offset-x":false,"offset-y":false,"offset-z":false}));}}>{tr("相对偏移","Relative offset")}</button>
+        </div>
+        <div className="tool-form-grid" key={positionMode}>{(["x","y","z"] as const).map(axis=><label key={axis}>{axis.toUpperCase()} (mm)<NumericInput
+          ariaLabel={`${positionMode==="offset"?tr("托内偏移","Pallet offset"):tr("托内绝对坐标","Pallet absolute coordinate")} ${axis.toUpperCase()}`}
+          value={positionMode==="offset"?offset[axis]:absolute[axis]??selectedBounds?.[axis]??0}
+          min={positionMode==="offset"?-100000:0} max={100000}
+          onValueChange={value=>positionMode==="offset"?setOffset(old=>({...old,[axis]:value})):setAbsoluteDraft({key:selectedKey,values:{...absolute,[axis]:value}})}
+          onValidityChange={checked(`offset-${axis}`)}/></label>)}</div>
         <div className="upgrade-actions">
-          <button className="button" disabled={!selected.length||invalidOffset} onClick={()=>editor.palletEdit(id,{type:"move",ids:selected.map(b=>b.id),delta:offset})}>{tr("验证移动","Validate move")}</button>
+          <button className="button" disabled={!selected.length||invalidOffset} onClick={moveSelected}>{tr("应用坐标","Apply coordinates")}</button>
           <button className="button" disabled={!selected.length} onClick={()=>editor.palletEdit(id,{type:"rotate",ids:selected.map(b=>b.id)})}>{tr("水平转 90°","Rotate 90°")}</button>
           <button className="button" disabled={!selected.length} onClick={()=>editor.palletEdit(id,{type:"remove",ids:selected.map(b=>b.id)})}>{tr("退回订单余量","Return to unassigned pool")}</button>
         </div>
@@ -133,9 +156,24 @@ export function PalletUnitViewer({result,id:initialId,onClose,products=[],disabl
   const viewPallet=(targetId:string)=>{editor.selectMany([]);setViewedId(targetId);};
   const plan=useMemo(()=>isolatePalletPlan(draft,id),[draft,id]);
   const p=draft.pallets!.find(p=>p.id===id)!;
-  const selected=editor.selected.filter(b=>b.palletIds?.includes(id)).map(b=>({...b,x:b.x-p.x,y:b.y-p.y,z:b.z-p.z}));
-  const scoped:PlanEditor={...editor,source:plan,plan,selected,message:palletMessage(editor.message),disabled:editor.disabled||pending||!!p.locked,discard,apply:()=>{if(!pending)editor.apply();},
-    move:(delta,rotate=false)=>{const snap=rotate?delta:snapGroupTranslation(plan,selected,delta,editor.grid,editor.tolerance);return editor.palletEdit(id,rotate?{type:"rotate",ids:selected.map(b=>b.id)}:{type:"move",ids:selected.map(b=>b.id),delta:palletLocalDelta(snap,p)});},
+  const selected=plan.placements.filter(b=>editor.ids.includes(b.id));
+  const snap = (ids: string[], delta: Delta) => snapGroupTranslationDetailed(
+    plan, plan.placements.filter(box=>ids.includes(box.id)), delta, editor.grid, editor.tolerance);
+  const localMove = (ids: string[], delta: Delta) => ({type:"move" as const,ids,delta:palletLocalDelta(delta,p)});
+  const scoped:PlanEditor={...editor,plan,selected,bounds:selectionBounds(selected),group:"selection",message:palletMessage(editor.message),disabled:editor.disabled||pending||!!p.locked,discard,apply:()=>{if(!pending)editor.apply();},
+    moveFloorSelection:(ids,_group,delta)=>editor.palletEdit(id,localMove(ids,snap(ids,delta).delta)),
+    setDragPreview:(delta)=>{
+      if(!delta){editor.update({previewDelta:null,previewSnaps:[],previewDiagnostic:null});return;}
+      const candidate=snap(editor.ids,delta);
+      let diagnostic: PlanEditor["previewDiagnostic"] = null;
+      try {editPalletContents(draft,products,id,localMove(editor.ids,candidate.delta));}
+      catch(error){
+        const message=palletMessage(error instanceof Error?error.message:String(error));
+        diagnostic={type:"invalid",conflictIds:[],messageZh:message,messageEn:message};
+      }
+      editor.update({previewDelta:candidate.delta,previewSnaps:candidate.snaps,previewDiagnostic:diagnostic});
+    },
+    move:(delta,rotate=false,bypassSnap=false)=>editor.palletEdit(id,rotate?{type:"rotate",ids:editor.ids}:localMove(editor.ids,bypassSnap?delta:snap(editor.ids,delta).delta)),
     lock:()=>editor.palletEdit(id,{type:"lock-cargo",ids:selected.map(b=>b.id),locked:!selected.every(b=>b.locked)})
   };
   return <FeatureDialog wide title={canEdit?tr("整托查看与托内编辑","Inspect and edit pallet contents"):tr("整托独立查看","Inspect complete pallet load")} subtitle={id} onClose={onClose} footer={canEdit&&<>
@@ -150,8 +188,10 @@ export function PalletUnitViewer({result,id:initialId,onClose,products=[],disabl
         </select>
       </label>}
     </div>
-    <div className="pallet-unit-scene"><PalletUnitScene key={id} plan={plan} products={products} editor={canEdit?scoped:undefined}/></div>
-    {canEdit&&<PalletEditorControls preparation={preparation} layerTemplates={layerTemplates} onLayerTemplatesChange={onLayerTemplatesChange} key={`${id}/${formVersion}`} editor={{...editor,discard}} products={products} id={id} onPendingChange={setPending} onViewPallet={viewPallet}/>}
+    <div className={canEdit?"pallet-unit-edit-grid":undefined}>
+    {canEdit&&<PalletEditorControls preparation={preparation} layerTemplates={layerTemplates} onLayerTemplatesChange={onLayerTemplatesChange} key={`${id}/${formVersion}`} editor={{...editor,discard,resetPlacement:()=>{editor.resetPlacement();setFormVersion(v=>v+1);}}} products={products} id={id} onPendingChange={setPending} onViewPallet={viewPallet}/>}
+      <div className="pallet-unit-scene"><PalletUnitScene key={id} plan={plan} products={products} editor={canEdit?scoped:undefined}/></div>
+    </div>
     <div className="pallet-unit-contents">{plan.summaries.map(s=><span key={s.productId}><i style={{background:s.color}}/>{s.sku} × {s.loaded} · {s.loadedWeight.toFixed(1)} kg</span>)}</div>
     <PalletBaseDetails result={plan} pallet={plan.pallets![0]}/>
     <LongSupportPanel plan={draft} products={products}/>

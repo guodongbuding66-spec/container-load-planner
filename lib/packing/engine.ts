@@ -1876,9 +1876,11 @@ function packMixedWithStrategy(request: PackingRequest, container: EffectiveCont
   let placementIndex = anchors.length ? 1 + Math.max(0,...placements.map(b=>Number(b.id.split("-").at(-1))||0)) : 0;
   const blockedSetCodes = new Set<string>();
   const strategy = packingStrategy(request);
-  const pointOrder = (request.loadingRules?.layout === "deep-first" || (request.loadingRules?.layout !== "layers" && strategy === "practical"))
-    ? (a:Point,b:Point) => a.x-b.x || a.z-b.z || a.y-b.y
-    : (a:Point,b:Point) => a.z-b.z || a.y-b.y || a.x-b.x;
+  const layout = request.loadingRules?.layout;
+  const compactStacks = layout === "compact-stacks";
+  const deepFirst = layout === "deep-first" || (layout !== "layers" && strategy === "practical");
+  const pointOrder = (a:Point,b:Point) => compactStacks ? (a.x-b.x || a.y-b.y || a.z-b.z)
+    : deepFirst ? (a.x-b.x || a.z-b.z || a.y-b.y) : (a.z-b.z || a.y-b.y || a.x-b.x);
   const pointKey = (p:Point) => `${p.x.toFixed(3)}|${p.y.toFixed(3)}|${p.z.toFixed(3)}`;
   const selectPoints = (list:Point[],budget:number) => {
     const sorted=[...list].sort(pointOrder),essential=sorted.filter(p=>p.envelope).slice(0,Math.floor(budget/2)),keys=new Set(essential.map(pointKey));
@@ -1944,11 +1946,9 @@ function packMixedWithStrategy(request: PackingRequest, container: EffectiveCont
         ) {
           continue;
         }
-        const topPenalty = (request.loadingRules?.layout === "deep-first" || (request.loadingRules?.layout !== "layers" && strategy === "practical"))
-          ? candidate.x * 1_000_000_000
-          : candidate.z * 1_000_000_000;
-        const sidePenalty = (request.loadingRules?.layout === "deep-first" || (request.loadingRules?.layout !== "layers" && strategy === "practical"))
-          ? candidate.z * 1_000_000 + candidate.y * 100
+        const topPenalty = (deepFirst || compactStacks ? candidate.x : candidate.z) * 1_000_000_000;
+        const sidePenalty = compactStacks ? candidate.y * 1_000_000 + candidate.z * 100
+          : deepFirst ? candidate.z * 1_000_000 + candidate.y * 100
           : candidate.y * 1_000_000 + candidate.x * 100;
         const compactness = candidate.x + candidate.dx + candidate.y + candidate.dy + candidate.z + candidate.dz;
         const score = topPenalty + sidePenalty + compactness;

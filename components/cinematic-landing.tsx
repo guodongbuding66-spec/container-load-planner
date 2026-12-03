@@ -129,8 +129,8 @@ const SEVEN_ACTS = [
   {
     no: "05",
     range: "55–70%",
-    titleZh: "3ds Max 式 CAD 三维自由摆位",
-    titleEn: "3ds Max Style CAD 3D Free Editing",
+    titleZh: "手动摆位与精确坐标",
+    titleEn: "Manual placement and exact coordinates",
     descZh: "紧凑属性检查器 + 三轴手柄实时实体跟随，支持绝对坐标/相对偏移、Pivot 基准点、整托刚体、余货池与 A/B/C 分支对比。",
     descEn: "Compact inspector + live 3-axis entity drag, absolute/offset Type-In, pivot modes, full-pallet rigid move, and A/B/C branches.",
     metricZh: "实体实时跟随 · 错误箱位一键定位修复",
@@ -158,6 +158,19 @@ const SEVEN_ACTS = [
   },
 ];
 
+const WORKFLOW_LABELS = [
+  ["柜型与门洞","Container"], ["导入订单","Order"], ["包装与打托","Packaging"], ["装柜试算","Solve"],
+  ["三维摆位","3D position"], ["工程复核","Review"], ["清单与交付","Handover"],
+] as const;
+const WORKFLOW_NEEDS = [
+  ["柜内放得下，货也得过得了门。先确认柜体、门框和障碍占了多少空间。","Check that cartons clear the door as well as fit inside. Record wall clearance and obstacles before loading."],
+  ["一份订单常混用不同单位，同一套产品也可能拆成多种箱型。先把每箱尺寸、重量和数量对齐。","Orders often mix units and split a kit across several carton types. Confirm dimensions, weight and quantity first."],
+  ["别等到打样才发现木箱过高或唛头印错面。先看外尺寸、底座和真实折叠位置。","Catch an oversized crate or a mark placed on the wrong face before making the first sample."],
+  ["装得多和好装卸是两个问题。先比较可装箱数与余货，再选择现场可执行的方案。","Compare how many units fit and what stays behind before choosing a layout the crew can actually load."],
+  ["给重货留出位置或纠正几毫米偏差时，可直接拖动，也可输入准确坐标。支持吸附、防撞和一键复位。","Drag cartons or enter exact coordinates to reserve space or correct small offsets. Face snapping, collision checks, and reset are available."],
+  ["总重合格仍可能偏载或出现承托不足。把重心、层间承重和装卸顺序一起复核。","A load within the total weight limit can still be unbalanced or under-supported. Check distribution, support and unloading order together."],
+  ["把最终箱位、装柜顺序和清单交给现场人员，让仓库按同一版本操作。","Give the crew one version of the packing list, coordinates and loading sequence."],
+] as const;
 const HERO_VIEWS = [
   { id: "overview", zh: "全景", en: "Overview", icon: Box, yaw: -0.13, pitch: 0, scale: 1, viewBox: "0 0 560 220" },
   { id: "cargo", zh: "货物特写", en: "Cargo detail", icon: Focus, yaw: 0.17, pitch: -0.14, scale: 1.28, viewBox: "88 26 375 156" },
@@ -322,26 +335,26 @@ function SevenActVisualStage({
       style={{
         borderRadius: 12,
         padding: 12,
-        background: "#06101c",
+        background: "var(--bg-subtle)",
         border: "1px solid rgba(56, 189, 248, 0.28)",
         fontVariantNumeric: "tabular-nums",
       }}
     >
       {actIndex === 0 && (
         <svg viewBox="0 0 360 120" width="100%" height="120" role="img" aria-label="ISO Container Door Bounds">
-          <rect x="24" y="20" width="260" height="76" rx="4" fill="#0f233c" stroke="#38bdf8" strokeWidth="1.5" />
+          <rect x="24" y="20" width="260" height="76" rx="4" fill="#d8e9ec" stroke="#2d81a2" strokeWidth="1.5" />
           <rect x="284" y="20" width="46" height="76" rx="2" fill="rgba(217,119,6,0.2)" stroke="#f59e0b" strokeDasharray="4 3" />
-          <text x="32" y="42" fill="#e2e8f0" fontSize="11" fontWeight="700">{plan.container.name}</text>
-          <text x="32" y="60" fill="#94a3b8" fontSize="10">L {plan.container.length} × W {plan.container.width} × H {plan.container.height} mm</text>
-          <text x="32" y="78" fill="#5eead4" fontSize="10">Door: {plan.container.doorWidth} × {plan.container.doorHeight} mm · Max {plan.container.maxWeight.toLocaleString()} kg</text>
-          <text x="290" y="62" fill="#fbbf24" fontSize="9">DOOR</text>
+          <text x="32" y="42" fill="#284359" fontSize="11" fontWeight="700">{plan.container.name}</text>
+          <text x="32" y="60" fill="#526578" fontSize="10">L {plan.container.length} × W {plan.container.width} × H {plan.container.height} mm</text>
+          <text x="32" y="78" fill="#0f766e" fontSize="10">Door: {plan.container.doorWidth} × {plan.container.doorHeight} mm · Max {plan.container.maxWeight.toLocaleString()} kg</text>
+          <text x="290" y="62" fill="#9e5e14" fontSize="9">DOOR</text>
         </svg>
       )}
       {actIndex === 1 && (
         <div style={{ display: "grid", gap: 6, fontSize: 11 }}>
-          <div style={{ color: "#5eead4", fontWeight: 700 }}>Excel / CSV → Physical SKU Entities ({solvedCase.presetKey})</div>
+          <div style={{ color: "#0f766e", fontWeight: 700 }}>Excel / CSV → Physical SKU Entities ({solvedCase.presetKey})</div>
           {PUBLIC_WORKBENCH_CASES[solvedCase.presetKey].products.slice(0, 3).map((prod) => (
-            <div key={prod.id} style={{ display: "flex", justifyContent: "space-between", padding: "5px 8px", borderRadius: 6, background: "rgba(30,58,95,0.45)", borderLeft: `4px solid ${prod.color || "#0f766e"}` }}>
+            <div key={prod.id} style={{ display: "flex", justifyContent: "space-between", padding: "5px 8px", borderRadius: 6, background: "#e2edf2", borderLeft: `4px solid ${prod.color || "#0f766e"}` }}>
               <strong>{prod.sku}</strong>
               <span>{prod.length}×{prod.width}×{prod.height} mm</span>
               <span>{prod.weight} kg × {prod.quantity}</span>
@@ -352,34 +365,34 @@ function SevenActVisualStage({
       {actIndex === 2 && (
         <svg viewBox="0 0 360 120" width="100%" height="120" role="img" aria-label="FEFCO Dieline and 6-Face Mark">
           <rect x="20" y="34" width="60" height="52" fill="none" stroke="#ef4444" strokeWidth="1.4" />
-          <rect x="80" y="34" width="44" height="52" fill="none" stroke="#38bdf8" strokeDasharray="4 3" strokeWidth="1.2" />
+          <rect x="80" y="34" width="44" height="52" fill="none" stroke="#2d81a2" strokeDasharray="4 3" strokeWidth="1.2" />
           <rect x="124" y="34" width="60" height="52" fill="none" stroke="#ef4444" strokeWidth="1.4" />
-          <rect x="184" y="34" width="44" height="52" fill="none" stroke="#38bdf8" strokeDasharray="4 3" strokeWidth="1.2" />
+          <rect x="184" y="34" width="44" height="52" fill="none" stroke="#2d81a2" strokeDasharray="4 3" strokeWidth="1.2" />
           <rect x="20" y="14" width="60" height="20" fill="none" stroke="#ef4444" strokeWidth="1.2" />
           <rect x="124" y="14" width="60" height="20" fill="none" stroke="#ef4444" strokeWidth="1.2" />
-          <rect x="252" y="22" width="90" height="74" rx="6" fill="#0f233c" stroke="#2dd4bf" />
-          <text x="262" y="42" fill="#2dd4bf" fontSize="10" fontWeight="700">6-FACE MARK</text>
-          <text x="262" y="58" fill="#cbd5e1" fontSize="9">Code 128 / ITF-14</text>
-          <text x="262" y="74" fill="#94a3b8" fontSize="9">1:1 mm SVG/DXF/PDF</text>
+          <rect x="252" y="22" width="90" height="74" rx="6" fill="#d8e9ec" stroke="#0f766e" />
+          <text x="262" y="42" fill="#0f766e" fontSize="10" fontWeight="700">6-FACE MARK</text>
+          <text x="262" y="58" fill="var(--text-secondary)" fontSize="9">Code 128 / ITF-14</text>
+          <text x="262" y="74" fill="#526578" fontSize="9">1:1 mm SVG/DXF/PDF</text>
         </svg>
       )}
       {actIndex === 3 && (
         <div style={{ display: "grid", gap: 8, fontSize: 11 }}>
           <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span style={{ color: "#94a3b8" }}>Real 3D Solver Output ({plan.container.name})</span>
-            <strong style={{ color: "#2dd4bf" }}>{plan.validation.valid ? "0 Overlaps · Valid" : "Check Needed"}</strong>
+            <span style={{ color: "#526578" }}>Real 3D Solver Output ({plan.container.name})</span>
+            <strong style={{ color: "#0f766e" }}>{plan.validation.valid ? "0 Overlaps · Valid" : "Check Needed"}</strong>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
             <div style={{ padding: 8, borderRadius: 6, background: "rgba(15,118,110,0.22)" }}>
-              <div style={{ fontSize: 10, color: "#94a3b8" }}>Loaded</div>
+              <div style={{ fontSize: 10, color: "#526578" }}>Loaded</div>
               <strong>{plan.metrics.loadedCount} / {plan.metrics.requestedCount}</strong>
             </div>
             <div style={{ padding: 8, borderRadius: 6, background: "rgba(2,132,199,0.2)" }}>
-              <div style={{ fontSize: 10, color: "#94a3b8" }}>Volume Util</div>
+              <div style={{ fontSize: 10, color: "#526578" }}>Volume Util</div>
               <strong>{(plan.metrics.volumeUtilization * 100).toFixed(1)}%</strong>
             </div>
             <div style={{ padding: 8, borderRadius: 6, background: "rgba(148,163,184,0.14)" }}>
-              <div style={{ fontSize: 10, color: "#94a3b8" }}>Gross Mass</div>
+              <div style={{ fontSize: 10, color: "#526578" }}>Gross Mass</div>
               <strong>{Math.round(plan.metrics.grossWeight).toLocaleString()} kg</strong>
             </div>
           </div>
@@ -387,19 +400,19 @@ function SevenActVisualStage({
       )}
       {actIndex === 4 && (
         <div style={{ display: "grid", gap: 6, fontSize: 11 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", color: "#5eead4", fontWeight: 700 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", color: "#0f766e", fontWeight: 700 }}>
             <span>CAD Transform Type-In</span>
             <span>Snap 30 mm · Pivot Min-Corner</span>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
             <div style={{ padding: "6px 8px", borderRadius: 6, border: "1px solid rgba(239,68,68,0.5)", background: "rgba(239,68,68,0.12)" }}>
-              <span style={{ color: "#fca5a5" }}>X</span> <strong>{Math.round(plan.placements[0]?.x ?? 0)} mm</strong>
+              <span style={{ color: "#9f2440" }}>X</span> <strong>{Math.round(plan.placements[0]?.x ?? 0)} mm</strong>
             </div>
             <div style={{ padding: "6px 8px", borderRadius: 6, border: "1px solid rgba(34,197,94,0.5)", background: "rgba(34,197,94,0.12)" }}>
-              <span style={{ color: "#86efac" }}>Y</span> <strong>{Math.round(plan.placements[0]?.y ?? 0)} mm</strong>
+              <span style={{ color: "#17694d" }}>Y</span> <strong>{Math.round(plan.placements[0]?.y ?? 0)} mm</strong>
             </div>
             <div style={{ padding: "6px 8px", borderRadius: 6, border: "1px solid rgba(56,189,248,0.5)", background: "rgba(56,189,248,0.12)" }}>
-              <span style={{ color: "#7dd3fc" }}>Z</span> <strong>{Math.round(plan.placements[0]?.z ?? 0)} mm</strong>
+              <span style={{ color: "#1b627c" }}>Z</span> <strong>{Math.round(plan.placements[0]?.z ?? 0)} mm</strong>
             </div>
           </div>
         </div>
@@ -407,8 +420,8 @@ function SevenActVisualStage({
       {actIndex === 5 && (
         <div style={{ display: "grid", gap: 6, fontSize: 11 }}>
           <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span style={{ color: "#cbd5e1", fontWeight: 700 }}>Center of Gravity & Floor Load Review</span>
-            <span style={{ color: cog.balanced ? "#2dd4bf" : "#fbbf24", fontWeight: 700 }}>
+            <span style={{ color: "var(--text-secondary)", fontWeight: 700 }}>Center of Gravity & Floor Load Review</span>
+            <span style={{ color: cog.balanced ? "#0f766e" : "#9e5e14", fontWeight: 700 }}>
               {cog.balanced ? "Balanced" : "Check CoG"}
             </span>
           </div>
@@ -417,7 +430,7 @@ function SevenActVisualStage({
               <div key={i} style={{ height: 18, borderRadius: 3, background: i % 5 === 0 ? "#e4b649" : "#2b8d83", opacity: 0.85 }} />
             ))}
           </div>
-          <div style={{ fontSize: 10, color: "#94a3b8" }}>
+          <div style={{ fontSize: 10, color: "#526578" }}>
             CoG X {(cog.longitudinalRatio * 100).toFixed(1)}% · Y {(cog.lateralRatio * 100).toFixed(1)}% · Z {(cog.heightRatio * 100).toFixed(1)}%
           </div>
         </div>
@@ -425,12 +438,12 @@ function SevenActVisualStage({
       {actIndex === 6 && (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, fontSize: 11 }}>
           <div style={{ padding: 8, borderRadius: 6, background: "rgba(15,118,110,0.2)", border: "1px solid rgba(45,212,191,0.35)" }}>
-            <strong style={{ color: "#5eead4" }}>Exports Bundle</strong>
-            <div style={{ color: "#cbd5e1", marginTop: 3 }}>PL (.xlsx) · PDF Guide · 3D CSV/JSON</div>
+            <strong style={{ color: "#0f766e" }}>Exports Bundle</strong>
+            <div style={{ color: "var(--text-secondary)", marginTop: 3 }}>PL (.xlsx) · PDF Guide · 3D CSV/JSON</div>
           </div>
-          <div style={{ padding: 8, borderRadius: 6, background: "rgba(30,58,95,0.4)", border: "1px solid rgba(56,189,248,0.35)" }}>
-            <strong style={{ color: "#7dd3fc" }}>Warehouse /crew</strong>
-            <div style={{ color: "#cbd5e1", marginTop: 3 }}>Login-free QR Scan · Step Checklist</div>
+          <div style={{ padding: 8, borderRadius: 6, background: "#e2edf2", border: "1px solid rgba(56,189,248,0.35)" }}>
+            <strong style={{ color: "#1b627c" }}>Warehouse /crew</strong>
+            <div style={{ color: "var(--text-secondary)", marginTop: 3 }}>Login-free QR Scan · Step Checklist</div>
           </div>
         </div>
       )}
@@ -449,14 +462,7 @@ export function CinematicLanding() {
   const [paused, setPaused] = useState(false);
   const [viewId, setViewId] = useState<HeroView["id"]>("overview");
   const view = HERO_VIEWS.find((option) => option.id === viewId) ?? HERO_VIEWS[0];
-  const [visibleAct, setVisibleAct] = useState(0);
-  const [selectedAct, setSelectedAct] = useState<number | null>(null);
-  const selectedAtY = useRef<number | null>(null);
-  const activeAct = selectedAct ?? visibleAct;
-  const selectAct = (index: number) => {
-    selectedAtY.current = window.scrollY;
-    setSelectedAct(index);
-  };
+  const [activeAct, setActiveAct] = useState(0);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [cursorParallax, setCursorParallax] = useState({ x: 0, y: 0 });
   const [spotlightPos, setSpotlightPos] = useState({ x: 50, y: 35 });
@@ -468,10 +474,6 @@ export function CinematicLanding() {
       if (raf) return;
       raf = window.requestAnimationFrame(() => {
         raf = 0;
-        if (selectedAtY.current !== null && Math.abs(window.scrollY - selectedAtY.current) > 24) {
-          selectedAtY.current = null;
-          setSelectedAct(null);
-        }
         const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
         setScrollProgress(Math.max(0, Math.min(1, window.scrollY / maxScroll)));
       });
@@ -483,8 +485,6 @@ export function CinematicLanding() {
       if (raf) window.cancelAnimationFrame(raf);
     };
   }, []);
-
-  const actRefs = useRef<Array<HTMLElement | null>>([]);
 
   useEffect(() => {
     const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -503,25 +503,6 @@ export function CinematicLanding() {
       window.clearTimeout(initialPreference);
       mq.removeEventListener("change", onChange);
     };
-  }, []);
-
-  // Scroll-driven 7-act storytelling observer (CF-164)
-  useEffect(() => {
-    const nodes = actRefs.current.filter((n): n is HTMLElement => Boolean(n));
-    if (!nodes.length || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            const idx = Number(entry.target.getAttribute("data-act-index"));
-            if (Number.isFinite(idx)) setVisibleAct(idx);
-          }
-        }
-      },
-      { rootMargin: "-30% 0px -45% 0px", threshold: 0.1 },
-    );
-    nodes.forEach((n) => io.observe(n));
-    return () => io.disconnect();
   }, []);
 
   const currentCase = useMemo(
@@ -550,8 +531,8 @@ export function CinematicLanding() {
         minHeight: "100vh",
         display: "flex",
         flexDirection: "column",
-        background: "#07111c",
-        color: "#f1f5f9",
+        background: "var(--bg-canvas)",
+        color: "var(--text-primary)",
       }}
     >
       <div
@@ -570,7 +551,7 @@ export function CinematicLanding() {
           pointerEvents: "none",
         }}
       />
-      <PublicSiteHeader dark />
+      <PublicSiteHeader />
 
       <main style={{ flex: 1 }}>
         {/* ============================================================
@@ -621,9 +602,9 @@ export function CinematicLanding() {
                       fontSize: 12,
                       fontWeight: 600,
                       cursor: "pointer",
-                      border: selectedCaseId === c.id ? "1px solid #2dd4bf" : "1px solid rgba(148,163,184,0.28)",
-                      background: selectedCaseId === c.id ? "rgba(20, 184, 166, 0.2)" : "rgba(15, 23, 42, 0.6)",
-                      color: selectedCaseId === c.id ? "#5eead4" : "#cbd5e1",
+                      border: selectedCaseId === c.id ? "1px solid #0f766e" : "1px solid rgba(148,163,184,0.28)",
+                      background: selectedCaseId === c.id ? "rgba(20, 184, 166, 0.2)" : "#f7fafb",
+                      color: selectedCaseId === c.id ? "#0f766e" : "var(--text-secondary)",
                     }}
                   >
                     {tr(c.labelZh, c.labelEn)}
@@ -641,9 +622,9 @@ export function CinematicLanding() {
                   padding: "5px 10px",
                   borderRadius: 8,
                   fontSize: 11,
-                  background: "rgba(30, 41, 59, 0.8)",
+                  background: "#f7fafb",
                   border: "1px solid rgba(148,163,184,0.3)",
-                  color: "#e2e8f0",
+                  color: "#284359",
                   cursor: "pointer",
                 }}
               >
@@ -667,7 +648,7 @@ export function CinematicLanding() {
               style={{
                 borderRadius: 12,
                 overflow: "hidden",
-                background: `radial-gradient(circle at ${spotlightPos.x.toFixed(1)}% ${spotlightPos.y.toFixed(1)}%, rgba(56,189,248,0.16), rgba(6,13,23,0.98) 62%)`,
+                background: `radial-gradient(circle at ${spotlightPos.x.toFixed(1)}% ${spotlightPos.y.toFixed(1)}%, rgba(56,189,248,0.16), #edf4f6 62%)`,
                 position: "relative",
                 border: "1px solid rgba(56, 189, 248, 0.22)",
               }}
@@ -679,8 +660,8 @@ export function CinematicLanding() {
                   left: 12,
                   zIndex: 3,
                   fontSize: 11,
-                  color: "#cbd5e1",
-                  background: "rgba(15, 23, 42, 0.78)",
+                  color: "var(--text-secondary)",
+                  background: "rgba(255,255,255,0.88)",
                   padding: "4px 8px",
                   borderRadius: 6,
                   pointerEvents: "none",
@@ -709,15 +690,15 @@ export function CinematicLanding() {
                   <svg viewBox={view.viewBox} width="100%" height="220" role="img" aria-label={tr(currentCase.containerZh, currentCase.containerEn)}>
                     <defs>
                       <linearGradient id="cfSteel" x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0%" stopColor="#1e3a5f" />
-                        <stop offset="100%" stopColor="#0f233c" />
+                        <stop offset="0%" stopColor="#e4eff4" />
+                        <stop offset="100%" stopColor="#d8e9ec" />
                       </linearGradient>
                     </defs>
                     {/* Container outer corrugated frame */}
-                    <polygon points="48,68 410,36 492,62 130,98" fill="#132944" stroke="#38bdf8" strokeWidth="1.2" opacity="0.55" />
-                    <polygon points="48,68 48,176 130,204 130,98" fill="url(#cfSteel)" stroke="#38bdf8" strokeWidth="1.4" />
-                    <polygon points="48,176 410,144 492,170 130,204" fill="#6b4f31" stroke="#94a3b8" strokeWidth="1" />
-                    <polygon points="48,68 410,36 410,144 48,176" fill="url(#cfSteel)" opacity="0.55" stroke="#38bdf8" strokeWidth="1.2" />
+                    <polygon points="48,68 410,36 492,62 130,98" fill="#d7e7ef" stroke="#2d81a2" strokeWidth="1.2" opacity="0.55" />
+                    <polygon points="48,68 48,176 130,204 130,98" fill="url(#cfSteel)" stroke="#2d81a2" strokeWidth="1.4" />
+                    <polygon points="48,176 410,144 492,170 130,204" fill="#6b4f31" stroke="#526578" strokeWidth="1" />
+                    <polygon points="48,68 410,36 410,144 48,176" fill="url(#cfSteel)" opacity="0.55" stroke="#2d81a2" strokeWidth="1.2" />
                     {/* Real solved placement coordinates projected into isometric container view */}
                     {(() => {
                       const [cL, cW, cH] = currentCase.dimsMm;
@@ -740,7 +721,7 @@ export function CinematicLanding() {
                         const col = b.color || "#0f766e";
                         return (
                           <g key={b.id}>
-                            <polygon points={`${tx0},${ty0} ${tx1},${ty1} ${tx2},${ty2} ${tx3},${ty3}`} fill={col} opacity="0.96" stroke="#e2e8f0" strokeWidth="0.45" />
+                            <polygon points={`${tx0},${ty0} ${tx1},${ty1} ${tx2},${ty2} ${tx3},${ty3}`} fill={col} opacity="0.96" stroke="#284359" strokeWidth="0.45" />
                             <polygon points={`${x3},${y3} ${x2},${y2} ${tx2},${ty2} ${tx3},${ty3}`} fill={col} opacity="0.78" stroke="#0f172a" strokeWidth="0.4" />
                             <polygon points={`${x1},${y1} ${x2},${y2} ${tx2},${ty2} ${tx1},${ty1}`} fill={col} opacity="0.62" stroke="#0f172a" strokeWidth="0.4" />
                           </g>
@@ -751,18 +732,18 @@ export function CinematicLanding() {
                     <polygon
                       points={`410,36 ${451 - 19 * doorOpen},${49 - 31 * doorOpen} ${451 - 19 * doorOpen},${157 - 31 * doorOpen} 410,144`}
                       fill="#0f766e"
-                      stroke="#5eead4"
+                      stroke="#0f766e"
                       strokeWidth="1.3"
                       opacity="0.88"
                     />
                     <polygon
                       points={`492,62 ${451 + 80 * doorOpen},${49 + 29 * doorOpen} ${451 + 80 * doorOpen},${157 + 29 * doorOpen} 492,170`}
                       fill="#0d9488"
-                      stroke="#5eead4"
+                      stroke="#0f766e"
                       strokeWidth="1.3"
                       opacity="0.88"
                     />
-                    <text x="52" y="214" fill="#94a3b8" fontSize="11">
+                    <text x="52" y="214" fill="#526578" fontSize="11">
                       L {currentCase.dimsMm[0]} × W {currentCase.dimsMm[1]} × H {currentCase.dimsMm[2]} mm · {progress}% {tr("进度", "loaded")}
                     </text>
                   </svg>
@@ -784,14 +765,14 @@ export function CinematicLanding() {
             {/* Interactive Scrubbers: Loading Step + Door Angle */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, fontSize: 12 }}>
               <label style={{ display: "grid", gap: 4 }}>
-                <span style={{ display: "flex", justifyContent: "space-between", color: "#94a3b8" }}>
+                <span style={{ display: "flex", justifyContent: "space-between", color: "#526578" }}>
                   <span>{tr("装柜进度", "Load Progress")}</span>
                   <strong style={{ color: "#f8fafc", fontVariantNumeric: "tabular-nums" }}>{progress}%</strong>
                 </span>
                 <input type="range" min={10} max={100} value={progress} onChange={(e) => setProgress(Number(e.target.value))} />
               </label>
               <label style={{ display: "grid", gap: 4 }}>
-                <span style={{ display: "flex", justifyContent: "space-between", color: "#94a3b8" }}>
+                <span style={{ display: "flex", justifyContent: "space-between", color: "#526578" }}>
                   <span>{tr("集装箱门开合", "Container Doors")}</span>
                   <strong style={{ color: "#f8fafc", fontVariantNumeric: "tabular-nums" }}>{Math.round(doorOpen * 100)}%</strong>
                 </span>
@@ -811,19 +792,19 @@ export function CinematicLanding() {
               }}
             >
               <div>
-                <div style={{ fontSize: 11, color: "#94a3b8" }}>{tr("当前进度装量", "Loaded at Step")}</div>
+                <div style={{ fontSize: 11, color: "#526578" }}>{tr("当前进度装量", "Loaded at Step")}</div>
                 <strong style={{ fontSize: 13 }}>
                   {stepPlacements.length} / {currentCase.plan.metrics.requestedCount} {tr("箱", "pcs")}
                 </strong>
               </div>
               <div>
-                <div style={{ fontSize: 11, color: "#94a3b8" }}>{tr("当前容积率", "Step Vol Util")}</div>
-                <strong style={{ fontSize: 14, color: "#2dd4bf" }}>
+                <div style={{ fontSize: 11, color: "#526578" }}>{tr("当前容积率", "Step Vol Util")}</div>
+                <strong style={{ fontSize: 14, color: "#0f766e" }}>
                   {stepUtilization.toFixed(1)}%
                 </strong>
               </div>
               <div>
-                <div style={{ fontSize: 11, color: "#94a3b8" }}>{tr("当前毛重", "Step Gross Mass")}</div>
+                <div style={{ fontSize: 11, color: "#526578" }}>{tr("当前毛重", "Step Gross Mass")}</div>
                 <strong style={{ fontSize: 13 }}>
                   {stepTotals.kg.toLocaleString(undefined, { maximumFractionDigits: 1 })} kg
                 </strong>
@@ -832,149 +813,40 @@ export function CinematicLanding() {
           </div>
         </section>
 
-        {/* ============================================================
-            SEVEN-ACT SCROLL STORYTELLING (Sticky Stage + Editorial Chapters, CF-164)
-           ============================================================ */}
-        <section
-          aria-label={tr("七幕滚动叙事", "Seven-Act Scroll Storytelling")}
-          style={{
-            background: "#0b1624",
-            borderTop: "1px solid rgba(148,163,184,0.14)",
-            borderBottom: "1px solid rgba(148,163,184,0.14)",
-            padding: "56px 20px",
-          }}
-        >
-          <div style={{ maxWidth: 1200, margin: "0 auto" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap", marginBottom: 32 }}>
-              <div>
-                <div style={{ fontSize: 12, fontWeight: 700, color: "#2dd4bf", letterSpacing: "0.08em", marginBottom: 6 }}>
-                  SEVEN-ACT CONTINUOUS WORKFLOW
-                </div>
-                <h2 style={{ margin: 0, fontSize: "clamp(24px, 3.2vw, 36px)" }}>
-                  {tr("从订单表到集装箱锁门，七幕数据同源", "Seven Acts from Order Sheet to Sealed Container")}
-                </h2>
-              </div>
-              <a href="#replayable-cases" style={{ color: "#94a3b8", fontSize: 13, textDecoration: "none" }}>
-                {tr("跳过叙事，直达实战案例 ↓", "Skip to Replayable Cases ↓")}
-              </a>
+        <section className="landing-workflow" aria-labelledby="landing-workflow-title">
+          <div className="landing-section-inner">
+            <header className="landing-section-heading">
+              <h2 id="landing-workflow-title">{tr("从客户订单到仓库装柜","From the order sheet to the loading dock")}</h2>
+              <p>{tr("选择一个环节，查看现场难点、操作方式和实际案例数据。","Choose a step to see the problem, the workflow and data from the live example.")}</p>
+            </header>
+            <div className="landing-workflow-steps" role="group" aria-label={tr("装柜流程","Loading workflow")}>
+              {SEVEN_ACTS.map((act, index) => <button key={act.no} type="button" data-act-index={index}
+                aria-pressed={index === activeAct} aria-label={tr(act.titleZh,act.titleEn)}
+                onClick={()=>setActiveAct(index)}>
+                <span>{act.no}</span>{tr(WORKFLOW_LABELS[index][0],WORKFLOW_LABELS[index][1])}
+              </button>)}
             </div>
-
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))",
-                gap: 28,
-                alignItems: "start",
-              }}
-            >
-              {/* Left Sticky Telemetry Stage */}
-              <div
-                style={{
-                  position: "sticky",
-                  top: 84,
-                  padding: 24,
-                  borderRadius: 16,
-                  background: "linear-gradient(145deg, #102033 0%, #09131f 100%)",
-                  border: "1px solid rgba(45, 212, 191, 0.3)",
-                  display: "grid",
-                  gap: 14,
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: "#2dd4bf" }}>
-                    ACT {currentAct.no} / 07 · {currentAct.range}
-                  </span>
-                  <div style={{ display: "flex", gap: 4 }}>
-                    {SEVEN_ACTS.map((a, i) => (
-                      <button
-                        key={a.no}
-                        type="button"
-                        aria-label={`Act ${a.no}`}
-                        onClick={() => selectAct(i)}
-                        style={{
-                          width: i === activeAct ? 22 : 8,
-                          height: 8,
-                          borderRadius: 999,
-                          border: "none",
-                          background: i === activeAct ? "#2dd4bf" : "rgba(148,163,184,0.35)",
-                          cursor: "pointer",
-                          transition: "width 0.2s ease",
-                        }}
-                      />
-                    ))}
-                  </div>
-                </div>
-                <h3 style={{ margin: 0, fontSize: 22 }}>{tr(currentAct.titleZh, currentAct.titleEn)}</h3>
-                <p style={{ margin: 0, fontSize: 14, lineHeight: 1.65, color: "#cbd5e1" }}>
-                  {tr(currentAct.descZh, currentAct.descEn)}
-                </p>
-                <SevenActVisualStage actIndex={activeAct} solvedCase={currentCase} />
-                <div
-                  style={{
-                    padding: "10px 12px",
-                    borderRadius: 10,
-                    background: "rgba(15, 118, 110, 0.14)",
-                    border: "1px solid rgba(45, 212, 191, 0.25)",
-                    fontSize: 12,
-                    color: "#99f6e4",
-                    fontWeight: 600,
-                  }}
-                >
-                  {tr(currentAct.metricZh, currentAct.metricEn)}
-                </div>
-                <Link href="/app" className="button primary" style={{ width: "fit-content" }}>
-                  {tr("在真实工作台体验此步骤 →", "Try This Step in /app →")}
-                </Link>
+            <article className="landing-workflow-detail" key={currentAct.no} aria-live="polite">
+              <div className="landing-workflow-copy">
+                <h3>{tr(currentAct.titleZh,currentAct.titleEn)}</h3>
+                <p>{tr(WORKFLOW_NEEDS[activeAct][0],WORKFLOW_NEEDS[activeAct][1])}</p>
+                <p>{tr(currentAct.descZh,currentAct.descEn)}</p>
+                <strong>{tr(currentAct.metricZh,currentAct.metricEn)}</strong>
               </div>
-
-              {/* Right Scrollable Act Chapters */}
-              <div style={{ display: "grid", gap: 14 }}>
-                {SEVEN_ACTS.map((act, idx) => (
-                  <article
-                    key={act.no}
-                    ref={(el) => {
-                      actRefs.current[idx] = el;
-                    }}
-                    data-act-index={idx}
-                    onClick={() => selectAct(idx)}
-                    style={{
-                      padding: "18px 20px",
-                      borderRadius: 14,
-                      cursor: "pointer",
-                      border: idx === activeAct ? "1.5px solid #2dd4bf" : "1px solid rgba(148,163,184,0.18)",
-                      background: idx === activeAct ? "rgba(20, 184, 166, 0.08)" : "rgba(15, 23, 42, 0.45)",
-                      transition: "border-color 0.2s ease, background 0.2s ease",
-                    }}
-                  >
-                    <div style={{ fontSize: 11, fontWeight: 700, color: "#5eead4", marginBottom: 4 }}>
-                      ACT {act.no} · {act.range}
-                    </div>
-                    <strong style={{ display: "block", fontSize: 16, marginBottom: 6 }}>
-                      {tr(act.titleZh, act.titleEn)}
-                    </strong>
-                    <p style={{ margin: 0, fontSize: 13, color: "#94a3b8", lineHeight: 1.55 }}>
-                      {tr(act.descZh, act.descEn)}
-                    </p>
-                  </article>
-                ))}
-              </div>
-            </div>
+              <SevenActVisualStage actIndex={activeAct} solvedCase={currentCase}/>
+            </article>
           </div>
         </section>
-
         {/* ============================================================
             THREE REPLAYABLE REAL CASES (CF-165)
            ============================================================ */}
         <section id="replayable-cases" style={{ maxWidth: 1200, margin: "0 auto", padding: "56px 20px" }}>
           <div style={{ marginBottom: 24 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: "#2dd4bf", letterSpacing: "0.08em", marginBottom: 6 }}>
-              REPLAYABLE ENGINEERING CASES
-            </div>
             <h2 style={{ margin: "0 0 8px", fontSize: "clamp(24px, 3vw, 34px)" }}>
-              {tr("三个可重放实战案例，用数据而非口号验证", "Three Replayable Cases — Verified by Real Coordinates")}
+              {tr("用真实坐标比较三种装柜方式", "Three Replayable Cases — Verified by Real Coordinates")}
             </h2>
-            <p style={{ margin: 0, color: "#94a3b8", fontSize: 14 }}>
-              {tr("以下案例均基于内置确定性算例，支持一键载入工作台复算并核对未装余货与复核状态。", "All cases replay deterministically in /app with full unloaded counts and audit transparency.")}
+            <p style={{ margin: 0, color: "#526578", fontSize: 14 }}>
+              {tr("比较散箱、木箱和多箱套装。每个案例都可载入工作台，核对能装多少、余货有多少，再试自己的摆法。", "All cases replay deterministically in /app with full unloaded counts and audit transparency.")}
             </p>
           </div>
 
@@ -985,7 +857,7 @@ export function CinematicLanding() {
                 style={{
                   padding: 22,
                   borderRadius: 14,
-                  background: "#0d1b2c",
+                  background: "var(--bg-surface)",
                   border: "1px solid rgba(148,163,184,0.22)",
                   display: "flex",
                   flexDirection: "column",
@@ -994,11 +866,11 @@ export function CinematicLanding() {
                 }}
               >
                 <div>
-                  <div style={{ fontSize: 12, color: "#5eead4", fontWeight: 700, marginBottom: 6 }}>
+                  <div style={{ fontSize: 12, color: "#0f766e", fontWeight: 700, marginBottom: 6 }}>
                     {tr(c.containerZh, c.containerEn)}
                   </div>
                   <h3 style={{ margin: "0 0 8px", fontSize: 18 }}>{tr(c.labelZh, c.labelEn)}</h3>
-                  <div style={{ display: "grid", gap: 6, fontSize: 13, color: "#cbd5e1", fontVariantNumeric: "tabular-nums" }}>
+                  <div style={{ display: "grid", gap: 6, fontSize: 13, color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>
                     <div>• {tr(c.loadedSummaryZh, c.loadedSummaryEn)}</div>
                     <div>• {tr("容积利用率", "Volume Utilization")}: <strong>{c.utilPct}</strong></div>
                     <div>• {tr("整柜毛重", "Gross Weight")}: <strong>{c.grossKg}</strong></div>
@@ -1017,7 +889,7 @@ export function CinematicLanding() {
            ============================================================ */}
         <section
           style={{
-            background: "#0b1624",
+            background: "var(--bg-subtle)",
             borderTop: "1px solid rgba(148,163,184,0.14)",
             padding: "56px 20px",
           }}
@@ -1025,14 +897,11 @@ export function CinematicLanding() {
           <div style={{ maxWidth: 1200, margin: "0 auto" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap", marginBottom: 24 }}>
               <div>
-                <div style={{ fontSize: 12, fontWeight: 700, color: "#2dd4bf", letterSpacing: "0.08em", marginBottom: 6 }}>
-                  PROFESSIONAL PACKAGING STUDIOS &amp; 12 TOOLS
-                </div>
                 <h2 style={{ margin: 0, fontSize: "clamp(24px, 3vw, 34px)" }}>
                   {tr("三大专业包装工作室 + 9 项外贸工程速算", "3 Packaging Studios + 9 Export Calculators")}
                 </h2>
               </div>
-              <Link href="/tools" className="button ghost" style={{ color: "#5eead4", borderColor: "rgba(45,212,191,0.4)" }}>
+              <Link href="/tools" className="button ghost" style={{ color: "#0f766e", borderColor: "rgba(45,212,191,0.4)" }}>
                 {tr("查看全部 12 项免费工具目录 →", "View All 12 Tools →")}
               </Link>
             </div>
@@ -1070,7 +939,7 @@ export function CinematicLanding() {
                   style={{
                     padding: 20,
                     borderRadius: 14,
-                    background: "#0f1e30",
+                    background: "var(--bg-surface)",
                     border: "1px solid rgba(45, 212, 191, 0.25)",
                     textDecoration: "none",
                     color: "inherit",
@@ -1078,12 +947,11 @@ export function CinematicLanding() {
                     gap: 8,
                   }}
                 >
-                  <span style={{ fontSize: 11, fontWeight: 700, color: "#5eead4" }}>{st.code}</span>
                   <strong style={{ fontSize: 17 }}>{tr(st.titleZh, st.titleEn)}</strong>
-                  <p style={{ margin: 0, fontSize: 13, color: "#94a3b8", lineHeight: 1.55 }}>
+                  <p style={{ margin: 0, fontSize: 13, color: "#526578", lineHeight: 1.55 }}>
                     {tr(st.descZh, st.descEn)}
                   </p>
-                  <span style={{ fontSize: 13, fontWeight: 600, color: "#2dd4bf", marginTop: 4 }}>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: "#0f766e", marginTop: 4 }}>
                     {tr("进入专业工作台 →", "Open Studio →")}
                   </span>
                 </Link>

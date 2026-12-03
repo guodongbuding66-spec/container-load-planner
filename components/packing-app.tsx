@@ -420,7 +420,8 @@ export function PackingApp() {
   const [toolsOpen,setToolsOpen] = useState(false);
   const [toolsVisited,setToolsVisited] = useState(false);
   const [palletPreviewReady,setPalletPreviewReady]=useState(false);
-  const [resultPane,setResultPane] = useState<"view"|"review"|"exports">("view");
+  const [selectedAccessoryId,setSelectedAccessoryId] = useState<string|null>(null);
+  const [resultPane,setResultPane] = useState<"view"|"review"|"optimize"|"exports">("view");
   const [viewRevision,setViewRevision] = useState(0);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
@@ -467,7 +468,7 @@ export function PackingApp() {
   const [simpleModePreference,setSimpleMode]=useState(false);
   const simpleMode=navigationMode(simpleModePreference,workflowStep);
   const [rolePreset,setRolePreset]=useState<"quick"|"pro"|"packaging"|"field"|"enterprise"|"developer">("pro");
-  const [resultDrawer,setResultDrawer]=useState<null|"optimize"|"ai"|"calibration"|"governance">(null);
+  const [resultDrawer,setResultDrawer]=useState<null|"ai"|"calibration"|"governance">(null);
   const [mobileMenuOpen,setMobileMenuOpen]=useState(false);
   const [commandOpen,setCommandOpen]=useState(false);
   useEffect(() => {
@@ -2384,6 +2385,14 @@ export function PackingApp() {
               <option value="imperial">in/lb</option>
             </select>
             <button type="button" className="button ghost topbar-theme-btn" onClick={toggleTheme} aria-label={tr("切换深浅色主题","Toggle light/dark theme")} title={theme === "dark" ? tr("切换浅色模式","Switch to light mode") : tr("切换深色模式","Switch to dark mode")}>{theme === "dark" ? <Sun size={15}/> : <Moon size={15}/>}</button>
+        <details className="workspace-other-menu workspace-resources">
+  <summary className="button">{tr("资源","Resources")} <ChevronDown size={14}/></summary>
+  <nav className="workspace-other-panel resource-links" aria-label={tr("装柜资源","Planning resources")}>
+    <Link href="/tools">{tr("免费装柜工具","Free planning tools")}</Link>
+    <Link href="/benchmarks" data-testid="ext-link-benchmarks">{tr("公开基准","Public benchmarks")}</Link>
+    <Link href="/integrations" data-testid="ext-link-integrations">{tr("开发者中心与 API","Developer center and API")}</Link>
+  </nav>
+</details>
         <div className="workspace-other-entry"/>
         <LearningHub guide={guide} onGuideChange={setGuide} onCase={loadIndustryCase} onStep={tutorialAction} integration={JSON.stringify({schema:"cargo-fit-integration-v1",units:{length:"mm",weight:"kg",volume:"mm3"},runtime:"local-web-worker",request:fleetRequest,result:result?{...result,strategyPlans:undefined}:null},null,2)}/>
           </div>
@@ -2547,13 +2556,21 @@ export function PackingApp() {
             </div>
             <div className="panel space-stage-preview" hidden={workflow==="pallet-only"}>
               <div className="space-overview"><strong>{tr(container.name)}</strong><span>{formatNumber(fromMillimeters(container.length, lengthUnit), lengthUnit === "mm" ? 0 : 1)} × {formatNumber(fromMillimeters(container.width, lengthUnit), lengthUnit === "mm" ? 0 : 1)} × {formatNumber(fromMillimeters(container.height, lengthUnit), lengthUnit === "mm" ? 0 : 1)} {lengthUnit}</span><span>{formatNumber(fromKilograms(container.maxWeight, weightUnit), 1)} {weightUnit} {tr("最大净载重","max. payload")}</span></div>
-              <SpaceModelPreview space={container} compactDimensions/>
+              <SpaceModelPreview space={container}/>
             </div>
           </div>
           {(workflow!=="pallet-only"||!!container.exclusions?.length)&&<details className="stage-options space-advanced">
             <summary>{tr("柜内障碍、附件与配重","Obstacles, accessories and weight distribution")}</summary>
-          {(workflow!=="pallet-only"||!!container.exclusions?.length)&&<SiteExclusionSettings container={container} clearance={clearance} only={workflow==="pallet-only"} invalid={invalidNumericFields.size>0} resetToken={numericResetVersion} onValidityChange={setNumericFieldValidity} onChange={next=>{setContainer(next);markDirty();}}/>}
-          {(workflow!=="pallet-only"||!!container.exclusions?.some(z=>z.accessory))&&<ContainerAccessorySettings container={container} products={activeProducts} only={workflow==="pallet-only"} prebuilt={workflow==="palletized"} invalid={invalidNumericFields.size>0} resetToken={numericResetVersion} onValidityChange={setNumericFieldValidity} onChange={next=>{setContainer(next);markDirty();}}/>}
+          {(workflow!=="pallet-only"||!!container.exclusions?.length)&&<SiteExclusionSettings
+            container={container} clearance={clearance} only={workflow==="pallet-only"} invalid={invalidNumericFields.size>0}
+            resetToken={numericResetVersion} activeAccessoryId={selectedAccessoryId} onSelectAccessory={setSelectedAccessoryId}
+            onValidityChange={setNumericFieldValidity} onChange={next=>{setContainer(next);markDirty();}}
+            accessoryEditor={<ContainerAccessorySettings
+              container={container} products={activeProducts} only={workflow==="pallet-only"} prebuilt={workflow==="palletized"}
+              invalid={invalidNumericFields.size>0} resetToken={numericResetVersion} activeId={selectedAccessoryId} onSelect={setSelectedAccessoryId}
+              onValidityChange={setNumericFieldValidity} onChange={next=>{setContainer(next);markDirty();}}/>}
+          />}
+
           {workflow!=="pallet-only"&&<VehicleEngineeringSettings key={JSON.stringify([container.id,container.engineering])} container={container} onChange={next=>{setContainer(next);markDirty();}}/>}
           </details>}
         </section>}
@@ -2958,7 +2975,7 @@ export function PackingApp() {
               {workflow==="palletized"&&<p>{tr("待打托","To palletize")} {activeProducts.reduce((sum,p)=>sum+p.quantity-(palletBuild.looseQuantities?.[p.id]??0),0)} · {tr("直接散装","Loose")} {Object.values(palletBuild.looseQuantities??{}).reduce((sum,n)=>sum+n,0)} {tr("箱","cartons")}</p>}
               <button type="button" className="button small" onClick={()=>goToStep(3)}>{tr("修改货物","Edit cargo")}</button></article>
             <article className="panel"><h3>{tr("装载规则","Loading rules")}</h3>
-              <strong>{loadingRules.layout==="layers"?tr("逐层摆放","Build in layers"):loadingRules.layout==="deep-first"?tr("从柜内深处开始","Load deep-first"):tr("自动布置","Automatic layout")}</strong>
+              <strong>{loadingRules.layout==="compact-stacks"?tr("紧凑堆叠","Compact stacks"):loadingRules.layout==="layers"?tr("逐层摆放","Build in layers"):loadingRules.layout==="deep-first"?tr("从柜内深处开始","Load deep-first"):tr("自动布置","Automatic layout")}</strong>
               <p>{tr("现场易执行与高密度参考分别计算。","Practical and high-density plans are calculated independently.")}</p>
               <button type="button" className="button small" onClick={()=>goToStep(5)}>{tr("修改规则","Edit rules")}</button></article>
           </div>
@@ -2972,7 +2989,7 @@ export function PackingApp() {
           </div>
           {result&&<ResultOverview plan={result} review={planReview} pending={hasPendingDimensionChanges} auditError={!!resultAudit?.hasErrors} onReview={()=>scrollTo("plan-review",true)} onSummary={()=>scrollTo("load-summary",true)}/>}
           {result&&<WorkbenchTabs label={tr("装柜结果","Loading results")} value={resultPane} onChange={setResultPane} items={[
-            ["view",workflow==="pallet-only"?tr("打托预览","Pallet preview"):tr("装柜预览","Load preview")],["review",tr("装载明细与复核","Breakdown & review")],["exports",tr("清单与导出","Manifests & exports")],
+            ["view",workflow==="pallet-only"?tr("打托预览","Pallet preview"):tr("装柜预览","Load preview")],["review",tr("装载明细与复核","Breakdown & review")],["optimize",tr("优化试算","Optimization")],["exports",tr("清单与导出","Manifests & exports")],
           ]}/>}
           <div className="workbench-pane result-view-pane" hidden={!!result&&resultPane!=="view"}>
           {result&&!hasPendingDimensionChanges&&!resultAudit?.hasErrors&&<LoadingShortfall plan={result} products={activeProducts} onDetails={openLoadDiagnosis} onGuide={setGuide}/>}
@@ -2981,6 +2998,18 @@ export function PackingApp() {
               <div><h3>{tr("装载视图","Loading views")}</h3></div>
               <div className="viewer-status-group">
                 {result?.mode === "single" ? <div className={`plan-context-chip ${result.strategy === "maximum" ? "capacity" : "planned"}`}><b>{result.strategy === "maximum" ? tr("高密度参考方案") : tr("现场计划方案")}</b><span>{formatNumber(resultLoadedDisplay)} {resultDisplayUnit === "set" ? tr("套") : tr("箱")}{tr(" · 统一建议 ")}{formatNumber(selectedFeasibleRecommendation.displayQuantity)} {reversePlan.displayUnit === "set" ? tr("套") : tr("箱")}{resultPlanningDelta ? ` · ${resultPlanningDelta > 0 ? "+" : "−"}${formatNumber(Math.abs(resultPlanningDelta))}` : tr(" · 一致")}</span></div> : null}
+                {result && result.placements.length > 0 && <span className="scene-layer-summary">
+                  {tr("实际箱层","Carton layers")} {result.placements.reduce((max,b)=>Math.max(max,b.layer),1)}
+                  {workflow==="direct" && loadingRules.layout!=="compact-stacks" && !upgradesDisabled && !dirty &&
+                    <button type="button" className="button small ghost" onClick={()=>{
+                      const next = {...loadingRules, layout:"compact-stacks" as const};
+                      clearActiveCalculation();
+                      setLoadingRules(next);
+                      persistDraft({loadingRules:next});
+                      markDirty();
+                      setManualRun(value=>value+1);
+                    }}>{tr("试算紧凑堆叠","Try compact stacks")}</button>}
+                </span>}
                 <div className="validation-chip">{hasPendingDimensionChanges ? <LoaderCircle size={16} /> : result?.metrics.loadedCount === 0 ? <AlertTriangle size={16} /> : result?.validation.valid ? <CheckCircle2 size={16} /> : status === "working" ? <LoaderCircle className="spin" size={16} /> : <ShieldCheck size={16} />}{hasPendingDimensionChanges ? tr("尺寸录入中 · 已暂停计算") : result ? result.metrics.loadedCount === 0 ? tr("未装入货物，请查看原因", "No cargo loaded; review the causes") : result.validation.valid ? tr("布局校验通过") : tr("发现异常") : status === "working" ? tr("待重新计算") : tr("等待计算")}</div>
               </div>
             </div>
@@ -3094,6 +3123,17 @@ export function PackingApp() {
         {result ? (
           <section className="result-section">
             <div className="workbench-pane result-review-pane" hidden={resultPane!=="review"}>
+              {resultPane === "review" && <section className="result-review-tools" data-testid="result-task-extensions" aria-label={tr("复核工具","Review tools")}>
+                <h3>{tr("复核工具","Review tools")}</h3>
+                <WorkbenchTabs label={tr("复核任务","Review tasks")} value={resultDrawer??"summary"} onChange={value=>setResultDrawer(value==="summary"?null:value)} items={[
+                  ["summary",tr("复核总览","Review summary")],["ai",tr("装载诊断","Loading diagnosis")],
+                  ["calibration",tr("实装校准","Field calibration")],["governance",tr("审批与版本","Approval and versions")],
+                ]}/>
+                {resultDrawer && <EngineeringAnalyticsPanel key={resultDrawer} viewMode={resultDrawer}
+                  controlledRole={resultDrawer==="governance"?"enterprise":rolePreset}
+                  onRoleChange={resultDrawer==="governance"?undefined:setRolePreset}
+                  plan={result} products={activeProducts} onAdoptPlan={adoptManualPlan}/>}
+              </section>}
             <div className="result-title"><div><h2>{tr("方案结果")}</h2></div><span className="run-meta">{resultPlanLimitDisplay !== null
               ? tt`现场计划方案 · ${formatNumber(resultLoadedDisplay)} ${resultDisplayUnit === "set" ? tr("套") : tr("箱")}可执行${resultPlanLimitDisplay !== resultLoadedDisplay ? tt` · 算术上限 ${formatNumber(resultPlanLimitDisplay)} ${resultDisplayUnit === "set" ? tr("套") : tr("箱")}` : ""}`
               : result.strategy === "practical" ? tt`现场可执行上限 · 经验率 ${(result.practicalTargetUtilization * 100).toFixed(1)}%` : tr("高密度启发式结果 · 非最优性证明")}{tr(" · 算法 ")}{result.engineVersion} · {formatNumber(result.metrics.solveTimeMs, 1)} ms</span></div>
@@ -3361,33 +3401,7 @@ export function PackingApp() {
             </div>
             )}
 
-            {/* CF-152 / CF-154 / CF-158 / CF-203: Focused On-Demand Task Extensions Bar & Drawer (Never mounted on Exports tab) */}
-            {resultPane !== "exports" && <section className="v7-task-extensions" data-testid="result-task-extensions" style={{ marginTop: 14, padding: "10px 12px", borderRadius: 10, border: "1px solid var(--border-subtle, rgba(148,163,184,0.28))", background: "var(--surface-panel, rgba(248,250,252,0.7))" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                <span style={{ fontSize: 12, fontWeight: 700, opacity: 0.85 }}>{tr("扩展任务工作区（按需展开，不干扰主结果与导出）", "Task Extensions (On-Demand, Isolated from Exports)")}</span>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  <button type="button" data-testid="ext-btn-optimize" className={`button small ${resultDrawer === "optimize" ? "primary" : "ghost"}`} onClick={() => setResultDrawer((d) => d === "optimize" ? null : "optimize")}>
-                    {tr("成本与空间优化 (ROI / 凑满柜 / 改箱)", "Optimize & ROI")}
-                  </button>
-                  <button type="button" data-testid="ext-btn-ai" className={`button small ${resultDrawer === "ai" ? "primary" : "ghost"}`} onClick={() => setResultDrawer((d) => d === "ai" ? null : "ai")}>
-                    {tr("智能装柜助手（确定性引擎）", "Deterministic Copilot")}
-                  </button>
-                  <button type="button" data-testid="ext-btn-calibration" className={`button small ${resultDrawer === "calibration" ? "primary" : "ghost"}`} onClick={() => setResultDrawer((d) => d === "calibration" ? null : "calibration")}>
-                    {tr("实装校准与历史快照", "Field Calibration")}
-                  </button>
-                  <button type="button" data-testid="ext-btn-governance" className={`button small ${resultDrawer === "governance" ? "primary" : "ghost"}`} onClick={() => setResultDrawer((d) => d === "governance" ? null : "governance")}>
-                    {tr("审批状态与版本", "Governance")}
-                  </button>
-                  <a href="/integrations" className="button small ghost" data-testid="ext-link-integrations">{tr("开发者中心 / API ↗", "Developer / API ↗")}</a>
-                  <a href="/benchmarks" className="button small ghost" data-testid="ext-link-benchmarks">{tr("公开基准 ↗", "Benchmarks ↗")}</a>
-                </div>
-              </div>
-
-              {resultDrawer === "optimize" && (
-                <div style={{ marginTop: 12 }} data-testid="drawer-optimize">
-                  <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 6 }}>
-                    <button type="button" className="button small ghost" onClick={() => setResultDrawer(null)}>{tr("收起优化抽屉", "Close Optimize Drawer")}</button>
-                  </div>
+            {resultPane === "optimize" && <section className="workbench-pane result-optimize-pane" data-testid="drawer-optimize">
                   <TradeProWorkbench key={`opt-${result.id}`} rolePreset={rolePreset} onRoleChange={setRolePreset} plan={result} products={activeProducts} disabled={!canExport} onAdoptPlan={adoptManualPlan} onApplyQuantities={(updates) => {
                     const next = products.map((p) => updates[p.id] !== undefined ? { ...p, quantity: updates[p.id] } : p);
                     replaceProductInputs(next);
@@ -3405,36 +3419,6 @@ export function PackingApp() {
                     markDirty();
                     setMessage(tr(`已切换装载空间为「${spec.name}」，请重新计算装柜。`, `Switched load space to ${spec.name}; recalculate to verify.`), "done");
                   }} />
-                </div>
-              )}
-
-              {resultDrawer === "ai" && (
-                <div style={{ marginTop: 12 }} data-testid="drawer-ai">
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                    <span style={{ fontSize: 12, fontWeight: 600 }}>{tr("确定性诊断引擎（本地离线运行，非生成式大模型）", "Deterministic Diagnostic Engine (Offline, Non-LLM)")}</span>
-                    <button type="button" className="button small ghost" onClick={() => setResultDrawer(null)}>{tr("收起助手", "Close Assistant")}</button>
-                  </div>
-                  <EngineeringAnalyticsPanel viewMode="ai" controlledRole={rolePreset} onRoleChange={setRolePreset} plan={result} products={activeProducts} onAdoptPlan={adoptManualPlan} />
-                </div>
-              )}
-
-              {resultDrawer === "calibration" && (
-                <div style={{ marginTop: 12 }} data-testid="drawer-calibration">
-                  <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 6 }}>
-                    <button type="button" className="button small ghost" onClick={() => setResultDrawer(null)}>{tr("收起校准", "Close Calibration")}</button>
-                  </div>
-                  <EngineeringAnalyticsPanel viewMode="calibration" controlledRole={rolePreset} onRoleChange={setRolePreset} plan={result} products={activeProducts} onAdoptPlan={adoptManualPlan} />
-                </div>
-              )}
-
-              {resultDrawer === "governance" && (
-                <div style={{ marginTop: 12 }} data-testid="drawer-governance">
-                  <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 6 }}>
-                    <button type="button" className="button small ghost" onClick={() => setResultDrawer(null)}>{tr("收起审批", "Close Governance")}</button>
-                  </div>
-                  <EngineeringAnalyticsPanel viewMode="governance" controlledRole="enterprise" plan={result} products={activeProducts} onAdoptPlan={adoptManualPlan} />
-                </div>
-              )}
             </section>}
           </section>
         ) : (
@@ -3515,7 +3499,7 @@ export function PackingApp() {
         />
 
         </section>}
-        <footer className="app-footer"><span className="workspace-version">CargoFit · v{ENGINE_VERSION} · {BUILD_METADATA.gitCommitRef} · {BUILD_METADATA.buildTimestamp.slice(0, 10)}</span><span><Link href="/tools" style={{ marginInlineEnd: 12, textDecoration: "underline" }}>{tr("12 个免费装柜工具", "12 Free Load Tools")}</Link><Link href="/benchmarks" style={{ marginInlineEnd: 12, textDecoration: "underline" }}>{tr("公开基准中心", "Public Benchmarks")}</Link>{tr("尺寸与柜型预设仅供测算，正式出货请复核实际数据")}</span></footer>
+        <footer className="app-footer"><span className="workspace-version">CargoFit · v{ENGINE_VERSION} · {BUILD_METADATA.gitCommitRef} · {BUILD_METADATA.buildTimestamp.slice(0, 10)}</span><span>{tr("尺寸与柜型预设仅供测算，正式出货请复核实际数据")}</span></footer>
       </div>
     </main>
   );

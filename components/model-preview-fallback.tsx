@@ -13,6 +13,7 @@ import type { ContainerSpec, FloorPalletConfig } from "../lib/packing/types";
 import type { PackagingMaterial } from "../lib/packing/packaging-materials";
 import type { SceneSize } from "../lib/packing/camera-fit";
 import { tr, useLanguage } from "./language";
+import type { PalletRecipePreview } from "../lib/packing/pallet-recipe";
 
 const timberLines=Array.from({length:42},(_,i)=>{
   const v=(i+.2)/42;
@@ -34,7 +35,7 @@ function SurfacePatterns({id,material}:{id:string;material:PackagingMaterial}) {
   </>;
 }
 
-export function ModelPreviewFallback({ space, pallet, mode, transparency, showDimensions }: {space?:ContainerSpec;pallet?:FloorPalletConfig;mode:TransportDisplayMode;transparency:number;showDimensions?:boolean}) {
+export function ModelPreviewFallback({ space, pallet, trial, mode, transparency, showDimensions }: {space?:ContainerSpec;pallet?:FloorPalletConfig;trial?:PalletRecipePreview;mode:TransportDisplayMode;transparency:number;showDimensions?:boolean}) {
   useLanguage();
   const appearance=useTransportAppearance();
   const dimensionsEnabled=showDimensions??appearance.dimensions;
@@ -43,14 +44,26 @@ export function ModelPreviewFallback({ space, pallet, mode, transparency, showDi
   const [orbit,setOrbit]=useState({yaw:.72,pitch:.42}),[zoom,setZoom]=useState(1);
   const {host,viewport}=useModelViewport();
   const pointer=useRef<{x:number;y:number}|null>(null);
-  const length=pallet?.length??space?.length??1200,width=pallet?.width??space?.width??800,height=pallet?(packagingInterior(pallet).crate?packagingHeight(pallet):pallet.height+deckSupportHeight(pallet)):space?.height??144;
+  const length=pallet?.length??space?.length??1200,width=pallet?.width??space?.width??800,height=trial?.height??(pallet?(packagingInterior(pallet).crate?packagingHeight(pallet):pallet.height+deckSupportHeight(pallet)):space?.height??144);
   const target=useMemo(()=>space??{id:"preview",name:"",length,width,height,doorWidth:width,doorHeight:height,maxWeight:1},[space,length,width,height]);
-  const parts=useMemo<TransportPart[]>(()=>pallet?packagingParts(length,width,pallet.height,pallet.packaging,pallet.maxCargoHeight).map((p)=>({name:`pallet-${p.kind}`,color:pallet.packaging?.color??DEFAULT_PACKAGING.color,shape:"box",role:"floor",position:[p.x+p.dx/2-length/2,p.z+p.dz/2,p.y+p.dy/2-width/2],size:[p.dx,p.dz,p.dy]})):mode==="model"?createTransportParts(target,true):[],[pallet,target,length,width,mode]);
+  const parts=useMemo<TransportPart[]>(()=>{
+    if(!pallet)return mode==="model"?createTransportParts(target,true):[];
+    const deck=packagingParts(length,width,pallet.height,pallet.packaging,pallet.maxCargoHeight).map<TransportPart>(p=>({
+      name:`pallet-${p.kind}`,color:pallet.packaging?.color??DEFAULT_PACKAGING.color,shape:"box",role:"floor",
+      position:[p.x+p.dx/2-length/2,p.z+p.dz/2,p.y+p.dy/2-width/2],size:[p.dx,p.dz,p.dy],
+    }));
+    const cartons=trial?.placements.map<TransportPart>(box=>({
+      name:box.id,color:box.color,shape:"box",role:"floor",
+      position:[box.x+box.dx/2-length/2,pallet.height+box.z+box.dz/2,box.y+box.dy/2-width/2],
+      size:[box.dx,box.dz,box.dy],
+    }))??[];
+    return [...deck,...cartons];
+  },[pallet,target,length,width,mode,trial]);
   const bounds=useMemo(()=>pallet?{size:[length,height,width] as SceneSize,origin:[0,0,0] as SceneSize}:transportSceneBounds(target,1,mode,0),[pallet,target,length,width,height,mode]);
-  const {faces,project}=useMemo(()=>projectModelPreview(parts,{...bounds,size:bounds.size.map(n=>n/zoom) as SceneSize,origin:[bounds.origin[0],bounds.origin[1]+bounds.size[1]*(1-1/zoom)/2,bounds.origin[2]]},[Math.sin(orbit.yaw)*Math.cos(orbit.pitch),Math.sin(orbit.pitch),Math.cos(orbit.yaw)*Math.cos(orbit.pitch)],viewport.width,viewport.height,material,dimensionsEnabled?appearance.dimensionFontSize*2+16:0),[parts,bounds,orbit,zoom,viewport,material,dimensionsEnabled,appearance.dimensionFontSize]);
+  const {faces,project}=useMemo(()=>projectModelPreview(parts,{...bounds,size:bounds.size.map(n=>n/zoom) as SceneSize,origin:[bounds.origin[0],bounds.origin[1]+bounds.size[1]*(1-1/zoom)/2,bounds.origin[2]]},[Math.sin(orbit.yaw)*Math.cos(orbit.pitch),Math.sin(orbit.pitch),Math.cos(orbit.yaw)*Math.cos(orbit.pitch)],viewport.width,viewport.height,material,dimensionsEnabled?30:0),[parts,bounds,orbit,zoom,viewport,material,dimensionsEnabled,appearance.dimensionFontSize]);
   const corners:SceneSize[]=[[-length/2,0,-width/2],[length/2,0,-width/2],[length/2,height,-width/2],[-length/2,height,-width/2],[-length/2,0,width/2],[length/2,0,width/2],[length/2,height,width/2],[-length/2,height,width/2]];
   // The note and reset button share the top strip; labels must avoid both.
-  const dimensions=dimensionsEnabled?projectDimensions({min:[-length/2,0,-width/2],max:[length/2,height,width/2]},{L:length,W:width,H:height},project,viewport,{unit:appearance.dimensionUnit,fontSize:appearance.dimensionFontSize,style:appearance.dimensionStyle,bottomInset:25,occupied:[{x:0,y:0,width:viewport.width,height:40}]}):[];
+  const dimensions=dimensionsEnabled?projectDimensions({min:[-length/2,0,-width/2],max:[length/2,height,width/2]},{L:length,W:width,H:height},project,viewport,{unit:appearance.dimensionUnit,fontSize:appearance.dimensionFontSize,style:appearance.dimensionStyle,rulerStep:appearance.dimensionRulerStep,precision:appearance.dimensionPrecision,bottomInset:25,occupied:[{x:0,y:0,width:viewport.width,height:40}]}):[];
   const footprint=pallet?[[-length/2,0,-width/2],[length/2,0,-width/2],[length/2,0,width/2],[-length/2,0,width/2]].map(p=>{const point=project(p as SceneSize);return `${point.x},${point.y}`;}).join(" "):"";
   const opacity=pallet?(pallet.packaging?.opacity??1):transportOpacity(transparency);
   return <div ref={host} className="model-fallback-preview">

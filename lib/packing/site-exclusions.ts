@@ -19,6 +19,46 @@ export type SiteExclusion = {
   accessory?: import("./container-accessories").ContainerAccessory;
 };
 
+type RegionAxis = "x" | "y" | "z";
+const regionAxes = ["x", "y", "z"] as const;
+const regionSize = { x: "dx", y: "dy", z: "dz" } as const;
+
+export function snapSiteRegionAxis(
+  zone: SiteExclusion,
+  position: Pick<SiteExclusion, "x" | "y" | "z">,
+  axis: RegionAxis,
+  limit: number,
+  grid: number,
+  regions: readonly SiteExclusion[],
+): number {
+  const proposed = position[axis];
+  const size = zone[regionSize[axis]];
+  const max = Math.max(0, limit - size);
+  const clamp = (value: number) => Math.max(0, Math.min(max, value));
+  if (grid <= 0) return clamp(Math.round(proposed));
+  const tolerance = Math.min(35, grid);
+  const targets = [0, max];
+  for (const other of regions) {
+    if (other.id === zone.id || !regionAxes.every(key => key === axis || (
+      position[key] <= other[key] + other[regionSize[key]] + tolerance &&
+      position[key] + zone[regionSize[key]] >= other[key] - tolerance
+    ))) continue;
+    const start = other[axis];
+    const end = start + other[regionSize[axis]];
+    targets.push(start - size, end, start, end - size);
+  }
+  let nearby: number | undefined;
+  let distance = tolerance;
+  for (const target of targets) {
+    const gap = Math.abs(target - proposed);
+    if (target >= 0 && target <= max && (gap < distance || (nearby === undefined && gap === distance))) {
+      nearby = target;
+      distance = gap;
+    }
+  }
+  return nearby ?? clamp(Math.round(proposed / grid) * grid);
+}
+
 export type ExclusionSubBox = {
   x: number;
   y: number;
@@ -27,6 +67,13 @@ export type ExclusionSubBox = {
   dy: number;
   dz: number;
 };
+
+export function collidingSiteRegion(zone: SiteExclusion, regions: readonly SiteExclusion[]) {
+  if (zone.kind !== "obstacle") return undefined;
+  const parts = exclusionCollisionSubBoxes(zone);
+  return regions.find(other => other.id !== zone.id && other.kind === "obstacle" &&
+    parts.some(part => intersectsExclusionShape(part, other)));
+}
 
 export const MAX_SITE_EXCLUSIONS = 16;
 export const SITE_EXCLUSION_PREFIX = "site-exclusion/";

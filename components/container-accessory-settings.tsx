@@ -3,13 +3,19 @@ import {useEffect} from "react";
 import {NumericInput} from "./numeric-input";
 import {tr,useLanguage} from "./language";
 import {ACCESSORY_TYPES,ACCESSORY_TYPE_TEXT,accessoryRegions,accessoryProductErrors,containerAccessoryWeight,type ContainerAccessory} from "../lib/packing/container-accessories";
-import {MAX_SITE_EXCLUSIONS,parseSiteExclusions,type SiteExclusion} from "../lib/packing/site-exclusions";
+import {collidingSiteRegion,MAX_SITE_EXCLUSIONS,parseSiteExclusions,type SiteExclusion} from "../lib/packing/site-exclusions";
 import type {ContainerSpec,ProductInput} from "../lib/packing/types";
 const axes=["x","y","z","dx","dy","dz"] as const;
-type Props={container:ContainerSpec;products:readonly ProductInput[];only?:boolean;prebuilt?:boolean;invalid?:boolean;resetToken?:number;onChange:(c:ContainerSpec)=>void;onValidityChange:(key:string,valid:boolean)=>void};
-export function ContainerAccessorySettings({container,products,only=false,prebuilt=false,invalid=false,resetToken,onChange,onValidityChange}:Props){
+type Props={container:ContainerSpec;products:readonly ProductInput[];only?:boolean;prebuilt?:boolean;invalid?:boolean;resetToken?:number;activeId?:string|null;onSelect?:(id:string)=>void;onChange:(c:ContainerSpec)=>void;onValidityChange:(key:string,valid:boolean)=>void};
+export function ContainerAccessorySettings({container,products,only=false,prebuilt=false,invalid=false,resetToken,activeId,onSelect,onChange,onValidityChange}:Props){
   useLanguage();const rows=accessoryRegions(container);let error="";
   try{parseSiteExclusions(container.exclusions,container);}catch{error=tr("请补齐重量并检查包络、依赖；支承须为装货前单件落地实心体，不能与其他实体相交。","Complete mass, bounds and dependencies. Supports require one solid floor piece installed before cargo, with no physical overlap.");}
+  for (const row of rows) {
+    const conflict = collidingSiteRegion(row, container.exclusions ?? []);
+    if (!conflict) continue;
+    error = tr(`「${row.name}」与「${conflict.name}」相交，请调整安装位置或尺寸。`, `“${row.name}” overlaps “${conflict.name}”. Adjust the installation position or size.`);
+    break;
+  }
   if(accessoryProductErrors(container,new Set(products.map(p=>p.id))).length)error=tr("附件关联货物已不存在，请重新选择或清除关联。","An associated product no longer exists; update or clear the association.");
   if(rows.length&&only)error=tr("整柜附件需要柜内坐标，请切换到装柜工作流。","Container accessories require vehicle coordinates. Choose a loading workflow.");
   if(prebuilt&&rows.some(z=>z.accessory.support))error=tr("落地支承件适用于直接装柜及底层托盘。预打托可使用普通附件。","Floor supports require direct loading and can coexist with floor pallets. Prebuilt loads can use ordinary accessories.");
@@ -22,7 +28,7 @@ export function ContainerAccessorySettings({container,products,only=false,prebui
     const next=container.exclusions?.filter(z=>z.id!==id).map(z=>z.accessory?{...z,accessory:{...z.accessory,afterAccessoryIds:z.accessory.afterAccessoryIds.filter(v=>v!==id)}}:z);
     onChange({...container,exclusions:next?.length?next:undefined});
   };
-  const add=(kind:SiteExclusion["kind"])=>{const id=`a-${crypto.randomUUID()}`;onChange({...container,exclusions:[...container.exclusions??[],{id,name:tr(kind==="obstacle"?"整柜材料":"安装预留",kind==="obstacle"?"Container material":"Installation reservation")+` ${rows.length+1}`,kind,x:0,y:0,z:0,dx:Math.min(100,container.length/4),dy:Math.min(100,container.width/4),dz:Math.min(100,container.height/4),accessory:{type:"timber",quantity:1,unitWeightKg:kind==="reserved"?0:null,phase:"before-cargo",relatedProductIds:[],afterAccessoryIds:[],source:"",revision:"",note:""}}]});};
+  const add=(kind:SiteExclusion["kind"])=>{const id=`a-${crypto.randomUUID()}`;onChange({...container,exclusions:[...container.exclusions??[],{id,name:tr(kind==="obstacle"?"整柜材料":"安装预留",kind==="obstacle"?"Container material":"Installation reservation")+` ${rows.length+1}`,kind,x:0,y:0,z:0,dx:Math.min(100,container.length/4),dy:Math.min(100,container.width/4),dz:Math.min(100,container.height/4),accessory:{type:"timber",quantity:1,unitWeightKg:kind==="reserved"?0:null,phase:"before-cargo",relatedProductIds:[],afterAccessoryIds:[],source:"",revision:"",note:""}}]});onSelect?.(id);};
   const mass=containerAccessoryWeight(container);
   return <details className="panel container-accessory-settings">
     <summary>{tr("整柜附件与固定预留","Container accessories and securing reservations")} <small>{rows.length} {tr("项","items")}</small></summary>
@@ -41,7 +47,8 @@ export function ContainerAccessorySettings({container,products,only=false,prebui
       <p>{tr("附件与柜内区域合计最多 16 条。单箱或托盘自重已包含的材料无需再填。计划重量以实称复核，固定强度和安装可达仍须核验。","Accessories and site exclusions share a 16-region limit. Enter independent accessories once, excluding material covered by carton or pallet tare. Planned mass is not a scale reading. Securing strength and installation reach remain unverified.")}</p>
     </details>
     {error&&<p role="alert">{error}</p>}
-    {rows.map((z,index)=>{const a=z.accessory,label=`${tr("附件","Accessory")} ${index+1}`;return <fieldset key={z.id}><legend>{label} · {z.kind==="reserved"?tr("安装预留（无重量）","Installation space (no mass)"):tr("实体材料","Physical material")}</legend>
+    {rows.map((z,index)=>{const a=z.accessory,label=`${tr("附件","Accessory")} ${index+1}`;return <fieldset key={z.id} data-active={activeId===z.id} onFocus={()=>onSelect?.(z.id)}><legend>{label} · {z.kind==="reserved"?tr("安装预留（无重量）","Installation space (no mass)"):tr("实体材料","Physical material")}</legend>
+      <button type="button" className="button small accessory-locate" aria-pressed={activeId===z.id} onClick={()=>onSelect?.(z.id)}>{tr("在预览中选中","Select in preview")}</button>
       <div className="accessory-main-grid">
       <div className="accessory-location">
       <div className="accessory-fields">

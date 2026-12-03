@@ -5,6 +5,7 @@ import type { ContainerSpec, PlacedBox } from "./types";
 
 export type DimensionUnit = "mm" | "cm" | "m";
 export type DimensionStyle = "dimensions" | "ruler";
+export type RulerSettings = { rulerStep?: number; precision?: number };
 export type DimensionColors = { lineColor?: string; textColor?: string };
 export type DimensionBounds = { min: SceneSize; max: SceneSize };
 export type ScreenPoint = { x: number; y: number; depth: number };
@@ -59,13 +60,29 @@ export function sceneMeasurement(space: ContainerSpec, clearance: number, select
   }:{min:[-space.length*scale/2,base*scale,-space.width*scale/2],max:[space.length*scale/2,(base+space.height)*scale,space.width*scale/2]};
   return {bounds,values:selected?{L:selected.dx,W:selected.dy,H:selected.dz}:{L:space.length,W:space.width,H:space.height}};
 }
-export function formatDimension(value: number, unit: DimensionUnit) {
+export function formatDimension(value: number, unit: DimensionUnit, precision?: number) {
   const divisor = unit === "mm" ? 1 : unit === "cm" ? 10 : 1000;
-  return `${(value / divisor).toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: unit === "m" ? 3 : 2 })} ${unit}`;
+  return `${(value / divisor).toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: precision ?? (unit === "m" ? 3 : 2) })} ${unit}`;
+}
+
+/** Graduations remain exact multiples of the requested physical interval, at any zoom. */
+export function rulerGraduations(range: number, screenLength: number, rulerStep = 0) {
+  const intervals = Math.floor(screenLength / 48);
+  if (intervals < 2 || range <= 0 || !Number.isFinite(range)) return [];
+  const raw = range / intervals;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const autoMajor = ([1, 2, 5, 10].find(multiplier => multiplier * power >= raw) ?? 10) * power;
+  const physicalStep = rulerStep > 0 && Number.isFinite(rulerStep) ? rulerStep : autoMajor / 5;
+  const stride = Math.max(1, Math.ceil(range / physicalStep / Math.floor(screenLength / 5)));
+  const visibleStep = physicalStep * stride;
+  const labelStride = Math.max(1, Math.ceil(range / visibleStep / intervals));
+  const ticks: {value:number;major:boolean}[] = [];
+  for (let i=1; i*visibleStep<range; i++) ticks.push({value:i*visibleStep,major:i%labelStride===0});
+  return ticks;
 }
 
 /** Length is X, width is Z, height is Y. Values stay in solver millimeters. */
-export function projectDimensions(bounds: DimensionBounds, values: { L: number; W: number; H: number }, project: (point: SceneSize) => ScreenPoint, viewport: { width: number; height: number }, options: { unit?: DimensionUnit; fontSize?: number; style?: DimensionStyle; occupied?: LabelRect[]; bottomInset?: number; previousEdges?: Partial<Record<"L"|"W"|"H",string>> } = {}): DimensionAnnotation[] {
+export function projectDimensions(bounds: DimensionBounds, values: { L: number; W: number; H: number }, project: (point: SceneSize) => ScreenPoint, viewport: { width: number; height: number }, options: { unit?: DimensionUnit; fontSize?: number; style?: DimensionStyle; occupied?: LabelRect[]; bottomInset?: number; previousEdges?: Partial<Record<"L"|"W"|"H",string>> } & RulerSettings = {}): DimensionAnnotation[] {
   if (viewport.width < 40 || viewport.height < 40 || [...bounds.min, ...bounds.max, ...Object.values(values)].some(n => !Number.isFinite(n)) || Object.values(values).some(n=>n<=0)) return [];
   const { min, max } = bounds;
   const center = project(min.map((n,i) => (n + max[i]) / 2) as SceneSize);
@@ -83,7 +100,7 @@ export function projectDimensions(bounds: DimensionBounds, values: { L: number; 
     H: [min[0],max[0]].flatMap(x => [min[2],max[2]].map(z => [[x,min[1],z],[x,max[1],z]] as [SceneSize,SceneSize])),
   };
   for (const axis of ["L","W","H"] as const) {
-    const text=`${axis} ${formatDimension(values[axis],unit)}`,labelWidth=Math.min(text.length*font*.59+8,layoutViewport.width-16),labelHeight=font+4;
+    const text=`${axis} ${formatDimension(values[axis],unit,options.precision)}`,labelWidth=Math.min(text.length*font*.59+8,layoutViewport.width-16),labelHeight=font+4;
     const candidates = axisEdges[axis].map(([a,b],index) => {
       const start=project(a),end=project(b),dx=end.x-start.x,dy=end.y-start.y,length=Math.hypot(dx,dy);
       const mid={x:(start.x+end.x)/2,y:(start.y+end.y)/2,depth:0};
@@ -94,7 +111,7 @@ export function projectDimensions(bounds: DimensionBounds, values: { L: number; 
       // Distance from the centre alone also selected edges inside the silhouette.
       const exterior=corners.every(p=>nx*(p.x-start.x)+ny*(p.y-start.y)<=.5);
       const padding=(Math.abs(nx)*labelWidth+Math.abs(ny)*labelHeight)/2;
-      const labelCenter={x:mid.x+nx*(gap+padding+(options.style==="ruler"?font+22:15)),y:mid.y+ny*(gap+padding+(options.style==="ruler"?font+22:15)),depth:0};
+      const labelCenter={x:mid.x+nx*(gap+padding+(options.style==="ruler"?font+13:10)),y:mid.y+ny*(gap+padding+(options.style==="ruler"?font+13:10)),depth:0};
       const desired={x:labelCenter.x-labelWidth/2,y:labelCenter.y-labelHeight/2,width:labelWidth,height:labelHeight};
       const outward=(r:LabelRect)=>nx*(r.x+(nx<0?r.width:0)-start.x)+ny*(r.y+(ny<0?r.height:0)-start.y)>=gap+DIMENSION_LABEL_CLEARANCE;
       // A short, diagonal width edge may have no room at its midpoint. Its
@@ -122,7 +139,7 @@ export function projectDimensions(bounds: DimensionBounds, values: { L: number; 
     const label=c.label??layoutSceneLabel({x:labelCenter.x-labelWidth/2,y:labelCenter.y-labelHeight/2,width:labelWidth,height:labelHeight},layoutViewport,occupied);
     if(!label||label.width<labelWidth-1e-6||label.height<labelHeight-1e-6)continue; // No overlapping or shrunken ruler caption.
     occupied.push(label);
-    const tick=(p:ScreenPoint):DimensionSegment=>[{x:p.x-3,y:p.y-4,depth:0},{x:p.x+3,y:p.y+4,depth:0}];
+    const tick=(p:ScreenPoint):DimensionSegment=>[point(p,-4),point(p,4)];
     const segments:DimensionSegment[]=[[point(c.start,3),point(c.start,gap+5)],[point(c.end,3),point(c.end,gap+5)],[a,b],tick(a),tick(b)];
     // Connect a shifted label to the nearest point on its own ruler. A label
     // clamped far from a partly offscreen ruler must not create a diagonal across the scene.
@@ -146,17 +163,15 @@ export function projectDimensions(bounds: DimensionBounds, values: { L: number; 
   if(options.style==="ruler")for(const d of result){
     const index=Number(d.edgeId.split(":")[1]),[start,end]=axisEdges[d.axis][index],value=values[d.axis];
     const length=Math.hypot(d.measuredEdge[1].x-d.measuredEdge[0].x,d.measuredEdge[1].y-d.measuredEdge[0].y);
-    const maxIntervals=Math.floor(length/55);
-    if(maxIntervals<2)continue;
-    const raw=value/maxIntervals,power=10**Math.floor(Math.log10(raw));
-    const step=[1,2,5,10].map(n=>n*power).find(n=>n>=raw)??power*10;
-    if(step>=value)continue;
-    const tickFont=Math.max(10,Math.round(font*.65)),nx=d.normal.x,ny=d.normal.y;
-    for(let v=step;v<value;v+=step){
-      const t=v/value,p=project(start.map((n,i)=>n+(end[i]-n)*t) as SceneSize);
-      d.segments.push([{x:p.x+nx*(gap-3),y:p.y+ny*(gap-3),depth:0},{x:p.x+nx*(gap+4),y:p.y+ny*(gap+4),depth:0}]);
-      const text=formatDimension(v,unit).split(" ")[0],width=text.length*tickFont*.6+4,height=tickFont+4;
-      const distance=gap+6+(Math.abs(nx)*width+Math.abs(ny)*height)/2;
+    const tickFont=Math.max(10,Math.round(font*.69)),nx=d.normal.x,ny=d.normal.y;
+    for(const {value:v,major} of rulerGraduations(value,length,options.rulerStep)){
+      const t=v/value,p=project(start.map((n,j)=>n+(end[j]-n)*t) as SceneSize);
+      const heightMm=major?5:3;
+      d.segments.push([{x:p.x+nx*gap,y:p.y+ny*gap,depth:0},{x:p.x+nx*(gap+heightMm),y:p.y+ny*(gap+heightMm),depth:0}]);
+      if(!major)continue;
+      const text=formatDimension(v,unit,options.precision).split(" ")[0],width=text.length*tickFont*.6+4,height=tickFont+4;
+      if (d.ticks.some(tick => tick.text === text)) continue;
+      const distance=gap+9+(Math.abs(nx)*width+Math.abs(ny)*height)/2;
       const label={x:p.x+nx*distance-width/2,y:p.y+ny*distance-height/2,width,height};
       if(label.x<8||label.y<8||label.x+width>layoutViewport.width-8||label.y+height>layoutViewport.height-8||occupied.some(o=>labelsOverlap(label,o)))continue;
       d.ticks.push({text,label});occupied.push(label);
@@ -178,8 +193,10 @@ export function projectDimensions(bounds: DimensionBounds, values: { L: number; 
 
 
 export function visibleDimensionSegments(dimensions:DimensionAnnotation[]):DimensionSegment[]{
- const clearance=DIMENSION_LABEL_CLEARANCE;
- const rects=dimensions.flatMap(d=>[d.label,...d.ticks.map(t=>t.label)]).map(r=>({x:r.x-clearance,y:r.y-clearance,width:r.width+clearance*2,height:r.height+clearance*2}));
+ const expand = (r: LabelRect, clearance: number) => ({
+  x:r.x-clearance,y:r.y-clearance,width:r.width+clearance*2,height:r.height+clearance*2,
+ });
+ const rects=dimensions.flatMap(d=>[expand(d.label,DIMENSION_LABEL_CLEARANCE),...d.ticks.map(t=>expand(t.label,2))]);
  let segments=dimensions.flatMap(d=>[...d.segments,...(d.leaders??[])]);
  for(const r of rects)segments=segments.flatMap(segment=>{
   const [a,b]=segment,dx=b.x-a.x,dy=b.y-a.y;let lo=0,hi=1;
@@ -200,10 +217,10 @@ export function cameraDimensionProjector(camera: THREE.Camera, viewport: {width:
 
 /** No DOM-specific APIs: shared drawing primitives make the GPU overlay testable. */
 export function paintDimensions(ctx: CanvasRenderingContext2D, dimensions: DimensionAnnotation[], fontSize: number, colors: DimensionColors = {}) {
-  ctx.lineWidth=1.4;ctx.strokeStyle=colors.lineColor??DIMENSION_LINE_COLOR;ctx.lineCap="round";
+  ctx.lineWidth=1.12;ctx.strokeStyle=colors.lineColor??DIMENSION_LINE_COLOR;ctx.lineCap="round";
   ctx.beginPath();for(const [a,b] of visibleDimensionSegments(dimensions)){ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);}ctx.stroke();
   ctx.font=`600 ${fontSize}px Arial, sans-serif`;ctx.textAlign="center";ctx.textBaseline="middle";
-  for(const d of dimensions)for(const label of [{text:d.text,label:d.label,font:fontSize},...d.ticks.map(t=>({...t,font:Math.max(10,Math.round(fontSize*.65))}))]){
+  for(const d of dimensions)for(const label of [{text:d.text,label:d.label,font:fontSize},...d.ticks.map(t=>({...t,font:Math.max(10,Math.round(fontSize*.69))}))]){
     ctx.font=`600 ${label.font}px Arial, sans-serif`;
     const x=label.label.x+label.label.width/2,y=label.label.y+label.label.height/2;ctx.lineWidth=3;ctx.strokeStyle="rgba(247,251,251,.95)";ctx.strokeText(label.text,x,y);ctx.fillStyle=colors.textColor??DIMENSION_TEXT_COLOR;ctx.fillText(label.text,x,y);
   }

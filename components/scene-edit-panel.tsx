@@ -388,20 +388,6 @@ export function SceneEditPanel({
                     </button>
                   )}
                 </div>
-                <label className="cad-field-inline" style={{ marginTop: 6, fontSize: 11, cursor: "pointer" }}>
-                  <input
-                    type="checkbox"
-                    data-testid="cad-freedraft-checkbox"
-                    checked={editor.freeDraft}
-                    onChange={(e) => editor.update({ freeDraft: e.target.checked })}
-                  />
-                  <span>
-                    {tr(
-                      "自由试摆模式（类似 3ds Max / Blender：支持先自由拖移/输数再统一落地或避让；采用方案时仍执行严格校验）",
-                      "Free Draft mode (3ds Max / Blender style: move freely first, then Drop / Resolve; Apply still validates strictly)",
-                    )}
-                  </span>
-                </label>
               </div>
             ) : (
               <div
@@ -468,7 +454,7 @@ export function SceneEditPanel({
                   min={0}
                   max={500}
                   onValueChange={(tolerance) => editor.update({ tolerance })}
-                  onValidityChange={(v) => setInvalid((s) => ({ ...s, tolerance: !v }))}
+                  onValidityChange={(v) => setInvalid((s) => ({ ...s, snap: !v }))}
                 />
               </label>
             </div>

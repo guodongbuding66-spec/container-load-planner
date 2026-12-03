@@ -8,7 +8,7 @@ export const CARGO_LABELS: Record<CargoType, string> = { carton: "纸箱", palle
 export function parseLoadingRules(value: unknown): LoadingRules {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("装载规则格式无效。");
   const v = value as LoadingRules;
-  if (!["auto", "deep-first", "layers"].includes(v.layout) || !["smart", "deep"].includes(v.search) || !["auto", "large-first", "small-first"].includes(v.cargoOrder)) throw new Error("装载规则选项无效。");
+  if (!["auto", "deep-first", "layers", "compact-stacks"].includes(v.layout) || !["smart", "deep"].includes(v.search) || !["auto", "large-first", "small-first"].includes(v.cargoOrder)) throw new Error("装载规则选项无效。");
   if (v.supportByType !== undefined && (!v.supportByType || typeof v.supportByType !== "object" || Array.isArray(v.supportByType) || Object.entries(v.supportByType).some(([key, ratio]) => !CARGO_TYPES.includes(key as CargoType) || typeof ratio !== "number" || !Number.isFinite(ratio) || ratio <= 0 || ratio > 1))) throw new Error("分类承托规则无效。");
   return { layout: v.layout, search: v.search, cargoOrder: v.cargoOrder, ...(v.supportByType !== undefined ? { supportByType: { ...v.supportByType } } : {}) };
 }

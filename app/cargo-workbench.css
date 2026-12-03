@@ -254,7 +254,7 @@ body:has(.cargo-workbench) {
 .space-stage-form .loading-workflow-options small { font-size: 12px; }
 .space-overview { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px 14px; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
 .space-overview strong { flex-basis: 100%; color: var(--ink); font-size: 18px; }
-.cargo-workbench .space-stage-preview .space-model-preview { height: clamp(200px,26dvh,260px); }
+.cargo-workbench .space-stage-preview .fitted-model-preview { height: clamp(240px,36dvh,355px); }
 .space-stage-preview .transport-model-controls { margin-bottom: 7px; }
 .space-stage-preview .transport-model-modes { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .space-stage-preview .space-model-section { margin-bottom: 0; }
@@ -448,10 +448,9 @@ body:has(.cargo-workbench) {
   .workspace-flow[hidden],.result-view-pane[hidden],.result-review-pane[hidden],.result-export-pane[hidden],.plan-view-diagrams[hidden] { display:block!important; }
 }
 
-.packaging-fix, .packaging-recipe-wide { grid-column: 1 / -1; min-width: 0; }
+.packaging-fix { grid-column: 1 / -1; min-width: 0; }
 .packaging-fix { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid #dcb481; border-radius: 8px; background: #fff7ea; color: #64390d; }
 .packaging-fix p { margin: 3px 0 0; }
-.packaging-recipe-wide > details { margin-top: 0; }
 .pallet-recipe-layout-single { grid-template-columns: minmax(0, 1fr); }
 .pallet-recipe-layout-single .pallet-recipe-output { display: none; }
 .pallet-recipe-cartons { overflow-x: auto; min-width: 0; }
@@ -1750,15 +1749,6 @@ body:has(.cargo-workbench) { background:#f4f6f8; }
 :root[data-theme="dark"] .feature-dialog:has(.mark-studio) .feature-dialog-heading :is(p,.eyebrow) { color:var(--text-muted); }
 :root[data-theme="dark"] .feature-dialog:has(.mark-studio) .feature-icon-button { background:var(--bg-subtle);color:var(--text-primary);border-color:var(--border-card); }
 
-/* v4.2.0 layout polish: align-start packaging & anti-truncation KPI */
-.packaging-editor-with-preview {
-  align-items: start !important;
-}
-.packaging-editor-with-preview .packaging-preview-column {
-  align-self: start;
-  position: sticky;
-  top: 16px;
-}
 .summary-cards,
 .result-kpi-grid,
 .kpi-grid {

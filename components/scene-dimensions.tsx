@@ -3,14 +3,14 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { createSceneLabelMaterial, LABEL_RENDER_ORDER, sceneLabelFrame } from "../lib/packing/scene-labels";
-import { cameraDimensionProjector, paintDimensions, projectDimensions, type DimensionAnnotation, type DimensionBounds, type DimensionColors, type DimensionStyle, type DimensionUnit } from "../lib/packing/scene-dimensions";
+import { cameraDimensionProjector, paintDimensions, projectDimensions, type DimensionAnnotation, type DimensionBounds, type DimensionColors, type DimensionStyle, type DimensionUnit, type RulerSettings } from "../lib/packing/scene-dimensions";
 
 /** Screen-size engineering marks, attached to projected object edges and included in PNG export. */
 const edgeIds = (marks:DimensionAnnotation[]) => Object.fromEntries(marks.map(mark=>[mark.axis,mark.edgeId]));
 
 type DimensionTarget = { bounds: DimensionBounds; values: { L: number; W: number; H: number } };
 
-export function SceneDimensions({bounds,values,container,unit,fontSize,style="dimensions",lineColor,textColor}:DimensionTarget&{container?:DimensionTarget;unit:DimensionUnit;fontSize:number;style?:DimensionStyle}&DimensionColors) {
+export function SceneDimensions({bounds,values,container,unit,fontSize,style="dimensions",lineColor,textColor,rulerStep,precision}:DimensionTarget&{container?:DimensionTarget;unit:DimensionUnit;fontSize:number;style?:DimensionStyle}&DimensionColors&RulerSettings) {
   const mesh=useRef<THREE.Mesh>(null);
   const layer=useMemo(()=>{
     const canvas=document.createElement("canvas");
@@ -37,10 +37,10 @@ export function SceneDimensions({bounds,values,container,unit,fontSize,style="di
     const occupied=sceneLabelFrame(camera,state.clock.elapsedTime);
     const ratio=Math.min(2,state.gl.getPixelRatio());
     const targetKey=[...bounds.min,...bounds.max,...Object.values(values),...(container?[...container.bounds.min,...container.bounds.max,...Object.values(container.values)]:[])].join("|");
-    const key=[...camera.matrixWorld.elements,...camera.projectionMatrix.elements,viewport.width,viewport.height,ratio,targetKey,unit,fontSize,style,lineColor,textColor,...occupied.flatMap(r=>[r.x,r.y,r.width,r.height].map(Math.round))].join("|");
+    const key=[...camera.matrixWorld.elements,...camera.projectionMatrix.elements,viewport.width,viewport.height,ratio,targetKey,unit,fontSize,style,rulerStep,precision,lineColor,textColor,...occupied.flatMap(r=>[r.x,r.y,r.width,r.height].map(Math.round))].join("|");
     if(previous.current.key!==key){
       const project=cameraDimensionProjector(camera,viewport);
-      const options={unit,fontSize,style,occupied,bottomInset:30};
+      const options={unit,fontSize,style,rulerStep,precision,occupied,bottomInset:30};
       const outer=container?projectDimensions(container.bounds,container.values,project,viewport,{...options,previousEdges:edgeIds(previous.current.outer)}):[];
       const dimensions=projectDimensions(bounds,values,project,viewport,{...options,previousEdges:edgeIds(previous.current.inner),...(container?{style:"dimensions",occupied:[...occupied,...outer.flatMap(d=>[d.label,...d.ticks.map(t=>t.label)])]}:{})});
       const canvas=drawingLayer.canvas,width=Math.max(1,Math.round(viewport.width*ratio)),height=Math.max(1,Math.round(viewport.height*ratio));

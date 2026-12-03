@@ -11,12 +11,12 @@ import {setAppLanguage} from "./language";
 const c={id:"c",name:"C",length:1000,width:1000,height:1000,doorWidth:1000,doorHeight:1000,maxWeight:1000,exclusions:[{id:"a",name:"<Obstacle>",kind:"reserved" as const,x:10,y:0,z:0,dx:100,dy:100,dz:100}]};
 beforeEach(()=>vi.stubGlobal("document",{documentElement:{lang:""}}));afterEach(()=>{setAppLanguage("zh");vi.unstubAllGlobals();});
 it("renders physical coordinates, region purpose and union-volume accounting in English",()=>{
- setAppLanguage("en");const html=renderToStaticMarkup(<SiteExclusionSettings container={c} clearance={10} onChange={()=>{}} onValidityChange={()=>{}}/>);
+ setAppLanguage("en");const html=renderToStaticMarkup(<TransportAppearanceProvider><SiteExclusionSettings container={c} clearance={10} onChange={()=>{}} onValidityChange={()=>{}}/></TransportAppearanceProvider>);
  expect(html).toContain("Obstacles and keep-clear regions");expect(html).toContain("physical inner nose");expect(html).toContain("&lt;Obstacle&gt;");expect(html).toContain('aria-label="Region 1 dx"');expect(html).toContain('value="reserved" selected=""');expect(html).not.toMatch(/[\u3400-\u9fff]/u);
 });
 it("exposes invalid bounds and unsupported workflows while retaining a removal action",()=>{
  for(const props of [{container:{...c,width:50}},{container:c,only:true}]){
- const html=renderToStaticMarkup(<SiteExclusionSettings {...props} clearance={0} onChange={()=>{}} onValidityChange={()=>{}}/>);expect(html).toContain('role="alert"');expect(html).toContain("删除区域");expect(html).toContain('disabled=""');
+ const html=renderToStaticMarkup(<TransportAppearanceProvider><SiteExclusionSettings {...props} clearance={0} onChange={()=>{}} onValidityChange={()=>{}}/></TransportAppearanceProvider>);expect(html).toContain('role="alert"');expect(html).toContain("删除区域");expect(html).toContain('disabled=""');
  }
 });
 
