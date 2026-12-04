@@ -57,6 +57,11 @@ describe("3D placement and ruler regression",()=>{
     expect(formatDimension(12032,"m",3)).toBe("12.032 m");
     expect(parseViewPreferences({dimensionRulerStep:250,dimensionPrecision:2,dimensionUnit:"m"}))
       .toMatchObject({dimensionRulerStep:250,dimensionPrecision:2,dimensionUnit:"m"});
+    expect(parseViewPreferences({dimensionRulerStep:.125,dimensionPrecision:3}).dimensionRulerStep).toBe(.125);
+    const fine=rulerGraduations(12,900,.125);
+    expect(fine[0].value).toBe(.125);
+    expect(fine.every(t=>Number.isInteger(t.value/.125))).toBe(true);
+    expect(fine.length).toBeLessThan(181);
   });
   it("targets the nearest physically adjacent accessory face, and ignores reservations for collision", () => {
     const part: SiteExclusion = {id:"moving",name:"Accessory",kind:"obstacle",x:0,y:300,z:0,dx:100,dy:100,dz:100};

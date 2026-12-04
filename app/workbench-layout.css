@@ -1,4 +1,23 @@
 /* Every workflow step aligns with the same responsive header and navigation. */
+/* Controls wrap inside their own column; shrinking the row allowed its contents
+   to paint backwards over the brand and collapsed the portaled tools entry. */
+.cargo-workbench .topbar {
+ display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:12px 20px;
+}
+.cargo-workbench .topbar .workspace-brand { align-self:start;min-width:0;padding-block:4px; }
+.cargo-workbench .topbar .top-actions {
+ display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;min-width:0;
+}
+.cargo-workbench .topbar .top-actions > :is(details,.workspace-other-entry,.workspace-utilities) { flex:0 0 auto; }
+.cargo-workbench .topbar .workspace-other-entry:empty { display:none; }
+.cargo-workbench .topbar .workspace-utilities { display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:100%; }
+.cargo-workbench .topbar .save-state { flex:0 1 auto;min-width:0;max-width:190px; }
+@media(max-width:767px) {
+ .cargo-workbench .topbar { align-items:center;padding-inline:0; }
+ .cargo-workbench .topbar .mobile-topbar-toggle { justify-self:end; }
+ .cargo-workbench .topbar .top-actions { display:none;grid-column:1 / -1;justify-content:flex-start; }
+ .cargo-workbench .topbar .top-actions.is-mobile-open { display:flex; }
+}
 .cargo-workbench .wizard-page { width:100%; }
 .cargo-workbench :is(.wizard-page,.stage-action-bar) { width:100%;max-width:none;margin-inline:0; }
 .cargo-workbench[data-workflow-step] .app-main { max-width:none; }

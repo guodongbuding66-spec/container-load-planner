@@ -17,6 +17,7 @@ type Props = {
   className?: string;
   resetToken?: number;
   showError?: boolean;
+  disabled?: boolean;
 };
 
 export function NumericInput({
@@ -32,15 +33,19 @@ export function NumericInput({
   className,
   resetToken,
   showError = false,
+  disabled = false,
 }: Props) {
   useLanguage();
   const errorId = useId();
   const [draft, setDraft] = useState(() => formatEditableNumber(value, precision));
   const [valid, setValid] = useState(true);
   const focusedRef = useRef(false);
+  const previousResetToken = useRef(resetToken);
 
   useEffect(() => {
-    if (!focusedRef.current) {
+    const resetRequested = previousResetToken.current !== resetToken;
+    previousResetToken.current = resetToken;
+    if (!focusedRef.current || resetRequested) {
       setDraft(formatEditableNumber(value, precision));
       setValid(true);
     }
@@ -69,6 +74,7 @@ export function NumericInput({
       className={["numeric-input", className].filter(Boolean).join(" ")}
       inputMode={integer ? "numeric" : "decimal"}
       type="text"
+      disabled={disabled}
       value={draft}
       onFocus={() => {
         focusedRef.current = true;
