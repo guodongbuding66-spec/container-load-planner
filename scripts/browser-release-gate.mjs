@@ -137,7 +137,9 @@ try{
     await page.locator('.scene-canvas canvas').first().waitFor({state:'visible'});
     assert.equal(await region.getByRole('button',{name:/^(俯视|Top)$/}).getAttribute('aria-pressed'),'true');
    }
-   await page.evaluate(()=>{
+   await page.addInitScript(()=>{
+    if(sessionStorage.getItem('cargofit-qa-gap-fixture'))return;
+    sessionStorage.setItem('cargofit-qa-gap-fixture','1');
     const specs=[[1400,750,350,22],[1500,550,150,34],[1500,550,350,26]];
     const products=specs.map(([length,width,height,quantity],i)=>({
      id:`gap-${i}`,sku:`GAP-${i+1}`,name:`Gap carton ${i+1}`,length,width,height,quantity,
@@ -153,7 +155,11 @@ try{
    await page.getByRole('button',{name:/^快捷直算$|^Quick calculate$/}).click();
    const gaps=page.getByTestId('transport-gap-review');
    await gaps.waitFor({state:'visible',timeout:120000});
-   await page.waitForFunction(()=>document.querySelector('.result-strategy-switch button:last-child small')?.textContent?.includes('82'));
+   await page.waitForFunction(()=>{
+    const calculate=document.querySelector('.plan-command-actions > .button.primary');
+    const plans=[...document.querySelectorAll('.result-strategy-switch button small')];
+    return calculate&&!calculate.disabled&&plans.length===2&&plans.every(plan=>plan.textContent.includes('82'));
+   });
    const gapSummary=gaps.locator('summary');
    assert.match(await gapSummary.textContent(),/最大货物间空隙|Largest gap between cartons/);
    await gapSummary.click();
