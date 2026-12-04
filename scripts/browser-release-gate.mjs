@@ -177,15 +177,10 @@ try{
    await capture('dense-transport-gap');
    await page.getByRole('group',{name:/装柜结果|Loading results/}).getByRole('button',{name:/清单与导出|Manifests & exports/}).click();
    const crewLinkInput=page.locator('.crew-share-link input');
-   try {
-    await page.getByRole('button',{name:/^分享装柜草案$|^Share draft with crew$/}).click();
-   } catch (error) {
-    if(error?.name!=='TimeoutError') throw error;
-    // Headless desktop WebGL can run the click while its input acknowledgment times out.
-    // Require the real opened panel and validate the generated link before passing.
-    await crewLinkInput.waitFor({state:'visible',timeout:10000});
-    row.crewInputAcknowledgment='panel-opened-after-click-timeout';
-   }
+   const draftShare=page.getByRole('button',{name:/^分享装柜草案$|^Share draft with crew$/});
+   // Check both native keyboard and pointer activation in the desktop/mobile matrix.
+   if(width>=1000&&graphics==='webgl2')await draftShare.press('Enter',{timeout:60000});
+   else await draftShare.click();
    const crewLink=await crewLinkInput.inputValue();
    assert.match(crewLink,/\/crew#plan=z1_/);
    await page.goto(crewLink,{waitUntil:'domcontentloaded'});
