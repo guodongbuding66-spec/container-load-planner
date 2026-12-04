@@ -85,20 +85,26 @@ describe("blank order quantities", () => {
       ["B1", 1760, 530, 110, 19], ["B2", 2170, 550, 300, 63], ["B3", 2160, 270, 170, 27.5],
     ] as const;
     const products = rows.map(([id, length, width, height, weight], i) => carton(id, {
-      length, width, height, weight, priority: i < 2 ? 100 : 30, mustLoad: i < 2,
+      length, width, height, weight, mustLoad: true,
       quantity: i < 2 ? 100 : 0, autoQuantity: i >= 2, setCode: id[0], unitsPerSet: 1,
     }));
-    const input = { ...request(products), container: standard, clearance: 10, practicalTargetUtilization: recommendedPracticalTarget(standard) };
+    const input: PackingRequest = {
+      ...request(products), container: standard, clearance: 10,
+      loadingRules: { layout: "auto", search: "smart", cargoOrder: "auto" },
+      practicalTargetUtilization: recommendedPracticalTarget(standard),
+    };
     const plans = (["practical", "maximum"] as const).map(strategy => packLoadingWorkflow({ ...input, strategy }));
     for (const plan of plans) {
       expect(plan.validation.valid).toBe(true);
       expect(auditPackingResult(plan, products).hasErrors).toBe(false);
       expect(plan.summaries.slice(0, 2).map(row => row.loaded)).toEqual([100, 100]);
       const kits = plan.setSummaries.find(row => row.setCode === "B")!.loadedSets;
-      expect(kits).toBeGreaterThanOrEqual(30);
+      expect(kits).toBeGreaterThanOrEqual(39);
       expect(plan.summaries.slice(2).map(row => [row.requested, row.loaded])).toEqual([[kits, kits], [kits, kits], [kits, kits]]);
     }
     const bundle = combineStrategyResults(plans[0], plans[1], "maximum");
-    expect(bundle.setSummaries).toEqual(plans[1].setSummaries);
+    const best = plans[0].metrics.loadedCount > plans[1].metrics.loadedCount ? plans[0] : plans[1];
+    expect(bundle.setSummaries).toEqual(best.setSummaries);
+    expect(auditPackingResult(bundle, products).hasErrors).toBe(false);
   });
 });

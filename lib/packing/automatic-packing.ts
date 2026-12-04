@@ -145,20 +145,50 @@ export function packAutomaticOrder(request: PackingRequest): PackingResult {
       && (!request.loadingRules?.cargoOrder || request.loadingRules.cargoOrder === "auto");
     const triedStock = new Set<string>();
     const maxCartons = bounds.reduce((sum, row) => sum + row.cartons * row.units, 0);
-    const fractions = geometryTrial && maxCartons <= 650 ? [1, 0.8, 0.6, 0.72, 0.88] : [1, 0.8, 0.6];
-    for (const fraction of fractions) {
-      if (bestAutomatic === maxCartons) break;
+    const hasKits = products.some(p => normalizedSetCode(p));
+    const tryStock = (fraction: number, withAtomicTrial: boolean) => {
+      if (bestAutomatic === maxCartons) return false;
       const stock = trialProducts(products, bounds, fraction);
       const stockKey = stock.map(p => p.quantity).join(",");
-      if (triedStock.has(stockKey)) continue;
+      if (triedStock.has(stockKey)) return false;
       triedStock.add(stockKey);
       const automaticCartons = stock.reduce((sum, p, i) => sum + (products[i].autoQuantity ? p.quantity : 0), 0);
-      if (automaticCartons < bestAutomatic) continue;
-      accept(pack({ ...request, products: stock }));
-      if (geometryTrial && stock.reduce((sum, p) => sum + p.quantity, 0) <= 650 && stock.some(p => normalizedSetCode(p))) {
+      if (automaticCartons < bestAutomatic) return false;
+      const before = bestAutomatic;
+      if (withAtomicTrial) accept(pack({ ...request, products: stock }));
+      if (geometryTrial && hasKits && stock.reduce((sum, p) => sum + p.quantity, 0) <= 650) {
         const trial = pack({ ...request, products: stock.map(p => ({ ...p, setCode: "", unitsPerSet: 1 })) });
         const trimmed = trimToCompleteKits(trial.placements, products);
         if (trimmed) accept(trial, rebuildPlacementLayers(trimmed, [], products, request.loadingRules, request.container, request.clearance));
+      }
+      return bestAutomatic > before;
+    };
+
+    let lower = 0;
+    let upper = 1;
+    let previousFraction = 1;
+    for (const fraction of [1, 0.8, 0.6]) {
+      if (tryStock(fraction, true)) {
+        lower = fraction;
+        upper = previousFraction;
+      }
+      previousFraction = fraction;
+    }
+    // Probe quotas between the stronger trial and the adjacent coarser trial.
+    // This samples the heuristic; a miss does not rule out a larger arrangement.
+    if (geometryTrial && hasKits && maxCartons <= 650 && lower > 0) {
+      for (let i = 0; i < 4 && upper - lower > 1e-4 && bestAutomatic < maxCartons; i++) {
+        const midpoint = (lower + upper) / 2;
+        if (tryStock(midpoint, false)) lower = midpoint;
+        else upper = midpoint;
+      }
+      if (bounds.length === 1) {
+        const { cartons, units } = bounds[0];
+        // A neighbouring stock count can change how the solver builds a wall.
+        const placedUnits = Math.floor(bestAutomatic / cartons);
+        for (const extra of [2, 4]) {
+          if (placedUnits + extra <= units) tryStock(Math.min(1, (placedUnits + extra + 1e-6) / units), false);
+        }
       }
     }
   }
