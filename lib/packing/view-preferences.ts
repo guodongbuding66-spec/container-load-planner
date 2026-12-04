@@ -11,7 +11,7 @@ export function parseViewPreferences(value:unknown):ViewPreferences {
   for(const key of ["collisionProxy","dimensions","labels","skuSummaries","leftOpen","rightOpen"] as const)if(typeof v[key]==="boolean")next[key]=v[key];
   for(const key of ["dimensionLineColor","dimensionTextColor"] as const)if(typeof v[key]==="string"&&/^#[\da-f]{6}$/i.test(v[key]))next[key]=v[key];
   const ranges={transparency:[0,100],leftWidth:[160,300],rightWidth:[220,380],measurePrecision:[0,3],dimensionRulerStep:[0,100000],dimensionPrecision:[0,4]};
-  for(const [key,[min,max]] of Object.entries(ranges))if(typeof v[key]==="number"&&Number.isFinite(v[key]))Object.assign(next,{[key]:Math.max(min,Math.min(max,Math.round(v[key] as number)))});
+  for(const [key,[min,max]] of Object.entries(ranges))if(typeof v[key]==="number"&&Number.isFinite(v[key]))Object.assign(next,{[key]:Math.max(min,Math.min(max,key==="dimensionRulerStep"?Number((v[key] as number).toFixed(3)):Math.round(v[key] as number)))});
   if([14,18,22,26].includes(v.dimensionFontSize as number))next.dimensionFontSize=v.dimensionFontSize as number;
   return next;
 }

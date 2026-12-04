@@ -5,7 +5,6 @@ import type { PackingResult } from "../lib/packing/types";
 import {
   buildCrewSlicePayload,
   compactCrewPayloadForQr,
-  encodeCompactCrewPayload,
   type CrewSlicePayload,
 } from "../lib/packing/crew-payload";
 import { isCrewShareId } from "../lib/packing/crew-share-contract";
@@ -14,8 +13,8 @@ import { tr, useLanguage } from "./language";
 
 export { buildCrewSlicePayload, type CrewSlicePayload };
 
-export function CrewShareButton({ plan, disabled = false }: { plan: PackingResult; disabled?: boolean }) {
-  const payload = useMemo(() => buildCrewSlicePayload(plan), [plan]);
+export function CrewShareButton({ plan, disabled = false, draft = false }: { plan: PackingResult; disabled?: boolean; draft?: boolean }) {
+  const payload = useMemo(() => buildCrewSlicePayload(plan, draft), [plan, draft]);
   // A changed plan must never retain an old QR or cloud capability.
   const key = useMemo(() => JSON.stringify(payload), [payload]);
   return <CrewSharePanel key={key} payloadJson={key} disabled={disabled} />;
@@ -33,20 +32,15 @@ function CrewSharePanel({payloadJson,disabled}:{payloadJson:string;disabled:bool
   const [cloudRequested, setCloudRequested] = useState(0);
   const [cloudNotice, setCloudNotice] = useState<"privacy"|"failed"|null>(null);
 
-  const { fullUrl, qrTargetUrl, fitsQr } = useMemo(() => {
-    if (typeof window === "undefined") {
-      return { fullUrl: "", qrTargetUrl: "", compacted: false, fitsQr: true };
-    }
+  const { fullUrl, fitsQr } = useMemo(() => {
+    if (!open || typeof window === "undefined") return { fullUrl: "", fitsQr: true };
     const origin = window.location.origin;
-    const fullToken = encodeCompactCrewPayload(payload);
-    const full = `${origin}/crew#plan=${fullToken}`;
     const compact = compactCrewPayloadForQr(payload, origin.length);
-    const qrTarget = `${origin}/crew#plan=${compact.token}`;
-    return { fullUrl: full, qrTargetUrl: qrTarget, compacted: compact.compacted, fitsQr: compact.fitsQr };
-  }, [payload]);
+    return { fullUrl: `${origin}/crew#plan=${compact.token}`, fitsQr: compact.fitsQr };
+  }, [open, payload]);
 
   const activeShareUrl = shortUrl || fullUrl;
-  const activeQrUrl = shortUrl || qrTargetUrl;
+  const activeQrUrl = activeShareUrl;
 
   useEffect(() => {
     if (!open || !fullUrl) return;
@@ -54,7 +48,7 @@ function CrewSharePanel({payloadJson,disabled}:{payloadJson:string;disabled:bool
     const ctrl = new AbortController();
 
     const resolveAndRender = async () => {
-      let targetForQr = qrTargetUrl;
+      let targetForQr = fullUrl;
       let canRenderQr = fitsQr;
 
       if (cloudRequested && !isLocalPrivacyModeEnabled()) {
@@ -110,7 +104,7 @@ function CrewSharePanel({payloadJson,disabled}:{payloadJson:string;disabled:bool
       active = false;
       ctrl.abort();
     };
-  }, [open, fullUrl, qrTargetUrl, fitsQr, payload, cloudRequested]);
+  }, [open, fullUrl, fitsQr, payload, cloudRequested]);
 
   const copyLink = async () => {
     if (!activeShareUrl) return;
@@ -137,7 +131,7 @@ function CrewSharePanel({payloadJson,disabled}:{payloadJson:string;disabled:bool
         }}
       >
         <QrCode size={16} />
-        {tr("扫码分享给工厂 (Crew View)", "Share Crew View QR")}
+        {payload.draft ? tr("分享装柜草案", "Share draft with crew") : tr("扫码分享给工厂 (Crew View)", "Share Crew View QR")}
       </button>
     );
   }
@@ -150,6 +144,7 @@ function CrewSharePanel({payloadJson,disabled}:{payloadJson:string;disabled:bool
           <X size={16} />
         </button>
       </div>
+      {payload.draft && <p role="status">{tr("装柜草案 · 现场讨论与复核用", "Draft · for crew discussion and review")}</p>}
       <div className="crew-share-layout">
         <div style={{ textAlign: "center" }}>
           {qrState === "ready" && qrUrl ? (

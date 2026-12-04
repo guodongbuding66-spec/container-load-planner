@@ -29,6 +29,7 @@ export async function createSpreadsheetTemplate() {
   sheet.columns.forEach(col => { col.width = 22; });
   const help = book.addWorksheet("Instructions"); help.addRows([
     ["Use the Products sheet. Required columns: sku,name,length,width,height,weight,quantity."],
+    ["Direct loading: leave quantity blank to auto-fill or enter 0 to skip the carton type."],
     ["Length units: mm,cm,m,in. Weight units: kg,lb. Layer limit 0 means no artificial limit."],
     ["allowedOrientations: JSON array containing at least one of LWH,LHW,WLH,WHL,HLW,HWL."],
     ["minimumSupportRatio: >0 to 1. Pallet base is already included in outer height."],

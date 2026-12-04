@@ -15,7 +15,7 @@ export function DimensionControls() {
     <label><span>{tr("样式", "Style")}</span><select aria-label={tr("标尺样式", "Ruler style")} disabled={!dimensions} value={dimensionStyle} onChange={e=>setDimensionStyle(e.target.value as DimensionStyle)}><option value="ruler">{tr("刻度标尺","Scale ruler")}</option><option value="dimensions">{tr("三边尺寸","Edge dimensions")}</option></select></label>
     <label><span>{tr("小数位","Decimals")}</span><select aria-label={tr("标尺精度","Ruler decimal precision")} disabled={!dimensions} value={dimensionPrecision} onChange={e=>updatePreferences({dimensionPrecision:Number(e.target.value)})}>{[0,1,2,3,4].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
     {dimensions && dimensionStyle==="ruler" && <label className="dimension-step"><span>{tr("刻度间距 mm","Tick spacing mm")}</span>
-      <NumericInput ariaLabel={tr("自定义刻度间距，毫米","Custom tick spacing in millimeters")} value={dimensionRulerStep} onValueChange={dimensionRulerStep=>updatePreferences({dimensionRulerStep})} min={0} max={100000} integer showError />
+      <NumericInput ariaLabel={tr("自定义刻度间距，毫米","Custom tick spacing in millimeters")} value={dimensionRulerStep} onValueChange={dimensionRulerStep=>updatePreferences({dimensionRulerStep})} min={0} max={100000} precision={3} showError />
       <small>{tr("0 = 自动","0 = auto")}</small>
     </label>}
     <label className="dimension-color"><span>{tr("线色","Lines")}</span><input type="color" aria-label={tr("标线颜色","Dimension line color")} disabled={!dimensions} value={dimensionLineColor} onInput={e=>setDimensionLineColor(e.currentTarget.value)} onChange={e=>setDimensionLineColor(e.target.value)}/></label>

@@ -145,6 +145,8 @@ export type ProductInput = {
   height: number;
   weight: number;
   quantity: number;
+  /** Blank demand in a mixed loading order. A numeric zero still skips the SKU. */
+  autoQuantity?: boolean;
   priority: number;
   rotationPolicy: RotationPolicy;
   stackable: boolean;

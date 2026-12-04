@@ -3,6 +3,9 @@ import {chromium,firefox} from '@playwright/test';
 import {mkdir,writeFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {startStaticRelease} from './serve-static-release.mjs';
+import {verifyHeaderGeometry,verifyPlacementControls} from './verify-placement-controls.mjs';
+import {verifyCartonControls} from './verify-carton-controls.mjs';
+import {verifyAutomaticQuantities} from './verify-automatic-quantities.mjs';
 const output=process.env.QA_OUTPUT_DIR??'outputs/browser-release';await mkdir(output,{recursive:true});
 const report=[];let browser,release;
 try{
@@ -13,13 +16,14 @@ try{
   const context=await browser.newContext({viewport:{width,height},locale:language==='zh'?'zh-CN':'en-US',acceptDownloads:true});
   await context.addInitScript(({language,graphics})=>{localStorage.setItem('cargo-fit-language',language);if(graphics==='forced-fallback'){const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(kind,...args){if(kind==='webgl'||kind==='webgl2'||kind==='experimental-webgl')return null;return original.call(this,kind,...args);};}},{language,graphics});
   const page=await context.newPage();page.on('pageerror',e=>row.errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')row.errors.push(m.text());});
-  const capture=async(name,target=page)=>{
+  const capture=async(name,target=page,sourcePage=page)=>{
    const path=`${output}/${id}-${name}.png`;
-   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
+   const overflow=await sourcePage.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
    assert.ok(overflow<=2,`${name}: horizontal overflow ${overflow}px`);
+   await verifyHeaderGeometry(sourcePage);
    const options={path,animations:'disabled',timeout:60000};
    row.capture=name;
-   await (target===page?page.screenshot({...options,fullPage:true}):target.screenshot(options));
+   await (target===sourcePage?sourcePage.screenshot({...options,fullPage:true}):target.screenshot(options));
    row.screenshots.push(path);
    delete row.capture;
   };
@@ -38,12 +42,41 @@ try{
     await page.locator('[data-testid="box-type-0427"]').click();
     await page.locator('[data-testid="export-proof-pdf"]').waitFor({state:'visible'});
     await capture('tool-carton-studio');
+    await verifyCartonControls(page,capture,output,id);
     // Verify T06 Packaging Optimizer Studio
     await page.goto(release.url+'/tools/packaging-size-optimizer',{waitUntil:'domcontentloaded',timeout:30000});
     await page.locator('[data-testid="apply-opt-candidate-to-app"]').waitFor({state:'visible'});
     await capture('tool-packaging-optimizer');
    }
-   for(const route of ['/','/landing','/crew','/benchmarks','/app']){const res=await page.goto(release.url+route,{waitUntil:'domcontentloaded',timeout:30000});assert.ok(res?.ok(),`${route}: HTTP ${res?.status()}`);await page.locator('body').waitFor({state:'visible'});await page.waitForFunction(lang=>document.documentElement.lang.toLowerCase().startsWith(lang),language,{timeout:35000});await capture(route.slice(1)||'home');}
+   for(const route of ['/','/landing','/crew','/benchmarks','/app']){
+    const res=await page.goto(release.url+route,{waitUntil:'domcontentloaded',timeout:30000});
+    assert.ok(res?.ok(),`${route}: HTTP ${res?.status()}`);
+    await page.locator('body').waitFor({state:'visible'});
+    await page.waitForFunction(lang=>document.documentElement.lang.toLowerCase().startsWith(lang),language,{timeout:35000});
+    if(route==='/landing'&&graphics==='forced-fallback'){
+     const projected=page.getByTestId('landing-projected-load');
+     const mark=projected.getByTestId('landing-carton-mark').first();
+     await mark.locator('text').waitFor({state:'visible'});
+     assert.ok((await mark.textContent()).trim());
+     assert.match(await mark.getAttribute('transform'),/^matrix\(/);
+     const doors=projected.getByTestId('landing-door-leaf');
+     assert.equal(await doors.count(),2);
+     const slider=page.getByRole('slider',{name:/集装箱门开合|Container Doors/});
+     const doorPoints=()=>doors.evaluateAll(leaves=>leaves.map(leaf=>leaf.getAttribute('points').split(' ').map(point=>point.split(',').map(Number))));
+     await slider.press('Home');
+     const closed=await doorPoints();
+     assert.deepEqual(closed[0][1],closed[1][1],'Closed leaves should meet at the center');
+     await slider.press('End');
+     const opened=await doorPoints();
+     for(const [index,[hinge,tip,,bottomHinge]] of opened.entries()){
+      assert.deepEqual(hinge,closed[index][0]);
+      assert.deepEqual(bottomHinge,closed[index][3]);
+      const outward=26*(tip[0]-hinge[0])-78*(tip[1]-hinge[1]);
+      assert.ok(outward>0,'The free edge should swing outside the container');
+     }
+    }
+    await capture(route.slice(1)||'home');
+   }
    // Actual React command palette (not the isolated native-dialog fixture).
    const topbarMenu=page.locator('.mobile-topbar-toggle');
    if(await topbarMenu.isVisible())await topbarMenu.click();
@@ -85,6 +118,10 @@ try{
    await capture('simple-navigation');
    await switchExpert.click();
    assert.equal(await switchSimple.getAttribute('aria-pressed'),'false');
+   if(graphics==='forced-fallback'){
+    await verifyAutomaticQuantities(page,capture);
+    await page.reload({waitUntil:'domcontentloaded'});
+   }
    await page.getByRole('button',{name:/一键示例出 3D 图|1-Click Demo 3D Plan/}).click({timeout:15000});
    await page.getByRole('dialog',{name:/载入示例|Load the example/}).getByRole('button',{name:/^(载入示例|Load example)$/}).click();
    await page.locator('main[data-workflow-step="7"]').waitFor({state:'visible',timeout:120000});
@@ -97,6 +134,7 @@ try{
     await page.getByRole('img',{name:/真实坐标俯视图|Actual-coordinate top view/}).first().waitFor({state:'visible',timeout:30000});assert.equal(await page.locator('.scene-canvas canvas').count(),0);
    }
    await capture('result');
+   await verifyPlacementControls(page,capture);
    const overview=page.locator('.result-overview-shell');
    assert.equal(await overview.locator('.metric-card').count(),4);
    await overview.getByRole('button',{name:/查看复核|View review/}).click();
@@ -132,6 +170,58 @@ try{
     await page.locator('.scene-canvas canvas').first().waitFor({state:'visible'});
     assert.equal(await region.getByRole('button',{name:/^(俯视|Top)$/}).getAttribute('aria-pressed'),'true');
    }
+   await page.addInitScript(()=>{
+    if(sessionStorage.getItem('cargofit-qa-gap-fixture'))return;
+    sessionStorage.setItem('cargofit-qa-gap-fixture','1');
+    const specs=[[1400,750,350,22],[1500,550,150,34],[1500,550,350,26]];
+    const products=specs.map(([length,width,height,quantity],i)=>({
+     id:`gap-${i}`,sku:`GAP-${i+1}`,name:`Gap carton ${i+1}`,length,width,height,quantity,
+     weight:[42.5,28,31][i],priority:[100,80,60][i],rotationPolicy:'upright',stackable:true,maxStackLayers:0,
+     color:['#2f7f89','#c66a3d','#d5a72f'][i],
+    }));
+    const container={id:'gap-review-fixture',name:'Gap review fixture',category:'container',length:5900,width:2350,height:2700,doorWidth:2340,doorHeight:2585,maxWeight:28500};
+    localStorage.setItem('cargo-fit-workspace-v1',JSON.stringify({workflow:'direct',mode:'mixed',strategy:'practical',container,products,clearance:0,practicalTargetPercent:88}));
+   });
+   await page.reload({waitUntil:'domcontentloaded'});
+   await page.getByRole('button',{name:/^下一步 · 底托选项$|^Next · Floor options$/}).click();
+   await page.getByRole('button',{name:/^下一步 · 录入货物$|^Next · Cargo$/}).click();
+   await page.getByRole('button',{name:/^快捷直算$|^Quick calculate$/}).click();
+   const gaps=page.getByTestId('transport-gap-review');
+   await gaps.waitFor({state:'visible',timeout:120000});
+   await page.waitForFunction(()=>{
+    const calculate=document.querySelector('.plan-command-actions > .button.primary');
+    const plans=[...document.querySelectorAll('.result-strategy-switch button small')];
+    return calculate&&!calculate.disabled&&plans.length===2&&plans.every(plan=>plan.textContent.includes('82'));
+   });
+   const gapSummary=gaps.locator('summary');
+   assert.match(await gapSummary.textContent(),/最大货物间空隙|Largest gap between cartons/);
+   await gapSummary.click();
+   const highlightGap=gaps.getByRole('button').first();
+   await highlightGap.click();
+   assert.equal(await highlightGap.getAttribute('aria-pressed'),'true');
+   if(graphics==='forced-fallback')await page.locator('.fallback-analysis-overlay rect').first().waitFor({state:'visible'});
+   await capture('practical-transport-gap');
+   const gapTabs=page.getByRole('group',{name:/装柜结果|Loading results/});
+   await gapTabs.getByRole('button',{name:/清单与导出|Manifests & exports/}).click();
+   const draftShare=page.getByRole('button',{name:/^分享装柜草案$|^Share draft with crew$/});
+   if(width>=1000&&graphics==='webgl2')await draftShare.press('Enter',{timeout:45000});
+   else await draftShare.click();
+   const crewLink=await page.locator('.crew-share-link input').inputValue();
+   assert.match(crewLink,/\/crew#plan=z1_/);
+   const recipient=await context.newPage();
+   try {
+    recipient.on('pageerror',e=>row.errors.push(String(e)));
+    await recipient.goto(crewLink,{waitUntil:'domcontentloaded'});
+    await recipient.getByText(/装柜草案 · 作业前须复核|Draft plan · review required before loading/).first().waitFor({state:'visible'});
+    await capture('crew-draft',recipient,recipient);
+   } finally {
+    await recipient.close();
+   }
+   await gapTabs.getByRole('button',{name:/^装柜预览$|^Load preview$/}).click();
+   await page.locator('.result-strategy-switch button').last().click();
+   await gaps.waitFor({state:'visible'});
+   assert.equal(await gaps.getByRole('button',{pressed:true}).count(),0);
+   await capture('dense-transport-gap');
    assert.deepEqual(row.errors,[]);row.status='passed';
   }catch(error){row.failure=String(error);await page.screenshot({path:`${output}/${id}-failure.png`,fullPage:true,timeout:10000}).catch(()=>{});}finally{await context.close();}
  }

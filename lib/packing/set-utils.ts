@@ -79,7 +79,7 @@ export function selectProductsForMode(products: ProductInput[], mode: PackingMod
  * shown complete sets instead of being asked for a mixed-order carton demand.
  */
 export function inferImportedPackingMode(products: ProductInput[]): PackingMode {
-  if(products.some(p=>p.orderLine))return "mixed";
+  if(products.some(p=>p.orderLine || p.autoQuantity))return "mixed";
   if (!products.length) return "mixed";
   const firstCode = normalizedSetCode(products[0]);
   return firstCode && products.every((product) => normalizedSetCode(product) === firstCode)
@@ -129,6 +129,6 @@ export function alignSetQuantities(products: ProductInput[], setCode: string) {
   const unitsByProduct = new Map(summary.items.map((item) => [item.productId, item.unitsPerSet]));
   return products.map((product) => {
     const units = unitsByProduct.get(product.id);
-    return units ? { ...product, quantity: summary.completeSets * units } : product;
+    return units ? { ...product, quantity: summary.completeSets * units, autoQuantity: undefined } : product;
   });
 }

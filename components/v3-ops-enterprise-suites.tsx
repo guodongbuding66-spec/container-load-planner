@@ -256,7 +256,8 @@ export function V3OpsEnterpriseSuites({
   const maxRoiBar = Math.max(1, roi.baselineContainers, roi.optimizedContainers);
 
   const showLogistics = focusSection === "all" && (rolePreset === "pro" || rolePreset === "packaging" || rolePreset === "field");
-  const showEnterprise = focusSection === "governance" || (focusSection === "all" && (rolePreset === "enterprise" || rolePreset === "pro"));
+  const showEnterprise = process.env.NEXT_PUBLIC_CARGOFIT_APPROVAL_DEMO === "1"
+    && (focusSection === "governance" || (focusSection === "all" && (rolePreset === "enterprise" || rolePreset === "pro")));
   const showDeveloper = false; // CF-155: Developer Center migrated to /integrations only
   const showRoi = focusSection === "roi" || (focusSection === "all" && (rolePreset === "quick" || rolePreset === "pro" || rolePreset === "enterprise"));
   const showFlywheel = focusSection === "calibration" || (focusSection === "all" && (rolePreset === "pro" || rolePreset === "enterprise" || rolePreset === "field"));

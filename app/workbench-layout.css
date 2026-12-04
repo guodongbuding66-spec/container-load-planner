@@ -1,4 +1,23 @@
 /* Every workflow step aligns with the same responsive header and navigation. */
+/* Controls wrap inside their own column; shrinking the row allowed its contents
+   to paint backwards over the brand and collapsed the portaled tools entry. */
+.cargo-workbench .topbar {
+ display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:12px 20px;
+}
+.cargo-workbench .topbar .workspace-brand { align-self:start;min-width:0;padding-block:4px; }
+.cargo-workbench .topbar .top-actions {
+ display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;min-width:0;
+}
+.cargo-workbench .topbar .top-actions > :is(details,.workspace-other-entry,.workspace-utilities) { flex:0 0 auto; }
+.cargo-workbench .topbar .workspace-other-entry:empty { display:none; }
+.cargo-workbench .topbar .workspace-utilities { display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:100%; }
+.cargo-workbench .topbar .save-state { flex:0 1 auto;min-width:0;max-width:190px; }
+@media(max-width:767px) {
+ .cargo-workbench .topbar { align-items:center;padding-inline:0; }
+ .cargo-workbench .topbar .mobile-topbar-toggle { justify-self:end; }
+ .cargo-workbench .topbar .top-actions { display:none;grid-column:1 / -1;justify-content:flex-start; }
+ .cargo-workbench .topbar .top-actions.is-mobile-open { display:flex; }
+}
 .cargo-workbench .wizard-page { width:100%; }
 .cargo-workbench :is(.wizard-page,.stage-action-bar) { width:100%;max-width:none;margin-inline:0; }
 .cargo-workbench[data-workflow-step] .app-main { max-width:none; }
@@ -431,3 +450,34 @@
 .trade-pro-heading h3,.trade-pro-heading p { margin:0; }
 .trade-pro-heading p { color:var(--text-secondary); }
 .trade-pro-heading .workbench-tabs { margin:0; }
+
+.carton-design-studio .carton-numeric-input {
+ width:100%;min-width:0;min-height:36px;padding:7px 9px;box-sizing:border-box;
+ border:1px solid var(--border-card,#b6c6ce);border-radius:6px;background:#fff;color:#172a32;
+ font:inherit;font-variant-numeric:tabular-nums;
+}
+.carton-design-studio .carton-numeric-input:focus-visible { outline:2px solid #0f766e;outline-offset:2px; }
+.carton-design-studio .carton-numeric-input[aria-invalid=true] { border-color:#b91c1c; }
+.carton-input-error { color:#991b1b;background:#fef2f2;padding:12px;border-radius:6px; }
+@media(pointer:coarse) { .carton-design-studio .carton-numeric-input { min-height:44px;font-size:16px; } }
+
+.dimension-controls .dimension-step .numeric-input {
+ border:1px solid var(--border-card);border-radius:var(--radius-control);
+ background:var(--bg-surface);color:var(--text-primary);
+ min-height:32px;width:6.5em;padding:4px 7px;font:inherit;font-variant-numeric:tabular-nums;
+}
+.dimension-controls .dimension-step .numeric-input[aria-invalid=true] { border-color:var(--status-error-fg,#b91c1c); }
+.dimension-controls .dimension-step .numeric-error { color:var(--status-error-fg,#b91c1c); }
+.dimension-controls .dimension-step .numeric-input:focus-visible { outline:2px solid var(--border-focus);outline-offset:2px; }
+.transport-gap-review { margin:0 0 12px;border:1px solid var(--border-card);border-radius:var(--radius-card);background:var(--bg-surface); }
+.transport-gap-review summary {
+ display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;min-height:44px;
+ padding:8px 12px;cursor:pointer;color:var(--text-primary);font-size:13px;
+}
+.transport-gap-review summary svg { color:var(--status-warn-fg,#92400e);flex:none; }
+.transport-gap-review summary span { color:var(--text-secondary);overflow-wrap:anywhere; }
+.transport-gap-review p,.transport-gap-review ol,.transport-gap-metrics { margin:8px 12px 12px;font-size:13px;color:var(--text-secondary); }
+.transport-gap-metrics { display:flex;flex-wrap:wrap;gap:8px 20px; }
+.transport-gap-review ol { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:6px;list-style:none;padding:0; }
+.transport-gap-review ol button { width:100%;height:auto;min-height:36px;text-align:start;white-space:normal;overflow-wrap:anywhere; }
+.transport-gap-review ol button[aria-pressed=true] { background:var(--teal-soft);color:var(--brand-primary); }

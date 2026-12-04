@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import { pack, packWithComparison } from "./engine";
+import { reviewPlan } from "./plan-review";
+import { CONTAINER_PRESETS, SAMPLE_PRODUCTS } from "./presets";
+import { scanTransportGaps } from "./transport-gaps";
+import type { PackingRequest } from "./types";
+
+const box = (sku: string, x: number, y: number, z: number, dx: number, dy: number, dz: number) =>
+  ({ id: sku, sku, x, y, z, dx, dy, dz });
+const container = { length: 1800, width: 700 };
+
+describe("transport gap screen", () => {
+  it("finds the lower gap even when another height has a continuous row", () => {
+    const boxes = [
+      box("near", 0, 0, 0, 500, 700, 400),
+      box("far", 1000, 0, 0, 800, 700, 400),
+      box("above", 0, 0, 400, 1800, 700, 250),
+    ];
+    const result = scanTransportGaps(boxes, container, 0);
+    expect(result).toMatchObject({ complete: true, largestInternalMm: 500, affectedCartons: 2 });
+    expect(result.examples[0]).toMatchObject({ kind: "between-cargo", x: 500, y: 0, z: 0, dx: 500, dy: 700, dz: 400 });
+  });
+
+  it("subtracts actual contact and does not count the occluded part of a face", () => {
+    const result = scanTransportGaps([
+      box("near", 0, 0, 0, 500, 700, 400),
+      box("contact", 500, 0, 0, 600, 350, 400),
+      box("far", 1100, 0, 0, 700, 700, 400),
+    ], container, 0);
+    expect(result.internalExposedAreaMm2).toBe(350 * 400);
+    expect(result.examples[0]).toMatchObject({ x: 500, y: 350, dx: 600, dy: 350, sku: "near", neighborSku: "far", clearTravelMm: 0 });
+    expect(result.largestClearTravelMm).toBe(0);
+  });
+
+  it("checks whole-carton travel in both directions, including a narrow carton across an open strip", () => {
+    const result = scanTransportGaps([
+      box("near-wide", 0, 0, 0, 400, 600, 400),
+      box("contact", 400, 0, 0, 100, 400, 400),
+      box("far-narrow", 1000, 400, 0, 400, 200, 400),
+    ], container, 0);
+    expect(result).toMatchObject({ largestInternalMm: 600, largestClearTravelMm: 600, internalExposedAreaMm2: 200 * 400 });
+    expect(result.examples[0]).toMatchObject({ sku: "near-wide", neighborSku: "far-narrow", clearTravelMm: 0 });
+  });
+
+  it("checks width and physical walls and leaves open decks without a fictitious boundary", () => {
+    const boxes = [box("left", 0, 0, 0, 600, 150, 400), box("right", 0, 350, 0, 600, 150, 400)];
+    const result = scanTransportGaps(boxes, container, 20);
+    expect(result).toMatchObject({ largestInternalMm: 200, largestSideMm: 180, largestEndMm: 1180 });
+    expect(result.examples[0]).toMatchObject({ axis: "y", distanceMm: 200 });
+    expect(scanTransportGaps(boxes, { ...container, loadingAccess: "open" }, 20))
+      .toMatchObject({ largestInternalMm: 200, largestSideMm: 0, largestEndMm: 0 });
+  });
+
+  it("chooses a tighter practical mixed plan while retaining every order line and the independent dense plan", () => {
+    const specs = [[1400, 750, 350, 22], [1500, 550, 150, 34], [1500, 550, 350, 26]];
+    const products = SAMPLE_PRODUCTS.map((p, index) => {
+      const [length, width, height, quantity] = specs[index];
+      return { ...p, rotationPolicy: "upright" as const, length, width, height, quantity };
+    });
+    const request: PackingRequest = { container: { ...CONTAINER_PRESETS[2], length: 5900 }, products, mode: "mixed", strategy: "practical", clearance: 0, practicalTargetUtilization: 0.88 };
+    const result = packWithComparison(request);
+    expect(result.validation.valid).toBe(true);
+    expect(result.summaries.map(row => row.loaded)).toEqual(specs.map(row => row[3]));
+    expect(result.metrics.volumeUtilization).toBeLessThanOrEqual(0.88);
+    const review = reviewPlan(result, products);
+    expect(review.transportGaps?.largestInternalMm).toBeLessThanOrEqual(300);
+    expect(review.checks.find(check => check.id === "securing")?.state).toBe("unverified");
+    const dense = pack({ ...request, strategy: "maximum" });
+    expect(result.strategyPlans?.maximum?.placements).toEqual(dense.placements);
+  });
+});

@@ -9,7 +9,7 @@ export interface ReleasePolicyEvaluation {
   tier: ReleaseTier;
   /** Draft / Quote / Backup export (PL draft with status stamp, JSON, CSV) */
   canExportDraft: boolean;
-  /** Formal executable release & Factory Crew Share (/crew QR handover) */
+  /** Formal issue of an executable loading plan. */
   canFormalRelease: boolean;
   /** Whether layout itself is geometrically valid and loaded */
   layoutValid: boolean;
@@ -368,10 +368,10 @@ function validateReviewEvidence(review: PlanReview | null, currentFingerprint: s
       isFailure: true,
       reasonZh: countMismatch
         ? "工程复核摘要计数/状态与逐项明细矛盾，已阻断正式签发。"
-        : `工程复核存在 ${Math.max(1, failed)} 项失败，仅允许带草稿标记导出，正式签发与现场扫码已阻断。`,
+        : `工程复核存在 ${Math.max(1, failed)} 项失败，可导出或分享带标记的草案。处理失败项后再正式签发。`,
       reasonEn: countMismatch
         ? "Engineering review summary counts/state disagree with itemized checks; formal release is blocked."
-        : `Engineering review has ${Math.max(1, failed)} failed check(s). Draft export only; formal release and Crew Share are blocked.`,
+        : `Engineering review has ${Math.max(1, failed)} failed check(s). Export or share a marked draft. Resolve failed checks before formal release.`,
     };
   }
 
@@ -403,8 +403,8 @@ function validateReviewEvidence(review: PlanReview | null, currentFingerprint: s
     return {
       ok: false,
       isFailure: false,
-      reasonZh: `工程复核存在 ${unverified} 项未核验（${names}），仅允许带草稿标记导出，正式签发与现场扫码已阻断。`,
-      reasonEn: `Engineering review has ${unverified} unverified check(s) (${names}). Draft export only; formal release and Crew Share are blocked.`,
+      reasonZh: `工程复核存在 ${unverified} 项未核验（${names}），可导出或分享带标记的草案。完成复核后再正式签发。`,
+      reasonEn: `Engineering review has ${unverified} unverified check(s) (${names}). Export or share a marked draft. Complete review before formal release.`,
     };
   }
 

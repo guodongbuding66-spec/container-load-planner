@@ -24,7 +24,7 @@ import * as THREE from "three";
 import type { RefObject } from "react";
 import { CARTON_FACE_BASES, cartonPhysicalMarkFace } from "../lib/packing/carton-mark-placement";
 import { resolveMarkBoard } from "../lib/packing/shipping-mark-artwork";
-import { boxFaceTexture, CargoSurfaceLabels, MetricLabel, PalletStructures, EmbeddedPalletStructures, SelectionOutline, useShippingMarkCanvas } from "./scene-details";
+import { boxFaceTexture, CargoSurfaceLabels, ExclusionSurfaceLabel, MetricLabel, PalletStructures, EmbeddedPalletStructures, SelectionOutline, useShippingMarkCanvas } from "./scene-details";
 import { SceneDimensions } from "./scene-dimensions";
 import { LoadingSceneFallback } from "./loading-scene-fallback";
 import {ViewportRenderer} from "./viewport-renderer";
@@ -68,6 +68,7 @@ import { cartonTextureEdge } from "../lib/packing/scene-texture-budget";
 import { buildPalletPlaybackSteps, playbackSlider } from "../lib/packing/progress";
 
 type Props = {
+  transportGap?: AnalysisRegion;
   locateRef?: RefObject<((id:string)=>void)|null>;
   editor?:PlanEditor;
   products?:ProductInput[];
@@ -109,6 +110,7 @@ type InstanceGroup = {
 
 function InstancedBoxes({ group, scale, offset, reducedRendering, labels, onSelect,acceptPoint,textureEdge,collisionProxy=false }: { textureEdge:number;acceptPoint:(point:Point3)=>boolean;collisionProxy?:boolean;group: InstanceGroup; scale: number; offset: THREE.Vector3; reducedRendering: boolean; labels:boolean; onSelect:(box:PlacedBox,point?:Point3,add?:boolean)=>void }) {
   useLanguage();
+  const invalidate = useThree(state => state.invalidate);
   const meshRef = useRef<THREE.InstancedMesh>(null),labelRef=useRef<THREE.InstancedMesh>(null);
   const transform = useMemo(() => new THREE.Object3D(), []);
   const first=group.sources[0], shape=cargoShapeOf(group);
@@ -155,7 +157,8 @@ function InstancedBoxes({ group, scale, offset, reducedRendering, labels, onSele
       transform.position.set(...pos as [number,number,number]); transform.scale.set(...dims.map(d=>d*scale) as [number,number,number]);transform.updateMatrix();meshRef.current?.setMatrixAt(index,transform.matrix);labelRef.current?.setMatrixAt(index,transform.matrix);
     });
     meshRef.current.instanceMatrix.needsUpdate=true;meshRef.current.computeBoundingSphere();if(labelRef.current){labelRef.current.instanceMatrix.needsUpdate=true;labelRef.current.computeBoundingSphere();}
-  },[group.sources,group.baseHeight,group.cargoType,materials,offset,scale,transform,labels]);
+    invalidate();
+  },[group.sources,group.baseHeight,group.cargoType,materials,offset,scale,transform,labels,invalidate]);
   return <><instancedMesh ref={meshRef} args={[geometry,materials,group.boxes.length]} castShadow={!reducedRendering} receiveShadow={!reducedRendering} raycast={function(this:THREE.InstancedMesh,raycaster:THREE.Raycaster,hits:THREE.Intersection[]){const start=hits.length;THREE.InstancedMesh.prototype.raycast.call(this,raycaster,hits);for(let i=hits.length-1;i>=start;i--){const p=hits[i].point;if(!acceptPoint([(p.x-offset.x)/scale,(p.z-offset.z)/scale,(p.y-offset.y)/scale]))hits.splice(i,1);}}} onClick={e=>{if(e.delta>3||e.instanceId===undefined)return;const box=group.sources[e.instanceId];if(!box)return;const point:Point3=[(e.point.x-offset.x)/scale,(e.point.z-offset.z)/scale,(e.point.y-offset.y)/scale];if(!acceptPoint(point))return;e.stopPropagation();onSelect(box,point,e.shiftKey);}}></instancedMesh>{labels&&(group.solidModel||shape!=="box")&&<CargoSurfaceLabels sku={group.sku} source={geometry} dimensions={bodyDimensions} count={group.boxes.length} instanceRef={labelRef} mark={front??side??mark}/>}</>;
 }
 
@@ -319,7 +322,7 @@ export function ContainerModel({ result, visibleProducts, visibleCount, reducedR
       {editor?.enabled&&editor.selected.filter(b=>b.id!==selected?.id&&cartons.some(box=>box.id===b.id)).map(b=><SelectionOutline key={b.id} box={sourceById.get(b.id)??b} scale={scale} offset={offset}/>)}
       {selectedEnvelope && sectionBox(selectedEnvelope,result,section) && <SelectionOutline box={sectionBox(selectedEnvelope,result,section)!} scale={scale} offset={offset}/>}
       </SectionGeometry>
-      {!isolated&&siteExclusionBoxes(result.container,result.clearance).flatMap(b=>{const clipped=sectionBox(b,result,section);return clipped?[<MetricLabel key={b.id} text={`${tr("禁占区","Site exclusion")} · ${b.name}`} size={.11} position={[(clipped.x+clipped.dx/2)*scale+offset.x,(clipped.z+clipped.dz)*scale+offset.y+.08,(clipped.y+clipped.dy/2)*scale+offset.z]}/>]:[];})}
+      {!isolated&&siteExclusionBoxes(result.container,result.clearance).flatMap(b=>{const clipped=sectionBox(b,result,section);return clipped?[<ExclusionSurfaceLabel key={b.id} text={b.name} width={clipped.dx*scale} depth={clipped.dy*scale} position={[(clipped.x+clipped.dx/2)*scale+offset.x,(clipped.z+clipped.dz)*scale+offset.y,(clipped.y+clipped.dy/2)*scale+offset.z]}/>]:[];})}
       {appearance.dimensions&&(!isolated||dimensionTarget)&&<SceneDimensions {...measurement} container={containerMeasurement} unit={appearance.dimensionUnit} fontSize={appearance.dimensionFontSize} style={appearance.dimensionStyle} rulerStep={appearance.dimensionRulerStep} precision={appearance.dimensionPrecision} lineColor={appearance.dimensionLineColor} textColor={appearance.dimensionTextColor}/>}
       {appearance.dimensions&&[...(manualMeasurement?[manualMeasurement]:[]),...manualMeasurements].map((m,i)=><SceneMeasurement key={i} measurement={m} scale={scale} offset={offset}/>)}
       {appearance.skuSummaries && !editor?.previewDelta && annotations.slice(0, 8).map(([id,a])=><MetricLabel key={id} text={a.sku} size={.12} position={[(a.minX+a.maxX)/2*scale+offset.x,a.maxY*scale+offset.y+.15,(a.minZ+a.maxZ)/2*scale+offset.z]}/>)}
@@ -344,6 +347,7 @@ export function ContainerScene({
   visibleCount,
   onVisibleCountChange,
   locateRef,
+  transportGap,
   cameraView,
   projectionMode,
   onCameraViewChange,
@@ -355,7 +359,7 @@ export function ContainerScene({
   const spaces=useMemo(()=>result&&tool==="space"&&spaceOpen?analyzeEmptySpaces(result):null,[result,tool,spaceOpen]);
   const loads=useMemo(()=>result&&products.length&&(heat!=="off"||tool==="load")?analyzeLoads(result,products):null,[result,products,heat,tool]);
   const heatColors=useMemo(()=>{const map=new Map<string,string>();if(loads&&result){const cartons=new Map(loads.boxes.map(c=>[c.id,c.color])),pallets=new Map(loads.pallets.map(p=>[p.id,p.color])),crates=new Map(loads.crates.map(p=>[p.id,p.color]));for(const b of result.placements){const color=heat==="top"?cartons.get(b.id):heat==="pallet"?b.palletIds?.map(id=>pallets.get(id)).find(Boolean):heat==="crate"?b.palletIds?.map(id=>crates.get(id)).find(Boolean):heat==="zone"?loads.zones.find(z=>b.x+b.dx/2>=z.x&&b.x+b.dx/2<=z.x+z.dx)?.color:undefined;if(color)map.set(b.id,color);}}return map;},[loads,result,heat]);
-  const regions=useMemo<AnalysisRegion[]>(()=>{if(!result)return [];const gap=spaces?.spaces.find(s=>s.id===gapId);return [...(gap?[{...gap,color:"#177bbc"}]:[]),...(heat==="pallet"?(result.pallets??[]).map(p=>({...p,color:loads?.pallets.find(c=>c.id===p.id)?.color??"#7d8393"})):[]),...(heat==="zone"?(loads?.zones??[]).map(z=>({id:z.id,x:z.x,y:0,z:0,dx:z.dx,dy:result.container.width-2*result.clearance,dz:12,color:z.color})):[]),...[...siteExclusionBoxes(result.container,result.clearance),...result.placements,...palletAnchors(result.pallets??[])].filter(b=>highlight.includes(b.id)).map(b=>({...b,color:"#c23832"}))];},[result,spaces,gapId,heat,loads,highlight]);
+  const regions=useMemo<AnalysisRegion[]>(()=>{if(!result)return [];const gap=spaces?.spaces.find(s=>s.id===gapId);return [...(transportGap&&!editor?.enabled?[transportGap]:[]),...(gap?[{...gap,color:"#177bbc"}]:[]),...(heat==="pallet"?(result.pallets??[]).map(p=>({...p,color:loads?.pallets.find(c=>c.id===p.id)?.color??"#7d8393"})):[]),...(heat==="zone"?(loads?.zones??[]).map(z=>({id:z.id,x:z.x,y:0,z:0,dx:z.dx,dy:result.container.width-2*result.clearance,dz:12,color:z.color})):[]),...[...siteExclusionBoxes(result.container,result.clearance),...result.placements,...palletAnchors(result.pallets??[])].filter(b=>highlight.includes(b.id)).map(b=>({...b,color:"#c23832"}))];},[result,spaces,gapId,heat,loads,highlight,transportGap,editor?.enabled]);
   const appearance = useTransportAppearance();
   const cameraController = useMemo(() => new SceneCameraController(), []);
   const captureRef=useRef<(() => Promise<Blob>) | null>(null);
@@ -523,7 +527,7 @@ export function ContainerScene({
         <>
           <div className="scene-canvas">
             <Canvas
-              frameloop={active ? "always" : "never"}
+              frameloop={active ? "demand" : "never"}
               onCreated={({gl})=>{gl.localClippingEnabled=true;}}
               onPointerMissed={event=>{if(event.button===0&&!editor?.rectangle&&!(editor?.enabled&&editor.transformMode==="floor"))clearSelection();}}
               shadows={!reducedRendering}

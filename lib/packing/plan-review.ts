@@ -7,6 +7,7 @@ import { bearingErrors, bearingStatus } from "./bearing";
 import { auditPackingResult, type ResultAudit } from "./result-audit";
 import { computePlanFingerprint } from "./release-policy";
 import type { PackingResult, ProductInput } from "./types";
+import { reviewTransportGaps, type TransportGapReport } from "./transport-gaps";
 
 export type ReviewState = "pass" | "fail" | "unverified" | "not-applicable";
 export type ReviewCheck = {
@@ -27,6 +28,7 @@ export const REVIEW_STATES: Record<ReviewState, [string, string]> = {
   "not-applicable": ["不适用", "Not applicable"],
 };
 export type PlanReview = {
+  transportGaps?: TransportGapReport;
   checks: ReviewCheck[];
   state: ReviewState;
   passed: number;
@@ -202,6 +204,7 @@ export function reviewPlan(
         : access.issues.map(i => `${i.phase}/${i.id}: ${i.reason}${i.obstacles.length ? " (" + i.obstacles.join(", ") + ")" : ""}`) });
   }
   const securingValidation = validateSecuringConfirmation(evidence?.securing, fingerprint);
+  const transportGaps = audit.completeCoordinates ? reviewTransportGaps(plan) : undefined;
   if (empty || plan.workflow === "pallet-only") {
     add({ id: "securing", state: "not-applicable", scope: ["当前方案无车辆运输固定任务。", "No vehicle transport securing task applies."], model: "not-applicable", items: [] });
   } else if (securingValidation.valid && evidence?.securing) {
@@ -231,7 +234,11 @@ export function reviewPlan(
       ],
     });
   } else {
-    add({ id: "securing", state: "unverified", scope: ["尚未建立绑扎、挡木、气袋和制动工况模型，需现场确认固定方案。", "Lashings, blocking, airbags and braking conditions are not modeled; confirm a securing plan on site."], model: "not-modeled", items: [] });
+    const largest = Math.round(transportGaps?.largestInternalMm ?? 0);
+    add({ id: "securing", state: "unverified", scope: largest
+      ? [`发现最大箱间空隙 ${largest} mm。需复核填隙或固定方案及实际约束能力。`, `A gap of up to ${largest} mm was found between cartons. Verify gap filling or restraint and its effective capacity.`]
+      : ["需现场确认绑扎、挡木或其他固定方式及其能力。", "Confirm lashing, blocking or other restraints and their capacity on site."],
+      model: transportGaps ? "box-face-gap-screen" : "not-modeled", items: [] });
   }
   if(plan.pallets?.some(p=>p.packaging&&p.packaging.enclosure!=="none")){
     const check=checks.find(c=>c.id==="bearing")!;
@@ -279,5 +286,5 @@ export function reviewPlan(
     bearing.items.push(...longSupport.filter(r=>r.state!=="pass").map(r=>`${r.id}: ${r.issues.map(i=>SUPPORT_ISSUES[i][1]).join("; ")}`));
   }
   const passed = checks.filter(c => c.state === "pass").length, failed = checks.filter(c => c.state === "fail").length, unverified = checks.filter(c => c.state === "unverified").length;
-  return { checks, state: failed ? "fail" : unverified ? "unverified" : "pass", passed, failed, unverified, planFingerprint: fingerprint };
+  return { checks, state: failed ? "fail" : unverified ? "unverified" : "pass", passed, failed, unverified, planFingerprint: fingerprint, transportGaps };
 }

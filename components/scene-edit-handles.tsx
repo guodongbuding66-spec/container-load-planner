@@ -22,7 +22,7 @@ export function SceneEditHandles({
   offset: THREE.Vector3;
   onDragging: (v: boolean) => void;
 }) {
-  const { gl, camera, size, get } = useThree();
+  const { gl, camera, size, get, invalidate } = useThree();
   const setOrbitEnabled = (enabled: boolean) => {
     const ctrl = get().controls as unknown as { enabled?: boolean } | null;
     if (ctrl && "enabled" in ctrl) ctrl.enabled = enabled;
@@ -55,8 +55,9 @@ export function SceneEditHandles({
         (bounds.y + bounds.dy / 2) * scale + offset.z,
       );
       anchor.rotation.set(0, 0, 0);
+      invalidate();
     }
-  }, [anchor, bounds, scale, offset]);
+  }, [anchor, bounds, scale, offset, invalidate]);
 
   // Synchronously lock OrbitControls on Three.js native dragging-changed event so camera never steals gizmo drags
   useEffect(() => {

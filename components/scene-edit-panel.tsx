@@ -1,10 +1,11 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PlanEditor } from "./use-plan-editor";
 import { NumericInput } from "./numeric-input";
 import { tr, trText, useLanguage } from "./language";
 import type { AlignMode, Delta, EditGroup, PivotMode } from "../lib/packing/plan-edit";
 import { canEditPoolInventory } from "../lib/packing/plan-edit";
+import { formatEditableNumber } from "../lib/packing/numeric-draft";
 
 type DisplayUnit = "mm" | "cm" | "in";
 
@@ -41,6 +42,13 @@ export function SceneEditPanel({
   const [invalid, setInvalid] = useState<Record<string, boolean>>({});
   const [branchName, setBranchName] = useState("");
   const [poolQuery, setPoolQuery] = useState("");
+  const [coordinateReset, setCoordinateReset] = useState(0);
+  const resetCoordinates = useCallback(() => {
+    setAbsDraft({});
+    setDelta({ x: 0, y: 0, z: 0 });
+    setInvalid(fields => ({ grid: fields.grid, snap: fields.snap }));
+    setCoordinateReset(token => token + 1);
+  }, []);
 
   const bounds = editor.bounds;
 
@@ -85,11 +93,12 @@ export function SceneEditPanel({
   useEffect(() => {
     if (!editor.enabled || editor.disabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
-      if (tag === "input" || tag === "textarea" || tag === "select") {
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
         if (e.key === "Escape") {
-          setAbsDraft({});
-          setDelta({ x: 0, y: 0, z: 0 });
+          resetCoordinates();
         }
         return;
       }
@@ -116,13 +125,12 @@ export function SceneEditPanel({
           editor.rotate(1);
         }
       } else if (e.key === "Escape") {
-        setAbsDraft({});
-        setDelta({ x: 0, y: 0, z: 0 });
+        resetCoordinates();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [editor]);
+  }, [editor, resetCoordinates]);
 
   const unloadedSummaries = useMemo(() => {
     const q = poolQuery.trim().toLowerCase();
@@ -131,9 +139,10 @@ export function SceneEditPanel({
     );
   }, [editor.plan, poolQuery]);
 
-  const canMove = !!editor.bounds && !editor.disabled;
   const canUsePool = editor.plan !== null && canEditPoolInventory(editor.plan);
   const allLocked = editor.selected.length > 0 && editor.selected.every((b) => b.locked);
+  const canSelect = !!editor.bounds && !editor.disabled;
+  const canMove = canSelect && !allLocked;
 
   // Disabled reason explanation (CF-170)
   const disabledReason = editor.disabled
@@ -166,12 +175,12 @@ export function SceneEditPanel({
     if (!bounds || !editor.plan) return null;
     const c = editor.plan.container;
     return {
-      front: Math.round(bounds.x),
-      door: Math.round(Math.max(0, c.length - (bounds.x + bounds.dx))),
-      left: Math.round(bounds.y),
-      right: Math.round(Math.max(0, c.width - (bounds.y + bounds.dy))),
-      floor: Math.round(bounds.z),
-      roof: Math.round(Math.max(0, c.height - (bounds.z + bounds.dz))),
+      front: bounds.x,
+      door: c.length - (bounds.x + bounds.dx),
+      left: bounds.y,
+      right: c.width - (bounds.y + bounds.dy),
+      floor: bounds.z,
+      roof: c.height - (bounds.z + bounds.dz),
     };
   }, [bounds, editor.plan]);
 
@@ -202,6 +211,18 @@ export function SceneEditPanel({
             <button type="button" className="cad-btn" aria-pressed={editor.transformMode === "rotate" && !editor.rectangle}
               onClick={() => editor.update({ transformMode: "rotate", rectangle: false })}>{tr("旋转手柄", "Rotate gizmo")}</button>
           </div>
+
+          <label className="cad-field-inline">
+            <span>{tr("轴向约束", "Axis constraint")}</span>
+            <select className="cad-select" aria-label={tr("移动轴向约束", "Movement axis constraint")}
+              value={editor.axisLock} onChange={e=>editor.update({axisLock:e.target.value as PlanEditor["axisLock"]})}>
+              <option value="all">{tr("自由移动", "Free movement")}</option>
+              <option value="x">X · {tr("柜长", "Length")}</option>
+              <option value="y">Y · {tr("柜宽", "Width")}</option>
+              <option value="z">Z · {tr("高度", "Height")}</option>
+              <option value="xy">XY · {tr("水平面", "Floor plane")}</option>
+            </select>
+          </label>
           <div className="cad-toolbar-row">
             <button
               type="button"
@@ -258,11 +279,11 @@ export function SceneEditPanel({
             </div>
             {bounds && (
               <div className="cad-selection-dims">
-                {Math.round(bounds.dx)} × {Math.round(bounds.dy)} × {Math.round(bounds.dz)} mm
+                {formatEditableNumber(bounds.dx,3)} × {formatEditableNumber(bounds.dy,3)} × {formatEditableNumber(bounds.dz,3)} mm
                 {wallClearances && (
                   <span className="cad-wall-hud">
                     {" "}
-                    · {tr("距门", "Door")} {wallClearances.door} · {tr("距顶", "Roof")} {wallClearances.roof}
+                    · {tr("距门", "Door")} {formatEditableNumber(wallClearances.door,3)} · {tr("距顶", "Roof")} {formatEditableNumber(wallClearances.roof,3)} mm
                   </span>
                 )}
               </div>
@@ -281,7 +302,6 @@ export function SceneEditPanel({
                 type="button"
                 role="tab"
                 aria-selected={mode === "absolute"}
-                aria-pressed={mode === "absolute"}
                 className={`cad-seg-btn ${mode === "absolute" ? "is-active" : ""}`}
                 onClick={() => selectMode("absolute")}
               >
@@ -291,7 +311,6 @@ export function SceneEditPanel({
                 type="button"
                 role="tab"
                 aria-selected={mode === "offset"}
-                aria-pressed={mode === "offset"}
                 className={`cad-seg-btn ${mode === "offset" ? "is-active" : ""}`}
                 onClick={() => selectMode("offset")}
               >
@@ -303,7 +322,7 @@ export function SceneEditPanel({
               <div
                 className="cad-transform-form"
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     commitAbsolute();
                   }
@@ -340,6 +359,9 @@ export function SceneEditPanel({
                         )}
                         min={-100000}
                         max={100000}
+                        disabled={!canMove}
+                        resetToken={coordinateReset}
+                        showError
                         onValueChange={(v) => setAbsDraft((s) => ({ ...s, [axis.key]: displayToMm(v, unit) }))}
                         onValidityChange={(v) => setInvalid((s) => ({ ...s, [`abs-${axis.key}`]: !v }))}
                       />
@@ -351,10 +373,11 @@ export function SceneEditPanel({
                             className="cad-btn"
                             disabled={!canMove}
                             data-testid={`cad-nudge-${axis.key}-${step > 0 ? "p" : "m"}${Math.abs(step)}`}
+                            title={`${axis.label} ${step>0?"+":""}${step} mm`}
                             style={{ flex: 1, padding: "2px 0", fontSize: 10, minWidth: 0 }}
                             onClick={() => editor.nudge(axis.key, step)}
                           >
-                            {step > 0 ? `+${step}` : step}
+                            {step > 0 ? "+" : ""}{mmToDisplay(step,unit)}
                           </button>
                         ))}
                       </div>
@@ -383,7 +406,7 @@ export function SceneEditPanel({
                     {tr("智能避让", "Free Spot")}
                   </button>
                   {Object.keys(absDraft).length > 0 && (
-                    <button type="button" className="cad-btn" onClick={() => setAbsDraft({})}>
+                    <button type="button" className="cad-btn" onClick={resetCoordinates}>
                       {tr("重置", "Reset")}
                     </button>
                   )}
@@ -393,7 +416,7 @@ export function SceneEditPanel({
               <div
                 className="cad-transform-form"
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     commitOffset();
                   }
@@ -411,6 +434,9 @@ export function SceneEditPanel({
                         value={mmToDisplay(delta[axis.key], unit)}
                         min={-100000}
                         max={100000}
+                        disabled={!canMove}
+                        resetToken={coordinateReset}
+                        showError
                         onValueChange={(v) => setDelta((s) => ({ ...s, [axis.key]: displayToMm(v, unit) }))}
                         onValidityChange={(v) => setInvalid((s) => ({ ...s, [`off-${axis.key}`]: !v }))}
                       />
@@ -466,7 +492,7 @@ export function SceneEditPanel({
               <button type="button" className="cad-btn" disabled={!canMove} onClick={() => editor.rotate(2)}>
                 180°
               </button>
-              <button type="button" className={`cad-btn ${allLocked ? "is-active" : ""}`} disabled={!canMove} onClick={editor.lock}>
+              <button type="button" className={`cad-btn ${allLocked ? "is-active" : ""}`} disabled={!canSelect} onClick={editor.lock}>
                 {tr(allLocked ? "解锁" : "锁定", allLocked ? "Unlock" : "Lock")}
               </button>
             </div>

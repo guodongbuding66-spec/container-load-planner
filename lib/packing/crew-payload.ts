@@ -7,7 +7,7 @@ export { isCrewPayload, type CrewSlicePayload } from "./crew-share-contract";
 export const QR_SAFE_URL_LIMIT = 750;
 const MAX_CREW_BYTES = 512_000;
 
-export function buildCrewSlicePayload(plan: PackingResult): CrewSlicePayload {
+export function buildCrewSlicePayload(plan: PackingResult, draft = false): CrewSlicePayload {
   const sorted = [...plan.placements].sort((a, b) => a.x - b.x || a.z - b.z || a.y - b.y);
   const slices: CrewSlicePayload["slices"] = [];
   const bandMm = 1200;
@@ -51,6 +51,7 @@ export function buildCrewSlicePayload(plan: PackingResult): CrewSlicePayload {
     tot: plan.metrics.loadedCount,
     wt: Math.round(plan.metrics.grossWeight),
     vol: Number((plan.metrics.loadedVolume / 1e9).toFixed(2)),
+    ...(draft ? { draft } : {}),
     slices,
   };
 }

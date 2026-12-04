@@ -7,6 +7,7 @@ export interface CrewSlicePayload {
   tot: number;
   wt: number;
   vol: number;
+  draft?: boolean;
   compacted?: boolean;
   slices: Array<{
     idx: number;
@@ -36,6 +37,7 @@ export function isCrewPayload(value: unknown): value is CrewSlicePayload {
     !integer(value.tot) ||
     !finite(value.wt) ||
     !finite(value.vol) ||
+    (value.draft !== undefined && typeof value.draft !== "boolean") ||
     !Array.isArray(value.slices) ||
     value.compacted === true
   ) {

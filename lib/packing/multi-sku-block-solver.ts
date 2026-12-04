@@ -65,6 +65,7 @@ export interface MultiSkuBlockContext {
   ) => PlacedBox;
   validate: (boxes: PlacedBox[]) => boolean;
   scorePlan: (boxes: PlacedBox[]) => number;
+  volumeCapMm3?: number;
   timeBudgetMs?: number;
 }
 
@@ -444,7 +445,7 @@ export function solveMultiSkuBlockPacking(ctx: MultiSkuBlockContext): PlacedBox[
   const deadline = Date.now() + budgetMs;
 
   const volumeCap = ctx.strategy === "practical"
-    ? ctx.container.length * ctx.container.width * ctx.container.height * 0.95
+    ? ctx.volumeCapMm3 ?? ctx.container.length * ctx.container.width * ctx.container.height * 0.95
     : Number.POSITIVE_INFINITY;
 
   // Orderings: volume-desc, base-area-desc, height-desc, qty-desc
