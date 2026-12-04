@@ -7,7 +7,8 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   const message = event.data;
   if (message.type !== "pack-strategy") return;
   try {
-    if (message.payload.mode === "mixed" && (!message.payload.workflow || message.payload.workflow === "direct")) {
+    if (message.payload.mode === "mixed" && (!message.payload.workflow || message.payload.workflow === "direct")
+      && !message.payload.products.some(product => product.autoQuantity)) {
       const quick=packLoadingWorkflow({...message.payload,strategy:message.strategy,searchPass:0});
       if(quick.validation.valid)self.postMessage({type:"progress",requestId:message.requestId,strategy:message.strategy,payload:quick});
     }

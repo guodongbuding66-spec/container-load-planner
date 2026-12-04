@@ -7,6 +7,9 @@ import { formatEditableNumber, parseNumericDraft } from "../lib/packing/numeric-
 type Props = {
   value: number;
   onValueChange: (value: number) => void;
+  empty?: boolean;
+  onEmpty?: () => void;
+  placeholder?: string;
   onValidityChange?: (valid: boolean) => void;
   onFocusChange?: (focused: boolean) => void;
   ariaLabel: string;
@@ -23,6 +26,9 @@ type Props = {
 export function NumericInput({
   value,
   onValueChange,
+  empty = false,
+  onEmpty,
+  placeholder,
   onValidityChange,
   onFocusChange,
   ariaLabel,
@@ -37,7 +43,7 @@ export function NumericInput({
 }: Props) {
   useLanguage();
   const errorId = useId();
-  const [draft, setDraft] = useState(() => formatEditableNumber(value, precision));
+  const [draft, setDraft] = useState(() => empty ? "" : formatEditableNumber(value, precision));
   const [valid, setValid] = useState(true);
   const focusedRef = useRef(false);
   const previousResetToken = useRef(resetToken);
@@ -46,10 +52,10 @@ export function NumericInput({
     const resetRequested = previousResetToken.current !== resetToken;
     previousResetToken.current = resetToken;
     if (!focusedRef.current || resetRequested) {
-      setDraft(formatEditableNumber(value, precision));
+      setDraft(empty ? "" : formatEditableNumber(value, precision));
       setValid(true);
     }
-  }, [precision, resetToken, value]);
+  }, [empty, precision, resetToken, value]);
 
   const updateValidity = (nextValid: boolean) => {
     setValid(nextValid);
@@ -75,6 +81,7 @@ export function NumericInput({
       inputMode={integer ? "numeric" : "decimal"}
       type="text"
       disabled={disabled}
+      placeholder={placeholder}
       value={draft}
       onFocus={() => {
         focusedRef.current = true;
@@ -84,6 +91,11 @@ export function NumericInput({
         const nextDraft = event.target.value;
         setDraft(nextDraft);
         const parsed = parseNumericDraft(nextDraft, { integer, min, max });
+        if (parsed.state === "empty" && onEmpty) {
+          updateValidity(true);
+          onEmpty();
+          return;
+        }
         if (parsed.state !== "valid") {
           updateValidity(false);
           return;
@@ -95,6 +107,7 @@ export function NumericInput({
         focusedRef.current = false;
         const parsed = parseNumericDraft(draft, { integer, min, max });
         if (parsed.state === "valid") setDraft(formatEditableNumber(parsed.value, precision));
+        if (parsed.state === "empty" && onEmpty) setDraft("");
         onFocusChange?.(false);
       }}
       onKeyDown={(event) => {

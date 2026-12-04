@@ -12,6 +12,7 @@ export interface SmartImportRow {
   heightMm: number;
   weightKg: number;
   quantity: number;
+  autoQuantity?: boolean;
   customer?: string;
   destination?: string;
   unloadStop?: number;
@@ -216,6 +217,7 @@ export function parseSmartCargoText(
     let rowLenUnit: LengthUnit = lengthUnit;
     let weight = NaN;
     let qty = NaN;
+    let autoQuantity = false;
     let customer: string | undefined;
     let destination: string | undefined;
     let unloadStop: number | undefined;
@@ -236,7 +238,11 @@ export function parseSmartCargoText(
       if (!Number.isFinite(w) && colMap.width !== undefined) w = parseNumber(cells[colMap.width]);
       if (!Number.isFinite(h) && colMap.height !== undefined) h = parseNumber(cells[colMap.height]);
       if (colMap.weight !== undefined) weight = parseNumber(cells[colMap.weight]);
-      if (colMap.quantity !== undefined) qty = parseNumber(cells[colMap.quantity]);
+      if (colMap.quantity !== undefined) {
+        const value = cells[colMap.quantity]?.trim() ?? "";
+        autoQuantity = value === "";
+        qty = autoQuantity ? 0 : parseNumber(value);
+      }
       if (colMap.customer !== undefined && cells[colMap.customer]) customer = cells[colMap.customer];
       if (colMap.destination !== undefined && cells[colMap.destination]) destination = cells[colMap.destination];
       if (colMap.unloadStop !== undefined && cells[colMap.unloadStop]) {
@@ -285,6 +291,7 @@ export function parseSmartCargoText(
       heightMm: Number.isFinite(h) ? Number(toMillimeters(h, rowLenUnit).toFixed(2)) : 0,
       weightKg: Number.isFinite(weight) ? Number(toKilograms(weight, weightUnit).toFixed(3)) : 0,
       quantity: Number.isFinite(qty) ? qty : 0,
+      ...(autoQuantity ? { autoQuantity: true } : {}),
       customer,
       destination,
       unloadStop,
@@ -322,6 +329,7 @@ export function smartRowsToProducts(rows: readonly SmartImportRow[], startColorI
       height: r.heightMm,
       weight: r.weightKg,
       quantity: r.quantity,
+      ...(r.autoQuantity ? { autoQuantity: true } : {}),
       priority: r.unloadStop ? Math.max(1, 100 - r.unloadStop * 5) : 50,
       rotationPolicy: "upright",
       stackable: true,

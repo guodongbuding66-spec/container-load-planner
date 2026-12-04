@@ -37,7 +37,7 @@ export function importOrderRows(existing:readonly ProductInput[],incoming:readon
 export function updateOrderQuantities(existing:readonly ProductInput[],updates:readonly {id:string;quantity:number}[]):ProductInput[]{
  assertOrderLineIds(existing);const ids=new Set(existing.map(p=>p.id)),map=new Map<string,number>();
  for(const u of updates){if(!ids.has(u.id)||map.has(u.id)||!Number.isInteger(u.quantity)||u.quantity<0||u.quantity>1000000)throw Error("数量更新须使用当前订单的唯一 ID 和有效箱数 / Quantity updates require unique current order-line IDs and valid quantities");map.set(u.id,u.quantity);}
- if(!map.size)throw Error("没有可更新的数量 / No quantity updates");return existing.map(p=>map.has(p.id)?{...p,quantity:map.get(p.id)!}:p);
+ if(!map.size)throw Error("没有可更新的数量 / No quantity updates");return existing.map(p=>map.has(p.id)?{...p,quantity:map.get(p.id)!,...(p.autoQuantity?{autoQuantity:undefined}:{})}:p);
 }
 /** Never broaden a packaging whitelist or remove a physical accessory reference silently. */
 export function assertOrderReferences(products:readonly ProductInput[],build:PalletBuildOptions|undefined,container:ContainerSpec){

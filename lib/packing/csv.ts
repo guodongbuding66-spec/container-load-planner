@@ -361,7 +361,9 @@ export function parseProductsCsv(text: string, colors: readonly string[], now = 
       height,
       declaredVolumeCbm: roundedCartonVolumeCbm({ length, width, height }),
       weight: toKilograms(number("weight", 0), weightUnit),
-      quantity: number("quantity", 0, 1_000_000, undefined, true),
+      ...(get("quantity").trim()
+        ? { quantity: number("quantity", 0, 1_000_000, undefined, true) }
+        : { quantity: 0, autoQuantity: true as const }),
       priority: number("priority", 0, 100, 50, true),
       rotationPolicy,
       stackable: boolean("stackable", true),
@@ -399,5 +401,5 @@ export function parseOrderQuantityCsv(text:string){
 }
 export function buildOrderRowsCsv(products:readonly ProductInput[]){
  const columns=["orderLineId","sku","name","length","width","height","weight","quantity","priority","setCode","unitsPerSet","rotationPolicy","stackable","maxStackLayers","mustLoad","bottomOnly","color","maxTopLoadKg","topLoadLengthKg","topLoadWidthKg","topLoadHeightKg","allowedAboveSkus","cargoType","allowedOrientations","minimumSupportRatio","palletBaseHeight","cargoShape","shapeAxis","shapeTopRatio","shapeWallRatio","shapeWallHeightRatio","shapeStepLengthRatio","shapeStepHeightRatio","solidModel","protectionGap","longSupport","dimensionAllowance","orderReference","orderLineReference","batch","customer","destination","unloadStop"];
- assertOrderLineIds(products);return [columns,...products.map(p=>{const line=p.orderLine;return columns.map(k=>k==="orderLineId"?(FORMULA_PREFIX.test(p.id)?JSON.stringify(p.id):p.id):k==="orderLineReference"?line?.lineReference:k==="unloadStop"?line?.stop:["orderReference","batch","customer","destination"].includes(k)?line?.[k as keyof typeof line]:k.startsWith("topLoad")?p.topLoadByVerticalAxis?.[k==="topLoadLengthKg"?"length":k==="topLoadWidthKg"?"width":"height"]:["allowedAboveSkus","allowedOrientations","solidModel","longSupport","dimensionAllowance"].includes(k)?(p[k as keyof ProductInput]===undefined?undefined:JSON.stringify(p[k as keyof ProductInput])):p[k as keyof ProductInput] as string|number|boolean|undefined);})].map(row=>row.map(v=>toCsvCell(typeof v==="boolean"?String(v):v as string|number|undefined)).join(",")).join("\r\n");
+ assertOrderLineIds(products);return [columns,...products.map(p=>{const line=p.orderLine;return columns.map(k=>k==="quantity"&&p.autoQuantity?undefined:k==="orderLineId"?(FORMULA_PREFIX.test(p.id)?JSON.stringify(p.id):p.id):k==="orderLineReference"?line?.lineReference:k==="unloadStop"?line?.stop:["orderReference","batch","customer","destination"].includes(k)?line?.[k as keyof typeof line]:k.startsWith("topLoad")?p.topLoadByVerticalAxis?.[k==="topLoadLengthKg"?"length":k==="topLoadWidthKg"?"width":"height"]:["allowedAboveSkus","allowedOrientations","solidModel","longSupport","dimensionAllowance"].includes(k)?(p[k as keyof ProductInput]===undefined?undefined:JSON.stringify(p[k as keyof ProductInput])):p[k as keyof ProductInput] as string|number|boolean|undefined);})].map(row=>row.map(v=>toCsvCell(typeof v==="boolean"?String(v):v as string|number|undefined)).join(",")).join("\r\n");
 }

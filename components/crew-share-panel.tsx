@@ -5,7 +5,6 @@ import type { PackingResult } from "../lib/packing/types";
 import {
   buildCrewSlicePayload,
   compactCrewPayloadForQr,
-  encodeCompactCrewPayload,
   type CrewSlicePayload,
 } from "../lib/packing/crew-payload";
 import { isCrewShareId } from "../lib/packing/crew-share-contract";
@@ -33,20 +32,15 @@ function CrewSharePanel({payloadJson,disabled}:{payloadJson:string;disabled:bool
   const [cloudRequested, setCloudRequested] = useState(0);
   const [cloudNotice, setCloudNotice] = useState<"privacy"|"failed"|null>(null);
 
-  const { fullUrl, qrTargetUrl, fitsQr } = useMemo(() => {
-    if (typeof window === "undefined") {
-      return { fullUrl: "", qrTargetUrl: "", compacted: false, fitsQr: true };
-    }
+  const { fullUrl, fitsQr } = useMemo(() => {
+    if (!open || typeof window === "undefined") return { fullUrl: "", fitsQr: true };
     const origin = window.location.origin;
-    const fullToken = encodeCompactCrewPayload(payload);
-    const full = `${origin}/crew#plan=${fullToken}`;
     const compact = compactCrewPayloadForQr(payload, origin.length);
-    const qrTarget = `${origin}/crew#plan=${compact.token}`;
-    return { fullUrl: full, qrTargetUrl: qrTarget, compacted: compact.compacted, fitsQr: compact.fitsQr };
-  }, [payload]);
+    return { fullUrl: `${origin}/crew#plan=${compact.token}`, fitsQr: compact.fitsQr };
+  }, [open, payload]);
 
   const activeShareUrl = shortUrl || fullUrl;
-  const activeQrUrl = shortUrl || qrTargetUrl;
+  const activeQrUrl = activeShareUrl;
 
   useEffect(() => {
     if (!open || !fullUrl) return;
@@ -54,7 +48,7 @@ function CrewSharePanel({payloadJson,disabled}:{payloadJson:string;disabled:bool
     const ctrl = new AbortController();
 
     const resolveAndRender = async () => {
-      let targetForQr = qrTargetUrl;
+      let targetForQr = fullUrl;
       let canRenderQr = fitsQr;
 
       if (cloudRequested && !isLocalPrivacyModeEnabled()) {
@@ -110,7 +104,7 @@ function CrewSharePanel({payloadJson,disabled}:{payloadJson:string;disabled:bool
       active = false;
       ctrl.abort();
     };
-  }, [open, fullUrl, qrTargetUrl, fitsQr, payload, cloudRequested]);
+  }, [open, fullUrl, fitsQr, payload, cloudRequested]);
 
   const copyLink = async () => {
     if (!activeShareUrl) return;

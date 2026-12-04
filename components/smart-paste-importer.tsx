@@ -206,7 +206,7 @@ export function SmartPasteImporter({
                   <td>{row.sku}</td>
                   <td className="num">{`${row.lengthMm} × ${row.widthMm} × ${row.heightMm}`}</td>
                   <td className="num">{row.weightKg}</td>
-                  <td className="num">{row.quantity}</td>
+                  <td className="num">{row.autoQuantity ? tr("自动", "Auto") : row.quantity}</td>
                   <td>
                     {row.errors.length === 0 ? (
                       <span className="status-badge status-badge-success">{tr("有效", "OK")}</span>

@@ -10,6 +10,7 @@ import { bodyVolumeRatio, validOrientationSigns } from "./cargo-body";
 import { bearingLimit } from "./bearing";
 import { ORIENTATION_CODES } from "./loading-rules";
 import { collectSetGroups, normalizedSetCode, normalizedUnitsPerSet } from "./set-utils";
+import { placedQuantities, resolvePlacedQuantities } from "./automatic-quantities";
 import { cargoShapeOf, shapeDetails } from "./cargo-shape";
 import { getOrientations, MAX_VISIBLE_PLACEMENTS } from "./engine";
 import { packagingReservedVolume, parsePackaging, placedPackagingParts } from "./packaging";
@@ -36,6 +37,9 @@ function canonical(value: unknown): string {
 /** Linear bookkeeping checks plus the existing rigid-unit validator; never treats missing strength data as verified. */
 export function auditPackingResult(plan: PackingResult, products?: readonly ProductInput[]): ResultAudit {
   const checks: AuditCheck[] = [], boxes=plan.placements, pallets=plan.pallets??[], totals=plan.metrics;
+  if (plan.mode === "mixed" && !plan.palletization && products?.some(p => p.autoQuantity)) {
+    products = resolvePlacedQuantities(products, placedQuantities(boxes));
+  }
   const full=totals.loadedCount===boxes.length;
   const bounded=plan.mode==="single"&&boxes.length===MAX_VISIBLE_PLACEMENTS&&totals.loadedCount>boxes.length;
   const add=(id:AuditCheckId,state:AuditState,zh:string,en:string,items:string[]=[])=>checks.push({id,state,message:[zh,en],items:[...new Set(items)].slice(0,8)});

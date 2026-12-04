@@ -45,6 +45,7 @@ import type {
   StrategyComparison,
   ValidationReport,
 } from "./types";
+import { placedQuantities, resolvePlacedQuantities } from "./automatic-quantities";
 import {
   collectSetGroups,
   normalizedSetCode as setCode,
@@ -196,6 +197,7 @@ export function assertValidRequest(request: PackingRequest) {
     if (product.topLoadByVerticalAxis && Object.entries(product.topLoadByVerticalAxis).some(([k,v]) => !["length","width","height"].includes(k) || !Number.isFinite(v) || v < 0)) throw new Error("方向承重必须为非负有限数字。");
     if (!Number.isFinite(product.weight) || product.weight < 0) throw new Error(`${product.sku} 的重量不能为负数。`);
     if (!Number.isInteger(product.quantity) || product.quantity < 0 || product.quantity > 1_000_000) throw new Error(`${product.sku} 的数量必须是非负整数且不超过 1,000,000。`);
+    if (product.autoQuantity !== undefined && typeof product.autoQuantity !== "boolean") throw new Error("自动数量设置无效 / Invalid automatic quantity setting");
     if (!Number.isInteger(product.priority) || product.priority < 0 || product.priority > 100) throw new Error(`${product.sku} 的优先级必须是 0–100 的整数。`);
     if (!Number.isInteger(product.maxStackLayers) || product.maxStackLayers < 0 || product.maxStackLayers > 99) throw new Error(`${product.sku} 的层数上限必须是 0–99 的整数。`);
     if (!["fixed", "upright", "any"].includes(product.rotationPolicy)) throw new Error(`${product.sku} 的方向规则无效。`);
@@ -3229,7 +3231,7 @@ export function restorePackingSnapshot(request: PackingRequest, snapshot: unknow
   if (!palletization && pallets.length) {
     if (!Array.isArray(raw.pallets) || raw.pallets.length!==pallets.length || raw.pallets.some((p,i)=>!p||typeof p!=="object"||Object.entries(pallets[i]).some(([k,v])=>JSON.stringify((p as Record<string,unknown>)[k])!==JSON.stringify(v)))) throw new Error("归档托盘记录与底层托盘设置不一致。");
   } else if (!palletization && raw.pallets!==undefined && (!Array.isArray(raw.pallets)||raw.pallets.length)) throw new Error("归档含有未配置的底层托盘。");
-  const products=selectProductsForMode(applyTypeSupport(request.products, request.loadingRules),request.mode);
+  let products=selectProductsForMode(applyTypeSupport(request.products, request.loadingRules),request.mode);
   const byId=new Map(products.map(p=>[p.id,p]));
   if(accessoryProductErrors(request.container,new Set(byId.keys())).length)throw Error("Unknown accessory cargo reference / 附件关联了不存在的货物");
   const placements:PlacedBox[]=raw.placements.map((value:unknown)=>{
@@ -3246,6 +3248,9 @@ export function restorePackingSnapshot(request: PackingRequest, snapshot: unknow
       weight:b.weight as number,layer:b.layer as number,orientation:b.orientation as string,orientationSigns:b.orientationSigns as PlacedBox["orientationSigns"],locked:b.locked as boolean|undefined,
       setCode:b.setCode as string|undefined,setNumber:b.setNumber as number|undefined,setItemNumber:b.setItemNumber as number|undefined};
   });
+  if (!palletization && request.mode === "mixed" && products.some(p => p.autoQuantity)) {
+    products = resolvePlacedQuantities(products, placedQuantities(placements));
+  }
   const referenced=assignPalletReferences(orderForLoading([...palletAnchors(pallets),...placements],[...products,...palletSupportProducts(pallets)]).filter(b=>!b.supportOnly),pallets,products);
   const rawOrdered=palletization?orderPalletizedCargo(referenced,pallets):referenced;
   const validation=validatePacking(rawOrdered,request.container,request.clearance,products,raw.strategy,request.mode,pallets,request.floorPallets,palletization);

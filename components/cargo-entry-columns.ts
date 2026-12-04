@@ -16,7 +16,7 @@ export function cargoEntryColumns(length:LengthUnit,weight:WeightUnit,mixed:bool
   {id:"cbm",header:tr("CBM 自动 (m³)","CBM (m³)"),numeric:true,numberFormat:"0.0000##",value:exactCartonVolumeCbm},
   {id:"weight",header:`${tr("毛重","Gross")} (${weight})`,numeric:true,numberFormat:`0.${"#".repeat(weightUnitPrecision(weight))}`,value:p=>fromKilograms(p.weight,weight)},
  ];
- if(mixed)columns.push({id:"quantity",header:tr("需求箱数","Cartons"),numeric:true,numberFormat:"0",value:p=>p.quantity});
+ if(mixed)columns.push({id:"quantity",header:tr("需求箱数","Cartons"),numeric:true,numberFormat:"0",value:p=>p.autoQuantity?"":p.quantity});
  if(mixed||singleKit)columns.push({id:"setCode",header:tr("套装编码","Kit Code"),className:"cargo-kit-heading",value:p=>p.setCode??""},{id:"unitsPerSet",header:tr("套内数量 (箱/套)","Cartons / Kit"),numeric:true,numberFormat:"0",value:p=>p.unitsPerSet??1});
  columns.push({id:"actions",header:tr("操作","Actions"),className:"cargo-row-actions",value:()=>null});return columns;
 }

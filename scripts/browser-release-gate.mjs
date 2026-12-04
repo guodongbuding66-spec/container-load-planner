@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {startStaticRelease} from './serve-static-release.mjs';
 import {verifyHeaderGeometry,verifyPlacementControls} from './verify-placement-controls.mjs';
 import {verifyCartonControls} from './verify-carton-controls.mjs';
+import {verifyAutomaticQuantities} from './verify-automatic-quantities.mjs';
 const output=process.env.QA_OUTPUT_DIR??'outputs/browser-release';await mkdir(output,{recursive:true});
 const report=[];let browser,release;
 try{
@@ -15,17 +16,14 @@ try{
   const context=await browser.newContext({viewport:{width,height},locale:language==='zh'?'zh-CN':'en-US',acceptDownloads:true});
   await context.addInitScript(({language,graphics})=>{localStorage.setItem('cargo-fit-language',language);if(graphics==='forced-fallback'){const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(kind,...args){if(kind==='webgl'||kind==='webgl2'||kind==='experimental-webgl')return null;return original.call(this,kind,...args);};}},{language,graphics});
   const page=await context.newPage();page.on('pageerror',e=>row.errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')row.errors.push(m.text());});
-  const capture=async(name,target=page)=>{
+  const capture=async(name,target=page,sourcePage=page)=>{
    const path=`${output}/${id}-${name}.png`;
-   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
+   const overflow=await sourcePage.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
    assert.ok(overflow<=2,`${name}: horizontal overflow ${overflow}px`);
-   await verifyHeaderGeometry(page);
+   await verifyHeaderGeometry(sourcePage);
    const options={path,animations:'disabled',timeout:60000};
    row.capture=name;
-   // A full-page capture can resize the active desktop WebGL surface in headless Chromium.
-   // Keep the tested viewport for these screenshots; the rest of the pages remain full-page.
-   const activeDesktopScene=width>=1000&&graphics==='webgl2'&&await page.locator('.scene-canvas canvas').first().isVisible();
-   await (target===page?page.screenshot({...options,fullPage:!activeDesktopScene}):target.screenshot(options));
+   await (target===sourcePage?sourcePage.screenshot({...options,fullPage:true}):target.screenshot(options));
    row.screenshots.push(path);
    delete row.capture;
   };
@@ -92,6 +90,10 @@ try{
    await capture('simple-navigation');
    await switchExpert.click();
    assert.equal(await switchSimple.getAttribute('aria-pressed'),'false');
+   if(graphics==='forced-fallback'){
+    await verifyAutomaticQuantities(page,capture);
+    await page.reload({waitUntil:'domcontentloaded'});
+   }
    await page.getByRole('button',{name:/一键示例出 3D 图|1-Click Demo 3D Plan/}).click({timeout:15000});
    await page.getByRole('dialog',{name:/载入示例|Load the example/}).getByRole('button',{name:/^(载入示例|Load example)$/}).click();
    await page.locator('main[data-workflow-step="7"]').waitFor({state:'visible',timeout:120000});
@@ -171,21 +173,27 @@ try{
    assert.equal(await highlightGap.getAttribute('aria-pressed'),'true');
    if(graphics==='forced-fallback')await page.locator('.fallback-analysis-overlay rect').first().waitFor({state:'visible'});
    await capture('practical-transport-gap');
+   const gapTabs=page.getByRole('group',{name:/装柜结果|Loading results/});
+   await gapTabs.getByRole('button',{name:/清单与导出|Manifests & exports/}).click();
+   const draftShare=page.getByRole('button',{name:/^分享装柜草案$|^Share draft with crew$/});
+   if(width>=1000&&graphics==='webgl2')await draftShare.press('Enter',{timeout:45000});
+   else await draftShare.click();
+   const crewLink=await page.locator('.crew-share-link input').inputValue();
+   assert.match(crewLink,/\/crew#plan=z1_/);
+   const recipient=await context.newPage();
+   try {
+    recipient.on('pageerror',e=>row.errors.push(String(e)));
+    await recipient.goto(crewLink,{waitUntil:'domcontentloaded'});
+    await recipient.getByText(/装柜草案 · 作业前须复核|Draft plan · review required before loading/).first().waitFor({state:'visible'});
+    await capture('crew-draft',recipient,recipient);
+   } finally {
+    await recipient.close();
+   }
+   await gapTabs.getByRole('button',{name:/^装柜预览$|^Load preview$/}).click();
    await page.locator('.result-strategy-switch button').last().click();
    await gaps.waitFor({state:'visible'});
    assert.equal(await gaps.getByRole('button',{pressed:true}).count(),0);
    await capture('dense-transport-gap');
-   await page.getByRole('group',{name:/装柜结果|Loading results/}).getByRole('button',{name:/清单与导出|Manifests & exports/}).click();
-   const crewLinkInput=page.locator('.crew-share-link input');
-   const draftShare=page.getByRole('button',{name:/^分享装柜草案$|^Share draft with crew$/});
-   // Check both native keyboard and pointer activation in the desktop/mobile matrix.
-   if(width>=1000&&graphics==='webgl2')await draftShare.press('Enter',{timeout:60000});
-   else await draftShare.click();
-   const crewLink=await crewLinkInput.inputValue();
-   assert.match(crewLink,/\/crew#plan=z1_/);
-   await page.goto(crewLink,{waitUntil:'domcontentloaded'});
-   await page.getByText(/装柜草案 · 作业前须复核|Draft plan · review required before loading/).first().waitFor({state:'visible'});
-   await capture('crew-draft');
    assert.deepEqual(row.errors,[]);row.status='passed';
   }catch(error){row.failure=String(error);await page.screenshot({path:`${output}/${id}-failure.png`,fullPage:true,timeout:10000}).catch(()=>{});}finally{await context.close();}
  }

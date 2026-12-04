@@ -79,6 +79,7 @@ export function parseProductInput(value: unknown): ProductInput {
   return withShapeSupport({ ...(shippingMark?{shippingMark}:{}), ...(v.nestingDeltaHeightMm===undefined?{}:{nestingDeltaHeightMm:parseNestingDeltaHeight(v.nestingDeltaHeightMm,number(v.height))}), ...(v.orderLine===undefined?{}:{orderLine:parseOrderLine(v.orderLine)}), ...(v.dimensionAllowance===undefined?{}:{dimensionAllowance:parseDimensionAllowance(v.dimensionAllowance)}), ...parseShapeFields(v), ...(v.cargoType === undefined ? {} : { cargoType: v.cargoType as ProductInput["cargoType"] }), ...(v.allowedOrientations === undefined ? {} : { allowedOrientations: parseOrientations(v.allowedOrientations) }), ...(v.minimumSupportRatio === undefined ? {} : { minimumSupportRatio: number(v.minimumSupportRatio, Number.MIN_VALUE, 1) }), ...(v.palletBaseHeight === undefined ? {} : { palletBaseHeight: (() => { const base = number(v.palletBaseHeight); if (base >= number(v.height)) throw new Error("底座必须小于总高。"); return base; })() }), id: text(v.id, 120), sku: text(v.sku, 80), name: text(v.name, 200),
     length: number(v.length), width: number(v.width), height: number(v.height),
     weight: number(v.weight), quantity: integer(v.quantity, 0, 1_000_000),
+    ...(v.autoQuantity === undefined ? {} : { autoQuantity: bool(v.autoQuantity) }),
     priority: integer(v.priority, 0, 100), rotationPolicy: v.rotationPolicy,
     stackable: bool(v.stackable), maxStackLayers: integer(v.maxStackLayers, 0, 99),
     mustLoad: v.mustLoad === undefined ? true : bool(v.mustLoad),
