@@ -110,6 +110,7 @@ type InstanceGroup = {
 
 function InstancedBoxes({ group, scale, offset, reducedRendering, labels, onSelect,acceptPoint,textureEdge,collisionProxy=false }: { textureEdge:number;acceptPoint:(point:Point3)=>boolean;collisionProxy?:boolean;group: InstanceGroup; scale: number; offset: THREE.Vector3; reducedRendering: boolean; labels:boolean; onSelect:(box:PlacedBox,point?:Point3,add?:boolean)=>void }) {
   useLanguage();
+  const invalidate = useThree(state => state.invalidate);
   const meshRef = useRef<THREE.InstancedMesh>(null),labelRef=useRef<THREE.InstancedMesh>(null);
   const transform = useMemo(() => new THREE.Object3D(), []);
   const first=group.sources[0], shape=cargoShapeOf(group);
@@ -156,7 +157,8 @@ function InstancedBoxes({ group, scale, offset, reducedRendering, labels, onSele
       transform.position.set(...pos as [number,number,number]); transform.scale.set(...dims.map(d=>d*scale) as [number,number,number]);transform.updateMatrix();meshRef.current?.setMatrixAt(index,transform.matrix);labelRef.current?.setMatrixAt(index,transform.matrix);
     });
     meshRef.current.instanceMatrix.needsUpdate=true;meshRef.current.computeBoundingSphere();if(labelRef.current){labelRef.current.instanceMatrix.needsUpdate=true;labelRef.current.computeBoundingSphere();}
-  },[group.sources,group.baseHeight,group.cargoType,materials,offset,scale,transform,labels]);
+    invalidate();
+  },[group.sources,group.baseHeight,group.cargoType,materials,offset,scale,transform,labels,invalidate]);
   return <><instancedMesh ref={meshRef} args={[geometry,materials,group.boxes.length]} castShadow={!reducedRendering} receiveShadow={!reducedRendering} raycast={function(this:THREE.InstancedMesh,raycaster:THREE.Raycaster,hits:THREE.Intersection[]){const start=hits.length;THREE.InstancedMesh.prototype.raycast.call(this,raycaster,hits);for(let i=hits.length-1;i>=start;i--){const p=hits[i].point;if(!acceptPoint([(p.x-offset.x)/scale,(p.z-offset.z)/scale,(p.y-offset.y)/scale]))hits.splice(i,1);}}} onClick={e=>{if(e.delta>3||e.instanceId===undefined)return;const box=group.sources[e.instanceId];if(!box)return;const point:Point3=[(e.point.x-offset.x)/scale,(e.point.z-offset.z)/scale,(e.point.y-offset.y)/scale];if(!acceptPoint(point))return;e.stopPropagation();onSelect(box,point,e.shiftKey);}}></instancedMesh>{labels&&(group.solidModel||shape!=="box")&&<CargoSurfaceLabels sku={group.sku} source={geometry} dimensions={bodyDimensions} count={group.boxes.length} instanceRef={labelRef} mark={front??side??mark}/>}</>;
 }
 
@@ -525,7 +527,7 @@ export function ContainerScene({
         <>
           <div className="scene-canvas">
             <Canvas
-              frameloop={active ? "always" : "never"}
+              frameloop={active ? "demand" : "never"}
               onCreated={({gl})=>{gl.localClippingEnabled=true;}}
               onPointerMissed={event=>{if(event.button===0&&!editor?.rectangle&&!(editor?.enabled&&editor.transformMode==="floor"))clearSelection();}}
               shadows={!reducedRendering}

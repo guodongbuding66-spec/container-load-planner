@@ -155,7 +155,7 @@
 
 /* A resized dock must not squeeze out the model or force the dock toolbar wider. */
 .scene-dock-toolbar > div { min-width: 0; max-width: 100%; flex-wrap: wrap; }
-.scene-dock-toolbar button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.scene-dock-toolbar button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; scroll-margin-block-start: 7rem; }
 .scene-dock-toolbar button svg { flex: none; }
 .scene-progress { flex-wrap: wrap; min-width: 0; }
 .scene-progress input[type="range"] { flex: 1 1 120px; min-width: 0; }
