@@ -1187,7 +1187,7 @@ export function PackingApp() {
     setStatus("idle");
     setMessage(mode === "single"
       ? tt`已将当前单品设为 1 套 ${safeCount} 箱；请逐箱填写参数，系统会自动计算最大完整套数。`
-      : tt`已新增 1 套 ${safeCount} 箱结构；请逐箱填写尺寸和重量。`);
+      : tr(`已新增 1 套 ${safeCount} 箱结构；请逐箱填写尺寸和重量。`, `Added a ${safeCount}-carton kit. Enter each carton’s dimensions and weight.`));
   };
 
   const addComponentToSet = (code: string) => {
