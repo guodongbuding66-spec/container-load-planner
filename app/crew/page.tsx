@@ -327,6 +327,7 @@ export default function CrewViewPage() {
     setDiscNote("");
   };
   const doneCount = payload.slices.filter((s) => checkedSlices[s.idx]).length;
+  const draftStamp = payload.draft ? tr("装柜草案 · 作业前须复核", "Draft plan · review required before loading") : "";
 
   return (
     <main style={{ maxWidth: 760, width: "100%", boxSizing: "border-box", overflowX: "clip", margin: "0 auto", padding: "16px 12px 64px", fontFamily: "sans-serif", color: "#0F172A", overflowWrap: "anywhere" }}>
@@ -337,6 +338,7 @@ export default function CrewViewPage() {
           </h1>
           {langPicker}
         </div>
+        {draftStamp && <p role="status" style={{ background: "#FFF1DB", color: "#7C2D12", padding: "8px 10px", borderRadius: 6 }}>{draftStamp}</p>}
         <p style={{ margin: 0, fontSize: 14, color: "#475569" }}>
           {payload.tot} ctns · {payload.wt} kg · {payload.vol} CBM · {payload.L}×{payload.W}×{payload.H} mm
         </p>
@@ -618,7 +620,7 @@ export default function CrewViewPage() {
             </button>
           </div>
           <div style={{ marginTop: 8, padding: 10, background: "#FFFFFF", border: "1px solid #CBD5E1", borderRadius: 6, maxWidth: 320, fontFamily: "monospace", fontSize: 11 }}>
-            <div style={{ fontWeight: 700, fontSize: 13 }}>CARGOFIT DISPATCH LABEL</div>
+            <div style={{ fontWeight: 700, fontSize: 13 }}>{draftStamp || "CARGOFIT DISPATCH LABEL"}</div>
             <div>CNTR: {containerNo || "PENDING"} | SEAL: {sealNo || "PENDING"}</div>
             <div>EQUIP: {payload.c} | PLAN: {payload.tot} CTNS / {payload.wt} KG</div>
             <div>SCANNED: {Object.values(scanCounts).reduce((a, b) => a + b, 0)} | EXCEP: {discrepancies.length}</div>
@@ -635,6 +637,7 @@ export default function CrewViewPage() {
             type="button"
             onClick={async () => {
               const receipt = [
+                ...(draftStamp ? [draftStamp] : []),
                 `[CargoFit Actual Load Receipt] ${payload.c}`,
                 `Container No: ${containerNo || "TBD"} | Seal No: ${sealNo || "TBD"}`,
                 `Completed Rows: ${doneCount} / ${payload.slices.length}`,
@@ -660,6 +663,7 @@ export default function CrewViewPage() {
                 data: dataUrlToBytes(photos[n.id]),
               }));
               const summary = [
+                ...(draftStamp ? [draftStamp] : []),
                 `CargoFit 8-Slot Inspection Bundle`,
                 `Container: ${payload.c} | Container No: ${containerNo || "TBD"} | Seal No: ${sealNo || "TBD"}`,
                 `Completed Rows: ${doneCount} / ${payload.slices.length}`,
@@ -676,7 +680,7 @@ export default function CrewViewPage() {
               const url = URL.createObjectURL(blob);
               const a = document.createElement("a");
               a.href = url;
-              a.download = `CargoFit_Inspection_${(containerNo || "CNTR").replace(/[^A-Za-z0-9_-]/g, "")}.zip`;
+              a.download = `${payload.draft ? "DRAFT_" : ""}CargoFit_Inspection_${(containerNo || "CNTR").replace(/[^A-Za-z0-9_-]/g, "")}.zip`;
               a.click();
               setTimeout(() => URL.revokeObjectURL(url), 10000);
             }}

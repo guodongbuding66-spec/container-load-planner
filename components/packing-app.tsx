@@ -96,6 +96,7 @@ import {
   DEFAULT_PRACTICAL_TARGET,
   ENGINE_VERSION,
   recommendedPracticalTarget,
+  retainOtherStrategy,
   validateContainerInput,
 } from "../lib/packing/engine";
 import { buildPalletPlaybackSteps, palletStepIndexForCount, summarizePackingProgress, playbackSlider } from "../lib/packing/progress";
@@ -168,6 +169,8 @@ import { PlacementManifest } from "./placement-manifest";
 import { LongSupportPanel } from "./long-support-panel";
 import { PlanReviewPanel, ResultAuditPanel, SecuringReviewSignoffPanel } from "./result-audit-panel";
 import { reviewPlan, type PlanReviewEvidence } from "../lib/packing/plan-review";
+import { TransportGapReview } from "./transport-gap-review";
+import type { TransportGap } from "../lib/packing/transport-gaps";
 import {ResultOverview} from "./result-overview";
 import {SkuResultSummary} from "./sku-result-summary";
 import { withSetCode } from "../lib/packing/set-utils";
@@ -468,7 +471,7 @@ export function PackingApp() {
   const [simpleModePreference,setSimpleMode]=useState(false);
   const simpleMode=navigationMode(simpleModePreference,workflowStep);
   const [rolePreset,setRolePreset]=useState<"quick"|"pro"|"packaging"|"field"|"enterprise"|"developer">("pro");
-  const [resultDrawer,setResultDrawer]=useState<null|"ai"|"calibration"|"governance">(null);
+  const [resultDrawer,setResultDrawer]=useState<null|"ai"|"calibration">(null);
   const [mobileMenuOpen,setMobileMenuOpen]=useState(false);
   const [commandOpen,setCommandOpen]=useState(false);
   useEffect(() => {
@@ -839,6 +842,8 @@ export function PackingApp() {
   };
 
   const activeProducts = useMemo(() => selectProductsForMode(products, mode), [mode, products]);
+  const [gapHighlight, setGapHighlight] = useState<{ planId: string; gap: TransportGap } | null>(null);
+  const visibleTransportGap = result?.id === gapHighlight?.planId ? gapHighlight?.gap : undefined;
   const resultAudit = useMemo(() => result ? auditPackingResult(result, activeProducts) : null, [result, activeProducts]);
   const centerOfGravityReport = useMemo(()=>result?computeCenterOfGravity(result):null,[result]);
   const [reviewEvidenceByFingerprint, setReviewEvidenceByFingerprint] = useState<Record<string, PlanReviewEvidence>>({});
@@ -1974,7 +1979,8 @@ export function PackingApp() {
   const adoptManualPlan=(next:PackingResult)=>{assertPlanAdoption(next,activeProducts,workflow);const rows=adoptOrderDelivery(products,next.delivery??result?.delivery);setProducts(rows);next={...next,cargoDetails:Object.fromEntries(rows.filter(p=>next.summaries.some(s=>s.productId===p.id)).map(p=>[p.id,shapeDetails(p)])),delivery:orderDelivery(rows.filter(p=>next.summaries.some(s=>s.productId===p.id)),next.delivery??result?.delivery),accessConfig:next.accessConfig??result?.accessConfig,handlingTasks:next.handlingTasks??result?.handlingTasks};clearActiveCalculation();setAutoCalculate(false);setResultBundle(next);setDirty(false);presentPlan(next);setStatus("done");setMessage(tr("已采用手动方案，三维、指标和导出已同步；自动重算已暂停。"));};
   const adoptLoadedLocks=(records:FieldRecords)=>{if(!result)return;const id=result.deliveryIdentity!,prior=id.previousRevisionId?(fieldRecordsRef.current.get(`${id.planId}/${id.previousRevisionId}`)??readRevisionFieldRecords({planId:id.planId,revisionId:id.previousRevisionId},localStorage)):null;requireKnownFieldHandover(result,records,prior);const next=lockLoadedFieldPositions(result,records,activeProducts);clearActiveCalculation();setAutoCalculate(false);setResultBundle(next);setDirty(false);presentPlan(next);setStatus("done");setMessage(tr("已锁定已装箱位；可调整其余货物，登记下一版后明确迁移现场记录。","Loaded positions locked. Edit the remaining cargo, issue the next revision, then explicitly carry over field records."));};
 
-  const planEditor=usePlanEditor(result,activeProducts,upgradesDisabled||!result?.validation.valid||result.metrics.loadedCount!==result.placements.length,adoptManualPlan);
+  const adoptSceneEdit=(next:PackingResult)=>adoptManualPlan(result ? retainOtherStrategy(result,next) : next);
+  const planEditor=usePlanEditor(result,activeProducts,upgradesDisabled||!result?.validation.valid||result.metrics.loadedCount!==result.placements.length,adoptSceneEdit);
   const fleetRequest: PackingRequest = {delivery:orderDelivery(activeProducts,Object.fromEntries(Object.entries(result?.delivery??{}).filter(([id])=>activeProducts.some(p=>p.id===id&&!p.orderLine)))),accessConfig:result?.accessConfig??(demoOrder&&workflow==="palletized"?DEMO_ACCESS:undefined), floorPallets, loadingRules, mode, strategy, practicalTargetUtilization: practicalTargetPercent / 100, container, clearance, products: activeProducts };
 
   const downloadExcelTemplate = async () => { setMessage(tr("正在生成 Excel 模板…")); try { const { createSpreadsheetTemplate } = await import("../lib/packing/spreadsheet"); const bytes=await createSpreadsheetTemplate(); const url=URL.createObjectURL(new Blob([bytes as BlobPart],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));const a=document.createElement("a");a.href=url;a.download="CargoFit_products_template.xlsx";document.body.appendChild(a);a.click();a.remove();setMessage(tr("Excel 模板已生成。"), "done");setTimeout(()=>URL.revokeObjectURL(url),10000); } catch(e) {setMessage(e instanceof Error?e.message:tr("Excel 模板导出失败。","The Excel template could not be exported."), "error");} };
@@ -2875,7 +2881,7 @@ export function PackingApp() {
           {workflow !== "pallet-only" && <details id="planning-targets" className="wizard-advanced"><summary>{tr("计算偏好与计划目标")}</summary><div className="wizard-preference-grid">            <article className="panel mode-panel">
               <div className="panel-head compact"><div><span className="section-kicker">01</span><h2>{tr("计算偏好","Solver preferences")}</h2></div></div>
               <div className="strategy-divider" />
-              <div className="strategy-heading"><strong>{tr("独立求解算法")}</strong><span>{strategy === "practical" ? tr("工人可直接照做") : tr("高密度搜索参考")}</span></div>
+              <div className="strategy-heading"><strong>{tr("独立求解算法")}</strong><span>{strategy === "practical" ? tr("优先直立、完整承托和紧凑堆叠", "Prioritize upright placement, full support and compact stacks") : tr("高密度搜索参考")}</span></div>
               <div className="segmented strategy-segmented" role="group" aria-label={tr("装柜执行策略")}>
                 <button aria-pressed={strategy === "practical"} className={strategy === "practical" ? "active" : ""} onClick={() => switchStrategy("practical")}><ShieldCheck size={16} /><span>{tr("现场易执行")}<small className="strategy-count">{dirty
                   ? tr("待重新计算")
@@ -2986,6 +2992,17 @@ export function PackingApp() {
           ]}/>}
           <div className="workbench-pane result-view-pane" hidden={!!result&&resultPane!=="view"}>
           {result&&!hasPendingDimensionChanges&&!resultAudit?.hasErrors&&<LoadingShortfall plan={result} products={activeProducts} onDetails={openLoadDiagnosis} onGuide={setGuide}/>}
+          {result && <TransportGapReview report={planReview?.transportGaps} selected={visibleTransportGap?.id}
+            onSelect={gap => {
+              setGapHighlight(gap ? { planId: result.id, gap } : null);
+              if (!gap) return;
+              setIsPlaying(false);
+              setPackingProgress(result.placements.length);
+              setVisibleProducts(new Set(result.placements.map(box => box.productId)));
+              locateFromReviewRef.current?.(gap.cartonId);
+              setViewRevision(v => v + 1);
+              scrollTo("result");
+            }}/>}
           <section id="result" className="viewer-column">
             <div className="viewer-head">
               <div><h3>{tr("装载视图","Loading views")}</h3></div>
@@ -3019,6 +3036,7 @@ export function PackingApp() {
                   result={result}
                   editor={planEditor}
                   locateRef={locateFromReviewRef}
+                  transportGap={visibleTransportGap ? { ...visibleTransportGap, color: "#cf6018" } : undefined}
                   products={activeProducts}
                   onAdopt={adoptManualPlan}
                   visibleProducts={visibleProducts}
@@ -3121,11 +3139,11 @@ export function PackingApp() {
                 <h3>{tr("复核工具","Review tools")}</h3>
                 <WorkbenchTabs label={tr("复核任务","Review tasks")} value={resultDrawer??"summary"} onChange={value=>setResultDrawer(value==="summary"?null:value)} items={[
                   ["summary",tr("复核总览","Review summary")],["ai",tr("装载诊断","Loading diagnosis")],
-                  ["calibration",tr("实装校准","Field calibration")],["governance",tr("审批与版本","Approval and versions")],
+                  ["calibration",tr("实装校准","Field calibration")],
                 ]}/>
                 {resultDrawer && <EngineeringAnalyticsPanel key={resultDrawer} viewMode={resultDrawer}
-                  controlledRole={resultDrawer==="governance"?"enterprise":rolePreset}
-                  onRoleChange={resultDrawer==="governance"?undefined:setRolePreset}
+                  controlledRole={rolePreset}
+                  onRoleChange={setRolePreset}
                   plan={result} products={activeProducts} onAdoptPlan={adoptManualPlan}/>}
               </section>}
             <div className="result-title"><div><h2>{tr("方案结果")}</h2></div><span className="run-meta">{resultPlanLimitDisplay !== null
@@ -3377,7 +3395,7 @@ export function PackingApp() {
                 </button>
               </div>
             </section>
-            <div className="feature-action-bar">{result&&<PalletOrderConsolidationButton plan={result} products={activeProducts} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors} onAdopt={adoptManualPlan}/>}<button className="button" disabled={!canExport} onClick={()=>setShowViewer(true)}><Layers3 size={16}/>{tr("方案查看器","Plan viewer")}</button><button className="button" disabled={!canExport||exportingPdf} onClick={()=>void downloadPdf()}><Download size={16}/>{tr("下载 PDF")}</button><button className="button primary" disabled={!canExport} onClick={()=>void downloadPackingListExcel()}><FileSpreadsheet size={16}/>{tr("导出外贸装箱单 (PL)","Export Packing List")}</button>{result && <CrewShareButton plan={result} disabled={!canFormalRelease} />}</div>
+            <div className="feature-action-bar">{result&&<PalletOrderConsolidationButton plan={result} products={activeProducts} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors} onAdopt={adoptManualPlan}/>}<button className="button" disabled={!canExport} onClick={()=>setShowViewer(true)}><Layers3 size={16}/>{tr("方案查看器","Plan viewer")}</button><button className="button" disabled={!canExport||exportingPdf} onClick={()=>void downloadPdf()}><Download size={16}/>{tr("下载 PDF")}</button><button className="button primary" disabled={!canExport} onClick={()=>void downloadPackingListExcel()}><FileSpreadsheet size={16}/>{tr("导出外贸装箱单 (PL)","Export Packing List")}</button>{result && <CrewShareButton plan={result} disabled={!canExport} draft={!canFormalRelease} />}</div>
             <ContainerAccessoryManifest result={result} products={activeProducts} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors}/>
             <PalletManifest anchor="loaded-pallets" printing={renderPrintViews} layerTemplates={palletLayerTemplates} onLayerTemplatesChange={setPalletLayerTemplates} result={result} products={activeProducts} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors} onAdopt={adoptManualPlan}/>
             <PlacementManifest result={result} printing={renderPrintViews} actions={<div className="panel-actions">
@@ -3461,7 +3479,7 @@ export function PackingApp() {
             {result && !hasPendingDimensionChanges ? <>
             <CrateStackPreflight key={result.id} plan={result} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors}/>
             <UnloadedReasons result={result} products={activeProducts} onFocus={id=>{setVisibleProducts(new Set(result.summaries.map(s=>s.productId)));setCameraView("top");setPackingProgress(result.placements.length);setMessage(tt`已在原因面板突出 ${activeProducts.find(p=>p.id===id)?.sku??tr("当前 SKU")}；三维保留其他货物，避免把隐藏箱位误认为空闲空间。`);}}/>
-            <ManualPlan key={result.id} editor={planEditor} result={result} products={activeProducts} disabled={upgradesDisabled||!result.validation.valid} onAdopt={next=>{clearActiveCalculation();setAutoCalculate(false);setResultBundle(next);setDirty(false);presentPlan(next);setStatus("done");setMessage(tr("已采用手动方案，三维、指标和导出已同步；自动重算已暂停。"));}}/>
+            <ManualPlan key={result.id} editor={planEditor} result={result} products={activeProducts} disabled={upgradesDisabled||!result.validation.valid} onAdopt={adoptSceneEdit}/>
             </> : <p className="tool-empty">{tr("计算方案后，可诊断余货并手动调整箱位。")}</p>}
           </>}
           delivery={result && !hasPendingDimensionChanges ? <>

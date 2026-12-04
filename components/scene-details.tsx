@@ -216,14 +216,29 @@ export function EmbeddedPalletStructures({entries,onSelect,...props}:PackagingVi
   return <PackagingFinishGroup parts={parts} material="wood" opacity={1} {...props} onSelect={(id,point,add)=>{const box=byId.get(id);if(box)onSelect(box,point,add);}}/>;
 }
 
+function useTextLabel(text:string,color:string){
+  const label=useMemo(()=>{const c=document.createElement("canvas"),ctx=c.getContext("2d")!;ctx.font="600 40px Arial,sans-serif";c.width=Math.ceil(ctx.measureText(text).width+24);c.height=64;ctx.font="600 40px Arial,sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle="rgba(247,251,251,.95)";ctx.fillRect(0,0,c.width,64);ctx.fillStyle=color;ctx.fillText(text,c.width/2,33);const texture=new THREE.CanvasTexture(c);texture.colorSpace=THREE.SRGBColorSpace;return {texture,ratio:c.width/c.height};},[text,color]);
+  useEffect(()=>()=>label.texture.dispose(),[label]);
+  return label;
+}
+
 export function MetricLabel({text,position,size=.09,color="#376272",screenOffset=[0,0]}:{text:string;position:[number,number,number];size?:number;color?:string;screenOffset?:[number,number]}){
   const ref=useRef<THREE.Group>(null);
-  const label=useMemo(()=>{const c=document.createElement("canvas"),ctx=c.getContext("2d")!;ctx.font="600 40px Arial,sans-serif";c.width=Math.ceil(ctx.measureText(text).width+24);c.height=64;ctx.font="600 40px Arial,sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle="rgba(247,251,251,.95)";ctx.fillRect(0,0,c.width,64);ctx.fillStyle=color;ctx.fillText(text,c.width/2,33);const texture=new THREE.CanvasTexture(c);texture.colorSpace=THREE.SRGBColorSpace;return {texture,ratio:c.width/c.height};},[text,color]);
+  const label=useTextLabel(text,color);
   const material=useMemo(()=>createSceneLabelMaterial(label.texture),[label]);
-  useEffect(()=>()=>{label.texture.dispose();material.dispose();},[label,material]);
+  useEffect(()=>()=>material.dispose(),[material]);
   const target=useMemo(()=>new THREE.Vector3(...position),[position]);
   useFrame(state=>{if(!ref.current||!state.size.width||!state.size.height)return;const px=size<.08?18:size>.1?25:22;const anchor=target.clone();ref.current.parent?.localToWorld(anchor);const p=anchor.clone().project(state.camera);const occupied=sceneLabelFrame(state.camera,state.clock.elapsedTime);const rect=tryLayoutSceneLabel({x:(p.x+1)*state.size.width/2+screenOffset[0]-label.ratio*px/2,y:(1-p.y)*state.size.height/2-screenOffset[1]-px/2,width:label.ratio*px,height:px},state.size,occupied);ref.current.visible=!!rect;if(!rect)return;occupied.push(rect);const pose=sceneLabelPose(state.camera,anchor,state.size,rect,px);ref.current.position.copy(ref.current.parent?.worldToLocal(pose.position)??pose.position);ref.current.quaternion.copy(state.camera.quaternion);ref.current.scale.setScalar(pose.scale);});
   return <group name={`scene-label:${text}`} ref={ref}><mesh material={material} renderOrder={LABEL_RENDER_ORDER} frustumCulled={false} raycast={()=>{}}><planeGeometry args={[label.ratio,1]}/></mesh></group>;
+}
+
+export function ExclusionSurfaceLabel({text,position,width,depth}:{text:string;position:[number,number,number];width:number;depth:number}){
+  const label=useTextLabel(text,"#6a351c");
+  const height=Math.min(depth*.8,width*.9/label.ratio,.14);
+  return <mesh name={`exclusion-label:${text}`} position={position} rotation={[-Math.PI/2,0,0]} renderOrder={802} raycast={()=>{}}>
+    <planeGeometry args={[height*label.ratio,height]}/>
+    <meshBasicMaterial map={label.texture} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-1}/>
+  </mesh>;
 }
 
 /** Physical stickers share the cargo instance matrices and clipping scope. */

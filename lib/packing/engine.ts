@@ -21,6 +21,7 @@ import { parseAccessConfig } from "./maneuver";
 import { arrangeFloorPallets, parseFloorPalletConfig, palletAnchors, palletSupportProducts, assignPalletReferences, palletCargoCeiling, supportingPalletIds } from "./floor-pallets";
 import { parseLoadingRules, parseOrientations, CARGO_TYPES, requiredSupport, applyTypeSupport } from "./loading-rules";
 import { executionAudit } from "./execution";
+import { scanTransportGaps } from "./transport-gaps";
 import { bearingErrors, bearingLimit, bearingLoads, hasBearingRules, bearingStatus, contactArea } from "./bearing";
 import { nestedDeltaHeight, isPermittedNestedPair, findDirectNestedParent, parseNestingDeltaHeight } from "./nesting";
 import { solveOptimal2DLayer, solveOptimal3DMixedOrientation } from "./layer-2d-optimal";
@@ -2138,6 +2139,47 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
   const hasExplicitOrder = Boolean(request.loadingRules?.cargoOrder && request.loadingRules.cargoOrder !== "auto");
   const hasExclusions = siteExclusionBoxes(request.container, request.clearance).length > 0;
   const hasAccessories = accessorySupportGeometry(request.container, request.clearance).boxes.length > 0;
+  // Explore tighter blocks for ordinary mixed loose-carton orders. Keep the
+  // stated volume target and the practical solver's original hard constraints.
+  if (strategy === "practical" && request.mode === "mixed" && requested >= 2 && requested <= 650
+    && activeProducts.length >= 2 && !anchors.length && !candidateCheck && !request.floorPallets
+    && !request.palletBuildStage && request.searchPass === undefined && !hasExplicitOrder
+    && (!request.loadingRules?.layout || request.loadingRules.layout === "auto")
+    && !hasExclusions && !hasAccessories && !engineering
+    && activeProducts.every(p => cargoShapeOf(p) === "box" && !p.solidModel && !p.protectionGap
+      && !setCode(p) && (!p.cargoType || p.cargoType === "carton"))) {
+    let bestGaps = scanTransportGaps(best, request.container, request.clearance, { internalOnly: true });
+    const propose = (boxes: PlacedBox[] | null) => {
+      if (!boxes?.length || !retainsLoadedRows(boxes, best)) return;
+      const candidateGaps = scanTransportGaps(boxes, request.container, request.clearance, { internalOnly: true });
+      if (!bestGaps.complete || !candidateGaps.complete || candidateGaps.largestInternalMm > bestGaps.largestInternalMm + EPS) return;
+      if (boxes.length === best.length && candidateGaps.internalExposedAreaMm2 >= bestGaps.internalExposedAreaMm2 - EPS) return;
+      const ordered = orderForLoading(rebuildPlacementLayers(boxes, [], request.products, request.loadingRules), request.products);
+      if (!validatePacking(ordered, request.container, request.clearance, request.products, strategy, request.mode).valid) return;
+      best = ordered;
+      bestGaps = candidateGaps;
+    };
+    if (best.length < requested || bestGaps.largestInternalMm > 0) {
+      const compactRequest: PackingRequest = {
+        ...request,
+        loadingRules: { search: "smart", cargoOrder: "auto", ...request.loadingRules, layout: "compact-stacks" },
+      };
+      propose(packMixedWithStrategy(compactRequest, container, activeStrategies[0]));
+      propose(solveMultiSkuBlockPacking({
+        request, container, strategy, maxVisible: MAX_VISIBLE_PLACEMENTS,
+        orientationsOf: p => orientationsForStrategy(p, container, strategy),
+        maxStackLayersOf: maxStackLayers,
+        makePlacement,
+        validate: boxes => validatePacking(
+          orderForLoading(rebuildPlacementLayers(boxes, [], request.products, request.loadingRules), request.products),
+          request.container, request.clearance, request.products, strategy, request.mode,
+        ).valid,
+        scorePlan: boxes => weightedScore(boxes, request.products),
+        volumeCapMm3: availablePackingVolume(request.container, request.clearance) * practicalTarget(request),
+        timeBudgetMs: 95,
+      }));
+    }
+  }
   if (
     strategy === "maximum" &&
     activeProducts.length >= 2 &&
@@ -3011,15 +3053,37 @@ export function combineStrategyResults(
     };
     maximumUsesPracticalLowerBound = true;
   }
-  const comparison = buildStrategyComparison(practical, maximumCapacity, maximumUsesPracticalLowerBound);
+  return withStrategyComparison(practical, maximumCapacity, selectedStrategy, maximumUsesPracticalLowerBound);
+}
+
+function withStrategyComparison(practical: PackingResult, maximum: PackingResult, selectedStrategy: PackingStrategy, maximumUsesPracticalLowerBound: boolean) {
+  const comparison = buildStrategyComparison(practical, maximum, maximumUsesPracticalLowerBound);
   const practicalPlan = { ...practical, strategyComparison: comparison };
-  const maximumPlan = { ...maximumCapacity, strategyComparison: comparison };
+  const maximumPlan = { ...maximum, strategyComparison: comparison };
   const strategyPlans: NonNullable<PackingResult["strategyPlans"]> = {
     practical: practicalPlan,
     maximum: maximumPlan,
   };
   const selected = selectedStrategy === "practical" ? practicalPlan : maximumPlan;
   return { ...selected, strategyPlans };
+}
+
+/** Keep the independently calculated alternative for edits to the same order. */
+export function retainOtherStrategy(original: PackingResult, edited: PackingResult): PackingResult {
+  const opposite = original.strategy === "practical" ? "maximum" : "practical";
+  const alternative = original.strategyPlans?.[opposite];
+  const order = (plan: PackingResult) => plan.summaries.map(row => [row.productId, row.requested]);
+  if (!alternative?.validation.valid || original.strategy !== edited.strategy
+    || original.mode !== edited.mode || original.workflow !== edited.workflow || original.clearance !== edited.clearance
+    || JSON.stringify(original.container) !== JSON.stringify(edited.container)
+    || JSON.stringify(original.floorPallets) !== JSON.stringify(edited.floorPallets)
+    || JSON.stringify(original.loadingRules) !== JSON.stringify(edited.loadingRules)
+    || JSON.stringify(original.palletBuild) !== JSON.stringify(edited.palletBuild)
+    || JSON.stringify(order(original)) !== JSON.stringify(order(edited))) return edited;
+  const practical = edited.strategy === "practical" ? edited : alternative;
+  const maximum = edited.strategy === "maximum" ? edited : alternative;
+  return withStrategyComparison(practical, maximum, edited.strategy,
+    edited.strategy === "practical" && Boolean(alternative.strategyComparison?.maximumUsesPracticalLowerBound));
 }
 
 export function packWithComparison(request: PackingRequest): PackingResult {

@@ -13,7 +13,7 @@ export async function verifyCartonControls(page,capture,output,id){
  }
  await length.fill('500.125');await length.press('Tab');
  assert.equal(Number(await length.inputValue()),500.125);
- const barcodeBounds=await studio.locator('.v7-svg-fit svg').evaluate(svg=>{
+ const barcodeBounds=await studio.getByTestId('carton-barcode-preview').locator('svg').evaluate(svg=>{
   const text=svg.querySelector('text'),label=text.getBBox();
   const bars=[...svg.querySelectorAll('rect')].map(r=>r.getBBox());
   return {fontSize:text.getAttribute('font-size'),labelY:label.y,barsBottom:Math.max(...bars.map(r=>r.y+r.height)),labelRight:label.x+label.width,width:svg.viewBox.baseVal.width};

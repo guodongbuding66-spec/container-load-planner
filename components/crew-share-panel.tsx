@@ -14,8 +14,8 @@ import { tr, useLanguage } from "./language";
 
 export { buildCrewSlicePayload, type CrewSlicePayload };
 
-export function CrewShareButton({ plan, disabled = false }: { plan: PackingResult; disabled?: boolean }) {
-  const payload = useMemo(() => buildCrewSlicePayload(plan), [plan]);
+export function CrewShareButton({ plan, disabled = false, draft = false }: { plan: PackingResult; disabled?: boolean; draft?: boolean }) {
+  const payload = useMemo(() => buildCrewSlicePayload(plan, draft), [plan, draft]);
   // A changed plan must never retain an old QR or cloud capability.
   const key = useMemo(() => JSON.stringify(payload), [payload]);
   return <CrewSharePanel key={key} payloadJson={key} disabled={disabled} />;
@@ -137,7 +137,7 @@ function CrewSharePanel({payloadJson,disabled}:{payloadJson:string;disabled:bool
         }}
       >
         <QrCode size={16} />
-        {tr("扫码分享给工厂 (Crew View)", "Share Crew View QR")}
+        {payload.draft ? tr("分享装柜草案", "Share draft with crew") : tr("扫码分享给工厂 (Crew View)", "Share Crew View QR")}
       </button>
     );
   }
@@ -150,6 +150,7 @@ function CrewSharePanel({payloadJson,disabled}:{payloadJson:string;disabled:bool
           <X size={16} />
         </button>
       </div>
+      {payload.draft && <p role="status">{tr("装柜草案 · 现场讨论与复核用", "Draft · for crew discussion and review")}</p>}
       <div className="crew-share-layout">
         <div style={{ textAlign: "center" }}>
           {qrState === "ready" && qrUrl ? (

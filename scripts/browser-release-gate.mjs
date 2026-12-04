@@ -137,6 +137,42 @@ try{
     await page.locator('.scene-canvas canvas').first().waitFor({state:'visible'});
     assert.equal(await region.getByRole('button',{name:/^(俯视|Top)$/}).getAttribute('aria-pressed'),'true');
    }
+   await page.evaluate(()=>{
+    const specs=[[1400,750,350,22],[1500,550,150,34],[1500,550,350,26]];
+    const products=specs.map(([length,width,height,quantity],i)=>({
+     id:`gap-${i}`,sku:`GAP-${i+1}`,name:`Gap carton ${i+1}`,length,width,height,quantity,
+     weight:[42.5,28,31][i],priority:[100,80,60][i],rotationPolicy:'upright',stackable:true,maxStackLayers:0,
+     color:['#2f7f89','#c66a3d','#d5a72f'][i],
+    }));
+    const container={id:'gap-review-fixture',name:'Gap review fixture',category:'container',length:5900,width:2350,height:2700,doorWidth:2340,doorHeight:2585,maxWeight:28500};
+    localStorage.setItem('cargo-fit-workspace-v1',JSON.stringify({workflow:'direct',mode:'mixed',strategy:'practical',container,products,clearance:0,practicalTargetPercent:88}));
+   });
+   await page.reload({waitUntil:'domcontentloaded'});
+   await page.getByRole('button',{name:/^下一步 · 底托选项$|^Next · Floor options$/}).click();
+   await page.getByRole('button',{name:/^下一步 · 录入货物$|^Next · Cargo$/}).click();
+   await page.getByRole('button',{name:/^快捷直算$|^Quick calculate$/}).click();
+   const gaps=page.getByTestId('transport-gap-review');
+   await gaps.waitFor({state:'visible',timeout:120000});
+   await page.waitForFunction(()=>document.querySelector('.result-strategy-switch button:last-child small')?.textContent?.includes('82'));
+   const gapSummary=gaps.locator('summary');
+   assert.match(await gapSummary.textContent(),/最大货物间空隙|Largest gap between cartons/);
+   await gapSummary.click();
+   const highlightGap=gaps.getByRole('button').first();
+   await highlightGap.click();
+   assert.equal(await highlightGap.getAttribute('aria-pressed'),'true');
+   if(graphics==='forced-fallback')await page.locator('.fallback-analysis-overlay rect').first().waitFor({state:'visible'});
+   await capture('practical-transport-gap');
+   await page.locator('.result-strategy-switch button').last().click();
+   await gaps.waitFor({state:'visible'});
+   assert.equal(await gaps.getByRole('button',{pressed:true}).count(),0);
+   await capture('dense-transport-gap');
+   await page.getByRole('group',{name:/装柜结果|Loading results/}).getByRole('button',{name:/清单与导出|Manifests & exports/}).click();
+   await page.getByRole('button',{name:/^分享装柜草案$|^Share draft with crew$/}).click();
+   const crewLink=await page.locator('.crew-share-link input').inputValue();
+   assert.match(crewLink,/\/crew#plan=z1_/);
+   await page.goto(crewLink,{waitUntil:'domcontentloaded'});
+   await page.getByText(/装柜草案 · 作业前须复核|Draft plan · review required before loading/).first().waitFor({state:'visible'});
+   await capture('crew-draft');
    assert.deepEqual(row.errors,[]);row.status='passed';
   }catch(error){row.failure=String(error);await page.screenshot({path:`${output}/${id}-failure.png`,fullPage:true,timeout:10000}).catch(()=>{});}finally{await context.close();}
  }

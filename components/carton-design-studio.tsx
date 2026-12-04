@@ -464,6 +464,7 @@ export function CartonDesignStudio({
             </label>
             {barcodePreviewSvg && (
               <div
+                data-testid="carton-barcode-preview"
                 className="v7-svg-fit" style={{ padding: 6, borderRadius: 6, border: "1px solid #e2e8f0", background: "#ffffff", overflow: "hidden" }}
                 dangerouslySetInnerHTML={{ __html: barcodePreviewSvg.replace(/<svg\b/, '<svg style="width:100%;height:auto;max-height:56px;display:block"') }}
               />
