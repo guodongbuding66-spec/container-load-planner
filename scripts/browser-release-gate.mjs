@@ -173,8 +173,17 @@ try{
    assert.equal(await gaps.getByRole('button',{pressed:true}).count(),0);
    await capture('dense-transport-gap');
    await page.getByRole('group',{name:/装柜结果|Loading results/}).getByRole('button',{name:/清单与导出|Manifests & exports/}).click();
-   await page.getByRole('button',{name:/^分享装柜草案$|^Share draft with crew$/}).click();
-   const crewLink=await page.locator('.crew-share-link input').inputValue();
+   const crewLinkInput=page.locator('.crew-share-link input');
+   try {
+    await page.getByRole('button',{name:/^分享装柜草案$|^Share draft with crew$/}).click();
+   } catch (error) {
+    if(error?.name!=='TimeoutError') throw error;
+    // Headless desktop WebGL can run the click while its input acknowledgment times out.
+    // Require the real opened panel and validate the generated link before passing.
+    await crewLinkInput.waitFor({state:'visible',timeout:10000});
+    row.crewInputAcknowledgment='panel-opened-after-click-timeout';
+   }
+   const crewLink=await crewLinkInput.inputValue();
    assert.match(crewLink,/\/crew#plan=z1_/);
    await page.goto(crewLink,{waitUntil:'domcontentloaded'});
    await page.getByText(/装柜草案 · 作业前须复核|Draft plan · review required before loading/).first().waitFor({state:'visible'});
