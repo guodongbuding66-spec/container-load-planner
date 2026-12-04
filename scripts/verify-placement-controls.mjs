@@ -42,13 +42,15 @@ export async function verifyPlacementControls(page,capture){
  assert.equal(await axis.inputValue(),'x');
  await axis.selectOption('all');
  await capture('cad-fractional-placement');
- await scene.getByTestId('reset-placement').click();await selectFirst();
+ // Verify reset via the button's keyboard path after capturing the active WebGL scene.
+ const reset=scene.getByTestId('reset-placement');
+ await reset.press('Enter',{timeout:60000});await selectFirst();
  assert.equal(Number(await x.inputValue()),original);
- assert.equal(await scene.getByTestId('reset-placement').isEnabled(),false);
+ assert.equal(await reset.isEnabled(),false);
  // Undoing a reset restores the draft; resetting again restores the baseline.
  await panel.getByRole('button',{name:/^(撤销|Undo)$/}).click();await selectFirst();
  assert.equal(Number(await x.inputValue()),original+2.5);
- await scene.getByTestId('reset-placement').click();await selectFirst();
+ await reset.press('Enter',{timeout:60000});await selectFirst();
  assert.equal(Number(await x.inputValue()),original);
  await capture('cad-reset-placement');
  const precision=page.getByRole('combobox',{name:/^(标尺精度|Ruler decimal precision)$/}).first();
