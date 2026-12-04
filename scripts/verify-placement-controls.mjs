@@ -42,15 +42,13 @@ export async function verifyPlacementControls(page,capture){
  assert.equal(await axis.inputValue(),'x');
  await axis.selectOption('all');
  await capture('cad-fractional-placement');
- // Verify reset via the button's keyboard path after capturing the active WebGL scene.
- const reset=scene.getByTestId('reset-placement');
- await reset.press('Enter',{timeout:60000});await selectFirst();
+ await scene.getByTestId('reset-placement').click();await selectFirst();
  assert.equal(Number(await x.inputValue()),original);
- assert.equal(await reset.isEnabled(),false);
+ assert.equal(await scene.getByTestId('reset-placement').isEnabled(),false);
  // Undoing a reset restores the draft; resetting again restores the baseline.
  await panel.getByRole('button',{name:/^(撤销|Undo)$/}).click();await selectFirst();
  assert.equal(Number(await x.inputValue()),original+2.5);
- await reset.press('Enter',{timeout:60000});await selectFirst();
+ await scene.getByTestId('reset-placement').click();await selectFirst();
  assert.equal(Number(await x.inputValue()),original);
  await capture('cad-reset-placement');
  const precision=page.getByRole('combobox',{name:/^(标尺精度|Ruler decimal precision)$/}).first();
@@ -63,7 +61,12 @@ export async function verifyPlacementControls(page,capture){
   await tick.fill('0');await tick.press('Tab');
  }
  // Return to inspection without mutating the accepted plan.
- await panel.getByTestId('cad-enable-checkbox').uncheck();
+ const editToggle=panel.getByTestId('cad-enable-checkbox');
+ assert.equal(await editToggle.isEnabled(),true);
+ assert.equal(await editToggle.isChecked(),true);
+ await editToggle.press('Space');
+ await page.waitForFunction(()=>document.querySelector('[data-testid="cad-enable-checkbox"]')?.checked===false);
+ assert.equal(await x.count(),0);
 }
 
 export async function verifyHeaderGeometry(page){

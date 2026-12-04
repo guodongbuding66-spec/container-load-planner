@@ -193,7 +193,9 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  scroll-margin-block-start: 62px;
 }
+.scene-edit-panel .cad-enable-toggle input { scroll-margin-block-start: 62px; }
 .scene-edit-panel .cad-body {
   display: flex;
   flex-direction: column;

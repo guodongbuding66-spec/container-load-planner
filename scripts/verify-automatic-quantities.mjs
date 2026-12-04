@@ -14,10 +14,14 @@ const workspace = { workflow: "direct", mode: "mixed", strategy: "practical", cl
 const storageKey = "cargo-fit-workspace-v1";
 
 export async function verifyAutomaticQuantities(page, capture) {
-  await page.evaluate(({ storageKey, workspace }) => {
+  await page.addInitScript(({ storageKey, workspace }) => {
+    const seeded = "cargofit-qa-auto-quantity-seeded";
+    if (sessionStorage.getItem(seeded)) return;
     localStorage.setItem(storageKey, JSON.stringify(workspace));
+    sessionStorage.setItem(seeded, "1");
   }, { storageKey, workspace });
   const openCargo = async () => {
+    await page.locator('main[data-workflow-step="1"][data-loading-workflow="direct"][aria-busy="false"]').waitFor();
     await page.getByRole("button", { name: /^(下一步 · 底托选项|Next · Floor options)$/ }).click();
     await page.getByRole("button", { name: /^(下一步 · 录入货物|Next · Cargo)$/ }).click();
   };
@@ -56,7 +60,10 @@ export async function verifyAutomaticQuantities(page, capture) {
   await page.getByRole("button", { name: /^(快捷直算|Quick calculate)$/ }).click();
   const result = page.getByRole("region", { name: /^(自动补装结果|Auto-fill result)$/ });
   await result.getByText(/AUTO-KIT · 2 (完整套|complete kits)/).waitFor({ timeout: 60_000 });
-  await page.waitForFunction(() => document.querySelectorAll(".result-strategy-switch button small").length === 2);
+  await page.waitForFunction(() => {
+    const strategies = [...document.querySelectorAll(".result-strategy-switch button small")];
+    return strategies.length === 2 && strategies.every(label => /10\s/.test(label.textContent));
+  });
   await page.locator(".result-strategy-switch button").last().click();
   await result.getByText(/AUTO-KIT · 2 (完整套|complete kits)/).waitFor();
   await capture("auto-quantity-result");

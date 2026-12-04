@@ -826,13 +826,13 @@ export function PackingApp() {
   const switchStrategy = (nextStrategy: PackingStrategy) => {
     if (strategy === nextStrategy) return;
     const cachedPlan = !dirty ? resultBundle?.strategyPlans?.[nextStrategy] : undefined;
-    if (!cachedPlan && result && status !== "working") {
-      setMessage(tr("请先重新计算方案，再比较两种算法。", "Recalculate the plan to compare both strategies."));
-      return;
-    }
     strategyRef.current = nextStrategy;
     setStrategy(nextStrategy);
     if (!cachedPlan) {
+      if (result && workflowStep === 7 && status !== "working") {
+        recalculatePlan();
+        return;
+      }
       setMessage(status === "working" ? tr("算法视图已切换；新快照完成后会自动显示对应方案") : tr("正在等待当前参数的双算法快照"));
       return;
     }
@@ -2365,7 +2365,7 @@ export function PackingApp() {
   };
 
   return (
-    <main className="app-shell compact-workspace cargo-workbench" data-workflow-step={workflowStep}>
+    <main className="app-shell compact-workspace cargo-workbench" data-workflow-step={workflowStep} data-loading-workflow={workflow} aria-busy={!hydrated}>
       {workspaceConfirmation && <FeatureDialog
         title={workspaceConfirmation.kind==="restore" ? tr("确认恢复工作区") : workspaceConfirmation.kind==="tool" ? tr("导入计算器参数？", "Import calculator parameters?") : workspaceConfirmation.kind==="case" ? tr("载入行业案例？", "Load industry case?") : tr("载入示例？", "Load the example?")}
         onClose={()=>setWorkspaceConfirmation(null)}
