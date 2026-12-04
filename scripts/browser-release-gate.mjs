@@ -48,7 +48,35 @@ try{
     await page.locator('[data-testid="apply-opt-candidate-to-app"]').waitFor({state:'visible'});
     await capture('tool-packaging-optimizer');
    }
-   for(const route of ['/','/landing','/crew','/benchmarks','/app']){const res=await page.goto(release.url+route,{waitUntil:'domcontentloaded',timeout:30000});assert.ok(res?.ok(),`${route}: HTTP ${res?.status()}`);await page.locator('body').waitFor({state:'visible'});await page.waitForFunction(lang=>document.documentElement.lang.toLowerCase().startsWith(lang),language,{timeout:35000});await capture(route.slice(1)||'home');}
+   for(const route of ['/','/landing','/crew','/benchmarks','/app']){
+    const res=await page.goto(release.url+route,{waitUntil:'domcontentloaded',timeout:30000});
+    assert.ok(res?.ok(),`${route}: HTTP ${res?.status()}`);
+    await page.locator('body').waitFor({state:'visible'});
+    await page.waitForFunction(lang=>document.documentElement.lang.toLowerCase().startsWith(lang),language,{timeout:35000});
+    if(route==='/landing'&&graphics==='forced-fallback'){
+     const projected=page.getByTestId('landing-projected-load');
+     const mark=projected.getByTestId('landing-carton-mark').first();
+     await mark.locator('text').waitFor({state:'visible'});
+     assert.ok((await mark.textContent()).trim());
+     assert.match(await mark.getAttribute('transform'),/^matrix\(/);
+     const doors=projected.getByTestId('landing-door-leaf');
+     assert.equal(await doors.count(),2);
+     const slider=page.getByRole('slider',{name:/集装箱门开合|Container Doors/});
+     const doorPoints=()=>doors.evaluateAll(leaves=>leaves.map(leaf=>leaf.getAttribute('points').split(' ').map(point=>point.split(',').map(Number))));
+     await slider.press('Home');
+     const closed=await doorPoints();
+     assert.deepEqual(closed[0][1],closed[1][1],'Closed leaves should meet at the center');
+     await slider.press('End');
+     const opened=await doorPoints();
+     for(const [index,[hinge,tip,,bottomHinge]] of opened.entries()){
+      assert.deepEqual(hinge,closed[index][0]);
+      assert.deepEqual(bottomHinge,closed[index][3]);
+      const outward=26*(tip[0]-hinge[0])-78*(tip[1]-hinge[1]);
+      assert.ok(outward>0,'The free edge should swing outside the container');
+     }
+    }
+    await capture(route.slice(1)||'home');
+   }
    // Actual React command palette (not the isolated native-dialog fixture).
    const topbarMenu=page.locator('.mobile-topbar-toggle');
    if(await topbarMenu.isVisible())await topbarMenu.click();

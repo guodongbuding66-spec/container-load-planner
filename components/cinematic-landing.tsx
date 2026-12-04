@@ -7,6 +7,7 @@ import { OrbitControls } from "@react-three/drei";
 import { ArrowDown, ArrowUpRight, Box, ClipboardList, DoorOpen, Focus, Move3D, PackageCheck, Pause, Play, RotateCcw, ScanLine } from "lucide-react";
 import * as THREE from "three";
 import { PublicSiteFooter, PublicSiteHeader } from "./public-site-chrome";
+import { boxFaceTexture } from "./scene-details";
 import { tr, useLanguage } from "./language";
 import { useWebGLSupport } from "./use-webgl-support";
 import { pack } from "../lib/packing/engine";
@@ -172,11 +173,65 @@ const WORKFLOW_NEEDS = [
   ["把最终箱位、装柜顺序和清单交给现场人员，让仓库按同一版本操作。","Give the crew one version of the packing list, coordinates and loading sequence."],
 ] as const;
 const HERO_VIEWS = [
-  { id: "overview", zh: "全景", en: "Overview", icon: Box, yaw: -0.13, pitch: 0, scale: 1, viewBox: "0 0 560 220" },
+  { id: "overview", zh: "全景", en: "Overview", icon: Box, yaw: -0.13, pitch: 0, scale: 1, viewBox: "0 0 590 225" },
   { id: "cargo", zh: "货物特写", en: "Cargo detail", icon: Focus, yaw: 0.17, pitch: -0.14, scale: 1.28, viewBox: "88 26 375 156" },
-  { id: "door", zh: "柜门", en: "Doors", icon: DoorOpen, yaw: -0.98, pitch: 0.04, scale: 1.13, viewBox: "315 18 240 174" },
+  { id: "door", zh: "柜门", en: "Doors", icon: DoorOpen, yaw: -0.98, pitch: 0.04, scale: 1.13, viewBox: "340 14 242 188" },
 ] as const;
 type HeroView = (typeof HERO_VIEWS)[number];
+
+const DEMO_DOOR_MAX_ANGLE = Math.PI * 0.62;
+
+function DemoCartonBatch({ cartons, length, width, height, scale }: {
+  cartons: readonly PlacedBox[];
+  length: number;
+  width: number;
+  height: number;
+  scale: number;
+}) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const { sku, color, dx, dy, dz, orientation } = cartons[0];
+  const up = orientation[2];
+  const materials = useMemo(() => {
+    const surface = (w: number, h: number, verticalAxis?: string) => new THREE.MeshStandardMaterial({
+      map: boxFaceTexture(sku, color, w, h, { up: verticalAxis, seam: !verticalAxis, maxTextureEdge: 256 }),
+      roughness: .75,
+    });
+    const end = surface(dy, dz, up);
+    const side = surface(dx, dz, up);
+    const top = surface(dx, dy);
+    return [end, end, top, top, side, side];
+  }, [sku, color, dx, dy, dz, up]);
+  useEffect(() => () => {
+    for (const material of new Set(materials)) {
+      material.map?.dispose();
+      material.dispose();
+    }
+  }, [materials]);
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    const pose = new THREE.Object3D();
+    pose.scale.set(
+      Math.max(.015, dx * scale - .006),
+      Math.max(.015, dz * scale - .006),
+      Math.max(.015, dy * scale - .006),
+    );
+    cartons.forEach((box, index) => {
+      pose.position.set(
+        -length / 2 + (box.x + box.dx / 2) * scale,
+        -height / 2 + (box.z + box.dz / 2) * scale,
+        -width / 2 + (box.y + box.dy / 2) * scale,
+      );
+      pose.updateMatrix();
+      mesh.setMatrixAt(index, pose.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }, [cartons, length, width, height, scale, dx, dy, dz]);
+  return <instancedMesh ref={ref} args={[undefined, materials, cartons.length]} name={`demo-cartons:${sku}`}>
+    <boxGeometry args={[1, 1, 1]}/>
+  </instancedMesh>;
+}
 
 function IndustrialContainer3D({
   dimsMm,
@@ -196,7 +251,6 @@ function IndustrialContainer3D({
   cursorParallax?: { x: number; y: number };
 }) {
   const groupRef = useRef<THREE.Group | null>(null);
-  const cartonsRef=useRef<THREE.InstancedMesh>(null);
   const s = 0.00055;
   const L = dimsMm[0] * s;
   const W = dimsMm[1] * s;
@@ -225,40 +279,18 @@ function IndustrialContainer3D({
     scene.scale.setScalar(THREE.MathUtils.lerp(scene.scale.x, view.scale, ease));
   });
 
-  // CF-211: Render real solved placement coordinates directly from engine.ts (zero synthetic grid)
-  const blocks = useMemo(() => {
-    return placements.map((b) => ({
-      pos: [
-        -L / 2 + (b.x + b.dx / 2) * s,
-        -H / 2 + (b.z + b.dz / 2) * s,
-        -W / 2 + (b.y + b.dy / 2) * s,
-      ] as [number, number, number],
-      size: [
-        Math.max(0.015, b.dx * s - 0.006),
-        Math.max(0.015, b.dz * s - 0.006),
-        Math.max(0.015, b.dy * s - 0.006),
-      ] as [number, number, number],
-      color: b.color || "#0f766e",
-    }));
-  }, [placements, L, W, H, s]);
-
-  useLayoutEffect(()=>{
-    const mesh=cartonsRef.current;
-    if(!mesh)return;
-    const pose=new THREE.Object3D(), color=new THREE.Color();
-    for(const [index,block] of blocks.entries()){
-      pose.position.set(...block.pos);
-      pose.scale.set(...block.size);
-      pose.updateMatrix();
-      mesh.setMatrixAt(index,pose.matrix);
-      mesh.setColorAt(index,color.set(block.color));
+  const batches = useMemo(() => {
+    const grouped = new Map<string, PlacedBox[]>();
+    for (const carton of placements) {
+      const key = JSON.stringify([carton.sku, carton.color, carton.dx, carton.dy, carton.dz, carton.orientation]);
+      const batch = grouped.get(key) ?? [];
+      batch.push(carton);
+      grouped.set(key, batch);
     }
-    mesh.instanceMatrix.needsUpdate=true;
-    if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
-    mesh.computeBoundingSphere();
-  },[blocks]);
+    return [...grouped.entries()];
+  }, [placements]);
 
-  const doorAngle = doorOpen * (Math.PI * 0.62);
+  const doorAngle = doorOpen * DEMO_DOOR_MAX_ANGLE;
   const outline = useMemo(() => new THREE.BoxGeometry(L, H, W), [L, H, W]);
   useEffect(() => () => outline.dispose(), [outline]);
 
@@ -310,23 +342,18 @@ function IndustrialContainer3D({
         );
       })}
 
-      <group position={[L / 2, 0, -W / 2]} rotation={[0, -doorAngle, 0]}>
-        <mesh position={[0, 0, W / 4]}>
-          <boxGeometry args={[0.04, H * 0.96, W / 2 - 0.02]} />
-          <meshStandardMaterial color="#0f766e" metalness={0.45} roughness={0.45} />
+      {[-1, 1].map(side => <group key={side} position={[L / 2, 0, side * W / 2]} rotation={[0, -side * doorAngle, 0]}>
+        <mesh position={[0, 0, -side * W / 4]}>
+          <boxGeometry args={[.04, H * .96, W / 2 - .02]}/>
+          <meshStandardMaterial color="#356c74" metalness={.5} roughness={.48}/>
         </mesh>
-      </group>
-      <group position={[L / 2, 0, W / 2]} rotation={[0, doorAngle, 0]}>
-        <mesh position={[0, 0, -W / 4]}>
-          <boxGeometry args={[0.04, H * 0.96, W / 2 - 0.02]} />
-          <meshStandardMaterial color="#0d9488" metalness={0.45} roughness={0.45} />
-        </mesh>
-      </group>
+        {[.16, .34].map(offset => <mesh key={offset} position={[.028, 0, -side * W * offset]}>
+          <boxGeometry args={[.027, H * .89, .022]}/>
+          <meshStandardMaterial color="#162e40" metalness={.55} roughness={.48}/>
+        </mesh>)}
+      </group>)}
 
-      <instancedMesh ref={cartonsRef} args={[undefined,undefined,blocks.length]}>
-        <boxGeometry args={[1,1,1]}/>
-        <meshStandardMaterial roughness={.62} metalness={.12}/>
-      </instancedMesh>
+      {batches.map(([key, cartons]) => <DemoCartonBatch key={key} cartons={cartons} length={L} width={W} height={H} scale={s}/>)}
     </group>
   );
 }
@@ -742,7 +769,7 @@ export function CinematicLanding() {
                 </Canvas>
               ) : (
                 <div style={{ height: "100%", display: "flex", flexDirection: "column", justifyContent: "center", padding: "28px 16px 12px" }}>
-                  <svg viewBox={view.viewBox} width="100%" height="220" role="img" aria-label={tr(currentCase.containerZh, currentCase.containerEn)}>
+                  <svg viewBox={view.viewBox} width="100%" height="220" role="img" data-testid="landing-projected-load" aria-label={tr(currentCase.containerZh, currentCase.containerEn)}>
                     <defs>
                       <linearGradient id="cfSteel" x1="0" y1="0" x2="1" y2="1">
                         <stop offset="0%" stopColor="#e4eff4" />
@@ -765,7 +792,12 @@ export function CinematicLanding() {
                         const sy = 172 - ux * 30 + uy * 26 - uz * 102;
                         return [sx, sy] as const;
                       };
-                      return stepPlacements.map((b) => {
+                      const labels = new Map<string, PlacedBox>();
+                      for (const carton of stepPlacements) {
+                        const previous = labels.get(carton.sku);
+                        if (!previous || carton.z + carton.dz >= previous.z + previous.dz) labels.set(carton.sku, carton);
+                      }
+                      const cartons = stepPlacements.map((b) => {
                         const [x1, y1] = proj(b.x + b.dx, b.y, b.z);
                         const [x2, y2] = proj(b.x + b.dx, b.y + b.dy, b.z);
                         const [x3, y3] = proj(b.x, b.y + b.dy, b.z);
@@ -779,25 +811,34 @@ export function CinematicLanding() {
                             <polygon points={`${tx0},${ty0} ${tx1},${ty1} ${tx2},${ty2} ${tx3},${ty3}`} fill={col} opacity="0.96" stroke="#284359" strokeWidth="0.45" />
                             <polygon points={`${x3},${y3} ${x2},${y2} ${tx2},${ty2} ${tx3},${ty3}`} fill={col} opacity="0.78" stroke="#0f172a" strokeWidth="0.4" />
                             <polygon points={`${x1},${y1} ${x2},${y2} ${tx2},${ty2} ${tx1},${ty1}`} fill={col} opacity="0.62" stroke="#0f172a" strokeWidth="0.4" />
+                            {labels.get(b.sku) === b && <g
+                              transform={`matrix(${tx1 - tx0} ${ty1 - ty0} ${tx3 - tx0} ${ty3 - ty0} ${tx0} ${ty0})`}
+                              data-testid="landing-carton-mark">
+                              <rect x=".09" y=".28" width=".82" height=".44" rx=".05" fill="#fffdf4"/>
+                              <text x=".5" y=".55" textAnchor="middle" fill="#18323a"
+                                fontSize={Math.min(.35, 1.45 / b.sku.length)} fontWeight="700">{b.sku}</text>
+                            </g>}
                           </g>
                         );
                       });
+                      const angle = doorOpen * DEMO_DOOR_MAX_ANGLE;
+                      const doors = [0, cW].map((hingeWidth, index) => {
+                        const leafWidth = cW / 2;
+                        const direction = index === 0 ? 1 : -1;
+                        const across = (ratio: number, z: number) => proj(
+                          cL + Math.sin(angle) * leafWidth * ratio,
+                          hingeWidth + direction * Math.cos(angle) * leafWidth * ratio,
+                          z,
+                        );
+                        return <g key={hingeWidth}>
+                          <polygon data-testid="landing-door-leaf" points={[across(0, cH), across(1, cH), across(1, 0), across(0, 0)].join(" ")}
+                            fill={index === 0 ? "#356c74" : "#4a8790"} stroke="#214953" strokeWidth="1.1"/>
+                          {[.32, .68].map(ratio => <polyline key={ratio} points={[across(ratio, .94 * cH), across(ratio, .06 * cH)].join(" ")}
+                            stroke="#254451" strokeWidth="1.5"/>)}
+                        </g>;
+                      });
+                      return <>{cartons}{doors}</>;
                     })()}
-                    {/* Rear doors driven by doorOpen scrubber */}
-                    <polygon
-                      points={`410,36 ${451 - 19 * doorOpen},${49 - 31 * doorOpen} ${451 - 19 * doorOpen},${157 - 31 * doorOpen} 410,144`}
-                      fill="#0f766e"
-                      stroke="#0f766e"
-                      strokeWidth="1.3"
-                      opacity="0.88"
-                    />
-                    <polygon
-                      points={`492,62 ${451 + 80 * doorOpen},${49 + 29 * doorOpen} ${451 + 80 * doorOpen},${157 + 29 * doorOpen} 492,170`}
-                      fill="#0d9488"
-                      stroke="#0f766e"
-                      strokeWidth="1.3"
-                      opacity="0.88"
-                    />
                     <text x="52" y="214" fill="#526578" fontSize="11">
                       L {currentCase.dimsMm[0]} × W {currentCase.dimsMm[1]} × H {currentCase.dimsMm[2]} mm · {progress}% {tr("进度", "loaded")}
                     </text>
