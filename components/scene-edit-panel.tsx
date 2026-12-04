@@ -302,7 +302,6 @@ export function SceneEditPanel({
                 type="button"
                 role="tab"
                 aria-selected={mode === "absolute"}
-                aria-pressed={mode === "absolute"}
                 className={`cad-seg-btn ${mode === "absolute" ? "is-active" : ""}`}
                 onClick={() => selectMode("absolute")}
               >
@@ -312,7 +311,6 @@ export function SceneEditPanel({
                 type="button"
                 role="tab"
                 aria-selected={mode === "offset"}
-                aria-pressed={mode === "offset"}
                 className={`cad-seg-btn ${mode === "offset" ? "is-active" : ""}`}
                 onClick={() => selectMode("offset")}
               >

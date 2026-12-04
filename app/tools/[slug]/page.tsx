@@ -16,7 +16,7 @@ export async function generateMetadata({
   const tool = getSeoToolBySlug(slug);
   if (!tool) return { title: "Tool Not Found | CargoFit" };
   return {
-    title: tool.seoTitleEn,
+    title: { absolute: tool.seoTitleEn },
     description: tool.seoDescriptionEn,
   };
 }

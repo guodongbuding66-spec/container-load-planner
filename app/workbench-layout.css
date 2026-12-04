@@ -450,3 +450,13 @@
 .trade-pro-heading h3,.trade-pro-heading p { margin:0; }
 .trade-pro-heading p { color:var(--text-secondary); }
 .trade-pro-heading .workbench-tabs { margin:0; }
+
+.carton-design-studio .carton-numeric-input {
+ width:100%;min-width:0;min-height:36px;padding:7px 9px;box-sizing:border-box;
+ border:1px solid var(--border-card,#b6c6ce);border-radius:6px;background:#fff;color:#172a32;
+ font:inherit;font-variant-numeric:tabular-nums;
+}
+.carton-design-studio .carton-numeric-input:focus-visible { outline:2px solid #0f766e;outline-offset:2px; }
+.carton-design-studio .carton-numeric-input[aria-invalid=true] { border-color:#b91c1c; }
+.carton-input-error { color:#991b1b;background:#fef2f2;padding:12px;border-radius:6px; }
+@media(pointer:coarse) { .carton-design-studio .carton-numeric-input { min-height:44px;font-size:16px; } }

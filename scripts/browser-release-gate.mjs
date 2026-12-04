@@ -3,6 +3,8 @@ import {chromium,firefox} from '@playwright/test';
 import {mkdir,writeFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {startStaticRelease} from './serve-static-release.mjs';
+import {verifyHeaderGeometry,verifyPlacementControls} from './verify-placement-controls.mjs';
+import {verifyCartonControls} from './verify-carton-controls.mjs';
 const output=process.env.QA_OUTPUT_DIR??'outputs/browser-release';await mkdir(output,{recursive:true});
 const report=[];let browser,release;
 try{
@@ -17,6 +19,7 @@ try{
    const path=`${output}/${id}-${name}.png`;
    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
    assert.ok(overflow<=2,`${name}: horizontal overflow ${overflow}px`);
+   await verifyHeaderGeometry(page);
    const options={path,animations:'disabled',timeout:60000};
    row.capture=name;
    await (target===page?page.screenshot({...options,fullPage:true}):target.screenshot(options));
@@ -38,6 +41,7 @@ try{
     await page.locator('[data-testid="box-type-0427"]').click();
     await page.locator('[data-testid="export-proof-pdf"]').waitFor({state:'visible'});
     await capture('tool-carton-studio');
+    await verifyCartonControls(page,capture,output,id);
     // Verify T06 Packaging Optimizer Studio
     await page.goto(release.url+'/tools/packaging-size-optimizer',{waitUntil:'domcontentloaded',timeout:30000});
     await page.locator('[data-testid="apply-opt-candidate-to-app"]').waitFor({state:'visible'});
@@ -97,6 +101,7 @@ try{
     await page.getByRole('img',{name:/真实坐标俯视图|Actual-coordinate top view/}).first().waitFor({state:'visible',timeout:30000});assert.equal(await page.locator('.scene-canvas canvas').count(),0);
    }
    await capture('result');
+   await verifyPlacementControls(page,capture);
    const overview=page.locator('.result-overview-shell');
    assert.equal(await overview.locator('.metric-card').count(),4);
    await overview.getByRole('button',{name:/查看复核|View review/}).click();

@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { writeToolTransfer } from "../lib/packing/tool-transfer";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
@@ -22,6 +21,7 @@ import {
 } from "../lib/carton-studio";
 import { tr, useLanguage } from "./language";
 import { useWebGLSupport } from "./use-webgl-support";
+import { NumericInput } from "./numeric-input";
 
 type StudioBoxType = FefcoStyle | "US_SIDE_SEAL";
 
@@ -136,7 +136,6 @@ export function CartonDesignStudio({
   initialH?: number;
 }) {
   useLanguage();
-  const router = useRouter();
   const webglSupported = useWebGLSupport();
 
   const [boxType, setBoxType] = useState<StudioBoxType>("0201");
@@ -144,7 +143,12 @@ export function CartonDesignStudio({
   const [widthMm, setWidthMm] = useState(initialW);
   const [heightMm, setHeightMm] = useState(initialH);
   const [materialId, setMaterialId] = useState<string>("B_FLUTE_KRAFT");
-  const [thicknessMm, setThicknessMm] = useState(3.8);
+  const [thicknessMm, setThicknessMm] = useState(() => CartonBoxDesign.MATERIALS.find(m=>m.id==="B_FLUTE_KRAFT")!.nominalThicknessMm);
+  const [invalidFields,setInvalidFields]=useState<Record<string,boolean>>({});
+  const hasInvalidFields=Object.values(invalidFields).some(Boolean);
+  const numberField=(id:string,label:string,value:number,onValueChange:(value:number)=>void,min:number,max:number)=>
+    <NumericInput key={id==="thickness"?`${id}-${materialId}`:id} ariaLabel={label} value={value} onValueChange={onValueChange} min={min} max={max} showError className="carton-numeric-input"
+      onValidityChange={valid=>setInvalidFields(fields=>({...fields,[id]:!valid}))}/>;
   const [slotWidthMm, setSlotWidthMm] = useState(5.0);
   const [bleedMm, setBleedMm] = useState(3.0);
   const [safeMarginMm, setSafeMarginMm] = useState(18);
@@ -320,7 +324,7 @@ export function CartonDesignStudio({
               ["0201", "FEFCO 0201 标准开槽箱", "FEFCO 0201 RSC"],
               ["0203", "FEFCO 0203 全搭盖箱", "FEFCO 0203 FOL"],
               ["0427", "FEFCO 0427 飞机扣盖盒", "FEFCO 0427 Mailer"],
-              ["US_SIDE_SEAL", "US_SIDE_SEAL 美线侧封箱 (CAS v2)", "US Side-Seal (CAS v2)"],
+              ["US_SIDE_SEAL", "美线侧封箱", "US Side-Seal"],
             ] as [StudioBoxType, string, string][]
           ).map(([code, zh, en]) => (
             <button
@@ -328,6 +332,7 @@ export function CartonDesignStudio({
               type="button"
               data-testid={`box-type-${code}`}
               className={`button small ${boxType === code ? "primary" : "ghost"}`}
+              aria-pressed={boxType === code}
               onClick={() => {setFolding(false);setBoxType(code);}}
             >
               {tr(zh, en)}
@@ -336,11 +341,11 @@ export function CartonDesignStudio({
         </div>
 
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          <button type="button" className="button small" data-testid="export-dieline-svg" onClick={handleExportSvg}>
+          <button type="button" className="button small" data-testid="export-dieline-svg" disabled={hasInvalidFields||(boxType!=="US_SIDE_SEAL"&&!fefcoResult?.svg)} onClick={handleExportSvg}>
             {tr("导出 SVG 刀模", "Export SVG")}
           </button>
           {boxType !== "US_SIDE_SEAL" && (
-            <button type="button" className="button small" data-testid="export-dieline-dxf" disabled={!fefcoResult?.dxf} onClick={handleExportDxf}>
+            <button type="button" className="button small" data-testid="export-dieline-dxf" disabled={hasInvalidFields||!fefcoResult?.dxf} onClick={handleExportDxf}>
               {tr("导出 CAD DXF", "Export DXF")}
             </button>
           )}
@@ -348,7 +353,7 @@ export function CartonDesignStudio({
             type="button"
             className="button small"
             data-testid="export-proof-pdf"
-            disabled={boxType !== "US_SIDE_SEAL" && !fefcoResult?.dieline}
+            disabled={hasInvalidFields||(boxType !== "US_SIDE_SEAL" && !fefcoResult?.dieline)}
             onClick={handleExportProofPdf}
           >
             {tr("导出 1:1 mm Proof PDF", "Export 1:1 mm Proof PDF")}
@@ -357,6 +362,7 @@ export function CartonDesignStudio({
             type="button"
             className="button small primary"
             data-testid="import-carton-to-app"
+            disabled={hasInvalidFields||(boxType!=="US_SIDE_SEAL"&&!fefcoResult?.dieline)}
             onClick={handleTransferToPlanner}
           >
             {tr("带参数进入 3D 装柜 →", "Open in 3D Planner →")}
@@ -364,6 +370,7 @@ export function CartonDesignStudio({
         </div>
       </div>
 
+      {hasInvalidFields&&<p className="carton-input-error" role="status">{tr("请修正标红的数值，预览保留上次有效尺寸。", "Correct the highlighted values. The preview retains the last valid dimensions.")}</p>}
       <div className="carton-studio-grid">
         {/* Left: Box Dimensions, Material & Engineering Specs */}
         <div
@@ -381,20 +388,20 @@ export function CartonDesignStudio({
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
             <label style={{ display: "grid", gap: 3 }}>
               <span>{tr("内长 L", "L")}</span>
-              <input type="number" min={20} max={3000} value={lengthMm} onChange={(e) => setLengthMm(Math.max(20, Number(e.target.value) || 20))} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", height: 32, padding: "0 6px", border: "1px solid #cbd5e1", borderRadius: 6 }} />
+              {numberField("length",tr("内长 L","Inner length L"),lengthMm,setLengthMm,20,2500)}
             </label>
             <label style={{ display: "grid", gap: 3 }}>
               <span>{tr("内宽 W", "W")}</span>
-              <input type="number" min={20} max={2500} value={widthMm} onChange={(e) => setWidthMm(Math.max(20, Number(e.target.value) || 20))} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", height: 32, padding: "0 6px", border: "1px solid #cbd5e1", borderRadius: 6 }} />
+              {numberField("width",tr("内宽 W","Inner width W"),widthMm,setWidthMm,20,2500)}
             </label>
             <label style={{ display: "grid", gap: 3 }}>
               <span>{tr("内高 H", "H")}</span>
-              <input type="number" min={20} max={2500} value={heightMm} onChange={(e) => setHeightMm(Math.max(20, Number(e.target.value) || 20))} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", height: 32, padding: "0 6px", border: "1px solid #cbd5e1", borderRadius: 6 }} />
+              {numberField("height",tr("内高 H","Inner height H"),heightMm,setHeightMm,20,2500)}
             </label>
           </div>
 
           <label style={{ display: "grid", gap: 3 }}>
-            <span>{tr("纸板材质（源自 Carton Artwork Studio）", "Board Material (CAS v2)")}</span>
+            <span>{tr("纸板材质与标称厚度", "Board material and nominal thickness")}</span>
             <select
               value={materialId}
               onChange={(e) => {
@@ -402,12 +409,13 @@ export function CartonDesignStudio({
                 setMaterialId(nextId);
                 const mat = CartonBoxDesign.MATERIALS.find((m) => m.id === nextId);
                 if (mat) setThicknessMm(mat.nominalThicknessMm);
+                setInvalidFields(fields=>({...fields,thickness:false}));
               }}
               style={{ width: "100%", minWidth: 0, boxSizing: "border-box", height: 32, padding: "0 6px", border: "1px solid #cbd5e1", borderRadius: 6 }}
             >
               {CartonBoxDesign.MATERIALS.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.label} ({m.nominalThicknessMm} mm)
+                  {tr(m.label,({E_FLUTE_WHITE:"E-flute white corrugated",B_FLUTE_KRAFT:"B-flute kraft corrugated",WHITE_CARD_350:"350 gsm white paperboard",KRAFT_BOARD_350:"350 gsm kraft paperboard"} as Record<string,string>)[m.id])} ({m.nominalThicknessMm} mm)
                 </option>
               ))}
             </select>
@@ -416,22 +424,22 @@ export function CartonDesignStudio({
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
             <label style={{ display: "grid", gap: 3 }}>
               <span>{tr("纸厚 mm", "Thickness")}</span>
-              <input type="number" step={0.1} min={0.3} max={15} value={thicknessMm} onChange={(e) => setThicknessMm(Math.max(0.3, Number(e.target.value) || 0.3))} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", height: 32, padding: "0 6px", border: "1px solid #cbd5e1", borderRadius: 6 }} />
+              {numberField("thickness",tr("纸厚 mm","Board thickness mm"),thicknessMm,setThicknessMm,0.3,15)}
             </label>
             <label style={{ display: "grid", gap: 3 }}>
               <span>{tr("开槽宽 mm", "Slot mm")}</span>
-              <input type="number" step={0.5} min={1} max={20} value={slotWidthMm} onChange={(e) => setSlotWidthMm(Math.max(1, Number(e.target.value) || 1))} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", height: 32, padding: "0 6px", border: "1px solid #cbd5e1", borderRadius: 6 }} />
+              {numberField("slot",tr("开槽宽 mm","Slot width mm"),slotWidthMm,setSlotWidthMm,1,20)}
             </label>
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
             <label style={{ display: "grid", gap: 3 }}>
               <span>{tr("出血 mm", "Bleed")}</span>
-              <input type="number" step={0.5} min={0} max={15} value={bleedMm} onChange={(e) => setBleedMm(Math.max(0, Number(e.target.value) || 0))} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", height: 32, padding: "0 6px", border: "1px solid #cbd5e1", borderRadius: 6 }} />
+              {numberField("bleed",tr("出血 mm","Bleed mm"),bleedMm,setBleedMm,0,15)}
             </label>
             <label style={{ display: "grid", gap: 3 }}>
               <span>{tr("安全边距 mm", "Safe margin")}</span>
-              <input type="number" step={1} min={0} max={60} value={safeMarginMm} onChange={(e) => setSafeMarginMm(Math.max(0, Number(e.target.value) || 0))} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", height: 32, padding: "0 6px", border: "1px solid #cbd5e1", borderRadius: 6 }} />
+              {numberField("safe",tr("安全边距 mm","Safe margin mm"),safeMarginMm,setSafeMarginMm,0,60)}
             </label>
           </div>
 
@@ -450,8 +458,8 @@ export function CartonDesignStudio({
             <label style={{ display: "grid", gap: 3 }}>
               <span>SKU / {tr("条码 (Code128 / ITF-14)", "Barcode")}</span>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr", gap: 5 }}>
-                <input type="text" value={sku} onChange={(e) => setSku(e.target.value)} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", height: 30, padding: "0 6px", border: "1px solid #cbd5e1", borderRadius: 6 }} />
-                <input type="text" value={barcode} onChange={(e) => setBarcode(e.target.value)} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", height: 30, padding: "0 6px", border: "1px solid #cbd5e1", borderRadius: 6 }} />
+                <input type="text" aria-label="SKU" value={sku} onChange={(e) => setSku(e.target.value)} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", height: 30, padding: "0 6px", border: "1px solid #cbd5e1", borderRadius: 6 }} />
+                <input type="text" aria-label={tr("条码内容","Barcode content")} aria-invalid={!barcodePreviewSvg} value={barcode} onChange={(e) => setBarcode(e.target.value)} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", height: 30, padding: "0 6px", border: "1px solid #cbd5e1", borderRadius: 6 }} />
               </div>
             </label>
             {barcodePreviewSvg && (
@@ -460,6 +468,7 @@ export function CartonDesignStudio({
                 dangerouslySetInnerHTML={{ __html: barcodePreviewSvg.replace(/<svg\b/, '<svg style="width:100%;height:auto;max-height:56px;display:block"') }}
               />
             )}
+            {!barcodePreviewSvg&&<p className="numeric-error" role="alert">{tr("条码内容无效。Code 128-B 使用可打印英文字符；ITF-14 需要正确校验位。", "Invalid barcode. Use printable ASCII for Code 128-B or a valid ITF-14 check digit.")}</p>}
           </div>
 
           {/* Engineering Metrics & McKee BCT (Honest Estimate) */}
@@ -486,7 +495,7 @@ export function CartonDesignStudio({
             </div>
             <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
               <span>ECT (kN/m)</span>
-              <input type="number" step={0.2} min={1} max={25} value={ectKNm} onChange={(e) => setEctKNm(Math.max(1, Number(e.target.value) || 1))} style={{ width: 72, height: 28, padding: "0 6px" }} />
+              {numberField("ect",tr("ECT (kN/m)","ECT (kN/m)"),ectKNm,setEctKNm,1,25)}
             </label>
             <div>
               {tr("McKee 估算空箱抗压", "Est. McKee BCT")}: <strong>{bctEstimateKgf} kgf</strong>
@@ -566,7 +575,7 @@ export function CartonDesignStudio({
             {boxType === "US_SIDE_SEAL" ? (
               <>
                 <span>
-                  {tr("Carton Artwork Studio v2.0.0 几何与 Preflight", "CAS v2.0.0 Geometry & Preflight")}:{" "}
+                  {tr("刀模几何与印前检查", "Dieline geometry and preflight")}:{" "}
                   <strong>{selectedMat.label}</strong>
                 </span>
                 <span>
@@ -654,8 +663,8 @@ export function CartonDesignStudio({
 
           <div style={{ fontSize: 11, color: "#475569", lineHeight: 1.5 }}>
             {tr(
-              "完整移植自 Carton Artwork Studio v2.0.0（含美线侧封、4 种材质库、Code 128-B / ITF-14 矢量条码与 1:1 mm PDF 输出）并与 CargoFit FEFCO 0201/0203/0427 拓扑刀模引擎统一。",
-              "Migrated from Carton Artwork Studio v2.0.0 (US Side-Seal, 4 board specs, Code 128-B / ITF-14 vector codes, 1:1 mm PDF) unified with CargoFit FEFCO 0201/0203/0427 topological dielines.",
+              "选择盒型和纸板后调整实际厚度，核对展开图、折叠方向和条码。打印 1:1 PDF 时请选择「实际大小」，关闭适合页面缩放。",
+              "Choose a box and board, then enter the actual caliper. Check the dieline, folding direction and barcode. Print the 1:1 PDF at actual size with page fitting disabled.",
             )}
           </div>
         </div>
