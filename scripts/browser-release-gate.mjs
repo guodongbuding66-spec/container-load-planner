@@ -22,7 +22,10 @@ try{
    await verifyHeaderGeometry(page);
    const options={path,animations:'disabled',timeout:60000};
    row.capture=name;
-   await (target===page?page.screenshot({...options,fullPage:true}):target.screenshot(options));
+   // A full-page capture can resize the active desktop WebGL surface in headless Chromium.
+   // Keep the tested viewport for these screenshots; the rest of the pages remain full-page.
+   const activeDesktopScene=width>=1000&&graphics==='webgl2'&&await page.locator('.scene-canvas canvas').first().isVisible();
+   await (target===page?page.screenshot({...options,fullPage:!activeDesktopScene}):target.screenshot(options));
    row.screenshots.push(path);
    delete row.capture;
   };
