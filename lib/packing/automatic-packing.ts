@@ -116,10 +116,15 @@ export function packAutomaticOrder(request: PackingRequest): PackingResult {
     const count = products.reduce((sum, p) => sum + (p.autoQuantity ? loaded.get(p.id) ?? 0 : 0), 0);
     if (count < bestAutomatic) return;
     const gap = scanTransportGaps(placements, trial.container, trial.clearance, { internalOnly: true });
-    if (count === bestAutomatic && bestGap && (
-      gap.largestInternalMm > bestGap.largestInternalMm ||
-      gap.largestInternalMm === bestGap.largestInternalMm && gap.internalExposedAreaMm2 >= bestGap.internalExposedAreaMm2
-    )) return;
+    if (count === bestAutomatic && bestGap) {
+      if (bestGap.complete && !gap.complete) return;
+      if (bestGap.complete === gap.complete) {
+        const gapDelta = gap.largestClearTravelMm - bestGap.largestClearTravelMm
+          || gap.largestInternalMm - bestGap.largestInternalMm
+          || gap.internalExposedAreaMm2 - bestGap.internalExposedAreaMm2;
+        if (gapDelta >= 0) return;
+      }
+    }
     const resolved = resolvePlacedQuantities(products, loaded);
     // Inferred stock and temporary trial priorities must never leak into the order or its audit.
     try {

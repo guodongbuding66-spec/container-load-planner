@@ -14,6 +14,7 @@ export type TransportGap = {
   axis: "x" | "y";
   kind: "between-cargo" | "side-wall" | "container-end";
   distanceMm: number;
+  clearTravelMm?: number;
   cartonId: string;
   sku: string;
   neighborSku?: string;
@@ -24,6 +25,7 @@ export type TransportGap = {
 export type TransportGapReport = {
   complete: boolean;
   largestInternalMm: number;
+  largestClearTravelMm: number;
   internalExposedAreaMm2: number;
   largestSideMm: number;
   largestEndMm: number;
@@ -45,6 +47,18 @@ function subtract(patch: Patch, occluded: Patch): Patch[] {
   ].filter(p => p.u1 - p.u0 > EPS && p.z1 - p.z0 > EPS);
 }
 
+function lowerBoundFace(faces: readonly PlacedFace[], edge: number, direction: number) {
+  let low = 0;
+  let high = faces.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const distance = direction === 1 ? faces[middle].from : -faces[middle].to;
+    if (distance < edge - EPS) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 /** Nearest facing surfaces on each horizontal axis, at the same height.
  * A contacting carton occludes only the part of the face it actually covers.
  * Never project a higher layer down into a void or count the same face pair twice. */
@@ -55,7 +69,7 @@ export function scanTransportGaps(
   { internalOnly = false }: { internalOnly?: boolean } = {},
 ): TransportGapReport {
   const report: TransportGapReport = {
-    complete: true, largestInternalMm: 0, internalExposedAreaMm2: 0, largestSideMm: 0,
+    complete: true, largestInternalMm: 0, largestClearTravelMm: 0, internalExposedAreaMm2: 0, largestSideMm: 0,
     largestEndMm: 0, affectedCartons: 0, examples: [],
   };
   if (boxes.length > MAX_SCAN_BOXES) return { ...report, complete: false };
@@ -66,7 +80,7 @@ export function scanTransportGaps(
   let serial = 0;
   const record = (
     axis: TransportGap["axis"], kind: TransportGap["kind"],
-    face: PlacedFace, from: number, to: number, patch: Patch, neighbor?: Box,
+    face: PlacedFace, from: number, to: number, patch: Patch, neighbor?: Box, clearTravelMm?: number,
   ) => {
     const distanceMm = to - from;
     if (distanceMm < TRANSPORT_GAP_REVIEW_MM - EPS) return;
@@ -83,13 +97,14 @@ export function scanTransportGaps(
     }
     if (internalOnly) return;
     const gap: TransportGap = {
-      id: `transport-gap-${++serial}`, axis, kind, distanceMm,
+      id: `transport-gap-${++serial}`, axis, kind, distanceMm, clearTravelMm,
       cartonId: face.box.id, sku: face.box.sku, neighborSku: neighbor?.sku,
       x: axis === "x" ? from : patch.u0, y: axis === "y" ? from : patch.u0, z: patch.z0,
       dx: axis === "x" ? distanceMm : uSize, dy: axis === "y" ? distanceMm : uSize, dz: patch.z1 - patch.z0,
     };
     report.examples.push(gap);
     report.examples.sort((a, b) => Number(b.kind === "between-cargo") - Number(a.kind === "between-cargo")
+      || (b.clearTravelMm ?? 0) - (a.clearTravelMm ?? 0)
       || b.distanceMm - a.distanceMm || b.dx * b.dy * b.dz - a.dx * a.dy * a.dz);
     if (report.examples.length > MAX_EXAMPLES) report.examples.pop();
   };
@@ -103,18 +118,28 @@ export function scanTransportGaps(
       box, from: box[axis], to: box[axis] + box[alongSize],
       patch: { u0: box[horizontal], u1: box[horizontal] + box[crossSize], z0: box.z, z1: box.z + box.dz },
     })).sort((a, b) => a.from - b.from);
+    const reverseFaces = [...faces].sort((a, b) => b.to - a.to);
     for (const face of faces) {
-      for (const direction of internalOnly || !closedWalls ? [1] : [1, -1]) {
+      for (const direction of [1, -1]) {
+        const facing = direction === 1 ? faces : reverseFaces;
+        const edge = direction === 1 ? face.to : -face.from;
+        let clearTravelMm: number | undefined;
         let remaining = [face.patch];
-        for (let i = direction === 1 ? 0 : faces.length - 1; i >= 0 && i < faces.length && remaining.length; i += direction) {
-          const other = faces[i];
+        for (let i = lowerBoundFace(facing, edge, direction); i < facing.length && remaining.length; i++) {
+          const other = facing[i];
           if (++operations > MAX_SCAN_OPERATIONS) { report.complete = false; break scan; }
-          if (direction === 1 ? other.from < face.to - EPS : other.to > face.from + EPS) continue;
           if (!intersection(face.patch, other.patch)) continue;
+          if (clearTravelMm === undefined) {
+            clearTravelMm = Math.max(0, (direction === 1 ? other.from : -other.to) - edge);
+            if (clearTravelMm >= TRANSPORT_GAP_REVIEW_MM - EPS) {
+              report.largestClearTravelMm = Math.max(report.largestClearTravelMm, clearTravelMm);
+            }
+            if (direction === -1 && (internalOnly || !closedWalls)) break;
+          }
           remaining = remaining.flatMap(patch => {
             const contact = intersection(patch, other.patch);
             if (!contact) return [patch];
-            if (direction === 1) record(axis, "between-cargo", face, face.to, other.from, contact, other.box);
+            if (direction === 1) record(axis, "between-cargo", face, face.to, other.from, contact, other.box, clearTravelMm);
             return subtract(patch, contact);
           });
           operations += remaining.length;

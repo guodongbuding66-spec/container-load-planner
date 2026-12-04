@@ -29,13 +29,14 @@ export function TransportGapReview({ report, selected, onSelect }: {
             : tr("仅完成部分空隙扫描", "Partial gap scan")}</span>
     </summary>
     <p>{tr(
-      `按箱位、同高度接触面分开检查柜长和柜宽。以下为 ≥ ${TRANSPORT_GAP_REVIEW_MM} mm 的单段筛查值。还须累计同一方向的空隙，并核对实际固定方式及强度。`,
-      `Checks faces at the same elevation along length and width. The list shows individual gaps ≥ ${TRANSPORT_GAP_REVIEW_MM} mm. Review cumulative gaps, restraint method and rated strength before transport.`,
+      `按同高度箱面检查柜长和柜宽。表中空隙为 ≥ ${TRANSPORT_GAP_REVIEW_MM} mm 的单段测量。整箱平移净空是沿一个方向移动到首次碰到邻箱的距离。固定方式及强度仍须复核。`,
+      `Checks faces at the same elevation along length and width. The list shows individual gaps ≥ ${TRANSPORT_GAP_REVIEW_MM} mm. Carton travel is the translation to first contact with another carton. Verify the restraint method and rated strength.`,
     )}</p>
     {!report.complete && <p>{tr("当前为部分扫描。异形、附件和超出扫描预算的货物需要另行复核。", "Partial scan. Review non-rectangular shapes, accessories and cargo beyond the scan budget separately.")}</p>}
     {report.examples.length > 0 && <>
       <div className="transport-gap-metrics">
         <span>{tr("箱间", "Between cartons")} <b>{mm(report.largestInternalMm)}</b></span>
+        <span>{tr("最大整箱平移净空", "Maximum carton travel")} <b>{report.largestClearTravelMm ? mm(report.largestClearTravelMm) : tr("低于筛查阈值", "Below reporting threshold")}</b></span>
         <span>{tr("侧壁", "Side wall")} <b>{mm(report.largestSideMm)}</b></span>
         <span>{tr("柜端", "Container end")} <b>{mm(report.largestEndMm)}</b></span>
       </div>
@@ -44,6 +45,7 @@ export function TransportGapReview({ report, selected, onSelect }: {
           onClick={() => onSelect(selected === gap.id ? null : gap)}>
           <Focus size={14} aria-hidden="true"/><b>{mm(gap.distanceMm)}</b>
           <span>{gapKind(gap.kind)} · {gap.axis.toUpperCase()} · {gap.sku}{gap.neighborSku && ` / ${gap.neighborSku}`}</span>
+          {gap.clearTravelMm !== undefined && <small>{tr("整箱净空", "Carton travel")} {mm(gap.clearTravelMm)}</small>}
         </button>
       </li>)}</ol>
     </>}

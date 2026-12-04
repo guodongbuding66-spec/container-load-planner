@@ -28,7 +28,18 @@ describe("transport gap screen", () => {
       box("far", 1100, 0, 0, 700, 700, 400),
     ], container, 0);
     expect(result.internalExposedAreaMm2).toBe(350 * 400);
-    expect(result.examples[0]).toMatchObject({ x: 500, y: 350, dx: 600, dy: 350, sku: "near", neighborSku: "far" });
+    expect(result.examples[0]).toMatchObject({ x: 500, y: 350, dx: 600, dy: 350, sku: "near", neighborSku: "far", clearTravelMm: 0 });
+    expect(result.largestClearTravelMm).toBe(0);
+  });
+
+  it("checks whole-carton travel in both directions, including a narrow carton across an open strip", () => {
+    const result = scanTransportGaps([
+      box("near-wide", 0, 0, 0, 400, 600, 400),
+      box("contact", 400, 0, 0, 100, 400, 400),
+      box("far-narrow", 1000, 400, 0, 400, 200, 400),
+    ], container, 0);
+    expect(result).toMatchObject({ largestInternalMm: 600, largestClearTravelMm: 600, internalExposedAreaMm2: 200 * 400 });
+    expect(result.examples[0]).toMatchObject({ sku: "near-wide", neighborSku: "far-narrow", clearTravelMm: 0 });
   });
 
   it("checks width and physical walls and leaves open decks without a fictitious boundary", () => {
