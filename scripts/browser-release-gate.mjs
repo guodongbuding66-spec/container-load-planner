@@ -122,6 +122,7 @@ try{
     await verifyAutomaticQuantities(page,capture);
     await page.reload({waitUntil:'domcontentloaded'});
    }
+   await page.locator('main[data-workflow-step="1"][aria-busy="false"]').waitFor();
    await page.getByRole('button',{name:/一键示例出 3D 图|1-Click Demo 3D Plan/}).click({timeout:15000});
    await page.getByRole('dialog',{name:/载入示例|Load the example/}).getByRole('button',{name:/^(载入示例|Load example)$/}).click();
    await page.locator('main[data-workflow-step="7"]').waitFor({state:'visible',timeout:120000});
