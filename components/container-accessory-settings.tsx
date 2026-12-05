@@ -6,8 +6,8 @@ import {ACCESSORY_TYPES,ACCESSORY_TYPE_TEXT,accessoryRegions,accessoryProductErr
 import {collidingSiteRegion,MAX_SITE_EXCLUSIONS,parseSiteExclusions,type SiteExclusion} from "../lib/packing/site-exclusions";
 import type {ContainerSpec,ProductInput} from "../lib/packing/types";
 const axes=["x","y","z","dx","dy","dz"] as const;
-type Props={container:ContainerSpec;products:readonly ProductInput[];only?:boolean;prebuilt?:boolean;invalid?:boolean;resetToken?:number;activeId?:string|null;onSelect?:(id:string)=>void;onChange:(c:ContainerSpec)=>void;onValidityChange:(key:string,valid:boolean)=>void};
-export function ContainerAccessorySettings({container,products,only=false,prebuilt=false,invalid=false,resetToken,activeId,onSelect,onChange,onValidityChange}:Props){
+type Props={container:ContainerSpec;products:readonly ProductInput[];only?:boolean;prebuilt?:boolean;invalid?:boolean;resetToken?:number;embedded?:boolean;activeId?:string|null;onSelect?:(id:string)=>void;onChange:(c:ContainerSpec)=>void;onValidityChange:(key:string,valid:boolean)=>void};
+export function ContainerAccessorySettings({container,products,only=false,prebuilt=false,invalid=false,resetToken,embedded=false,activeId,onSelect,onChange,onValidityChange}:Props){
   useLanguage();const rows=accessoryRegions(container);let error="";
   try{parseSiteExclusions(container.exclusions,container);}catch{error=tr("请补齐重量并检查包络、依赖；支承须为装货前单件落地实心体，不能与其他实体相交。","Complete mass, bounds and dependencies. Supports require one solid floor piece installed before cargo, with no physical overlap.");}
   for (const row of rows) {
@@ -30,8 +30,7 @@ export function ContainerAccessorySettings({container,products,only=false,prebui
   };
   const add=(kind:SiteExclusion["kind"])=>{const id=`a-${crypto.randomUUID()}`;onChange({...container,exclusions:[...container.exclusions??[],{id,name:tr(kind==="obstacle"?"整柜材料":"安装预留",kind==="obstacle"?"Container material":"Installation reservation")+` ${rows.length+1}`,kind,x:0,y:0,z:0,dx:Math.min(100,container.length/4),dy:Math.min(100,container.width/4),dz:Math.min(100,container.height/4),accessory:{type:"timber",quantity:1,unitWeightKg:kind==="reserved"?0:null,phase:"before-cargo",relatedProductIds:[],afterAccessoryIds:[],source:"",revision:"",note:""}}]});onSelect?.(id);};
   const mass=containerAccessoryWeight(container);
-  return <details className="panel container-accessory-settings">
-    <summary>{tr("整柜附件与固定预留","Container accessories and securing reservations")} <small>{rows.length} {tr("项","items")}</small></summary>
+  const content = <>
     <div className="accessory-header">
       <div className="accessory-actions">
         {(["obstacle","reserved"] as const).map(kind=><button key={kind} type="button" className="button small" disabled={invalid||!!error||only||(container.exclusions?.length??0)>=MAX_SITE_EXCLUSIONS} onClick={()=>add(kind)}>{tr(kind==="obstacle"?"新增实体附件":"新增安装预留",kind==="obstacle"?"Add physical accessory":"Add installation reservation")}</button>)}
@@ -94,5 +93,10 @@ export function ContainerAccessorySettings({container,products,only=false,prebui
         <button type="button" className="button small accessory-remove" onClick={()=>remove(z.id)}>{tr("删除附件及其依赖引用","Remove accessory and references")} {index+1}</button>
       </div>
     </fieldset>;})}
+  </>;
+  if (embedded) return <div className="container-accessory-settings is-embedded">{content}</div>;
+  return <details className="panel container-accessory-settings">
+    <summary>{tr("整柜附件与固定预留","Container accessories and securing reservations")} <small>{rows.length} {tr("项","items")}</small></summary>
+    {content}
   </details>;
 }

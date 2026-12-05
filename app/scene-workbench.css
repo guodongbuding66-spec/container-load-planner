@@ -613,3 +613,83 @@
   .scene-dock-toolbar button { transition:none; }
 }
 .cad-move-feedback { flex:1 0 100%; display:block; color:#9a3412; background:#fff4eb; padding:5px 9px; border-radius:6px; font-size:.78rem; overflow-wrap:anywhere; }
+
+/* Single-layer 3-Tab space-advanced panel (zero nested details) */
+.space-advanced-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 0 8px;
+  border-bottom: 1px solid var(--line, #dbe5ec);
+  margin-bottom: 10px;
+}
+.space-advanced-tabpanel {
+  min-width: 0;
+  width: 100%;
+}
+.container-accessory-settings.is-embedded,
+.vehicle-engineering-embedded {
+  min-width: 0;
+  width: 100%;
+}
+
+/* Flush right-edge alignment for all 4 bands of site-exclusion-preview & zero snap overflow */
+.site-exclusion-preview {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  overflow-x: clip;
+}
+.site-exclusion-preview > * {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+.site-exclusion-view-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid #d8e3e9;
+  border-radius: 8px;
+  background: #f7fafb;
+}
+.site-exclusion-view-modes,
+.site-exclusion-view-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+.site-exclusion-snap-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin: 0;
+}
+.site-exclusion-snap-control select {
+  height: 28px;
+  font-size: 12px;
+  width: auto;
+  min-width: 68px;
+  max-width: 96px;
+  padding: 0 6px;
+}
+.site-exclusion-preview .dimension-controls {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+}

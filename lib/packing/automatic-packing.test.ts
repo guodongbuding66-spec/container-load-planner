@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildOrderRowsCsv, parseProductsCsv } from "./csv";
 import { combineStrategyResults, recommendedPracticalTarget, restorePackingSnapshot } from "./engine";
+import { DEFAULT_PALLET_BUILD } from "./loading-workflow";
 import { packLoadingWorkflow } from "./pack-loading";
 import { updateOrderQuantities } from "./order-lines";
 import { CONTAINER_PRESETS } from "./presets";
@@ -62,7 +63,8 @@ describe("blank order quantities", () => {
     expect(plan.validation.valid).toBe(true);
     expect(plan.summaries.map(s => [s.requested, s.loaded])).toEqual([[11, 10], [0, 0]]);
     expect(plan.warnings[0]).toContain("自动补装已暂停");
-    expect(() => packLoadingWorkflow({ ...input, workflow: "palletized" })).toThrow("实际箱数");
+    expect(() => packLoadingWorkflow({ ...input, workflow: "pallet-only" })).toThrow("直接装柜或先打托再装柜");
+    expect(() => packLoadingWorkflow({ ...input, workflow: "palletized" })).toThrow("打托配置无效");
   });
 
   it("loads a wholly blank order and preserves blanks in CSV, Excel and a saved draft", async () => {
@@ -106,5 +108,31 @@ describe("blank order quantities", () => {
     const best = plans[0].metrics.loadedCount > plans[1].metrics.loadedCount ? plans[0] : plans[1];
     expect(bundle.setSummaries).toEqual(best.setSummaries);
     expect(auditPackingResult(bundle, products).hasErrors).toBe(false);
+  });
+
+  it("auto-fills blank quantities in palletized workflow by calculating pallets to fill the container", () => {
+    const products = [
+      carton("PAL-A", { length: 400, width: 300, height: 300, weight: 8, autoQuantity: true }),
+    ];
+    const palletizedReq: PackingRequest = {
+      mode: "mixed",
+      workflow: "palletized",
+      strategy: "maximum",
+      clearance: 10,
+      container: standard,
+      products,
+      palletBuild: {
+        ...DEFAULT_PALLET_BUILD,
+        maxPallets: 40,
+      },
+    };
+    const plan = packLoadingWorkflow(palletizedReq);
+    expect(plan.validation.valid).toBe(true);
+    expect(plan.workflow).toBe("palletized");
+    expect((plan.pallets?.length ?? 0)).toBeGreaterThanOrEqual(20);
+    expect(plan.metrics.loadedCount).toBeGreaterThan(200);
+    expect(plan.summaries[0].loaded).toBe(plan.metrics.loadedCount);
+    expect(plan.summaries[0].unloaded).toBe(0);
+    expect(auditPackingResult(plan, products).hasErrors).toBe(false);
   });
 });

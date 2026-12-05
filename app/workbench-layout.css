@@ -12,7 +12,7 @@
 .cargo-workbench .topbar .workspace-other-entry:empty { display:none; }
 .cargo-workbench .topbar .workspace-utilities { display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:100%; }
 .cargo-workbench .topbar .save-state { flex:0 1 auto;min-width:0;max-width:190px; }
-@media(max-width:767px) {
+@media(max-width:1024px) {
  .cargo-workbench .topbar { align-items:center;padding-inline:0; }
  .cargo-workbench .topbar .mobile-topbar-toggle { justify-self:end; }
  .cargo-workbench .topbar .top-actions { display:none;grid-column:1 / -1;justify-content:flex-start; }
@@ -138,17 +138,19 @@
  .cargo-workbench .packaging-preview-column { grid-row:auto; }
 }
 @container(min-width:801px) {
+ /* B-04: Keep 3-column workbench intact in Manual Edit mode with zero right-column clipping. */
  .scene-workbench.is-editing.has-inspector {
-  grid-template-columns:minmax(280px,var(--inspector-width)) 8px minmax(0,1fr);
-  grid-template-rows:1fr;
+  grid-template-columns: minmax(0, 1fr) 8px minmax(300px, max(310px, var(--inspector-width, 310px)));
  }
- .scene-workbench.is-editing.has-inspector.has-cargo { grid-template-rows:140px minmax(0,1fr); }
- .scene-workbench.is-editing.has-inspector > .scene-cargo-dock { grid-area:1/1/2/2; border-bottom:1px solid var(--line); }
- .scene-workbench.is-editing.has-inspector > .scene-inspector-dock { grid-area:1/1/2/2; }
- .scene-workbench.is-editing.has-inspector.has-cargo > .scene-inspector-dock { grid-area:2/1/3/2; }
- .scene-workbench.is-editing.has-inspector > .dock-resize-left { display:none; }
- .scene-workbench.is-editing.has-inspector > .dock-resize-right { grid-area:1/2/-1/3; }
- .scene-workbench.is-editing.has-inspector > .scene-workbench-view { grid-area:1/3/-1/4; }
+ .scene-workbench.is-editing.has-cargo.has-inspector {
+  grid-template-columns: minmax(170px, var(--cargo-width, 192px)) 8px minmax(0, 1fr) 8px minmax(300px, max(310px, var(--inspector-width, 310px)));
+ }
+ .scene-workbench.is-editing.has-inspector > .scene-inspector-dock {
+  min-width: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+ }
 }
 
 /* A single tool surface; internal groups use spacing and divider rules. */
@@ -481,3 +483,52 @@
 .transport-gap-review ol { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:6px;list-style:none;padding:0; }
 .transport-gap-review ol button { width:100%;height:auto;min-height:36px;text-align:start;white-space:normal;overflow-wrap:anywhere; }
 .transport-gap-review ol button[aria-pressed=true] { background:var(--teal-soft);color:var(--brand-primary); }
+
+/* Strict single-row topbar across 1025px–1440px (especially 1280px laptops) */
+@media (min-width: 1025px) and (max-width: 1440px) {
+  .cargo-workbench .topbar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-block: 8px;
+  }
+  .cargo-workbench .topbar .workspace-brand {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    font-size: 17px;
+    gap: 6px;
+  }
+  .cargo-workbench .topbar .top-actions {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+  }
+  .cargo-workbench .topbar .workspace-utilities {
+    flex-wrap: nowrap;
+    gap: 3px;
+  }
+  .cargo-workbench .topbar .top-actions .button,
+  .cargo-workbench .topbar .top-actions summary.button,
+  .cargo-workbench .topbar .workspace-utilities .button {
+    padding-inline: 5px;
+    font-size: 11.5px;
+    gap: 3px;
+    white-space: nowrap;
+    min-height: 32px;
+  }
+  .cargo-workbench .topbar .top-actions select {
+    padding-inline: 6px;
+    font-size: 11.5px;
+    height: 32px;
+    min-width: 0;
+    max-width: 86px;
+  }
+  .cargo-workbench .topbar .save-state {
+    display: none;
+  }
+}

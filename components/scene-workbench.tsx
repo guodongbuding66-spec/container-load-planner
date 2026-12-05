@@ -54,6 +54,6 @@ export function SceneWorkbench({result,boxes,selected,onSelect,inspector,childre
     <div className={`scene-workbench ${editor?.enabled?"is-editing":""} ${compact?"is-compact":""} ${leftOpen&&result?"has-cargo":""} ${rightOpen&&result?"has-inspector":""}`} style={{"--cargo-width":`${a.leftWidth}px`,"--inspector-width":`${a.rightWidth}px`} as CSSProperties}>
       {leftOpen&&result&&<><CargoList key={String(palletMode)} editor={editor} result={result} boxes={boxes} selected={selected} onSelect={onSelect} palletMode={palletMode}/><DockResize side="left"/></>}
       <div className="scene-workbench-view">{children}</div>
-      {rightOpen&&result&&<><DockResize side="right" inspectorOnLeft={!!editor?.enabled}/><aside className="scene-inspector-dock" aria-label={tr("三维属性与测量","Scene inspector and measurements")}>{inspector}</aside></>}
+      {rightOpen&&result&&<><DockResize side="right" inspectorOnLeft={false}/><aside className="scene-inspector-dock" aria-label={tr("三维属性与测量","Scene inspector and measurements")}>{inspector}</aside></>}
     </div></div>;
 }

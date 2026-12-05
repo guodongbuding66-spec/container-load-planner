@@ -2151,22 +2151,33 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
     && activeProducts.every(p => cargoShapeOf(p) === "box" && !p.solidModel && !p.protectionGap
       && !setCode(p) && (!p.cargoType || p.cargoType === "carton"))) {
     let bestGaps = scanTransportGaps(best, request.container, request.clearance, { internalOnly: true });
-    const propose = (boxes: PlacedBox[] | null) => {
-      if (!boxes?.length || !retainsLoadedRows(boxes, best)) return;
-      const candidateGaps = scanTransportGaps(boxes, request.container, request.clearance, { internalOnly: true });
-      if (!bestGaps.complete || !candidateGaps.complete || candidateGaps.largestInternalMm > bestGaps.largestInternalMm + EPS) return;
-      if (boxes.length === best.length && candidateGaps.internalExposedAreaMm2 >= bestGaps.internalExposedAreaMm2 - EPS) return;
-      const ordered = orderForLoading(rebuildPlacementLayers(boxes, [], request.products, request.loadingRules), request.products);
-      if (!validatePacking(ordered, request.container, request.clearance, request.products, strategy, request.mode).valid) return;
-      best = ordered;
-      bestGaps = candidateGaps;
+    const propose = (rawBoxes: PlacedBox[] | null, allowRebalance = false) => {
+      if (!rawBoxes?.length) return;
+      for (const boxes of [rawBoxes, compactLooseStacks(rawBoxes)]) {
+        const severeGap = bestGaps.largestInternalMm > 150;
+        if (!retainsLoadedRows(boxes, best)) {
+          if (!allowRebalance || !severeGap || boxes.length < best.length) continue;
+        }
+        const candidateGaps = scanTransportGaps(boxes, request.container, request.clearance, { internalOnly: true });
+        if (!bestGaps.complete || !candidateGaps.complete) continue;
+        if (candidateGaps.largestInternalMm > bestGaps.largestInternalMm + EPS) continue;
+        if (boxes.length === best.length && candidateGaps.largestInternalMm >= bestGaps.largestInternalMm - EPS && candidateGaps.internalExposedAreaMm2 >= bestGaps.internalExposedAreaMm2 - EPS) continue;
+        const ordered = orderForLoading(rebuildPlacementLayers(boxes, [], request.products, request.loadingRules), request.products);
+        if (!validatePacking(ordered, request.container, request.clearance, request.products, strategy, request.mode).valid) continue;
+        best = ordered;
+        bestGaps = candidateGaps;
+      }
     };
+    // First physically compact current best stacks toward origin to eliminate disconnected voids
+    propose(compactLooseStacks(best), false);
     if (best.length < requested || bestGaps.largestInternalMm > 0) {
       const compactRequest: PackingRequest = {
         ...request,
         loadingRules: { search: "smart", cargoOrder: "auto", ...request.loadingRules, layout: "compact-stacks" },
       };
-      propose(packMixedWithStrategy(compactRequest, container, activeStrategies[0]));
+      for (const strat of activeStrategies.slice(0, 3)) {
+        propose(packMixedWithStrategy(compactRequest, container, strat), true);
+      }
       propose(solveMultiSkuBlockPacking({
         request, container, strategy, maxVisible: MAX_VISIBLE_PLACEMENTS,
         orientationsOf: p => orientationsForStrategy(p, container, strategy),
@@ -2178,8 +2189,24 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
         ).valid,
         scorePlan: boxes => weightedScore(boxes, request.products),
         volumeCapMm3: availablePackingVolume(request.container, request.clearance) * practicalTarget(request),
-        timeBudgetMs: 95,
-      }));
+        timeBudgetMs: 140,
+      }), true);
+      // Also test maximum-density block packing when practical layout still has severe unbraced gaps (> 150mm)
+      if (bestGaps.largestInternalMm > 150) {
+        propose(solveMultiSkuBlockPacking({
+          request, container, strategy: "maximum", maxVisible: MAX_VISIBLE_PLACEMENTS,
+          orientationsOf: p => orientationsForStrategy(p, container, strategy),
+          maxStackLayersOf: maxStackLayers,
+          makePlacement,
+          validate: boxes => validatePacking(
+            orderForLoading(rebuildPlacementLayers(boxes, [], request.products, request.loadingRules), request.products),
+            request.container, request.clearance, request.products, strategy, request.mode,
+          ).valid,
+          scorePlan: boxes => weightedScore(boxes, request.products),
+          volumeCapMm3: availablePackingVolume(request.container, request.clearance) * practicalTarget(request),
+          timeBudgetMs: 120,
+        }), true);
+      }
     }
   }
   if (
@@ -2649,6 +2676,90 @@ function calculateExecutionComplexity(
     partialSupportCount,
     tippedCartonCount,
   };
+}
+
+
+function compactLooseStacks(boxes: readonly PlacedBox[]): PlacedBox[] {
+  if (boxes.length < 2) return boxes.map(b => ({ ...b }));
+  const working = boxes.map(b => ({ ...b }));
+  const n = working.length;
+  const tol = 1e-2;
+
+  // Build connected vertical support components (stacks) so rigid XY slides preserve 100% of vertical support.
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const union = (a: number, b: number) => {
+    const ra = find(a), rb = find(b);
+    if (ra !== rb) parent[ra] = rb;
+  };
+  for (let i = 0; i < n; i++) {
+    const a = working[i];
+    for (let j = i + 1; j < n; j++) {
+      const b = working[j];
+      const touchesZ = Math.abs(a.z - (b.z + b.dz)) <= tol || Math.abs(b.z - (a.z + a.dz)) <= tol;
+      if (!touchesZ) continue;
+      const ovX = Math.min(a.x + a.dx, b.x + b.dx) - Math.max(a.x, b.x);
+      const ovY = Math.min(a.y + a.dy, b.y + b.dy) - Math.max(a.y, b.y);
+      if (ovX > tol && ovY > tol) union(i, j);
+    }
+  }
+
+  const groupsMap = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) {
+    const r = find(i);
+    const list = groupsMap.get(r);
+    if (list) list.push(i);
+    else groupsMap.set(r, [i]);
+  }
+  const groups = [...groupsMap.values()];
+
+  const slideAxis = (axis: "x" | "y") => {
+    const sorted = [...groups].sort((ga, gb) => {
+      const minA = Math.min(...ga.map(i => working[i][axis]));
+      const minB = Math.min(...gb.map(i => working[i][axis]));
+      return minA - minB;
+    });
+    for (const g of sorted) {
+      const inGroup = new Set(g);
+      let maxShift = Math.min(...g.map(i => working[i][axis]));
+      if (maxShift <= 0.5) continue;
+      for (const i of g) {
+        const a = working[i];
+        for (let j = 0; j < n; j++) {
+          if (inGroup.has(j)) continue;
+          const b = working[j];
+          const ovZ = Math.min(a.z + a.dz, b.z + b.dz) - Math.max(a.z, b.z);
+          if (ovZ <= tol) continue;
+          if (axis === "x") {
+            const ovY = Math.min(a.y + a.dy, b.y + b.dy) - Math.max(a.y, b.y);
+            if (ovY <= tol) continue;
+            if (b.x + b.dx <= a.x + tol) {
+              maxShift = Math.min(maxShift, a.x - (b.x + b.dx));
+            }
+          } else {
+            const ovX = Math.min(a.x + a.dx, b.x + b.dx) - Math.max(a.x, b.x);
+            if (ovX <= tol) continue;
+            if (b.y + b.dy <= a.y + tol) {
+              maxShift = Math.min(maxShift, a.y - (b.y + b.dy));
+            }
+          }
+          if (maxShift <= 0.5) break;
+        }
+        if (maxShift <= 0.5) break;
+      }
+      if (maxShift > 0.5) {
+        const shift = Math.floor(maxShift * 100) / 100;
+        for (const i of g) {
+          working[i][axis] = Math.max(0, Number((working[i][axis] - shift).toFixed(3)));
+        }
+      }
+    }
+  };
+
+  slideAxis("x");
+  slideAxis("y");
+  slideAxis("x");
+  return working;
 }
 
 export function pack(request: PackingRequest): PackingResult {

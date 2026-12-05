@@ -37,7 +37,7 @@ function canonical(value: unknown): string {
 /** Linear bookkeeping checks plus the existing rigid-unit validator; never treats missing strength data as verified. */
 export function auditPackingResult(plan: PackingResult, products?: readonly ProductInput[]): ResultAudit {
   const checks: AuditCheck[] = [], boxes=plan.placements, pallets=plan.pallets??[], totals=plan.metrics;
-  if (plan.mode === "mixed" && !plan.palletization && products?.some(p => p.autoQuantity)) {
+  if (plan.mode === "mixed" && (!plan.palletization || plan.workflow === "palletized") && products?.some(p => p.autoQuantity)) {
     products = resolvePlacedQuantities(products, placedQuantities(boxes));
   }
   const full=totals.loadedCount===boxes.length;

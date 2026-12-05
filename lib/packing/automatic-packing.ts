@@ -1,3 +1,5 @@
+import { palletizeThenPack } from "./palletize";
+import { parsePalletBuild } from "./loading-workflow";
 import { scanTransportGaps } from "./transport-gaps";
 import { automaticGroups, placedQuantities, resolveKitQuantities, resolvePlacedQuantities } from "./automatic-quantities";
 import { assertValidRequest, MAX_VISIBLE_PLACEMENTS, pack, rebuildPlacementLayers, restorePackingSnapshot } from "./engine";
@@ -199,6 +201,89 @@ export function packAutomaticOrder(request: PackingRequest): PackingResult {
     if (fixedPlan.summaries.some(row => row.unloaded > 0)) {
       best.warnings.unshift("指定数量未全部装下，自动补装已暂停。 / Fixed demand is incomplete; automatic filling was paused.");
     }
+  }
+  best.metrics.solveTimeMs = performance.now() - started;
+  return best;
+}
+
+
+export function packAutomaticPalletizedOrder(request: PackingRequest): PackingResult {
+  const started = performance.now();
+  const build = parsePalletBuild(request.palletBuild);
+  const products = resolveKitQuantities(request.products);
+  const baseRequest: PackingRequest = { ...request, floorPallets: undefined, workflow: "palletized", products };
+  const fixed = products.filter(p => !p.autoQuantity);
+  const bounds = automaticStock(baseRequest, products);
+
+  let best: PackingResult | undefined;
+  let bestAutomatic = -1;
+  let bestPallets = -1;
+
+  const tryCandidate = (stock: ProductInput[]) => {
+    const trial = palletizeThenPack(
+      { ...baseRequest, products: stock },
+      build.config,
+      build.mix,
+      build.maxPallets,
+      build,
+    ).plan;
+    if (!trial.validation.valid) return;
+    const loaded = placedQuantities(trial.placements);
+    if (fixed.some(p => (loaded.get(p.id) ?? 0) !== p.quantity)) return;
+    const autoCount = products.reduce((sum, p) => sum + (p.autoQuantity ? loaded.get(p.id) ?? 0 : 0), 0);
+    const palletCount = trial.pallets?.length ?? 0;
+    if (autoCount < bestAutomatic || (autoCount === bestAutomatic && palletCount <= bestPallets)) return;
+
+    const resolved = resolvePlacedQuantities(products, loaded);
+    const resolvedSummaries = resolved.map(p => {
+      const count = loaded.get(p.id) ?? 0;
+      const existing = trial.summaries.find(row => row.productId === p.id);
+      return existing
+        ? { ...existing, requested: p.quantity, loaded: count, unloaded: Math.max(0, p.quantity - count) }
+        : {
+            productId: p.id,
+            sku: p.sku,
+            name: p.name,
+            color: p.color,
+            requested: p.quantity,
+            loaded: count,
+            unloaded: Math.max(0, p.quantity - count),
+            loadedVolume: p.length * p.width * p.height * count,
+            loadedWeight: p.weight * count,
+          };
+    });
+    const requestedTotal = resolved.reduce((sum, p) => sum + p.quantity, 0);
+    best = {
+      ...trial,
+      summaries: resolvedSummaries,
+      metrics: { ...trial.metrics, requestedCount: requestedTotal },
+      warnings: trial.warnings.filter(w => !w.includes("未装") && !w.includes("unloaded")),
+    };
+    bestAutomatic = autoCount;
+    bestPallets = palletCount;
+  };
+
+  if (bounds.some(row => row.units > 0)) {
+    const tried = new Set<string>();
+    for (const fraction of [1, 0.85, 0.7, 0.55]) {
+      const stock = trialProducts(products, bounds, fraction);
+      const key = stock.map(p => p.quantity).join(",");
+      if (tried.has(key)) continue;
+      tried.add(key);
+      tryCandidate(stock);
+      if (best && bestPallets >= build.maxPallets) break;
+    }
+  }
+
+  if (!best) {
+    const fixedStock = products.map(p => (p.autoQuantity ? { ...p, quantity: 0, autoQuantity: undefined } : p));
+    best = palletizeThenPack(
+      { ...baseRequest, products: fixedStock },
+      build.config,
+      build.mix,
+      build.maxPallets,
+      build,
+    ).plan;
   }
   best.metrics.solveTimeMs = performance.now() - started;
   return best;

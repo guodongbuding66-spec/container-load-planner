@@ -99,7 +99,7 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
       {!appearanceOnly&&<DimensionControls/>}
     </div>}
     {pallet&&onPalletChange&&<div className="packaging-appearance-controls">
-      <label>{tr("材质","Material")}<select aria-label={tr("预览包装材质","Preview packaging material")} value={pallet.packaging?.material??"wood"} onChange={e=>updateFinish({material:e.target.value as "wood"|"plywood"|"plastic"|"steel"})}>
+      <label style={{ whiteSpace: "nowrap" }}>{tr("材质","Material")}<select aria-label={tr("预览包装材质","Preview packaging material")} value={pallet.packaging?.material??"wood"} onChange={e=>updateFinish({material:e.target.value as "wood"|"plywood"|"plastic"|"steel"})}>
         <option value="wood">{tr("实木","Wood")}</option><option value="plywood">{tr("胶合板","Plywood")}</option><option value="plastic">{tr("塑料","Plastic")}</option><option value="steel">{tr("钢材","Steel")}</option>
       </select></label>
       <label>{tr("颜色","Color")}<input type="color" aria-label={tr("包装颜色","Packaging color")} value={pallet.packaging?.color??DEFAULT_PACKAGING.color} onChange={e=>updateFinish({color:e.target.value})}/></label>

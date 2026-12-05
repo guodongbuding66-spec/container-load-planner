@@ -18,6 +18,7 @@ import {SmartPasteImporter} from "./smart-paste-importer";
 import {SkuLibraryDrawer} from "./sku-library-drawer";
 import {TradeProWorkbench} from "./trade-pro-workbench";
 import { EngineeringAnalyticsPanel } from "./engineering-analytics-panel";
+import { PalletEconomicsPanel } from "./pallet-economics-panel";
 import {CrewShareButton} from "./crew-share-panel";
 import {ROAD_WEIGHT_PRESETS,recommendedPayloadLimitKg,type RoadWeightPreset} from "../lib/packing/trade-compliance";
 import {issueDeliveryIdentity} from "../lib/packing/delivery-identity";
@@ -426,6 +427,7 @@ export function PackingApp() {
   const [toolsVisited,setToolsVisited] = useState(false);
   const [palletPreviewReady,setPalletPreviewReady]=useState(false);
   const [selectedAccessoryId,setSelectedAccessoryId] = useState<string|null>(null);
+  const [spaceAdvancedTab, setSpaceAdvancedTab] = useState<"obstacles" | "accessories" | "engineering">("obstacles");
   const [resultPane,setResultPane] = useState<"view"|"review"|"optimize"|"exports">("view");
   const [viewRevision,setViewRevision] = useState(0);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -844,7 +846,7 @@ export function PackingApp() {
   };
 
   const enteredProducts = useMemo(() => selectProductsForMode(products, mode), [mode, products]);
-  const canAutoQuantities = mode === "mixed" && workflow === "direct";
+  const canAutoQuantities = mode === "mixed" && (workflow === "direct" || workflow === "palletized");
   const hasAutoQuantities = enteredProducts.some(p => p.autoQuantity);
   const specifiedProducts = useMemo(() => resolveKitQuantities(enteredProducts), [enteredProducts]);
   const autoGroups = useMemo(() => automaticGroups(specifiedProducts), [specifiedProducts]);
@@ -1069,7 +1071,7 @@ export function PackingApp() {
   const quantityInput = (product: ProductInput, label: string) => <NumericInput
     showError resetToken={numericResetVersion} ariaLabel={label} value={product.quantity}
     integer max={1_000_000} empty={product.autoQuantity === true}
-    placeholder={canAutoQuantities ? tr("自动", "Auto") : undefined}
+    placeholder={canAutoQuantities ? tr("留空=自动算满", "Blank = Auto") : undefined}
     onEmpty={canAutoQuantities ? () => updateAutomaticQuantity(product.id) : undefined}
     onValueChange={value => updateProduct(product.id, "quantity", value)}
     onValidityChange={valid => setNumericFieldValidity(`product:${product.id}:quantity`, valid)}
@@ -2594,19 +2596,34 @@ export function PackingApp() {
               <SpaceModelPreview space={container}/>
             </div>
           </div>
-          {(workflow!=="pallet-only"||!!container.exclusions?.length)&&<details className="stage-options space-advanced">
+          {(workflow!=="pallet-only"||!!container.exclusions?.length)&&<details className="stage-options space-advanced" data-testid="space-advanced-panel">
             <summary>{tr("柜内障碍、附件与配重","Obstacles, accessories and weight distribution")}</summary>
-          {(workflow!=="pallet-only"||!!container.exclusions?.length)&&<SiteExclusionSettings
-            container={container} clearance={clearance} only={workflow==="pallet-only"} invalid={invalidNumericFields.size>0}
-            resetToken={numericResetVersion} activeAccessoryId={selectedAccessoryId} onSelectAccessory={setSelectedAccessoryId}
-            onValidityChange={setNumericFieldValidity} onChange={next=>{setContainer(next);markDirty();}}
-            accessoryEditor={<ContainerAccessorySettings
-              container={container} products={activeProducts} only={workflow==="pallet-only"} prebuilt={workflow==="palletized"}
-              invalid={invalidNumericFields.size>0} resetToken={numericResetVersion} activeId={selectedAccessoryId} onSelect={setSelectedAccessoryId}
-              onValidityChange={setNumericFieldValidity} onChange={next=>{setContainer(next);markDirty();}}/>}
-          />}
-
-          {workflow!=="pallet-only"&&<VehicleEngineeringSettings key={JSON.stringify([container.id,container.engineering])} container={container} onChange={next=>{setContainer(next);markDirty();}}/>}
+            <div className="space-advanced-tabs" role="tablist" aria-label={tr("柜内高级设置切换","Container advanced settings tabs")}>
+              <button type="button" role="tab" aria-selected={spaceAdvancedTab==="obstacles"} className={`button small ${spaceAdvancedTab==="obstacles"?"primary":"ghost"}`} onClick={()=>setSpaceAdvancedTab("obstacles")}>
+                {tr("柜内障碍与禁占区","Obstacles & keep-clear")} ({(container.exclusions??[]).filter(z=>!z.accessory).length})
+              </button>
+              <button type="button" role="tab" aria-selected={spaceAdvancedTab==="accessories"} className={`button small ${spaceAdvancedTab==="accessories"?"primary":"ghost"}`} onClick={()=>setSpaceAdvancedTab("accessories")}>
+                {tr("整柜附件与固定预留","Accessories & securing")} ({(container.exclusions??[]).filter(z=>!!z.accessory).length})
+              </button>
+              {workflow!=="pallet-only"&&<button type="button" role="tab" aria-selected={spaceAdvancedTab==="engineering"} className={`button small ${spaceAdvancedTab==="engineering"?"primary":"ghost"}`} onClick={()=>setSpaceAdvancedTab("engineering")}>
+                {tr("地板载荷与配重约束","Floor loads & balance")}{container.engineering?` · ${container.engineering.revision}`:""}
+              </button>}
+            </div>
+            <div className="space-advanced-tabpanel" role="tabpanel">
+              {spaceAdvancedTab==="obstacles"&&<SiteExclusionSettings
+                embedded container={container} clearance={clearance} only={workflow==="pallet-only"} invalid={invalidNumericFields.size>0}
+                resetToken={numericResetVersion} activeAccessoryId={selectedAccessoryId} onSelectAccessory={setSelectedAccessoryId}
+                onValidityChange={setNumericFieldValidity} onChange={next=>{setContainer(next);markDirty();}}
+              />}
+              {spaceAdvancedTab==="accessories"&&<ContainerAccessorySettings
+                embedded container={container} products={activeProducts} only={workflow==="pallet-only"} prebuilt={workflow==="palletized"}
+                invalid={invalidNumericFields.size>0} resetToken={numericResetVersion} activeId={selectedAccessoryId} onSelect={setSelectedAccessoryId}
+                onValidityChange={setNumericFieldValidity} onChange={next=>{setContainer(next);markDirty();}}
+              />}
+              {spaceAdvancedTab==="engineering"&&workflow!=="pallet-only"&&<VehicleEngineeringSettings
+                embedded key={JSON.stringify([container.id,container.engineering])} container={container} onChange={next=>{setContainer(next);markDirty();}}
+              />}
+            </div>
           </details>}
         </section>}
         {workflowStep===2 && <section className="wizard-page" aria-label={tr("第二步：打托包装","Step 2: Packaging")}>
@@ -2816,7 +2833,7 @@ export function PackingApp() {
           </div>
           <SkuLibraryDrawer currentProducts={activeProducts} onAppendProducts={(rows)=>{const next=[...products,...rows];setProducts(next);persistDraft({products:next});clearNumericDraftErrors();markDirty();}}/>
           <CargoSpaceWarnings products={activeProducts} container={container} clearance={clearance} palletBuild={workflow==="pallet-only"||workflow==="palletized"?palletBuild:undefined} includeVehicleCheck={workflow!=="pallet-only"}/>
-          {canAutoQuantities && <p className="helper-text">{tr("需求箱数留空即自动补装，填 0 跳过。整套自动测算时，各组成箱型都留空；同一套装只填写部分箱型时，空白箱型按已填写箱型的套内比例补齐。", "Leave quantities blank to auto-fill or enter 0 to skip. Leave every component blank to calculate a kit. If only some components have quantities, the blank rows follow the entered kit ratio.")}</p>}
+          {canAutoQuantities && <p className="helper-text">{tr("需求箱数留空即自动算满（散箱直装自动算箱数，先打托再装柜自动算打多少托装满柜子），填 0 跳过。整套自动测算时，各组成箱型都留空；同一套装只填写部分箱型时，空白箱型按已填写箱型的套内比例补齐。", "Leave quantities blank to auto-fill (direct loading calculates cartons; palletized loading calculates pallets and cartons to fill the container), or enter 0 to skip. Leave every component blank to calculate a kit.")}</p>}
           <div className="mobile-cargo-cards" aria-label={tr("移动端货物卡片列表","Mobile cargo cards")}>
             {enteredProducts.map((product) => (
               <details key={`mc-${product.id}`} className={`mobile-cargo-card ${mode==="mixed"&&!product.autoQuantity&&product.quantity===0?"is-zero-qty":""}`}>
@@ -3353,6 +3370,7 @@ export function PackingApp() {
                 <LongSupportPanel plan={result} products={activeProducts}/>
                 {resultAudit && <ResultAuditPanel report={resultAudit}/>}
                 {result.container.engineering&&<VehicleEngineeringReview plan={result}/>}
+                {resultPane === "review" && <PalletEconomicsPanel plan={result} products={activeProducts} container={result.container} clearanceMm={result.clearance} />}
                 {resultPane === "review" && (
                   <section id="review-heatmap" data-testid="review-heatmap-section" style={{ marginTop: 16 }} aria-label={tr("工程热力图与安全分析", "Engineering Heatmap & Safety Analysis")}>
                     <EngineeringAnalyticsPanel

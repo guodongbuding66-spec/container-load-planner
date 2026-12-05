@@ -12,6 +12,8 @@ export interface GapFillCandidateSpec {
   rotationPolicy?: "fixed" | "upright" | "any";
   /** Optional unit commercial value in USD for value-density ranking. */
   unitValueUsd?: number;
+  setCode?: string;
+  unitsPerSet?: number;
 }
 
 export interface GapFillZoneFit {
@@ -20,6 +22,8 @@ export interface GapFillZoneFit {
   zoneSizeMm: [number, number, number];
   fitCount: number;
   orientationMm: [number, number, number];
+  doorPassable?: boolean;
+  floorSupported?: boolean;
 }
 
 export interface GapFillRecommendation {
@@ -35,11 +39,25 @@ export interface GapFillRecommendation {
   zoneFits: GapFillZoneFit[];
 }
 
+
+export interface KitGapFillRecommendation {
+  setCode: string;
+  maxAdditionalSets: number;
+  cartonsPerSet: number;
+  addedCartons: number;
+  addedWeightKg: number;
+  addedVolumeM3: number;
+  utilizationGainPct: number;
+  limitingFactor: "geometry" | "weight" | "door";
+  components: Array<{ sku: string; unitsPerSet: number; fitCount: number }>;
+}
+
 export interface CatalogGapFillReport {
   usableZones: EmptySpace[];
   remainingPayloadKg: number;
   remainingVolumeM3: number;
   recommendations: GapFillRecommendation[];
+  kitRecommendations?: KitGapFillRecommendation[];
 }
 
 function getCandidateOrientations(spec: GapFillCandidateSpec): Array<[number, number, number]> {
@@ -64,11 +82,15 @@ function getCandidateOrientations(spec: GapFillCandidateSpec): Array<[number, nu
 function bestGridFitInSpace(
   space: EmptySpace,
   orientations: ReadonlyArray<[number, number, number]>,
-): { count: number; orientation: [number, number, number] } {
+  doorLimit?: { width: number; height: number },
+): { count: number; orientation: [number, number, number]; doorPassable: boolean } {
   let bestCount = 0;
   let bestOri: [number, number, number] = orientations[0] ?? [0, 0, 0];
+  let bestDoorOk = true;
   for (const [dx, dy, dz] of orientations) {
     if (dx <= 0 || dy <= 0 || dz <= 0) continue;
+    const doorOk = !doorLimit || (dy <= doorLimit.width + 1e-3 && dz <= doorLimit.height + 1e-3);
+    if (!doorOk) continue;
     const nx = Math.floor(space.dx / dx);
     const ny = Math.floor(space.dy / dy);
     const nz = Math.floor(space.dz / dz);
@@ -76,9 +98,10 @@ function bestGridFitInSpace(
     if (count > bestCount) {
       bestCount = count;
       bestOri = [dx, dy, dz];
+      bestDoorOk = doorOk;
     }
   }
-  return { count: bestCount, orientation: bestOri };
+  return { count: bestCount, orientation: bestOri, doorPassable: bestDoorOk };
 }
 
 /**
@@ -105,7 +128,11 @@ export function recommendCatalogGapFill(
     Math.max(0, emptyAnalysis.coveredVolume / 1e9).toFixed(3),
   );
 
+  const doorLimit = plan.container.loadingAccess === "open"
+    ? undefined
+    : { width: Math.max(1, plan.container.doorWidth || plan.container.width), height: Math.max(1, plan.container.doorHeight || plan.container.height) };
   const recommendations: GapFillRecommendation[] = [];
+  const kitGroups = new Map<string, Array<{ spec: GapFillCandidateSpec; fitCount: number; unitsPerSet: number }>>();
 
   for (const item of catalog) {
     if (
@@ -128,13 +155,15 @@ export function recommendCatalogGapFill(
       weight: Math.max(0.01, item.weight),
       rotationPolicy: item.rotationPolicy ?? "any",
       unitValueUsd: "unitValueUsd" in item ? item.unitValueUsd : undefined,
+      setCode: "setCode" in item ? item.setCode?.trim() || undefined : undefined,
+      unitsPerSet: "unitsPerSet" in item && item.unitsPerSet && item.unitsPerSet > 0 ? Math.floor(item.unitsPerSet) : 1,
     };
     const orientations = getCandidateOrientations(spec);
     let geometricTotal = 0;
     const zoneFits: GapFillZoneFit[] = [];
 
     for (const space of usableZones) {
-      const fit = bestGridFitInSpace(space, orientations);
+      const fit = bestGridFitInSpace(space, orientations, doorLimit);
       if (fit.count > 0) {
         geometricTotal += fit.count;
         zoneFits.push({
@@ -143,10 +172,17 @@ export function recommendCatalogGapFill(
           zoneSizeMm: [Math.round(space.dx), Math.round(space.dy), Math.round(space.dz)],
           fitCount: fit.count,
           orientationMm: fit.orientation,
+          doorPassable: fit.doorPassable,
+          floorSupported: space.z <= 1,
         });
       }
     }
 
+    if (spec.setCode) {
+      const list = kitGroups.get(spec.setCode) ?? [];
+      list.push({ spec, fitCount: geometricTotal, unitsPerSet: spec.unitsPerSet ?? 1 });
+      kitGroups.set(spec.setCode, list);
+    }
     if (geometricTotal <= 0) continue;
 
     const weightMax = Math.floor(remainingPayloadKg / spec.weight);
@@ -184,10 +220,37 @@ export function recommendCatalogGapFill(
       b.maxAdditionalUnits - a.maxAdditionalUnits,
   );
 
+  const kitRecommendations: KitGapFillRecommendation[] = [];
+  for (const [setCode, members] of kitGroups.entries()) {
+    const cartonsPerSet = members.reduce((sum, m) => sum + m.unitsPerSet, 0);
+    const setWeightKg = members.reduce((sum, m) => sum + m.unitsPerSet * m.spec.weight, 0);
+    const setVolM3 = members.reduce((sum, m) => sum + (m.unitsPerSet * m.spec.length * m.spec.width * m.spec.height) / 1e9, 0);
+    const geoSets = Math.min(...members.map(m => Math.floor(m.fitCount / m.unitsPerSet)));
+    const wtSets = setWeightKg > 0 ? Math.floor(remainingPayloadKg / setWeightKg) : geoSets;
+    const volCapSets = setVolM3 > 0 ? Math.floor(remainingVolumeM3 / setVolM3) : geoSets;
+    const maxAdditionalSets = Math.max(0, Math.min(geoSets, wtSets, volCapSets));
+    if (maxAdditionalSets <= 0) continue;
+    const addedVolumeM3 = Number((maxAdditionalSets * setVolM3).toFixed(3));
+    const addedWeightKg = Number((maxAdditionalSets * setWeightKg).toFixed(2));
+    kitRecommendations.push({
+      setCode,
+      maxAdditionalSets,
+      cartonsPerSet,
+      addedCartons: maxAdditionalSets * cartonsPerSet,
+      addedWeightKg,
+      addedVolumeM3,
+      utilizationGainPct: containerVolM3 > 0 ? Number(((addedVolumeM3 / containerVolM3) * 100).toFixed(2)) : 0,
+      limitingFactor: wtSets < geoSets ? "weight" : "geometry",
+      components: members.map(m => ({ sku: m.spec.sku, unitsPerSet: m.unitsPerSet, fitCount: m.fitCount })),
+    });
+  }
+  kitRecommendations.sort((a, b) => b.utilizationGainPct - a.utilizationGainPct || b.maxAdditionalSets - a.maxAdditionalSets);
+
   return {
     usableZones,
     remainingPayloadKg,
     remainingVolumeM3,
     recommendations: recommendations.slice(0, Math.max(1, maxResults)),
+    kitRecommendations,
   };
 }

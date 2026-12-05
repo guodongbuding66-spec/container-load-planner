@@ -38,6 +38,96 @@ function snapSize(val: number, minVal: number, maxVal: number, step: number): nu
   return clamp(snapped, minVal, Math.max(minVal, maxVal));
 }
 
+function AllFaceExclusionLabels({
+  text,
+  sx,
+  sy,
+  sz,
+  accentColor,
+}: {
+  text: string;
+  sx: number;
+  sy: number;
+  sz: number;
+  accentColor: string;
+}) {
+  const badge = useMemo(() => {
+    const labelText = (text || "禁占区").trim();
+    const c = document.createElement("canvas");
+    const ctx = c.getContext("2d")!;
+    ctx.font = "700 44px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+    const textW = Math.ceil(ctx.measureText(labelText).width);
+    const padX = 36;
+    c.width = Math.max(220, textW + padX * 2);
+    c.height = 88;
+    // High-contrast industrial warning plate
+    ctx.fillStyle = "rgba(15, 23, 42, 0.90)";
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, c.width - 8, c.height - 8);
+    ctx.font = "700 44px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(labelText, c.width / 2, c.height / 2 + 2);
+    const texture = new THREE.CanvasTexture(c);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.needsUpdate = true;
+    return { texture, ratio: c.width / c.height };
+  }, [text, accentColor]);
+
+  useEffect(() => () => badge.texture.dispose(), [badge]);
+
+  const eps = 0.006;
+  const fitSize = (faceW: number, faceH: number): [number, number] => {
+    const maxW = Math.max(0.08, faceW * 0.86);
+    const maxH = Math.max(0.06, Math.min(faceH * 0.42, 0.36));
+    let w = maxH * badge.ratio;
+    let h = maxH;
+    if (w > maxW) {
+      w = maxW;
+      h = w / badge.ratio;
+    }
+    return [w, h];
+  };
+
+  const faces: Array<{
+    key: string;
+    pos: [number, number, number];
+    rot: [number, number, number];
+    size: [number, number];
+  }> = [
+    // +Y Top face
+    { key: "top", pos: [0, sy / 2 + eps, 0], rot: [-Math.PI / 2, 0, 0], size: fitSize(sx, sz) },
+    // +X Door-facing face
+    { key: "px", pos: [sx / 2 + eps, 0, 0], rot: [0, Math.PI / 2, 0], size: fitSize(sz, sy) },
+    // -X Nose-facing face
+    { key: "nx", pos: [-sx / 2 - eps, 0, 0], rot: [0, -Math.PI / 2, 0], size: fitSize(sz, sy) },
+    // +Z Right-wall-facing face (Cargo +Y)
+    { key: "pz", pos: [0, 0, sz / 2 + eps], rot: [0, 0, 0], size: fitSize(sx, sy) },
+    // -Z Left-wall-facing face (Cargo -Y)
+    { key: "nz", pos: [0, 0, -sz / 2 - eps], rot: [0, Math.PI, 0], size: fitSize(sx, sy) },
+  ];
+
+  return (
+    <group name={`exclusion-all-faces:${text}`}>
+      {faces.map((f) => (
+        <mesh key={f.key} position={f.pos} rotation={f.rot} renderOrder={805} raycast={() => {}}>
+          <planeGeometry args={f.size} />
+          <meshBasicMaterial
+            map={badge.texture}
+            transparent
+            depthWrite={false}
+            polygonOffset
+            polygonOffsetFactor={-2}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 function ExclusionMesh({
   zone,
   selected,
@@ -132,6 +222,9 @@ function ExclusionMesh({
           <meshStandardMaterial color={baseColor} transparent opacity={opacity} roughness={0.45} />
         </mesh>
       )}
+
+      {/* Prominent labels on all 5 visible faces of the obstacle / keep-clear zone */}
+      <AllFaceExclusionLabels text={zone.name} sx={sx} sy={sy} sz={sz} accentColor={baseColor} />
 
       {/* Conservative AABB wireframe highlight when selected or non-rectangular */}
       {(selected || shape !== "box") && (
@@ -248,8 +341,9 @@ function ContainerShell({ container }: { container: ContainerSpec }) {
     <group>
       <mesh position={[L / 2, -0.02, W / 2]} receiveShadow>
         <boxGeometry args={[L, 0.04, W]} />
-        <meshStandardMaterial color="#8c6d46" roughness={0.85} />
+        <meshStandardMaterial color="#dce4ea" roughness={0.72} metalness={0.08} />
       </mesh>
+      <gridHelper args={[Math.max(L, W), 12, "#94a3b8", "#cbd5e1"]} position={[L / 2, 0.002, W / 2]} scale={[L / Math.max(L, W, 0.01), 1, W / Math.max(L, W, 0.01)]} />
       <mesh position={[L / 2, H / 2, W / 2]}>
         <boxGeometry args={[L, H, W]} />
         <meshStandardMaterial color="#334155" transparent opacity={0.1} side={THREE.BackSide} depthWrite={false} />

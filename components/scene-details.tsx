@@ -232,13 +232,49 @@ export function MetricLabel({text,position,size=.09,color="#376272",screenOffset
   return <group name={`scene-label:${text}`} ref={ref}><mesh material={material} renderOrder={LABEL_RENDER_ORDER} frustumCulled={false} raycast={()=>{}}><planeGeometry args={[label.ratio,1]}/></mesh></group>;
 }
 
-export function ExclusionSurfaceLabel({text,position,width,depth}:{text:string;position:[number,number,number];width:number;depth:number}){
-  const label=useTextLabel(text,"#6a351c");
-  const height=Math.min(depth*.8,width*.9/label.ratio,.14);
-  return <mesh name={`exclusion-label:${text}`} position={position} rotation={[-Math.PI/2,0,0]} renderOrder={802} raycast={()=>{}}>
-    <planeGeometry args={[height*label.ratio,height]}/>
-    <meshBasicMaterial map={label.texture} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-1}/>
-  </mesh>;
+export function ExclusionSurfaceLabel({text,position,width,depth,boxHeight,color="#d97706"}:{text:string;position:[number,number,number];width:number;depth:number;boxHeight?:number;color?:string}){
+  const badge=useMemo(()=>{
+    const labelText=(text||"禁占区").trim();
+    const c=document.createElement("canvas"),ctx=c.getContext("2d")!;
+    ctx.font="700 42px -apple-system,BlinkMacSystemFont,Arial,sans-serif";
+    c.width=Math.max(200,Math.ceil(ctx.measureText(labelText).width+64));
+    c.height=80;
+    ctx.fillStyle="rgba(15,23,42,0.9)";
+    ctx.fillRect(0,0,c.width,c.height);
+    ctx.strokeStyle=color;
+    ctx.lineWidth=7;
+    ctx.strokeRect(3.5,3.5,c.width-7,c.height-7);
+    ctx.font="700 42px -apple-system,BlinkMacSystemFont,Arial,sans-serif";
+    ctx.textAlign="center";ctx.textBaseline="middle";
+    ctx.fillStyle="#ffffff";
+    ctx.fillText(labelText,c.width/2,c.height/2+2);
+    const texture=new THREE.CanvasTexture(c);texture.colorSpace=THREE.SRGBColorSpace;
+    return {texture,ratio:c.width/c.height};
+  },[text,color]);
+  useEffect(()=>()=>badge.texture.dispose(),[badge]);
+  const fit=(fw:number,fh:number):[number,number]=>{
+    const maxW=Math.max(0.06,fw*0.85),maxH=Math.max(0.05,Math.min(fh*0.42,0.28));
+    let w=maxH*badge.ratio,h=maxH;
+    if(w>maxW){w=maxW;h=w/badge.ratio;}
+    return [w,h];
+  };
+  const topSize=fit(width,depth);
+  if(!boxHeight||boxHeight<=0.01){
+    return <mesh name={`exclusion-label:${text}`} position={position} rotation={[-Math.PI/2,0,0]} renderOrder={802} raycast={()=>{}}>
+      <planeGeometry args={topSize}/>
+      <meshBasicMaterial map={badge.texture} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-2}/>
+    </mesh>;
+  }
+  const eps=0.005;
+  const cy=position[1]-boxHeight/2;
+  const faces:[string,[number,number,number],[number,number,number],[number,number]][]=[
+    ["top",[position[0],position[1]+eps,position[2]],[-Math.PI/2,0,0],topSize],
+    ["px",[position[0]+width/2+eps,cy,position[2]],[0,Math.PI/2,0],fit(depth,boxHeight)],
+    ["nx",[position[0]-width/2-eps,cy,position[2]],[0,-Math.PI/2,0],fit(depth,boxHeight)],
+    ["pz",[position[0],cy,position[2]+depth/2+eps],[0,0,0],fit(width,boxHeight)],
+    ["nz",[position[0],cy,position[2]-depth/2-eps],[0,Math.PI,0],fit(width,boxHeight)],
+  ];
+  return <group name={`exclusion-label:${text}`}>{faces.map(([k,p,r,s])=><mesh key={k} position={p} rotation={r} renderOrder={802} raycast={()=>{}}><planeGeometry args={s}/><meshBasicMaterial map={badge.texture} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-2}/></mesh>)}</group>;
 }
 
 /** Physical stickers share the cargo instance matrices and clipping scope. */

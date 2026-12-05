@@ -49,6 +49,7 @@ export function SiteExclusionSettings({
   accessoryEditor,
   activeAccessoryId,
   onSelectAccessory,
+  embedded = false,
   onChange,
   onValidityChange,
 }: {
@@ -60,6 +61,7 @@ export function SiteExclusionSettings({
   accessoryEditor?: ReactNode;
   activeAccessoryId?: string | null;
   onSelectAccessory?: (id: string | null) => void;
+  embedded?: boolean;
   onChange: (v: ContainerSpec) => void;
   onValidityChange: (key: string, valid: boolean) => void;
 }) {
@@ -324,14 +326,8 @@ export function SiteExclusionSettings({
   const remainingPct = innerVolM3 > 0 ? Math.max(0, (1 - reservedM3 / innerVolM3) * 100) : 100;
   const selectedZone = allExclusions.find(z => z.id === activeAccessoryId || (!activeAccessoryId && z.id === selectedId)) ?? zones[0] ?? accessories[0] ?? null;
 
-  return (
-    <details className="site-exclusion-panel" open={zones.length > 0 || invalid || Boolean(error)} data-testid="site-exclusion-panel">
-      <summary>
-        {tr("柜内障碍与禁占区（真实 3D / 三视图交互编辑）", "Obstacles and keep-clear regions (3D / Ortho)")} · {zones.length}
-        {accessories.length > 0 && ` · ${tr("附件", "Accessories")} ${accessories.length} (${accessoryWeightKg} kg)`}
-      </summary>
-
-      <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
+  const body = (
+      <div style={{ display: "grid", gap: 10, marginTop: embedded ? 4 : 10, minWidth: 0, width: "100%" }}>
         {/* Unified Container Sync Bar + Metrics + Quick Presets (CF-175, CF-176, CF-178) */}
         <div
           style={{
@@ -651,12 +647,12 @@ export function SiteExclusionSettings({
             )}
           </div>
 
-          <div className="site-exclusion-preview" style={{ display: "grid", gap: 8 }}>
+          <div className="site-exclusion-preview">
             <div className="site-exclusion-extents" aria-label={tr("柜内三轴尺寸","Container axes")}>
               {appearance.dimensions && [["X",container.length],["Y",container.width],["Z",container.height]].map(([axis,size])=>
                 <span key={axis}><b>{axis}</b> {formatDimension(Number(size),appearance.dimensionUnit,appearance.dimensionPrecision)}</span>)}
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <div className="site-exclusion-view-bar">
               <div className="site-exclusion-view-modes">
                 {(
                   [
@@ -684,9 +680,9 @@ export function SiteExclusionSettings({
                 <button type="button" className="button small ghost" disabled={!redoStack.length} onClick={redo}>
                   {tr("重做", "Redo")}
                 </button>
-                <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12 }}>
+                <label className="site-exclusion-snap-control">
                   <span>{tr("吸附", "Snap")}</span>
-                  <select value={snapStep} onChange={(e) => setSnapStep(Number(e.target.value))} style={{ height: 28, fontSize: 12 }}>
+                  <select value={snapStep} onChange={(e) => setSnapStep(Number(e.target.value))}>
                     <option value={0}>{tr("自由", "Free")}</option>
                     <option value={10}>10 mm</option>
                     <option value={25}>25 mm</option>
@@ -792,6 +788,21 @@ export function SiteExclusionSettings({
           </div>
         </div>
       </div>
+  );
+  if (embedded) {
+    return (
+      <div className="site-exclusion-panel is-embedded" data-testid="site-exclusion-panel">
+        {body}
+      </div>
+    );
+  }
+  return (
+    <details className="site-exclusion-panel" open={zones.length > 0 || invalid || Boolean(error)} data-testid="site-exclusion-panel">
+      <summary>
+        {tr("柜内障碍与禁占区（真实 3D / 三视图交互编辑）", "Obstacles and keep-clear regions (3D / Ortho)")} · {zones.length}
+        {accessories.length > 0 && ` · ${tr("附件", "Accessories")} ${accessories.length} (${accessoryWeightKg} kg)`}
+      </summary>
+      {body}
     </details>
   );
 }

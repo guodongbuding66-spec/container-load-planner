@@ -70,7 +70,7 @@ export function usePalletRecipe({request, spec, disabled, onApply, onPendingChan
   const parsed = parseNumericDraft(draft, {integer:true, min:1, max:MAX_CARTONS_PER_PALLET});
   const cartons = parsed.state === "valid" ? parsed.value : undefined;
   const pending = !!stackingDraft || quantityDirty || redesigned || !!fine || cartons !== spec.cartonLimit || draft.trim() !== "" && mode === "suggest" || parsed.state === "invalid";
-  const key = !disabled && stackingValid && !fineInvalid && !archiveBlocked && groupKey && cartons !== undefined
+  const key = stackingValid && !fineInvalid && !archiveBlocked && groupKey && cartons !== undefined
     ? JSON.stringify({request, spec:{...recipeSpec,productIds:group.map(p=>p.id)}, groupKey, cartons, mode} satisfies PalletRecipeInput)
     : "";
   const current = response?.key === key && response.attempt === attempt ? response : undefined;
@@ -190,7 +190,7 @@ export function PalletRecipe(props:Props) {
         {groups.map(items => <option key={packagingGroupKey(items[0])} value={packagingGroupKey(items[0])}>{items[0].setCode || items[0].sku}</option>)}
       </select></label>}
       <label>{tr("每托箱数","Cartons per pallet")}<input id="pallet-recipe-count" inputMode="numeric" value={draft} maxLength={8}
-        aria-invalid={parsed.state === "invalid"} placeholder={tr("例如 20","e.g. 20")} disabled={disabled||!group}
+        aria-invalid={parsed.state === "invalid"} placeholder={tr("例如 20","e.g. 20")} disabled={!group}
         onChange={e=>suggest(e.target.value)}/></label>
     </div>
     {kitCartons>0&&<div className="packaging-preview-actions">
