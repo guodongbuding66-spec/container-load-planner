@@ -1436,6 +1436,8 @@ export const ENGLISH: Record<string, string> = {
   "现场求解器会复用高密度分区动态规划，但只吸收保持原包装高度、最多两种水平朝向、99.5% 以上承托且能形成连续作业区的摆法。": "The practical solver reuses partition DP only for placements preserving height, at most two horizontal orientations, at least 99.5% support and continuous loading zones.",
   "已用理论多起点顺序扩展现场搜索": "Multi-start search expanded practical candidates",
   "现场求解器会采用理论搜索发现的多种 SKU 排序线索，但每个候选都会按不侧翻、最多两种水平朝向和 99.5% 承托重新摆放与校验，不直接复制理论坐标。": "The practical solver uses SKU order candidates from high-density search, then rebuilds and validates them without tipping, with at most two horizontal orientations and 99.5% support.",
+  "存在未通过校验的方案": "A candidate failed validation",
+  "未通过校验的候选不作为装载能力或搜索下界，请查看对应方案的校验明细。": "An invalid candidate is not capacity or a search lower bound. Review that plan's validation details.",
   "货物组合不同，不能只按总箱数替换": "Different cargo mixes cannot be substituted by total count alone",
   "现场候选未能保留高密度候选的每个订单行数量，已保留原方案；请逐 SKU 检查必装货物和套装完整性，当前有限搜索未证明全局最优。": "The practical candidate reduced at least one loaded order row, so the original high-density plan was retained. Review required SKUs and complete kits; bounded search does not prove global optimality.",
   "已采用合法现场候选作为搜索下界": "A valid practical candidate was adopted as the search lower bound",

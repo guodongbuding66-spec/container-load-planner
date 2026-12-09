@@ -259,3 +259,27 @@ test("UI-01 (CF-235): Landing shares the public header and keeps the interactive
   assert.ok(src.includes("landing-scroll-progress"), "Landing must render GPU scroll progress ribbon");
   assert.ok(src.includes("cursorParallax"), "Landing must support bounded cursor parallax on 3D hero");
 });
+
+test("0427 bottom openings and four folded locking tabs share the exported dieline", () => {
+  for (const [lengthMm, widthMm, heightMm, thicknessMm] of [[500, 350, 300, 3.8], [300, 160, 110, 2.8], [600, 450, 400, 6.6]]) {
+    const geo = computeFefcoDieline({ style: "0427", innerL: lengthMm, innerW: widthMm, innerH: heightMm, caliperMm: thicknessMm });
+    const topo = buildCartonFoldTopology({ boxType: "0427", lengthMm, widthMm, heightMm, thicknessMm });
+    const flat = evaluateFoldedCarton3D(topo, 0);
+    const folded = evaluateFoldedCarton3D(topo, 100);
+    const { slots, widthMm: baseL, heightMm: baseW } = flat.panels.find(p => p.id === "base");
+    const xBase = geo.blankWidthMm / 2;
+    const yBase = geo.segments.find(s => s.kind === "crease" && Math.abs(s.x2 - s.x1 - baseL) < 1e-6 && Math.abs(s.y1 - s.y2) < 1e-6 && s.y1 > baseW).y1 + baseW / 2;
+    const almost = (a, b) => Math.abs(a - b) < 1e-6;
+    assert.equal(slots.length, 4);
+    assert.equal(folded.panels.filter(p => p.role === "lock-tab").length, 4);
+    for (const slot of slots) {
+      const x = xBase + slot.uMm - slot.widthMm / 2;
+      const y = yBase + slot.vMm - slot.heightMm / 2;
+      assert.ok(geo.segments.some(s => s.role === "lock_slot" && almost(x, s.x1) && almost(y, s.y1) && almost(x + slot.widthMm, s.x2) && almost(y, s.y2)));
+      const tab = folded.panels.find(p => p.role === "lock-tab" && almost(p.centerMm[0], slot.uMm) && almost(p.centerMm[2], slot.vMm));
+      assert.ok(tab, "folded tab axis must align with the corresponding slot");
+      assert.ok(tab.cornersMm.some(c => c[1] < 0) && tab.cornersMm.some(c => c[1] > 0));
+      assert.ok(tab.cornersMm.every(c => almost(c[0], slot.uMm) && Math.abs(c[2] - slot.vMm) <= slot.heightMm / 2 + 1e-6));
+    }
+  }
+});

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { writeToolTransfer } from "../lib/packing/tool-transfer";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
+import { Path, Shape } from "three";
 import {
   analyzeDielineTopology,
   buildDielineDxf,
@@ -31,6 +32,7 @@ function FoldingCarton3D({
   widthMm,
   heightMm,
   thicknessMm,
+  slotWidthMm,
   foldPct,
   color,
 }: {
@@ -39,6 +41,7 @@ function FoldingCarton3D({
   widthMm: number;
   heightMm: number;
   thicknessMm: number;
+  slotWidthMm: number;
   foldPct: number;
   color: string;
 }) {
@@ -51,8 +54,9 @@ function FoldingCarton3D({
         widthMm,
         heightMm,
         thicknessMm,
+        slotWidthMm,
       }),
-    [boxType, lengthMm, widthMm, heightMm, thicknessMm],
+    [boxType, lengthMm, widthMm, heightMm, thicknessMm, slotWidthMm],
   );
   const evaluated = useMemo(() => evaluateFoldedCarton3D(topology, foldPct), [topology, foldPct]);
 
@@ -66,6 +70,27 @@ function FoldingCarton3D({
   );
   const scale = 2.4 / maxSpanMm;
   const t = Math.max(1e-4, topology.thicknessMm * scale);
+
+  const cutPanels = useMemo(() => {
+    const outline = (path: Path, x: number, y: number, w: number, h: number) => {
+      path.moveTo(x, y);
+      path.lineTo(x + w, y);
+      path.lineTo(x + w, y + h);
+      path.lineTo(x, y + h);
+      path.closePath();
+    };
+    return new Map(topology.panels.filter(panel => panel.slots?.length).map(panel => {
+      const shape = new Shape();
+      outline(shape, -panel.widthMm * scale / 2, -panel.heightMm * scale / 2, panel.widthMm * scale, panel.heightMm * scale);
+      for (const slot of panel.slots ?? []) {
+        const hole = new Path();
+        outline(hole, (slot.uMm - slot.widthMm / 2) * scale, (slot.vMm - slot.heightMm / 2) * scale, slot.widthMm * scale, slot.heightMm * scale);
+        shape.holes.push(hole);
+      }
+      return [panel.id, shape] as const;
+    }));
+  }, [topology, scale]);
+  const extrusion = useMemo(() => ({ depth: t, bevelEnabled: false }), [t]);
 
   // Center the evaluated panels around origin so OrbitControls frames cleanly at all fold angles
   const bounds = useMemo(() => {
@@ -92,27 +117,25 @@ function FoldingCarton3D({
 
   return (
     <group position={[-bounds.cx * scale, -bounds.cy * scale, -bounds.cz * scale]}>
-      {evaluated.panels.map((panel) => (
-        <group
-          key={panel.id}
-          position={[panel.centerMm[0] * scale, panel.centerMm[1] * scale, panel.centerMm[2] * scale]}
-          rotation={panel.rotationRad}
-        >
-          <mesh receiveShadow castShadow>
-            <boxGeometry args={[panel.widthMm * scale, t, panel.heightMm * scale]} />
-            <meshStandardMaterial color={color} roughness={roughnessForRole(panel.role)} />
-          </mesh>
-          {panel.slots?.map((slot, idx) => (
-            <mesh
-              key={`${panel.id}-slot-${idx}`}
-              position={[slot.uMm * scale, t * 0.55, slot.vMm * scale]}
-            >
-              <boxGeometry args={[slot.widthMm * scale, t * 0.3, slot.heightMm * scale]} />
-              <meshStandardMaterial color="#1f2937" roughness={0.95} />
+      {evaluated.panels.map((panel) => {
+        const cutShape = cutPanels.get(panel.id);
+        return (
+          <group
+            key={panel.id}
+            position={[panel.centerMm[0] * scale, panel.centerMm[1] * scale, panel.centerMm[2] * scale]}
+            rotation={panel.rotationRad}
+          >
+            <mesh receiveShadow castShadow
+              position={cutShape ? [0, t / 2, 0] : undefined}
+              rotation={cutShape ? [Math.PI / 2, 0, 0] : undefined}>
+              {cutShape
+                ? <extrudeGeometry args={[cutShape, extrusion]} />
+                : <boxGeometry args={[panel.widthMm * scale, t, panel.heightMm * scale]} />}
+              <meshStandardMaterial color={color} roughness={roughnessForRole(panel.role)} />
             </mesh>
-          ))}
-        </group>
-      ))}
+          </group>
+        );
+      })}
     </group>
   );
 }
@@ -650,6 +673,7 @@ export function CartonDesignStudio({
                   widthMm={widthMm}
                   heightMm={heightMm}
                   thicknessMm={thicknessMm}
+                  slotWidthMm={slotWidthMm}
                   foldPct={foldPct}
                   color={boardColor}
                 />

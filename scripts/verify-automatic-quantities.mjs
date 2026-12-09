@@ -14,11 +14,8 @@ const workspace = { workflow: "direct", mode: "mixed", strategy: "practical", cl
 const storageKey = "cargo-fit-workspace-v1";
 
 export async function verifyAutomaticQuantities(page, capture) {
-  await page.addInitScript(({ storageKey, workspace }) => {
-    const seeded = "cargofit-qa-auto-quantity-seeded";
-    if (sessionStorage.getItem(seeded)) return;
+  await page.evaluate(({ storageKey, workspace }) => {
     localStorage.setItem(storageKey, JSON.stringify(workspace));
-    sessionStorage.setItem(seeded, "1");
   }, { storageKey, workspace });
   const openCargo = async () => {
     await page.locator('main[data-workflow-step="1"][data-loading-workflow="direct"][aria-busy="false"]').waitFor();
