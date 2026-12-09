@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { calculateCbmManifest } from "../lib/packing/cbm-manifest";
 import { computeMcKeeLabBctKgf } from "../lib/packing/bct-estimator";
 import {
   computeQuickContainerLoad,
@@ -100,20 +101,6 @@ const calculators: Record<string, Calculator> = {
         [["可装箱数", "Cartons per pallet"], cartons, ""],
         [["含托总高", "Stack height incl. pallet"], ph + hi * h, "mm"],
         [["含托总重", "Stack gross incl. pallet"], tare + cartons * kg, "kg"],
-      ];
-    },
-  },
-  "cbm-calculator": {
-    fields: [...items, quantity, field("divisor", "空运体积除数 (cm³/kg)", "Air divisor (cm³/kg)", 6000, 1)],
-    evaluate: ({ l, w, h, kg, qty, divisor }, _c, unit) => {
-      const total = volume(toMillimeters(l, unit), toMillimeters(w, unit), toMillimeters(h, unit)) * qty;
-      const volumetric = (total * 1e6) / divisor;
-      return [
-        [["总容积", "Total volume"], total, "m³"],
-        [["立方英尺", "Cubic feet"], total / 0.028316846592, "ft³"],
-        [["实际毛重", "Actual gross weight"], kg * qty, "kg"],
-        [["空运体积重", "Volumetric weight"], volumetric, "kg"],
-        [["理论计费重", "Chargeable weight before rounding"], Math.max(kg * qty, volumetric), "kg"],
       ];
     },
   },
@@ -273,7 +260,7 @@ function NumericFields({
   return fields.map((f) => (
     <label key={f.key}>
       {tr(...f.label)}
-      {dimensions.includes(f) ? " (" + (dimensionUnit ?? "mm") + ")" : ""}
+      {dimensions.some((dimension) => dimension.key === f.key) ? " (" + (dimensionUnit ?? "mm") + ")" : ""}
       <input
         type="number"
         min={f.min ?? 0}
@@ -289,6 +276,98 @@ function NumericFields({
 function validDraft(f: Field, input: string) {
   const n = Number(input);
   return input.trim() !== "" && Number.isFinite(n) && n >= (f.min ?? 0) && n <= (f.max ?? 1e9) && (!f.integer || Number.isInteger(n));
+}
+
+type CbmDraft = { id: number; unit: LengthUnit; inputs: Record<string, string> };
+const newCbmLine = (id: number): CbmDraft => ({ id, unit: "mm", inputs: id === 0 ? {} : { l: "", w: "", h: "", kg: "", qty: "" } });
+const cbmFields = [...items, quantity].map((f) => ({ ...f, max: f.key === "qty" ? 1e6 : 1e5 }));
+
+function CbmCalculator() {
+  const router = useRouter();
+  const [drafts, setDrafts] = useState<CbmDraft[]>(() => [newCbmLine(0)]);
+  const [divisor, setDivisor] = useState("6000");
+  const [feedback, setFeedback] = useState("");
+  const nextId = useRef(1);
+  const rows = drafts.map((draft) => {
+    const entries = cbmFields.map((f) => [f.key, Number(draft.inputs[f.key] ?? f.initial)]);
+    const { l, w, h, kg, qty } = Object.fromEntries(entries);
+    return { length: l, width: w, height: h, weightPerCartonKg: kg, cartons: qty, unit: draft.unit };
+  });
+  const sum = calculateCbmManifest(rows, Number(divisor));
+  const results: [Labels, number, string][] = sum ? [
+    [["总箱数", "Total cartons"], sum.cartons, ""],
+    [["总容积", "Total volume"], sum.volumeM3, "m³"],
+    [["立方英尺", "Cubic feet"], sum.volumeM3 / 0.028316846592, "ft³"],
+    [["实际毛重", "Actual gross weight"], sum.actualKg, "kg"],
+    [["空运体积重", "Volumetric weight"], sum.dimensionalKg, "kg"],
+    [["理论计费重", "Chargeable weight before rounding"], sum.chargeableKg, "kg"],
+  ] : [];
+  const update = (id: number, updater: (row: CbmDraft) => CbmDraft) => setDrafts((all) => all.map((row) => row.id === id ? updater(row) : row));
+  const list = results.map(([label, value, unit]) => [tr(...label), String(value), unit]);
+  const transfer = () => {
+    if (!sum || rows.length !== 1) return;
+    const r = rows[0];
+    const payload: ToolTransfer = {
+      version: 1, sourceTool: "cbm-calculator", containerId: "40hq",
+      length: toMillimeters(r.length, r.unit), width: toMillimeters(r.width, r.unit),
+      height: toMillimeters(r.height, r.unit), weight: r.weightPerCartonKg, quantity: r.cartons,
+    };
+    try { window.sessionStorage.setItem(TOOL_TRANSFER_KEY, JSON.stringify(payload)); }
+    catch { setFeedback(tr("浏览器无法保存本次导入参数。", "The browser could not save the parameters for this import.")); return; }
+    router.push("/app?transfer=cbm-calculator");
+  };
+  return (
+    <div className="public-tool-split">
+      <section aria-label={tr("计算参数", "Calculation inputs")}>
+        <p className="public-tool-note">{tr("同一票货可添加多个箱型。系统先换算每行单位，再分别汇总容积和重量。", "Add every carton type in one shipment. Each row is converted before volume and weight are totalled.")}</p>
+        {drafts.map((draft, i) => (
+          <fieldset key={draft.id} className="public-cbm-line">
+            <legend>{tr("箱型", "Carton type")} {i + 1}</legend>
+            <div className="public-tool-fields">
+              <label>{tr("尺寸单位", "Dimension unit")}
+                <select value={draft.unit} onChange={(e) => update(draft.id, (d) => ({ ...d, unit: e.target.value as LengthUnit }))}>
+                  <option>mm</option><option>cm</option><option>in</option>
+                </select>
+              </label>
+              <NumericFields fields={cbmFields} drafts={draft.inputs} dimensionUnit={draft.unit}
+                onChange={(key, value) => update(draft.id, (d) => ({ ...d, inputs: { ...d.inputs, [key]: value } }))} />
+            </div>
+            {sum && <p className="public-tool-note">{tr("本行", "Line")} {format(sum.rows[i].volumeM3)} m³ · {format(sum.rows[i].actualKg)} kg</p>}
+            {drafts.length > 1 && <button type="button" className="button ghost" onClick={() => setDrafts((all) => all.filter((d) => d.id !== draft.id))}>{tr("移除此箱型", "Remove this carton type")}</button>}
+          </fieldset>
+        ))}
+        <div className="public-tool-fields">
+          <label>{tr("空运体积除数 (cm³/kg)", "Air divisor (cm³/kg)")}
+            <input type="number" min="1" max="1000000" value={divisor} onChange={(e) => setDivisor(e.target.value)} />
+          </label>
+        </div>
+        <button type="button" className="button" disabled={drafts.length >= 100}
+          onClick={() => { const id = nextId.current++; setDrafts((all) => [...all, newCbmLine(id)]); }}>{tr("添加箱型", "Add carton type")}</button>
+        {" "}
+        <button type="button" className="button ghost" onClick={() => { setDrafts([newCbmLine(0)]); setDivisor("6000"); setFeedback(""); }}>{tr("重置默认", "Reset")}</button>
+      </section>
+      <section className="public-tool-output" aria-label={tr("实时结果", "Live results")}>
+        {sum ? <>
+          <dl className="public-tool-results">{results.map(([label, value, unit]) => <div key={label[1]}><dt>{tr(...label)}</dt><dd>{format(value)} {unit}</dd></div>)}</dl>
+          <p className="public-tool-note">{tr("理论计费重取整票实重与体积重较大值，未计承运商逐件取整或最低收费。", "Chargeable weight uses the greater of shipment gross and volumetric weight before carrier rounding and minimum charges.")}</p>
+          <div className="public-cbm-actions">
+            {rows.length === 1 && <button type="button" className="button primary" onClick={transfer}>{tr("带以上参数进入 3D 装柜工作台 →", "Transfer Parameters to 3D Workbench →")}</button>}
+            <button type="button" className="button" onClick={() => {
+              const data = rows.map((row, i) => [String(i + 1), String(row.length), String(row.width), String(row.height), row.unit, String(row.cartons), String(row.weightPerCartonKg), String(sum.rows[i].volumeM3), String(sum.rows[i].actualKg)]);
+              const csv = [["Line","Length","Width","Height","Unit","Cartons","kg/carton","m³","Actual kg"], ...data, [], ["Metric","Value","Unit"], ...list]
+                .map((row) => row.map((cell) => '"' + cell.replace(/"/g, '""') + '"').join(",")).join("\r\n");
+              downloadText("cargofit-cbm-calculator.csv", "\uFEFF" + csv, "text/csv;charset=utf-8");
+            }}>{tr("导出 CSV", "Export CSV")}</button>
+            <button type="button" className="button ghost" onClick={async () => {
+              try { await navigator.clipboard.writeText(list.map((r) => r.join(" ")).join("\n")); setFeedback(tr("已复制", "Copied")); }
+              catch { setFeedback(tr("无法访问剪贴板，请导出 CSV。", "Clipboard unavailable; export the CSV instead.")); }
+            }}>{tr("复制结果", "Copy Summary")}</button>
+          </div>
+        </> : <p role="alert">{tr("请补齐所有箱型。尺寸和重量须为有效正数，箱数须为正整数。", "Complete every carton type with positive dimensions and weight, and a whole carton count.")}</p>}
+        {feedback && <p role="status">{feedback}</p>}
+      </section>
+    </div>
+  );
 }
 
 /** Interactive visual diagram for Pallet Stacking & Truck Axle calculators */
@@ -585,24 +664,21 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
   const router = useRouter();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [container, setContainer] = useState<QuickContainerId>("40HQ");
-  const [unit, setUnit] = useState<LengthUnit>("mm");
   const [copied, setCopied] = useState(false);
   const [transferError, setTransferError] = useState(false);
-  const cbm = tool.slug === "cbm-calculator";
   const valid = calculator.fields.every((f) => validDraft(f, drafts[f.key] ?? String(f.initial)));
   const values = Object.fromEntries(calculator.fields.map((f) => [f.key, Number(drafts[f.key] ?? f.initial)]));
-  const results = valid ? calculator.evaluate(values, container, unit) : [];
+  const results = valid ? calculator.evaluate(values, container, "mm") : [];
   const carton = {
-    length: toMillimeters(values.l, cbm ? unit : "mm") + (values.dl ?? 0),
-    width: toMillimeters(values.w, cbm ? unit : "mm") + (values.dw ?? 0),
-    height: toMillimeters(values.h, cbm ? unit : "mm") + (values.dh ?? 0),
+    length: values.l + (values.dl ?? 0),
+    width: values.w + (values.dw ?? 0),
+    height: values.h + (values.dh ?? 0),
   };
   const canTransfer = values.kg > 0 && Object.values(carton).every(value => Number.isFinite(value) && value > 0);
 
   const handleReset = () => {
     setDrafts({});
     setContainer("40HQ");
-    setUnit("mm");
   };
 
   const handleExportCsv = () => {
@@ -650,20 +726,9 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
       {calculator.note && <p className="public-tool-note">{tr(...calculator.note)}</p>}
       <div className="public-tool-fields">
         {calculator.container && <ContainerField value={container} onChange={setContainer} />}
-        {cbm && (
-          <label>
-            {tr("尺寸单位", "Dimension unit")}
-            <select value={unit} onChange={(e) => setUnit(e.target.value as LengthUnit)}>
-              {["mm", "cm", "in"].map((u) => (
-                <option key={u}>{u}</option>
-              ))}
-            </select>
-          </label>
-        )}
         <NumericFields
           fields={calculator.fields}
           drafts={drafts}
-          dimensionUnit={cbm ? unit : undefined}
           onChange={(key, value) => setDrafts((d) => ({ ...d, [key]: value }))}
         />
       </div>
@@ -894,7 +959,8 @@ export function SeoToolInteractiveClient({ tool }: { tool: SeoToolDefinition }) 
   useLanguage();
   let content: ReactNode;
   const matchedCalc = calculators[tool.slug];
-  if (tool.slug === "shipping-mark-generator") content = <MarkCalculator />;
+  if (tool.slug === "cbm-calculator") content = <CbmCalculator />;
+  else if (tool.slug === "shipping-mark-generator") content = <MarkCalculator />;
   else if (tool.slug === "multi-carton-kit-calculator") content = <KitCalculator />;
   else if (tool.slug === "carton-box-designer") content = <CartonDesignStudio />;
   else if (tool.slug === "packaging-size-optimizer") content = <PackagingOptimizerStudio />;

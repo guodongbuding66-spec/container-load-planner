@@ -15,6 +15,7 @@ import {
   checkCartonArtworkOverlap,
   evaluateFoldedCarton3D,
 } from "../lib/carton-studio/fold-topology.ts";
+import { computeFefcoDieline } from "../lib/packing/fefco-dieline.ts";
 import { BUILD_METADATA, RELEASE_STAGE, SOURCE_TREE_SHA256 } from "../lib/packing/version-meta.ts";
 
 const QA_CONTAINER = {
@@ -392,7 +393,10 @@ test("CF-224: Unified parametric carton topology preserves exact 2D-to-3D 0% par
 
     if (boxType === "0427") {
       const base = topo.panels.find((p) => p.id === "base");
-      assert.ok(base?.slots && base.slots.length === 2, "0427 must declare lock slots on base panel");
+      const dieline = computeFefcoDieline({ style: "0427", innerL: 420, innerW: 310, innerH: 220, caliperMm: 4.4 });
+      assert.equal(dieline.topology.lockSlotCount, 4);
+      assert.equal(base?.slots?.length, dieline.topology.lockSlotCount, "0427 preview must open every slot on the 2D dieline");
+      assert.equal(topo.panels.filter(p => p.role === "lock-tab").length, 4, "Each printed slot has its own matching lock tab");
       assert.ok(topo.panels.some((p) => p.role === "tuck"), "0427 must include tuck tab");
     }
 
