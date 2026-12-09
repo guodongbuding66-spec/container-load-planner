@@ -1,14 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { PublicSiteFooter, PublicSiteHeader } from "../../components/public-site-chrome";
 import { tr, useLanguage } from "../../components/language";
-import {
-  BUILD_METADATA,
-  isLocalPrivacyModeEnabled,
-  setLocalPrivacyModeEnabled,
-} from "../../lib/packing/version-meta";
+import { BUILD_METADATA } from "../../lib/packing/version-meta";
 
 const TIERS = [
   {
@@ -72,27 +67,16 @@ const TIERS = [
 
 export default function PricingPage() {
   useLanguage();
-  const [localOnly, setLocalOnly] = useState(false);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setLocalOnly(isLocalPrivacyModeEnabled()), 0);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  const togglePrivacy = (checked: boolean) => {
-    setLocalOnly(checked);
-    setLocalPrivacyModeEnabled(checked);
-  };
-
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", background: "#f8fafc", color: "#0f172a" }}>
       <PublicSiteHeader />
       <main style={{ flex: 1, maxWidth: 1200, width: "100%", margin: "0 auto", padding: "48px 20px 72px" }}>
         <div style={{ maxWidth: 720, marginBottom: 32 }}>
           <span style={{ fontSize: 12, fontWeight: 700, color: "#0f766e", letterSpacing: "0.08em", textTransform: "uppercase" }}>
-            {tr("服务方案与数据隐私", "PLANS & DATA PRIVACY")}
+            {tr("服务方案", "SERVICE PLANS")}
           </span>
           <h1 style={{ fontSize: "clamp(28px, 4vw, 42px)", margin: "8px 0 12px", letterSpacing: "-0.02em" }}>
-            {tr("清晰透明的服务方案，默认纯本地隐私保护", "Transparent Plans with Local-First Privacy")}
+            {tr("清晰透明的服务方案", "Transparent Service Plans")}
           </h1>
           <p style={{ fontSize: 15, color: "#475569", lineHeight: 1.65, margin: 0 }}>
             {tr(
@@ -101,36 +85,6 @@ export default function PricingPage() {
             )}
           </p>
         </div>
-
-        {/* Local Privacy Control */}
-        <section
-          style={{
-            background: "#ffffff",
-            border: "1px solid #cbd5e1",
-            borderRadius: 12,
-            padding: "16px 20px",
-            marginBottom: 28,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 12,
-          }}
-        >
-          <div>
-            <strong style={{ fontSize: 15 }}>{tr("纯本地隐私模式（禁止自动上传订单数据）", "Local-Only Privacy Mode (Zero Auto-Upload)")}</strong>
-            <p style={{ margin: "4px 0 0", fontSize: 13, color: "#475569" }}>
-              {tr(
-                "开启后，所有订单 SKU、单价、箱规与装柜方案仅保存在当前设备浏览器中，任何云端同步需显式确认。",
-                "When enabled, all order SKUs, dimensions, and plans remain strictly on your device unless explicitly exported.",
-              )}
-            </p>
-          </div>
-          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: 600, fontSize: 14, cursor: "pointer" }}>
-            <input type="checkbox" checked={localOnly} onChange={(e) => togglePrivacy(e.target.checked)} />
-            {localOnly ? tr("已开启纯本地保护", "Local-Only Active") : tr("允许手动云端同步", "Manual Cloud Sync Allowed")}
-          </label>
-        </section>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 250px), 1fr))", gap: 18 }}>
           {TIERS.map((tier) => (

@@ -2268,7 +2268,7 @@ export function PackingApp() {
     setResultPane("view");setWorkflowStep(7);setAutoCalculate(false);setManualRun(v=>v+1);
     window.requestAnimationFrame(()=>document.getElementById("workflow-navigation")?.scrollIntoView({behavior:"smooth",block:"start"}));
   };
-  const applyRoleWorkbench=(role:"quick"|"pro"|"packaging"|"field"|"enterprise"|"developer")=>{
+  const applyRoleWorkbench=(role:"quick"|"pro"|"packaging"|"field"|"enterprise")=>{
     setRolePreset(role);
     setToolsOpen(false);
     if(role==="quick"){
@@ -2299,9 +2299,6 @@ export function PackingApp() {
       }else{
         startExpressCalculation();
       }
-    }else if(role==="developer"){
-      setSimpleMode(false);
-      if(result){setWorkflowStep(7);setResultPane("exports");}else{startExpressCalculation();}
     }
   };
   const quickStartScenario=(presetId:string,nextWorkflow:"direct"|"palletized",targetStep:WorkflowStep)=>{
@@ -2437,7 +2434,7 @@ export function PackingApp() {
                 {([
                   ["quick","快速测算","Quick Estimate"],["pro","专业装柜","Pro Loading"],
                   ["packaging","包装工程","Packaging Eng"],["field","现场执行","Field Execution"],
-                  ["enterprise","企业管理","Enterprise"],["developer","开发者中心","Developer"],
+                  ["enterprise","企业管理","Enterprise"],
                 ] as const).map(([id,zh,en])=><button key={id} type="button" className="workspace-file-action"
                   aria-pressed={rolePreset===id} onClick={event=>{
                     const menu=event.currentTarget.closest("details");
@@ -2453,7 +2450,7 @@ export function PackingApp() {
               <nav className="workspace-file-panel workspace-compact-menu" aria-label={tr("装柜资源","Planning resources")}>
                 <Link className="workspace-file-action" href="/tools"><PackageOpen size={16} aria-hidden="true"/>{tr("免费装柜工具","Free planning tools")}</Link>
                 <Link className="workspace-file-action" href="/benchmarks" data-testid="ext-link-benchmarks"><Gauge size={16} aria-hidden="true"/>{tr("公开基准","Public benchmarks")}</Link>
-                <Link className="workspace-file-action" href="/integrations" data-testid="ext-link-integrations"><FileJson size={16} aria-hidden="true"/>{tr("开发者中心与 API","Developer center and API")}</Link>
+                <Link className="workspace-file-action" href="/integrations" data-testid="ext-link-integrations"><FileJson size={16} aria-hidden="true"/>{tr("企业集成与开发者中心","Enterprise integration & developer hub")}</Link>
               </nav>
             </details>
         <div className="workspace-other-entry"/>
@@ -2468,7 +2465,6 @@ export function PackingApp() {
           { id: "cmd-role-packaging", group: tr("角色工作台","Workbench"), label: tr("切换角色：包装工程（直达包装与打托）","Role: Packaging Engineering (Step 2)"), keywords: "role packaging carton 角色 包装", run: ()=>applyRoleWorkbench("packaging") },
           { id: "cmd-role-field", group: tr("角色工作台","Workbench"), label: tr("切换角色：现场执行（装柜指导与交付）","Role: Field Execution (Step 7 Guide)"), keywords: "role field warehouse guide 角色 现场", run: ()=>applyRoleWorkbench("field") },
           { id: "cmd-role-enterprise", group: tr("角色工作台","Workbench"), label: tr("切换角色：企业管理（成本 ROI 与历史交付审计）","Role: Enterprise Mgmt (ROI & Cost Audit)"), keywords: "role enterprise cost roi manager 角色 企业 管理", run: ()=>applyRoleWorkbench("enterprise") },
-          { id: "cmd-role-developer", group: tr("角色工作台","Workbench"), label: tr("切换角色：开发者中心（API / MCP / 自动化集成）","Role: Developer Center (API / MCP / Integration)"), keywords: "role developer api mcp integration 角色 开发", run: ()=>applyRoleWorkbench("developer") },
           { id: "cmd-demo", group: tr("快捷操作","Quick"), label: tr("一键示例出 3D 图","1-Click Demo 3D Plan"), keywords: "demo 3d example 示例 演示", disabled: !hydrated, run: requestDemoCalculation },
           { id: "cmd-step1", group: tr("向导步骤","Steps"), label: tr("前往步骤 1：选柜型","Go to Step 1: Container"), keywords: "container step 1 柜型 选柜", run: ()=>goToStep(1) },
           { id: "cmd-step2", group: tr("向导步骤","Steps"), label: tr("前往步骤 2：选包装","Go to Step 2: Packaging"), keywords: "packaging pallet step 2 包装 打托", disabled: maxUnlockedStep < 2, run: ()=>goToStep(2) },
