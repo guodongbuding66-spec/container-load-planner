@@ -180,6 +180,7 @@ import { auditPackingResult } from "../lib/packing/result-audit";
 import { WorkflowSteps, type WorkflowStep } from "./workflow-steps";
 import { isSimpleStep, modeSwitchTarget, navigationMode } from "../lib/packing/workflow-navigation";
 import { palletOnlyDefaults } from "../lib/packing/packaging-presets";
+import type { AutomaticLayoutSeed } from "../lib/packing/automatic-retention";
 import { MAX_WORKSPACE_BYTES, parseWorkspaceBackup, restoreWorkspacePlans, serializeWorkspaceBackup, type WorkspaceInputs } from "../lib/packing/workspace-file";
 import { PlanViews } from "./plan-views";
 import { WorkbenchTabs } from "./workbench-tabs";
@@ -1459,7 +1460,8 @@ export function PackingApp() {
     return invalid ? tt`${invalid.sku || tr("未命名产品")} 的尺寸、重量或数量不完整。` : null;
   }, [workflow, enteredProducts, canAutoQuantities, hasAutoQuantities, clearance, container, invalidNumericFields, mode]);
 
-  const submitPacking = useCallback((payload: PackingRequest, workingMessage = tr("正在生成可行摆放并执行边界、重叠与载重校验…")) => {
+  const submitPacking = useCallback((payload: PackingRequest, workingMessage = tr("正在生成可行摆放并执行边界、重叠与载重校验…"),
+    seeds?: Partial<Record<PackingStrategy, AutomaticLayoutSeed>>) => {
     if (activeRequestRef.current) clearActiveCalculation();
     requestSequenceRef.current += 1;
     const requestId = `request-${inputRevisionRef.current}-${requestSequenceRef.current}`;
@@ -1600,11 +1602,13 @@ export function PackingApp() {
         const combined = combineStrategyResults(practicalResult, maximumResult, strategyRef.current);
         acceptResult(
           combined,
-          combined.metrics.loadedCount === 0 ? tr("双算法已完成，但未装入货物，请查看零装载原因。", "Both solvers finished without loading cargo; review the zero-load diagnosis.") : tt`现场与高密度双算法已并行完成，并通过${combined.validation.valid ? tr("独立校验", "independent validation") : tr("异常检查", "exception checks")}`,
+          combined.automaticRetainedLayout
+            ? tr("本轮搜索未超过已重新校验的原摆位，已保留原方案。", "This search did not beat the revalidated previous layout, so it was retained.")
+            : combined.metrics.loadedCount === 0 ? tr("双算法已完成，但未装入货物，请查看零装载原因。", "Both solvers finished without loading cargo; review the zero-load diagnosis.") : tt`现场与高密度双算法已并行完成，并通过${combined.validation.valid ? tr("独立校验", "independent validation") : tr("异常检查", "exception checks")}`,
         );
       };
       worker.onerror = () => retryOrFail(tr("计算线程加载或执行失败。"));
-      worker.postMessage({ type: "pack-strategy", requestId, strategy: solverStrategy, payload });
+      worker.postMessage({ type: "pack-strategy", requestId, strategy: solverStrategy, payload, automaticSeed: seeds?.[solverStrategy] });
     };
 
     armCalculationTimeout();
@@ -1631,6 +1635,16 @@ export function PackingApp() {
       setMessage(tr("当前目标利用率无法倒推出有效装载量，请检查产品尺寸、重量与柜型。"));
       return;
     }
+    const seeds: Partial<Record<PackingStrategy, AutomaticLayoutSeed>> = {};
+    if (!dirty && workflow === "direct" && mode === "mixed" && hasAutoQuantities && resultBundle) {
+      const existing = resultBundle.strategyPlans ?? { [resultBundle.strategy]: resultBundle };
+      for (const which of ["practical", "maximum"] as const) {
+        const prior = existing[which];
+        if (prior?.validation.valid && !prior.deliveryIdentity && !prior.placements.some(p => p.locked)) {
+          seeds[which] = { strategy: which, placements: prior.placements, pallets: prior.pallets };
+        }
+      }
+    }
     submitPacking({
       workflow, palletBuild: isPalletWorkflow ? palletBuild : undefined,
       accessConfig: demoOrder&&workflow==="palletized"?DEMO_ACCESS:undefined,
@@ -1645,8 +1659,8 @@ export function PackingApp() {
       products: enteredProducts,
     }, mode === "single"
       ? tt`正在实时重算现场与极限方案；计划上限 ${reversePlan.recommendedDisplay.toLocaleString()} ${reversePlan.displayUnit === "set" ? tr("套") : tr("箱")}…`
-      : tr("正在实时重算双算法坐标，并执行边界、重叠与载重校验…"));
-  }, [workflow,palletBuild,preparedPalletLayout,isPalletWorkflow,floorPallets,loadingRules, enteredProducts, demoOrder, clearance, clearActiveCalculation, container, hasPendingDimensionChanges, isEditingDimensions, mode, practicalTargetPercent, reversePlan, submitPacking, validateInputs, setStatus, setMessage]);
+      : tr("正在实时重算双算法坐标，并执行边界、重叠与载重校验…"), seeds);
+  }, [dirty, hasAutoQuantities, resultBundle, workflow,palletBuild,preparedPalletLayout,isPalletWorkflow,floorPallets,loadingRules, enteredProducts, demoOrder, clearance, clearActiveCalculation, container, hasPendingDimensionChanges, isEditingDimensions, mode, practicalTargetPercent, reversePlan, submitPacking, validateInputs, setStatus, setMessage]);
 
   useEffect(() => {
     if (workflowStep !== 7 || manualRun || importingOrder || status === "working" || !autoCalculate || !hydrated || isEditingDimensions || hasPendingDimensionChanges) return;

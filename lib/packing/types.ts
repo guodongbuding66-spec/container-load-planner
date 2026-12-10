@@ -376,6 +376,8 @@ export type QuoteEstimate = {
 };
 
 export type PackingResult = {
+  /** An unchanged-input automatic search retained revalidated prior coordinates. */
+  automaticRetainedLayout?: boolean;
   /** Generation evidence only; never authority for restoring or validating coordinates. */
   palletSearch?: import("./pallet-search").PalletSearchSummary;
   deliveryIdentity?: import("./delivery-identity").DeliveryIdentity;
@@ -421,6 +423,7 @@ export type WorkerRequest = {
   requestId: string;
   strategy: PackingStrategy;
   payload: PackingRequest;
+  automaticSeed?: import("./automatic-retention").AutomaticLayoutSeed;
 };
 
 export type WorkerResponse =
