@@ -24,8 +24,9 @@ import * as THREE from "three";
 import type { RefObject } from "react";
 import { CARTON_FACE_BASES, cartonPhysicalMarkFace } from "../lib/packing/carton-mark-placement";
 import { resolveMarkBoard } from "../lib/packing/shipping-mark-artwork";
-import { boxFaceTexture, CargoSurfaceLabels, ExclusionSurfaceLabel, MetricLabel, PalletStructures, EmbeddedPalletStructures, SelectionOutline, useShippingMarkCanvas } from "./scene-details";
+import { boxFaceTexture, CargoSurfaceLabels, CrateSurfaceStickers, ExclusionSurfaceLabel, MetricLabel, PalletStructures, EmbeddedPalletStructures, SelectionOutline, useShippingMarkCanvas } from "./scene-details";
 import { SceneDimensions } from "./scene-dimensions";
+import { isOpaqueClosedCrate, summarizeUnitCargo } from "../lib/packing/crate-identification";
 import { LoadingSceneFallback } from "./loading-scene-fallback";
 import {ViewportRenderer} from "./viewport-renderer";
 import { sceneMeasurement } from "../lib/packing/scene-dimensions";
@@ -290,30 +291,11 @@ export function ContainerModel({ result, visibleProducts, visibleCount, reducedR
         ));
       })()}
       <PalletStructures pallets={shellOpacityOverride != null ? pallets.map(p => ({ ...p, packaging: p.packaging ? { ...p.packaging, opacity: shellOpacityOverride / 100 } : undefined })) : pallets} scale={scale} offset={offset} reduced={reducedRendering} acceptPoint={point=>pointInSection(point,result,section)} onSelect={palletPicking?p=>onSelect(palletAnchors([p])[0]):undefined}/>
-      {labels && selected?.supportOnly && pallets.filter(p => p.id === selected.id).map((p) => {
-        const members = palletCargo.get(p.id) ?? [];
-        if (!members.length) return null;
-        const effectiveOpacity = shellOpacityOverride != null ? shellOpacityOverride / 100 : (p.packaging?.opacity ?? 1);
-        const isClosedShell = Boolean(p.enclosureHeight) && effectiveOpacity >= 0.75;
-        if (!isClosedShell) return null;
-        const skuCounts = new Map<string, number>();
-        for (const m of members) skuCounts.set(m.sku, (skuCounts.get(m.sku) ?? 0) + 1);
-        const topSku = [...skuCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
-        const extraTypes = skuCounts.size - 1;
-        const env = palletLoadEnvelope(p, members);
-        const badgeText = `${p.name} · ${topSku}${extraTypes > 0 ? ` +${extraTypes}` : ""} (${members.length}${tr("箱", "ctns")})`;
-        return (
-          <MetricLabel
-            key={`pallet-badge-${p.id}`}
-            text={badgeText}
-            size={0.075}
-            position={[
-              (env.x + env.dx / 2) * scale + offset.x,
-              (env.z + env.dz) * scale + offset.y + 0.08,
-              (env.y + env.dy / 2) * scale + offset.z,
-            ]}
-          />
-        );
+      {labels && section.axis==="off" && modelMode==="model" && pallets.filter(p=>isOpaqueClosedCrate(p,shellOpacityOverride)).map(p=>{
+        const rows=summarizeUnitCargo(palletCargo.get(p.id)??[]);
+        if(!rows.length)return null;
+        const identity=rows.length===1?rows[0].sku:`${tr("混托", "Mixed load")} · ${rows.length} SKU`;
+        return <CrateSurfaceStickers key={p.id} pallet={p} text={`${p.id} · ${identity}`} scale={scale} offset={offset}/>;
       })}
       <EmbeddedPalletStructures entries={embeddedBases} scale={scale} offset={offset} reduced={reducedRendering} acceptPoint={point=>pointInSection(point,result,section)} onSelect={onSelect}/>
       {groups.map((group) => (
@@ -463,15 +445,15 @@ export function ContainerScene({
       <button type="button" aria-pressed={!palletMode} onClick={() => { setSelectPallets(false); if (editor?.enabled) editor.update({ group: "selection" }); clearSelection(); }}>{tr("选箱", "Cartons")}</button>
       <button type="button" aria-pressed={palletMode} disabled={!result.pallets?.length} onClick={() => { setSelectPallets(true); if (editor?.enabled) editor.update({ group: "pallet" }); clearSelection(); }}>{tr("选整托", "Pallet loads")}</button>
       {!!result.pallets?.length && (
-        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, marginLeft: 6 }} title={tr("独立调整最终装柜视图中的木箱/托盘外壳透明度，不修改工程包装属性", "Adjust packaging shell opacity in result view without modifying engineering specs")}>
-          <span>{tr("外壳透明度", "Shell opacity")}</span>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, marginLeft: 6 }} title={tr("独立调整最终装柜视图中的外壳不透明度，不修改工程包装属性", "Adjust packaging shell opacity in result view without modifying engineering specs")}>
+          <span>{tr("外壳不透明度", "Shell opacity")}</span>
           <input
             type="range"
             min={0}
             max={100}
             step={5}
             value={shellOpacityOverride ?? Math.round((result.pallets[0]?.packaging?.opacity ?? 1) * 100)}
-            aria-label={tr("包装外壳透明度", "Packaging shell opacity")}
+            aria-label={tr("包装外壳不透明度", "Packaging shell opacity")}
             onChange={(e) => setShellOpacityOverride(Number(e.target.value))}
             style={{ width: 76 }}
           />
@@ -523,7 +505,7 @@ export function ContainerScene({
           <strong>{tr("等待计算方案")}</strong>
           <span>{tr("填写左侧参数后，柜内真实摆放会显示在这里")}</span>
         </div>
-      ) : <ViewportRenderer resetKey={result.id} fallback={<LoadingSceneFallback editor={editor?.enabled?editor:undefined} regions={regions} heatColors={heatColors} result={result} visibleProducts={visibleProducts} visibleCount={visibleCount} selected={selected} onSelect={selectBox} onClearSelection={clearSelection} palletPicking={palletPicking} section={section} manualMeasurement={inspection.measurement} manualMeasurements={inspection.savedOverlays}/> }>
+      ) : <ViewportRenderer resetKey={result.id} fallback={<LoadingSceneFallback shellOpacityOverride={shellOpacityOverride} editor={editor?.enabled?editor:undefined} regions={regions} heatColors={heatColors} result={result} visibleProducts={visibleProducts} visibleCount={visibleCount} selected={selected} onSelect={selectBox} onClearSelection={clearSelection} palletPicking={palletPicking} section={section} manualMeasurement={inspection.measurement} manualMeasurements={inspection.savedOverlays}/> }>
         <>
           <div className="scene-canvas">
             <Canvas

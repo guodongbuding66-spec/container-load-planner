@@ -17,6 +17,7 @@ import {CargoSpaceWarnings} from "./cargo-space-warnings";
 import {SmartPasteImporter} from "./smart-paste-importer";
 import {SkuLibraryDrawer} from "./sku-library-drawer";
 import {TradeProWorkbench} from "./trade-pro-workbench";
+import { V3OpsEnterpriseSuites } from "./v3-ops-enterprise-suites";
 import { EngineeringAnalyticsPanel } from "./engineering-analytics-panel";
 import {CrewShareButton} from "./crew-share-panel";
 import {ROAD_WEIGHT_PRESETS,recommendedPayloadLimitKg,type RoadWeightPreset} from "../lib/packing/trade-compliance";
@@ -180,6 +181,7 @@ import { auditPackingResult } from "../lib/packing/result-audit";
 import { WorkflowSteps, type WorkflowStep } from "./workflow-steps";
 import { isSimpleStep, modeSwitchTarget, navigationMode } from "../lib/packing/workflow-navigation";
 import { palletOnlyDefaults } from "../lib/packing/packaging-presets";
+import type { AutomaticLayoutSeed } from "../lib/packing/automatic-retention";
 import { MAX_WORKSPACE_BYTES, parseWorkspaceBackup, restoreWorkspacePlans, serializeWorkspaceBackup, type WorkspaceInputs } from "../lib/packing/workspace-file";
 import { PlanViews } from "./plan-views";
 import { WorkbenchTabs } from "./workbench-tabs";
@@ -473,7 +475,7 @@ export function PackingApp() {
   const [simpleModePreference,setSimpleMode]=useState(false);
   const simpleMode=navigationMode(simpleModePreference,workflowStep);
   const [rolePreset,setRolePreset]=useState<"quick"|"pro"|"packaging"|"field"|"enterprise"|"developer">("pro");
-  const [resultDrawer,setResultDrawer]=useState<null|"ai"|"calibration">(null);
+  const [resultDrawer,setResultDrawer]=useState<null|"ai"|"calibration"|"vehicle">(null);
   const [mobileMenuOpen,setMobileMenuOpen]=useState(false);
   const [commandOpen,setCommandOpen]=useState(false);
   useEffect(() => {
@@ -933,7 +935,7 @@ export function PackingApp() {
   const cachedMaximumPlan = !dirty ? resultBundle?.strategyPlans?.maximum : undefined;
   const strategyLabel = (target: PackingStrategy, cached?: PackingResult) => {
     const plan = cached ?? (result?.strategy === target ? result : null);
-    if (plan) return strategyDisplayLabel(plan);
+    if (plan) return plan.validation.valid ? strategyDisplayLabel(plan) : tr("未通过校验", "Validation failed");
     return result && status !== "working" ? tr("需重新计算", "Recalculate") : tr("等待计算");
   };
   const practicalPredictionDisplay = cachedPracticalPlan
@@ -950,11 +952,14 @@ export function PackingApp() {
   const selectedCachedPlan = strategy === "practical" ? cachedPracticalPlan : cachedMaximumPlan;
   const selectedFeasibleRecommendation = feasibleRecommendation(reversePlan, selectedCachedPlan);
   const selectedPlanCartons = selectedCachedPlan?.metrics.loadedCount ?? selectedFeasibleRecommendation.totalCartons;
-  const theoreticalGainDisplay = practicalPredictionDisplay !== null && maximumPredictionDisplay !== null
+  const practicalComparisonInvalid = cachedPracticalPlan?.validation.valid === false;
+  const maximumComparisonInvalid = cachedMaximumPlan?.validation.valid === false;
+  const comparisonInvalid = practicalComparisonInvalid || maximumComparisonInvalid || result?.validation.valid === false;
+  const theoreticalGainDisplay = !comparisonInvalid && practicalPredictionDisplay !== null && maximumPredictionDisplay !== null
     ? maximumPredictionDisplay - practicalPredictionDisplay
     : null;
   const usesPracticalLowerBound = !!cachedMaximumPlan?.strategyComparison?.maximumUsesPracticalLowerBound;
-  const comparisonNeedsSkuReview = !!result?.strategyComparison && result.strategyComparison.maximum.displayQuantity < result.strategyComparison.practical.displayQuantity;
+  const comparisonNeedsSkuReview = !comparisonInvalid && !!result?.strategyComparison && result.strategyComparison.maximum.displayQuantity < result.strategyComparison.practical.displayQuantity;
   const resultPlanningDelta = result && result.mode === "single"
     ? resultLoadedDisplay - selectedFeasibleRecommendation.displayQuantity
     : 0;
@@ -1296,6 +1301,7 @@ export function PackingApp() {
   };
 
   const requestDemoCalculation=()=>{
+    if (!hydrated) return;
     restoreAttempt.current+=1;
     setWorkspaceConfirmation({kind:"sample",apply:()=>{
       loadSample();
@@ -1455,7 +1461,8 @@ export function PackingApp() {
     return invalid ? tt`${invalid.sku || tr("未命名产品")} 的尺寸、重量或数量不完整。` : null;
   }, [workflow, enteredProducts, canAutoQuantities, hasAutoQuantities, clearance, container, invalidNumericFields, mode]);
 
-  const submitPacking = useCallback((payload: PackingRequest, workingMessage = tr("正在生成可行摆放并执行边界、重叠与载重校验…")) => {
+  const submitPacking = useCallback((payload: PackingRequest, workingMessage = tr("正在生成可行摆放并执行边界、重叠与载重校验…"),
+    seeds?: Partial<Record<PackingStrategy, AutomaticLayoutSeed>>) => {
     if (activeRequestRef.current) clearActiveCalculation();
     requestSequenceRef.current += 1;
     const requestId = `request-${inputRevisionRef.current}-${requestSequenceRef.current}`;
@@ -1596,11 +1603,13 @@ export function PackingApp() {
         const combined = combineStrategyResults(practicalResult, maximumResult, strategyRef.current);
         acceptResult(
           combined,
-          combined.metrics.loadedCount === 0 ? tr("双算法已完成，但未装入货物，请查看零装载原因。", "Both solvers finished without loading cargo; review the zero-load diagnosis.") : tt`现场与高密度双算法已并行完成，并通过${combined.validation.valid ? tr("独立校验", "independent validation") : tr("异常检查", "exception checks")}`,
+          combined.automaticRetainedLayout
+            ? tr("本轮搜索未超过已重新校验的原摆位，已保留原方案。", "This search did not beat the revalidated previous layout, so it was retained.")
+            : combined.metrics.loadedCount === 0 ? tr("双算法已完成，但未装入货物，请查看零装载原因。", "Both solvers finished without loading cargo; review the zero-load diagnosis.") : tt`现场与高密度双算法已并行完成，并通过${combined.validation.valid ? tr("独立校验", "independent validation") : tr("异常检查", "exception checks")}`,
         );
       };
       worker.onerror = () => retryOrFail(tr("计算线程加载或执行失败。"));
-      worker.postMessage({ type: "pack-strategy", requestId, strategy: solverStrategy, payload });
+      worker.postMessage({ type: "pack-strategy", requestId, strategy: solverStrategy, payload, automaticSeed: seeds?.[solverStrategy] });
     };
 
     armCalculationTimeout();
@@ -1627,6 +1636,16 @@ export function PackingApp() {
       setMessage(tr("当前目标利用率无法倒推出有效装载量，请检查产品尺寸、重量与柜型。"));
       return;
     }
+    const seeds: Partial<Record<PackingStrategy, AutomaticLayoutSeed>> = {};
+    if (!dirty && workflow === "direct" && mode === "mixed" && hasAutoQuantities && resultBundle) {
+      const existing = resultBundle.strategyPlans ?? { [resultBundle.strategy]: resultBundle };
+      for (const which of ["practical", "maximum"] as const) {
+        const prior = existing[which];
+        if (prior?.validation.valid && !prior.deliveryIdentity && !prior.placements.some(p => p.locked)) {
+          seeds[which] = { strategy: which, placements: prior.placements, pallets: prior.pallets };
+        }
+      }
+    }
     submitPacking({
       workflow, palletBuild: isPalletWorkflow ? palletBuild : undefined,
       accessConfig: demoOrder&&workflow==="palletized"?DEMO_ACCESS:undefined,
@@ -1641,8 +1660,8 @@ export function PackingApp() {
       products: enteredProducts,
     }, mode === "single"
       ? tt`正在实时重算现场与极限方案；计划上限 ${reversePlan.recommendedDisplay.toLocaleString()} ${reversePlan.displayUnit === "set" ? tr("套") : tr("箱")}…`
-      : tr("正在实时重算双算法坐标，并执行边界、重叠与载重校验…"));
-  }, [workflow,palletBuild,preparedPalletLayout,isPalletWorkflow,floorPallets,loadingRules, enteredProducts, demoOrder, clearance, clearActiveCalculation, container, hasPendingDimensionChanges, isEditingDimensions, mode, practicalTargetPercent, reversePlan, submitPacking, validateInputs, setStatus, setMessage]);
+      : tr("正在实时重算双算法坐标，并执行边界、重叠与载重校验…"), seeds);
+  }, [dirty, hasAutoQuantities, resultBundle, workflow,palletBuild,preparedPalletLayout,isPalletWorkflow,floorPallets,loadingRules, enteredProducts, demoOrder, clearance, clearActiveCalculation, container, hasPendingDimensionChanges, isEditingDimensions, mode, practicalTargetPercent, reversePlan, submitPacking, validateInputs, setStatus, setMessage]);
 
   useEffect(() => {
     if (workflowStep !== 7 || manualRun || importingOrder || status === "working" || !autoCalculate || !hydrated || isEditingDimensions || hasPendingDimensionChanges) return;
@@ -2264,7 +2283,7 @@ export function PackingApp() {
     setResultPane("view");setWorkflowStep(7);setAutoCalculate(false);setManualRun(v=>v+1);
     window.requestAnimationFrame(()=>document.getElementById("workflow-navigation")?.scrollIntoView({behavior:"smooth",block:"start"}));
   };
-  const applyRoleWorkbench=(role:"quick"|"pro"|"packaging"|"field"|"enterprise"|"developer")=>{
+  const applyRoleWorkbench=(role:"quick"|"pro"|"packaging"|"field"|"enterprise")=>{
     setRolePreset(role);
     setToolsOpen(false);
     if(role==="quick"){
@@ -2295,9 +2314,6 @@ export function PackingApp() {
       }else{
         startExpressCalculation();
       }
-    }else if(role==="developer"){
-      setSimpleMode(false);
-      if(result){setWorkflowStep(7);setResultPane("exports");}else{startExpressCalculation();}
     }
   };
   const quickStartScenario=(presetId:string,nextWorkflow:"direct"|"palletized",targetStep:WorkflowStep)=>{
@@ -2332,6 +2348,7 @@ export function PackingApp() {
     : !result ? tr("先计算装柜方案，即可打印或导出。", "Calculate a load plan to print or export it.")
     : dirty || hasPendingDimensionChanges ? tr("输入已修改，重新计算后可导出。", "Recalculate after editing to export the plan.")
     : tr("方案通过校验且有装入货物后可导出。", "Export is available for a validated plan with loaded cargo.");
+  const hasVehicleReview = !!result && result.workflow !== "pallet-only" && result.validation.valid && result.placements.length > 0;
   const noticeStatus = notice.status ?? status;
   const workStatus = <section className="status-strip" data-status={noticeStatus} aria-live="polite">
     <div className={`status-dot status-${noticeStatus}`} />
@@ -2433,7 +2450,7 @@ export function PackingApp() {
                 {([
                   ["quick","快速测算","Quick Estimate"],["pro","专业装柜","Pro Loading"],
                   ["packaging","包装工程","Packaging Eng"],["field","现场执行","Field Execution"],
-                  ["enterprise","企业管理","Enterprise"],["developer","开发者中心","Developer"],
+                  ["enterprise","企业管理","Enterprise"],
                 ] as const).map(([id,zh,en])=><button key={id} type="button" className="workspace-file-action"
                   aria-pressed={rolePreset===id} onClick={event=>{
                     const menu=event.currentTarget.closest("details");
@@ -2449,7 +2466,7 @@ export function PackingApp() {
               <nav className="workspace-file-panel workspace-compact-menu" aria-label={tr("装柜资源","Planning resources")}>
                 <Link className="workspace-file-action" href="/tools"><PackageOpen size={16} aria-hidden="true"/>{tr("免费装柜工具","Free planning tools")}</Link>
                 <Link className="workspace-file-action" href="/benchmarks" data-testid="ext-link-benchmarks"><Gauge size={16} aria-hidden="true"/>{tr("公开基准","Public benchmarks")}</Link>
-                <Link className="workspace-file-action" href="/integrations" data-testid="ext-link-integrations"><FileJson size={16} aria-hidden="true"/>{tr("开发者中心与 API","Developer center and API")}</Link>
+                <Link className="workspace-file-action" href="/integrations" data-testid="ext-link-integrations"><FileJson size={16} aria-hidden="true"/>{tr("企业集成与开发者中心","Enterprise integration & developer hub")}</Link>
               </nav>
             </details>
         <div className="workspace-other-entry"/>
@@ -2464,8 +2481,7 @@ export function PackingApp() {
           { id: "cmd-role-packaging", group: tr("角色工作台","Workbench"), label: tr("切换角色：包装工程（直达包装与打托）","Role: Packaging Engineering (Step 2)"), keywords: "role packaging carton 角色 包装", run: ()=>applyRoleWorkbench("packaging") },
           { id: "cmd-role-field", group: tr("角色工作台","Workbench"), label: tr("切换角色：现场执行（装柜指导与交付）","Role: Field Execution (Step 7 Guide)"), keywords: "role field warehouse guide 角色 现场", run: ()=>applyRoleWorkbench("field") },
           { id: "cmd-role-enterprise", group: tr("角色工作台","Workbench"), label: tr("切换角色：企业管理（成本 ROI 与历史交付审计）","Role: Enterprise Mgmt (ROI & Cost Audit)"), keywords: "role enterprise cost roi manager 角色 企业 管理", run: ()=>applyRoleWorkbench("enterprise") },
-          { id: "cmd-role-developer", group: tr("角色工作台","Workbench"), label: tr("切换角色：开发者中心（API / MCP / 自动化集成）","Role: Developer Center (API / MCP / Integration)"), keywords: "role developer api mcp integration 角色 开发", run: ()=>applyRoleWorkbench("developer") },
-          { id: "cmd-demo", group: tr("快捷操作","Quick"), label: tr("一键示例出 3D 图","1-Click Demo 3D Plan"), keywords: "demo 3d example 示例 演示", run: requestDemoCalculation },
+          { id: "cmd-demo", group: tr("快捷操作","Quick"), label: tr("一键示例出 3D 图","1-Click Demo 3D Plan"), keywords: "demo 3d example 示例 演示", disabled: !hydrated, run: requestDemoCalculation },
           { id: "cmd-step1", group: tr("向导步骤","Steps"), label: tr("前往步骤 1：选柜型","Go to Step 1: Container"), keywords: "container step 1 柜型 选柜", run: ()=>goToStep(1) },
           { id: "cmd-step2", group: tr("向导步骤","Steps"), label: tr("前往步骤 2：选包装","Go to Step 2: Packaging"), keywords: "packaging pallet step 2 包装 打托", disabled: maxUnlockedStep < 2, run: ()=>goToStep(2) },
           { id: "cmd-step3", group: tr("向导步骤","Steps"), label: tr("前往步骤 3：录入货物","Go to Step 3: Cargo"), keywords: "cargo sku step 3 货物 录入", disabled: maxUnlockedStep < 3, run: ()=>goToStep(3) },
@@ -2515,7 +2531,7 @@ export function PackingApp() {
               <button type="button" className="quick-start-pill" onClick={()=>quickStartScenario("40hq","direct",3)}><Box size={14} aria-hidden="true"/>{tr("40HQ 散箱直装（跳至录货）","40HQ Loose (Skip to Cargo)")}</button>
               <button type="button" className="quick-start-pill" onClick={()=>quickStartScenario("20gp","direct",3)}><Box size={14} aria-hidden="true"/>{tr("20GP 散箱直装（跳至录货）","20GP Loose (Skip to Cargo)")}</button>
               <button type="button" className="quick-start-pill" onClick={()=>quickStartScenario("40hq","palletized",2)}><Layers3 size={14} aria-hidden="true"/>{tr("40HQ 先打托再装柜","40HQ Palletized")}</button>
-              <button type="button" className="quick-start-pill is-accent" disabled={setupInvalid||invalidNumericFields.size>0||status==="working"} onClick={requestDemoCalculation}><Play size={14} aria-hidden="true"/>{tr("一键示例出 3D 图","1-Click Demo 3D Plan")}</button>
+              <button type="button" className="quick-start-pill is-accent" disabled={!hydrated||setupInvalid||invalidNumericFields.size>0||status==="working"} onClick={requestDemoCalculation}><Play size={14} aria-hidden="true"/>{tr("一键示例出 3D 图","1-Click Demo 3D Plan")}</button>
             </div>
           </div>
           <WorkspaceDraftNotice visible={restoredLocalDraft&&!demoOrder} cartons={activeProducts.reduce((sum,p)=>sum+p.quantity,0)} demoCartons={DEMO_PRODUCTS.reduce((sum,p)=>sum+p.quantity,0)} disabled={hasPendingDimensionChanges||invalidNumericFields.size>0||status==="working"} onSample={requestLoadSample}/>
@@ -3158,9 +3174,9 @@ export function PackingApp() {
                 <details className="stage-options solver-comparison"><summary>{tr("两种算法对比","Compare solver results")}</summary>
                 <section className="viewer-decision-grid" aria-label={tr("现场与极限方案统一对比")}>
                   <article className="current"><span>{tr("当前可视方案")}</span><strong>{formatNumber(resultLoadedDisplay)} {resultDisplayUnit === "set" ? tr("套") : tr("箱")}</strong><small>{formatNumber(result.metrics.loadedCount)}{tr(" 箱 · 体积 ")}{formatPercent(result.metrics.volumeUtilization)}</small></article>
-                  <article><span>{tr("现场易执行")}</span><strong>{practicalPredictionDisplay === null ? "—" : `${formatNumber(practicalPredictionDisplay)} ${reversePlan.displayUnit === "set" ? tr("套") : tr("箱")}`}</strong><small>{tr("经验率 ")}{practicalTargetPercent.toFixed(1)}{tr("% · 完整承托")}</small></article>
-                  <article className="maximum"><span>{tr("高密度参考")}</span><strong>{maximumPredictionDisplay === null ? "—" : `${formatNumber(maximumPredictionDisplay)} ${reversePlan.displayUnit === "set" ? tr("套") : tr("箱")}`}</strong><small>{usesPracticalLowerBound ? tr("采用已复核的现场候选 · 非全局最优证明", "Reviewed practical candidate · no global optimum proof") : tr("启发式候选 · 非全局最优证明", "Heuristic candidate · no global optimum proof")}</small></article>
-                  <article className="delta"><span>{tr("搜索增量")}</span><strong>{theoreticalGainDisplay === null ? "—" : `${theoreticalGainDisplay >= 0 ? "+" : ""}${formatNumber(theoreticalGainDisplay)} ${reversePlan.displayUnit === "set" ? tr("套") : tr("箱")}`}</strong><small>{theoreticalGainDisplay === null ? tr("等待另一算法完成", "Waiting for the other solver") : theoreticalGainDisplay < 0 ? tr("货物组合不同，请逐 SKU 复核", "Different cargo mixes; review each SKU") : theoreticalGainDisplay > 0 ? tr("用于反向优化现场分区") : usesPracticalLowerBound ? tr("采用已复核的现场候选", "Reviewed practical candidate adopted") : tr("当前两套算法数量一致，继续比较复杂度")}</small></article>
+                  <article><span>{tr("现场易执行")}</span><strong>{practicalComparisonInvalid || practicalPredictionDisplay === null ? "—" : `${formatNumber(practicalPredictionDisplay)} ${reversePlan.displayUnit === "set" ? tr("套") : tr("箱")}`}</strong><small>{tr("经验率 ")}{practicalTargetPercent.toFixed(1)}{tr("% · 完整承托")}</small></article>
+                  <article className="maximum"><span>{tr("高密度参考")}</span><strong>{maximumComparisonInvalid || maximumPredictionDisplay === null ? "—" : `${formatNumber(maximumPredictionDisplay)} ${reversePlan.displayUnit === "set" ? tr("套") : tr("箱")}`}</strong><small>{usesPracticalLowerBound ? tr("采用已复核的现场候选 · 非全局最优证明", "Reviewed practical candidate · no global optimum proof") : tr("启发式候选 · 非全局最优证明", "Heuristic candidate · no global optimum proof")}</small></article>
+                  <article className="delta"><span>{tr("搜索增量")}</span><strong>{theoreticalGainDisplay === null ? "—" : `${theoreticalGainDisplay >= 0 ? "+" : ""}${formatNumber(theoreticalGainDisplay)} ${reversePlan.displayUnit === "set" ? tr("套") : tr("箱")}`}</strong><small>{comparisonInvalid ? tr("未通过校验，不能比较装载量", "Validation failed; capacity is not comparable") : theoreticalGainDisplay === null ? tr("等待另一算法完成", "Waiting for the other solver") : theoreticalGainDisplay < 0 ? tr("货物组合不同，请逐 SKU 复核", "Different cargo mixes; review each SKU") : theoreticalGainDisplay > 0 ? tr("用于反向优化现场分区") : usesPracticalLowerBound ? tr("采用已复核的现场候选", "Reviewed practical candidate adopted") : tr("当前两套算法数量一致，继续比较复杂度")}</small></article>
                 </section></details>
               </>
             ) : null}
@@ -3185,11 +3201,13 @@ export function PackingApp() {
             <div className="workbench-pane result-review-pane" hidden={resultPane!=="review"}>
               {resultPane === "review" && <section className="result-review-tools" data-testid="result-task-extensions" aria-label={tr("复核工具","Review tools")}>
                 <h3>{tr("复核工具","Review tools")}</h3>
-                <WorkbenchTabs label={tr("复核任务","Review tasks")} value={resultDrawer??"summary"} onChange={value=>setResultDrawer(value==="summary"?null:value)} items={[
+                <WorkbenchTabs label={tr("复核任务","Review tasks")} value={resultDrawer==="vehicle"&&!hasVehicleReview?"summary":resultDrawer??"summary"} onChange={value=>setResultDrawer(value==="summary"?null:value)} items={[
                   ["summary",tr("复核总览","Review summary")],["ai",tr("装载诊断","Loading diagnosis")],
                   ["calibration",tr("实装校准","Field calibration")],
+                  ...(hasVehicleReview?[["vehicle",tr("车辆与轴荷","Vehicle & axle loads")] as const]:[]),
                 ]}/>
-                {resultDrawer && <EngineeringAnalyticsPanel key={resultDrawer} viewMode={resultDrawer}
+                {resultDrawer === "vehicle" ? hasVehicleReview && <V3OpsEnterpriseSuites result={result} products={activeProducts}
+                  focusSection="vehicle" tr={tr}/> : resultDrawer && <EngineeringAnalyticsPanel key={resultDrawer} viewMode={resultDrawer}
                   controlledRole={rolePreset}
                   onRoleChange={setRolePreset}
                   plan={result} products={activeProducts} onAdoptPlan={adoptManualPlan}/>}
@@ -3219,25 +3237,25 @@ export function PackingApp() {
               <section className="strategy-comparison" aria-label={tr("现场与极限算法对比")}>
                 <div className="strategy-comparison-head">
                   <div><span className="section-kicker">TWO INDEPENDENT SOLVERS</span><strong>{tr("现场算法 × 高密度参考算法")}</strong><small>{usesPracticalLowerBound ? tr("同源输入分别搜索；高密度方案已采用通过校验且逐订单行数量不减少的现场候选。", "Both searches use the same inputs. The high-density plan adopted a validated practical candidate without reducing any order row.") : tr("同一份输入分别计算；高密度结果只把安全子集反向下放到现场方案。")}</small></div>
-                  <b className={result.strategyComparison.sameQuantity ? "matched" : "gain"}>{result.strategyComparison.sameQuantity
+                  <b className={result.strategyComparison.sameQuantity ? "matched" : "gain"}>{comparisonInvalid ? tr("未通过校验", "Validation failed") : result.strategyComparison.sameQuantity
                     ? tr("当前数量一致")
                     : comparisonNeedsSkuReview ? tr("货物组合不同，需复核", "Different cargo mixes; review required") : tt`理论多 ${formatNumber(result.strategyComparison.gainQuantity)} ${result.strategyComparison.displayUnit === "set" ? tr("套") : tr("箱")}`}</b>
                 </div>
                 <div className="strategy-comparison-grid">
                   <article className={result.strategy === "practical" ? "selected" : ""}>
                     <span><ShieldCheck size={15} />{tr("现场易执行算法")}</span>
-                    <strong>{formatNumber(result.strategyComparison.practical.displayQuantity)} {result.strategyComparison.displayUnit === "set" ? tr("套") : tr("箱")}</strong>
+                    <strong>{practicalComparisonInvalid ? tr("未通过校验", "Validation failed") : <>{formatNumber(result.strategyComparison.practical.displayQuantity)} {result.strategyComparison.displayUnit === "set" ? tr("套") : tr("箱")}</>}</strong>
                     <small>{tr("体积 ")}{formatPercent(result.strategyComparison.practical.volumeUtilization)}{tr(" · 最多 ")}{result.strategyComparison.practical.executionComplexity.maxOrientationsPerSku}{tr(" 种水平朝向 · 侧翻 0 · ")}{formatNumber(result.strategyComparison.practical.solveTimeMs, 0)} ms</small>
                   </article>
                   <article className={result.strategy === "maximum" ? "selected maximum" : "maximum"}>
                     <span><Gauge size={15} />{tr("高密度参考算法")}</span>
-                    <strong>{formatNumber(result.strategyComparison.maximum.displayQuantity)} {result.strategyComparison.displayUnit === "set" ? tr("套") : tr("箱")}</strong>
+                    <strong>{maximumComparisonInvalid ? tr("未通过校验", "Validation failed") : <>{formatNumber(result.strategyComparison.maximum.displayQuantity)} {result.strategyComparison.displayUnit === "set" ? tr("套") : tr("箱")}</>}</strong>
                     <small>{tr("体积 ")}{formatPercent(result.strategyComparison.maximum.volumeUtilization)}{tr(" · 最多 ")}{result.strategyComparison.maximum.executionComplexity.maxOrientationsPerSku}{tr(" 种方向 · 侧翻 ")}{formatNumber(result.strategyComparison.maximum.executionComplexity.tippedCartonCount)}{tr(" 箱 · ")}{formatNumber(result.strategyComparison.maximum.solveTimeMs, 0)} ms</small>
                   </article>
                   <article className="delta">
                     <span>{tr("可研究增量")}</span>
-                    <strong>{comparisonNeedsSkuReview ? tr("组合待复核", "Cargo mix needs review") : result.strategyComparison.sameQuantity ? usesPracticalLowerBound ? tr("采用合法下界", "Valid lower bound adopted") : tr("已追平") : `+${formatPercent(result.strategyComparison.gainRatio)}`}</strong>
-                    <small>{comparisonNeedsSkuReview ? tr("总箱数不能替代逐 SKU 的装载要求", "Total cartons cannot replace per-SKU loading requirements") : usesPracticalLowerBound ? tr("候选复用，不代表两次搜索自然收敛", "Candidate reuse does not mean independent convergence") : result.strategyComparison.sameQuantity ? tr("复杂摆法未增加数量") : tr("先看方向、侧翻与承托来源")}</small>
+                    <strong>{comparisonInvalid ? "—" : comparisonNeedsSkuReview ? tr("组合待复核", "Cargo mix needs review") : result.strategyComparison.sameQuantity ? usesPracticalLowerBound ? tr("采用合法下界", "Valid lower bound adopted") : tr("已追平") : `+${formatPercent(result.strategyComparison.gainRatio)}`}</strong>
+                    <small>{comparisonInvalid ? tr("未通过校验，不能比较装载量", "Validation failed; capacity is not comparable") : comparisonNeedsSkuReview ? tr("总箱数不能替代逐 SKU 的装载要求", "Total cartons cannot replace per-SKU loading requirements") : usesPracticalLowerBound ? tr("候选复用，不代表两次搜索自然收敛", "Candidate reuse does not mean independent convergence") : result.strategyComparison.sameQuantity ? tr("复杂摆法未增加数量") : tr("先看方向、侧翻与承托来源")}</small>
                   </article>
                 </div>
                 <div className="strategy-guidance-list">

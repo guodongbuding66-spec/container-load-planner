@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject }
 import { Edges } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { cargoSurfaceLabelGeometry, createCargoLabelMaterial } from "../lib/packing/cargo-surface-labels";
 import { placedPackagingParts, DEFAULT_PACKAGING, type PackagingPart } from "../lib/packing/packaging";
 import { createPackagingFinish, createPackagingGeometry, type PackagingMaterial } from "../lib/packing/packaging-materials";
@@ -230,6 +231,40 @@ export function MetricLabel({text,position,size=.09,color="#376272",screenOffset
   const target=useMemo(()=>new THREE.Vector3(...position),[position]);
   useFrame(state=>{if(!ref.current||!state.size.width||!state.size.height)return;const px=size<.08?18:size>.1?25:22;const anchor=target.clone();ref.current.parent?.localToWorld(anchor);const p=anchor.clone().project(state.camera);const occupied=sceneLabelFrame(state.camera,state.clock.elapsedTime);const rect=tryLayoutSceneLabel({x:(p.x+1)*state.size.width/2+screenOffset[0]-label.ratio*px/2,y:(1-p.y)*state.size.height/2-screenOffset[1]-px/2,width:label.ratio*px,height:px},state.size,occupied);ref.current.visible=!!rect;if(!rect)return;occupied.push(rect);const pose=sceneLabelPose(state.camera,anchor,state.size,rect,px);ref.current.position.copy(ref.current.parent?.worldToLocal(pose.position)??pose.position);ref.current.quaternion.copy(state.camera.quaternion);ref.current.scale.setScalar(pose.scale);});
   return <group name={`scene-label:${text}`} ref={ref}><mesh material={material} renderOrder={LABEL_RENDER_ORDER} frustumCulled={false} raycast={()=>{}}><planeGeometry args={[label.ratio,1]}/></mesh></group>;
+}
+
+/** SKU/ID stickers are attached to exterior faces, not projected as floating callouts. */
+export function CrateSurfaceStickers({pallet, text, scale, offset}:{
+  pallet:PlacedPallet;text:string;scale:number;offset:THREE.Vector3;
+}) {
+  const {texture,ratio}=useTextLabel(text,"#18323a");
+  const {dx,dy,dz,enclosureHeight}=pallet;
+  const geometry=useMemo(()=>{
+    const w=dx*scale,d=dy*scale,h=((enclosureHeight??dz)-dz)*scale;
+    const e=Math.min(.001,scale*.24);
+    const sides=[
+      {center:[w/2,h+e,d/2],angle:[-Math.PI/2,0,0],w,h:d},
+      {center:[w/2,h*.6,d+e],angle:[0,0,0],w,h},
+      {center:[w/2,h*.6,-e],angle:[0,Math.PI,0],w,h},
+      {center:[w+e,h*.6,d/2],angle:[0,Math.PI/2,0],w:d,h},
+      {center:[-e,h*.6,d/2],angle:[0,-Math.PI/2,0],w:d,h},
+    ];
+    const patches=sides.map(face=>{
+      const height=Math.min(face.h*.45,face.w*.9/ratio);
+      const g=new THREE.PlaneGeometry(height*ratio,height);
+      const rotation=new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...face.angle as [number,number,number]));
+      return g.applyMatrix4(rotation).translate(...face.center as [number,number,number]);
+    });
+    const combined=mergeGeometries(patches,false)!;
+    patches.forEach(g=>g.dispose());
+    return combined;
+  },[dx,dy,dz,enclosureHeight,ratio,scale]);
+  useEffect(()=>()=>geometry.dispose(),[geometry]);
+  return <mesh name={`crate-identification:${pallet.id}`} geometry={geometry} position={[
+    pallet.x*scale+offset.x,(pallet.z+pallet.dz)*scale+offset.y,pallet.y*scale+offset.z,
+  ]} raycast={()=>{}}>
+      <meshBasicMaterial map={texture} toneMapped={false} polygonOffset polygonOffsetFactor={-1}/>
+  </mesh>;
 }
 
 export function ExclusionSurfaceLabel({text,position,width,depth}:{text:string;position:[number,number,number];width:number;depth:number}){

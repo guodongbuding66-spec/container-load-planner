@@ -1,4 +1,5 @@
 "use client";
+import {summarizeUnitCargo} from "../lib/packing/crate-identification";
 import {bottomDeckText} from "../lib/packing/packaging";
 import {palletLoadEnvelope} from "../lib/packing/unit-envelope";
 import { palletEnvelopeTop } from "../lib/packing/deck-support";
@@ -12,6 +13,7 @@ export function PalletBaseDetails({ result, pallet, unit = "mm", precision = 1 }
   useLanguage();
   const cargo = result.placements.filter(b => b.palletIds?.includes(pallet.id));
   const envelope=pallet.measuredEnvelope?palletLoadEnvelope(pallet,cargo):null;
+  const contents=summarizeUnitCargo(cargo);
   const fmt = (n: number) => formatMeasure(n, unit, precision);
   return <section className="pallet-base-details" aria-label={tr("本托底座与完整外形", "Unit base and complete exterior")}>
     <dl className="scene-properties">
@@ -25,6 +27,10 @@ export function PalletBaseDetails({ result, pallet, unit = "mm", precision = 1 }
       <dt>{tr("本托箱数", "Cartons on this unit")}</dt><dd>{cargo.length}</dd>
       {envelope&&<><dt>{tr("实测装载包络","Measured loading envelope")}</dt><dd>{[envelope.dx,envelope.dy,envelope.dz].map(fmt).join(" × ")}</dd><dt>{tr("包络 XYZ","Envelope XYZ")}</dt><dd>{[envelope.x,envelope.y,envelope.z].map(fmt).join(" / ")}</dd><dt>{tr("实测来源","Measured source")}</dt><dd>{pallet.measuredEnvelope!.source} · {pallet.measuredEnvelope!.date}</dd></>}
     </dl>
+    {!!contents.length&&<section aria-label={tr("本托货物明细","Cargo in this unit")} data-testid="pallet-cargo-contents">
+      <strong>{contents.length>1?tr("混托货物明细","Mixed load contents"):tr("本托货物明细","Cargo in this unit")}</strong>
+      <dl className="scene-properties">{contents.map(row=><div key={row.sku} style={{display:"contents"}}><dt style={{overflowWrap:"anywhere"}}>{row.sku}</dt><dd>{row.count} {tr("箱","ctns")}</dd></div>)}</dl>
+    </section>}
     <p className="helper-text">{tr("本托独立包含一个底座。上层整托也保留自己的底座；货物坐标已计入底座高度。", "This unit includes its own base. Elevated units also retain their bases; cargo coordinates already include base height.")}</p>
   </section>;
 }

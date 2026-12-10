@@ -17,7 +17,42 @@ test('AST distinguishes direct literal, template, dynamic and raw markup',()=>{c
 test('AST ignores comments and ordinary strings and accepts literal backticks',()=>{const r=extractLabels('// tr("skip")\nconst x="tr(\\"skip\\")";\ntr(`Visible`);');assert.deepEqual(r.entries.map(x=>[x.source,x.line]),[['Visible',3]]);});
 test('audit counts unique canonical keys rather than call occurrences and reports missing Chinese fallback',()=>{const r=auditEntries(extractLabels('tr("甲","Workbench");tr("乙","Workbench");tr("没有英文译文的测试内容");').entries);assert.equal(r.literalOccurrences,3);assert.equal(r.distinctEnglishKeys,1);assert.equal(r.missingEnglish.length,1);assert.equal(r.byLocale.de.translated,1);});
 test('audit identifies placeholder mismatch and missing locale entries',()=>{const r=auditEntries(extractLabels('tr("测试 {0}","New audit fixture without token");').entries);assert.equal(r.placeholderIssues.length,1);for(const l of langs)assert.equal(r.byLocale[l].missing,1);});
-test('every current command group/action has explicit translation across 12 locales',()=>{const s=readFileSync(new URL('../components/packing-app.tsx',import.meta.url),'utf8');const start=s.indexOf('<CommandPalette open=');const end=s.indexOf('] as CommandItem[]}',start);assert.ok(start>=0&&end>start);const r=auditEntries(extractLabels('const jsx = '+s.slice(start,end)+'] as CommandItem[]}/>','palette.tsx').entries);assert.ok(r.literalOccurrences>=40);assert.equal(r.distinctEnglishKeys,27);for(const l of langs){assert.equal(r.byLocale[l].missing,0,l);assert.equal(r.byLocale[l].placeholderIssues.length,0,l);}});
+test('retained workbench commands and their variants are translated in all 12 additional locales',()=>{
+  const s=readFileSync(new URL('../components/packing-app.tsx',import.meta.url),'utf8');
+  const start=s.indexOf('<CommandPalette open=');
+  const end=s.indexOf('] as CommandItem[]}',start);
+  assert.ok(start>=0 && end>start);
+  const palette=s.slice(start,end);
+  // Developer documentation is a link to Enterprise Integrations, not a workbench role.
+  const required=[
+    'role-quick','role-pro','role-packaging','role-field','role-enterprise',
+    'demo','step1','step2','step3','step7','space','tools','theme','simple','mm','cm','in','export',
+  ].map(id=>'cmd-'+id);
+  const commands=[...palette.matchAll(/^\s*\{\s*id:\s*"(cmd-[^"]+)"\s*,[^\n]*/gm)];
+  const ids=commands.map(row=>row[1]);
+  assert.equal(new Set(ids).size,ids.length,'command IDs are unique');
+  assert.ok(!ids.includes('cmd-role-developer'),'developer docs must not be shown as a workbench role');
+  for(const id of required)assert.ok(ids.includes(id),`missing command: ${id}`);
+  const r=auditEntries(extractLabels('const jsx = '+palette+'] as CommandItem[]}/>','palette.tsx').entries);
+  assert.equal(r.missingEnglish.length,0);
+  assert.equal(r.placeholderIssues.length,0);
+  for(const l of langs){
+    assert.deepEqual(r.byLocale[l].missingKeys,[],l);
+    assert.deepEqual(r.byLocale[l].placeholderIssues,[],l);
+  }
+  // Check each group and label separately, including both conditional variants.
+  for(const [command,id] of commands){
+    const fields=command.match(/group:\s*(.*?),\s*label:\s*(.*?),\s*keywords:/);
+    assert.ok(fields,`missing group or label: ${id}`);
+    for(const [kind,expression] of [['group',fields[1]],['label',fields[2]]]){
+      const a=extractLabels('const value = '+expression+';','palette.tsx');
+      const variants=kind==='label' && ['cmd-theme','cmd-simple'].includes(id)?2:1;
+      assert.equal(a.dynamic.length,0,`${id} ${kind} must use literals`);
+      assert.equal(a.entries.length,variants,`${id} ${kind} needs ${variants} translation(s)`);
+      assert.ok(a.entries.every(entry=>entry.source.trim() && entry.explicit?.trim()),`${id} ${kind} needs Chinese and English`);
+    }
+  }
+});
 test('static application inventory has no missing English literal or slot mismatch; report remaining locales honestly',()=>{const r=runAudit(root);assert.ok(r.scannedFiles>100);assert.ok(r.distinctEnglishKeys>4000);assert.equal(r.missingEnglish.length,0,JSON.stringify(r.missingEnglish));assert.equal(r.placeholderIssues.length,0);assert.ok(r.dynamicCalls.length>0);for(const l of langs){assert.ok(r.byLocale[l].translated>=58);assert.equal(r.byLocale[l].translated+r.byLocale[l].missing,r.distinctEnglishKeys);assert.equal(r.byLocale[l].placeholderIssues.length,0);}});
 
 const workflowKeys = ["Container", "Packaging", "Cargo", "Layout", "Rules", "Review", "Results", "Floor options", "Loose layout", "Workflow", "Step {0} / {1}", "Loading workflow", "Switch to full 7-step Expert Mode", "Switch to 3-step Simple Mode", "Back", "Next", "Cancel", "Next · Cargo", "Next · Calculate", "Next · Packaging", "Next · Floor options", "Next · Layout", "Next · Loose layout", "Next · Rules", "Next · Review", "Inner length", "Inner width", "Inner height", "Door width", "Door height", "Maximum payload", "Rear door clearance", "Buffer for lashing & doors", "Payload covers cargo, packaging and accessories in the container. Verify the equipment plate and route limits for the shipment.", "When disabled, other cargo cannot be stacked on this product.", "When enabled, this product must stay on the vehicle floor.", "Maximum layers", "0 = automatic by vehicle height", "Loading rules", "Projects and records", "Save local plans, packaging revisions and field records", "Loading optimization", "Set bearing limits, adjust positions and compare containers", "Delivery and warehouse", "Generate customer reports and warehouse instructions", "Plan management and advanced loading tools", "Plan tool categories", "Vehicle inner length", "Vehicle inner width", "Vehicle inner height", "Door opening width", "Door opening height", "Vehicle maximum payload", "Clearance", "Deducted from the usable interior space", "Calculate loading", "Calculate pallets", "Interior, door and payload", "Can support cargo", "0 removes the manual layer cap. Vehicle height, door height, support and payload limits still apply."];

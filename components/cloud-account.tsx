@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore, type FormEvent, type Ref } from "react";
 import { Cloud } from "lucide-react";
+import { isLocalPrivacyModeEnabled, setLocalPrivacyModeEnabled } from "../lib/packing/version-meta";
 import { CLOUD_API_VERSION, type CloudRevision, type CloudSession } from "../lib/cloud/protocol";
 import { cargoRequest, CloudClientError, cloudMessage } from "./cloud-client";
 import { CloudOrgWorkspace } from "./cloud-org-workspace";
@@ -37,9 +38,28 @@ export function CloudAccount({buttonRef,backup,disabled,onRestore}:Props & {butt
     <button ref={buttonRef} type="button" className="button ghost" aria-label={tr("账号与云项目", "Account and cloud projects")} onClick={() => setOpened(true)}><Cloud size={16} aria-hidden="true"/>{tr("账号与云项目", "Cloud account")}</button>
     {(opened || !!link && link !== dismissed) && <FeatureDialog wide title={tr("账号与云项目", "Account and cloud projects")}
       subtitle={tr("用独立账号管理私有项目、版本与组织成员。", "Manage private projects, revisions and organization members with a CargoFit account.")} onClose={close}>
+      <LocalPrivacySetting />
       <CloudDialogBody backup={backup} disabled={disabled} link={link} onRestore={payload => { onRestore(payload); close(); }} />
     </FeatureDialog>}
   </>;
+}
+
+function LocalPrivacySetting() {
+  const [localOnly, setLocalOnly] = useState(isLocalPrivacyModeEnabled);
+  return <fieldset className="feature-note" style={{ margin: "0 0 16px", padding: 12, border: "1px solid var(--line, #cbd5e1)", borderRadius: 8, minWidth: 0 }}>
+    <legend>{tr("此浏览器的数据隐私", "Data privacy on this browser")}</legend>
+    <label style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 36 }}>
+      <input type="checkbox" checked={localOnly} onChange={event => {
+        setLocalPrivacyModeEnabled(event.currentTarget.checked);
+        setLocalOnly(isLocalPrivacyModeEnabled());
+      }} />
+      {tr("阻止订单和现场资料上传", "Block cargo and field data uploads")}
+    </label>
+    <p style={{ margin: "4px 0 0" }}>{tr(
+      "不影响本机计算或导出。关闭此设置不会自动上传，云端写入仍需手动发起。",
+      "Local calculations and exports are unaffected. Turning this off does not upload data; cloud writes still require a manual action."
+    )}</p>
+  </fieldset>;
 }
 
 function CloudDialogBody({ backup, disabled, onRestore, link }: Props & { link: string }) {

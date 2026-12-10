@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 
+import { retainAutomaticLayout } from "./automatic-retention";
 import { packLoadingWorkflow } from "./pack-loading";
 import type { WorkerRequest, WorkerResponse } from "./types";
 
@@ -12,17 +13,18 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
       const quick=packLoadingWorkflow({...message.payload,strategy:message.strategy,searchPass:0});
       if(quick.validation.valid)self.postMessage({type:"progress",requestId:message.requestId,strategy:message.strategy,payload:quick});
     }
+    const request = {
+      ...message.payload,
+      strategy: message.strategy,
+      singleCartonLimit: message.strategy === "maximum" && message.payload.mode === "single"
+        ? undefined
+        : message.payload.singleCartonLimit,
+    };
     const response: WorkerResponse = {
       type: "result",
       requestId: message.requestId,
       strategy: message.strategy,
-      payload: packLoadingWorkflow({
-        ...message.payload,
-        strategy: message.strategy,
-        singleCartonLimit: message.strategy === "maximum" && message.payload.mode === "single"
-          ? undefined
-          : message.payload.singleCartonLimit,
-      }),
+      payload: retainAutomaticLayout(request, packLoadingWorkflow(request), message.automaticSeed),
     };
     self.postMessage(response);
   } catch (error) {

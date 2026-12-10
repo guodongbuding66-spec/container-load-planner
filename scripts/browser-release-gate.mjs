@@ -10,10 +10,10 @@ const output=process.env.QA_OUTPUT_DIR??'outputs/browser-release';await mkdir(ou
 const report=[];let browser,release;
 try{
  release=await startStaticRelease(process.env.QA_EXPORT_DIR??'out');
- const engine=process.env.QA_BROWSER==='firefox'?firefox:chromium;browser=await engine.launch(process.env.QA_BROWSER==='firefox'?{headless:true}:{headless:true,channel:process.env.QA_BROWSER_CHANNEL||undefined,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+ const engine=process.env.QA_BROWSER==='firefox'?firefox:chromium;browser=await engine.launch(process.env.QA_BROWSER==='firefox'?{headless:true}:{headless:true,channel:process.env.QA_BROWSER_CHANNEL||undefined,executablePath:process.env.QA_CHROMIUM_EXECUTABLE||undefined,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  for(const [width,height] of [[1440,900],[390,844]])for(const language of ['zh','en'])for(const graphics of ['webgl2','forced-fallback']){
   const id=`${width}x${height}-${language}-${graphics}`,row={id,status:'failed',screenshots:[],errors:[]};report.push(row);
-  const context=await browser.newContext({viewport:{width,height},locale:language==='zh'?'zh-CN':'en-US',acceptDownloads:true});
+  const context=await browser.newContext({viewport:{width,height},hasTouch:width<768,locale:language==='zh'?'zh-CN':'en-US',acceptDownloads:true});
   await context.addInitScript(({language,graphics})=>{localStorage.setItem('cargo-fit-language',language);if(graphics==='forced-fallback'){const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(kind,...args){if(kind==='webgl'||kind==='webgl2'||kind==='experimental-webgl')return null;return original.call(this,kind,...args);};}},{language,graphics});
   const page=await context.newPage();page.on('pageerror',e=>row.errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')row.errors.push(m.text());});
   const capture=async(name,target=page,sourcePage=page)=>{
@@ -122,7 +122,10 @@ try{
     await verifyAutomaticQuantities(page,capture);
     await page.reload({waitUntil:'domcontentloaded'});
    }
-   await page.getByRole('button',{name:/一键示例出 3D 图|1-Click Demo 3D Plan/}).click({timeout:15000});
+   await page.locator('main[data-workflow-step="1"][aria-busy="false"]').waitFor();
+   const demoButton=page.getByRole('button',{name:/一键示例出 3D 图|1-Click Demo 3D Plan/});
+   if(width<768) await demoButton.tap({timeout:15000});
+   else await demoButton.click({timeout:15000});
    await page.getByRole('dialog',{name:/载入示例|Load the example/}).getByRole('button',{name:/^(载入示例|Load example)$/}).click();
    await page.locator('main[data-workflow-step="7"]').waitFor({state:'visible',timeout:120000});
    const region=page.locator('.scene-view-toolbar').first();await region.waitFor({state:'visible',timeout:120000});

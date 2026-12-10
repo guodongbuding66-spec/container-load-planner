@@ -2906,7 +2906,9 @@ function buildStrategyComparison(practical: PackingResult, maximum: PackingResul
   const displayUnit = practical.mode === "single" && practical.setSummaries.length ? "set" : "carton";
   const practicalSnapshot = comparisonSnapshot(practical);
   const maximumSnapshot = comparisonSnapshot(maximum);
-  const gainQuantity = Math.max(0, maximumSnapshot.displayQuantity - practicalSnapshot.displayQuantity);
+  const gainQuantity = practical.validation.valid && maximum.validation.valid
+    ? Math.max(0, maximumSnapshot.displayQuantity - practicalSnapshot.displayQuantity)
+    : 0;
   const gainRatio = practicalSnapshot.displayQuantity > 0 ? gainQuantity / practicalSnapshot.displayQuantity : 0;
   const guidance: StrategyComparison["guidance"] = [];
   if (practical.mode === "single" && practical.singleCartonLimit !== undefined) {
@@ -2934,7 +2936,13 @@ function buildStrategyComparison(practical: PackingResult, maximum: PackingResul
         detail: "现场求解器会采用理论搜索发现的多种 SKU 排序线索，但每个候选都会按不侧翻、最多两种水平朝向和 99.5% 承托重新摆放与校验，不直接复制理论坐标。",
       });
 
-  if (maximumSnapshot.displayQuantity < practicalSnapshot.displayQuantity) {
+  if (!practical.validation.valid || !maximum.validation.valid) {
+    guidance.push({
+      level: "blocked",
+      title: "存在未通过校验的方案",
+      detail: "未通过校验的候选不作为装载能力或搜索下界，请查看对应方案的校验明细。",
+    });
+  } else if (maximumSnapshot.displayQuantity < practicalSnapshot.displayQuantity) {
     guidance.push({
       level: "review",
       title: "货物组合不同，不能只按总箱数替换",
@@ -3011,7 +3019,7 @@ function buildStrategyComparison(practical: PackingResult, maximum: PackingResul
     maximum: maximumSnapshot,
     gainQuantity,
     gainRatio,
-    sameQuantity: maximumSnapshot.displayQuantity === practicalSnapshot.displayQuantity,
+    sameQuantity: practical.validation.valid && maximum.validation.valid && maximumSnapshot.displayQuantity === practicalSnapshot.displayQuantity,
     practicalUsesTheoreticalGuide: true,
     maximumUsesPracticalLowerBound,
     guidance,
@@ -3030,7 +3038,8 @@ export function combineStrategyResults(
 ): PackingResult {
   let maximumCapacity = maximum;
   let maximumUsesPracticalLowerBound = maximum.palletSearch?.selected === "practical-lower-bound";
-  if (strategyDisplayQuantity(maximumCapacity) < strategyDisplayQuantity(practical) &&
+  if (practical.validation.valid &&
+      strategyDisplayQuantity(maximumCapacity) < strategyDisplayQuantity(practical) &&
       retainsLoadedRows(practical.placements, maximumCapacity.placements)) {
     const attemptedMaximum = maximumCapacity;
     maximumCapacity = {

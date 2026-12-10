@@ -243,7 +243,7 @@ export function PublicSiteFooter({ dark = false }: { dark?: boolean }) {
         <div>
           <strong style={{ color: ink }}>{tr("企业与验证", "Enterprise & Verification")}</strong>
           <ul style={{ listStyle: "none", padding: 0, margin: "8px 0 0", display: "grid", gap: 6 }}>
-            <li><Link href="/pricing" style={{ color: muted, textDecoration: "none" }}>{tr("服务方案与隐私模式", "Pricing & Local Privacy")}</Link></li>
+            <li><Link href="/pricing" style={{ color: muted, textDecoration: "none" }}>{tr("服务方案", "Service plans")}</Link></li>
             <li><Link href="/integrations" style={{ color: muted, textDecoration: "none" }}>{tr("企业集成 · API / SDK / MCP", "Enterprise Integrations")}</Link></li>
             <li><Link href="/benchmarks" style={{ color: muted, textDecoration: "none" }}>{tr("公开基准与边界说明", "Public Benchmarks & Limits")}</Link></li>
             <li><Link href="/help" style={{ color: muted, textDecoration: "none" }}>{tr("新手教程与常见问题", "Guides & FAQ")}</Link></li>
