@@ -17,6 +17,7 @@ import {CargoSpaceWarnings} from "./cargo-space-warnings";
 import {SmartPasteImporter} from "./smart-paste-importer";
 import {SkuLibraryDrawer} from "./sku-library-drawer";
 import {TradeProWorkbench} from "./trade-pro-workbench";
+import { V3OpsEnterpriseSuites } from "./v3-ops-enterprise-suites";
 import { EngineeringAnalyticsPanel } from "./engineering-analytics-panel";
 import {CrewShareButton} from "./crew-share-panel";
 import {ROAD_WEIGHT_PRESETS,recommendedPayloadLimitKg,type RoadWeightPreset} from "../lib/packing/trade-compliance";
@@ -474,7 +475,7 @@ export function PackingApp() {
   const [simpleModePreference,setSimpleMode]=useState(false);
   const simpleMode=navigationMode(simpleModePreference,workflowStep);
   const [rolePreset,setRolePreset]=useState<"quick"|"pro"|"packaging"|"field"|"enterprise"|"developer">("pro");
-  const [resultDrawer,setResultDrawer]=useState<null|"ai"|"calibration">(null);
+  const [resultDrawer,setResultDrawer]=useState<null|"ai"|"calibration"|"vehicle">(null);
   const [mobileMenuOpen,setMobileMenuOpen]=useState(false);
   const [commandOpen,setCommandOpen]=useState(false);
   useEffect(() => {
@@ -2347,6 +2348,7 @@ export function PackingApp() {
     : !result ? tr("先计算装柜方案，即可打印或导出。", "Calculate a load plan to print or export it.")
     : dirty || hasPendingDimensionChanges ? tr("输入已修改，重新计算后可导出。", "Recalculate after editing to export the plan.")
     : tr("方案通过校验且有装入货物后可导出。", "Export is available for a validated plan with loaded cargo.");
+  const hasVehicleReview = !!result && result.workflow !== "pallet-only" && result.validation.valid && result.placements.length > 0;
   const noticeStatus = notice.status ?? status;
   const workStatus = <section className="status-strip" data-status={noticeStatus} aria-live="polite">
     <div className={`status-dot status-${noticeStatus}`} />
@@ -3199,11 +3201,13 @@ export function PackingApp() {
             <div className="workbench-pane result-review-pane" hidden={resultPane!=="review"}>
               {resultPane === "review" && <section className="result-review-tools" data-testid="result-task-extensions" aria-label={tr("复核工具","Review tools")}>
                 <h3>{tr("复核工具","Review tools")}</h3>
-                <WorkbenchTabs label={tr("复核任务","Review tasks")} value={resultDrawer??"summary"} onChange={value=>setResultDrawer(value==="summary"?null:value)} items={[
+                <WorkbenchTabs label={tr("复核任务","Review tasks")} value={resultDrawer==="vehicle"&&!hasVehicleReview?"summary":resultDrawer??"summary"} onChange={value=>setResultDrawer(value==="summary"?null:value)} items={[
                   ["summary",tr("复核总览","Review summary")],["ai",tr("装载诊断","Loading diagnosis")],
                   ["calibration",tr("实装校准","Field calibration")],
+                  ...(hasVehicleReview?[["vehicle",tr("车辆与轴荷","Vehicle & axle loads")] as const]:[]),
                 ]}/>
-                {resultDrawer && <EngineeringAnalyticsPanel key={resultDrawer} viewMode={resultDrawer}
+                {resultDrawer === "vehicle" ? hasVehicleReview && <V3OpsEnterpriseSuites result={result} products={activeProducts}
+                  focusSection="vehicle" tr={tr}/> : resultDrawer && <EngineeringAnalyticsPanel key={resultDrawer} viewMode={resultDrawer}
                   controlledRole={rolePreset}
                   onRoleChange={setRolePreset}
                   plan={result} products={activeProducts} onAdoptPlan={adoptManualPlan}/>}

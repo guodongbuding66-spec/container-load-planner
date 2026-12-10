@@ -163,28 +163,31 @@ export function SecuringReviewSignoffPanel({
           `Plan fingerprint: ${planFingerprint}. Software models geometry and static vertical loads only; record actual lashing/blocking/airbag ratings and confirm site responsibility below to unlock formal release and Crew Share. Any plan edit revokes prior sign-off.`,
         )}
       </p>
-      <form onSubmit={handleSubmit} style={{ display: "grid", gap: 10, marginTop: 8 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8 }}>
-          <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+      <form onSubmit={handleSubmit} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, marginTop: 8 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))", gap: 8 }}>
+          <label style={{ display: "grid", minWidth: 0, gap: 4, fontSize: 12 }}>
             <span>{tr("复核签核人姓名 *", "Reviewer Name *")}</span>
             <input
+              style={{ minWidth: 0, width: "100%", boxSizing: "border-box" }}
               data-testid="securing-reviewer-name"
               value={reviewerName}
               onChange={(e) => setReviewerName(e.target.value)}
               placeholder={tr("例如：张工 / 现场主管", "e.g. Alex Chen")}
             />
           </label>
-          <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+          <label style={{ display: "grid", minWidth: 0, gap: 4, fontSize: 12 }}>
             <span>{tr("岗位 / 授权角色 *", "Role / Authority *")}</span>
             <input
+              style={{ minWidth: 0, width: "100%", boxSizing: "border-box" }}
               data-testid="securing-reviewer-role"
               value={reviewerRole}
               onChange={(e) => setReviewerRole(e.target.value)}
             />
           </label>
-          <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+          <label style={{ display: "grid", minWidth: 0, gap: 4, fontSize: 12 }}>
             <span>{tr("固定件额定承载力 (kg) *", "Rated Securing Capacity (kg) *")}</span>
             <input
+              style={{ minWidth: 0, width: "100%", boxSizing: "border-box" }}
               data-testid="securing-rated-capacity"
               type="number"
               min={1}
@@ -193,9 +196,10 @@ export function SecuringReviewSignoffPanel({
               onChange={(e) => setRatedCapacityKg(e.target.value)}
             />
           </label>
-          <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+          <label style={{ display: "grid", minWidth: 0, gap: 4, fontSize: 12 }}>
             <span>{tr("依据标准 / 作业规范 *", "Reference Standard / SOP *")}</span>
             <input
+              style={{ minWidth: 0, width: "100%", boxSizing: "border-box" }}
               data-testid="securing-standard-ref"
               value={standardRef}
               onChange={(e) => setStandardRef(e.target.value)}

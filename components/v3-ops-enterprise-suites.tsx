@@ -30,7 +30,7 @@ interface V3OpsEnterpriseSuitesProps {
   products: readonly ProductInput[];
   rolePreset?: RoleWorkbenchPreset;
   onSelectContainerPreset?: (spec: ContainerSpec) => void;
-  focusSection?: "engineering" | "governance" | "roi" | "calibration" | "all";
+  focusSection?: "engineering" | "vehicle" | "governance" | "roi" | "calibration" | "all";
   tr: (zh: string, en?: string) => string;
 }
 
@@ -324,9 +324,9 @@ export function V3OpsEnterpriseSuites({
       )}
 
       {/* D14 三轴半挂车轴荷分析图（实时投影当前真实货箱 + 分段卸货动态消失） + D15 多目的地卸货顺序图 */}
-      {showLogistics && (
+      {(showLogistics || focusSection === "vehicle") && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 310px), 1fr))", gap: 12 }}>
-          <section className="analytics-card" aria-label={tr("三轴半挂车轴荷与动态配重", "3-Axle Tractor-Trailer Axle Load")}>
+          <section className="analytics-card" style={{minWidth:0}} aria-label={tr("三轴半挂车轴荷与动态配重", "3-Axle Tractor-Trailer Axle Load")}>
             <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <h4 style={{ margin: 0 }}>{tr("车辆轴荷与动态配重（前轴 / 驱动轴 / 挂车轴组）", "3-Axle Vehicle Load & Dynamic Balance")}</h4>
               <select
@@ -343,22 +343,23 @@ export function V3OpsEnterpriseSuites({
               </select>
             </header>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(128px, 1fr))", gap: 10, marginTop: 10, fontSize: 12 }}>
-              <label style={{ display: "grid", gap: 4 }}>
+            <p>{tr("使用当前装柜方案的货物重量和重心估算。发车前仍须核对实车轴距、空载轴重及路线限值。","Estimates use the current plan’s cargo weights and centre of gravity. Verify the actual vehicle, empty axle weights and route limits before departure.")}</p>
+            <div data-testid="vehicle-axle-inputs" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 9rem), 1fr))", gap: 10, marginTop: 10, fontSize: 13 }}>
+              <label style={{ display: "grid", gap: 4, minWidth: 0 }}>
                 <span style={{ color: "var(--muted, #475569)", fontWeight: 600 }}>{tr("牵引车轴距 (mm)", "Wheelbase (mm)")}</span>
-                <input type="number" min={0} step={50} value={tractorWb} onChange={(e) => { const v = e.target.value; setTractorWb(v === "" ? 0 : Math.max(0, Number(v))); }} style={{ width: "100%", minWidth: 116, padding: "6px 8px", fontSize: 13, fontVariantNumeric: "tabular-nums" }} />
+                <input type="number" min={0} step={50} value={tractorWb} onChange={(e) => { const v = e.target.value; setTractorWb(v === "" ? 0 : Math.max(0, Number(v))); }} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", padding: "8px", fontSize: 16, fontVariantNumeric: "tabular-nums" }} />
               </label>
-              <label style={{ display: "grid", gap: 4 }}>
+              <label style={{ display: "grid", gap: 4, minWidth: 0 }}>
                 <span style={{ color: "var(--muted, #475569)", fontWeight: 600 }}>{tr("前轴空载皮重 (kg)", "Steer Tare (kg)")}</span>
-                <input type="number" min={0} step={50} value={steerTare} onChange={(e) => { const v = e.target.value; setSteerTare(v === "" ? 0 : Math.max(0, Number(v))); }} style={{ width: "100%", minWidth: 116, padding: "6px 8px", fontSize: 13, fontVariantNumeric: "tabular-nums" }} />
+                <input type="number" min={0} step={50} value={steerTare} onChange={(e) => { const v = e.target.value; setSteerTare(v === "" ? 0 : Math.max(0, Number(v))); }} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", padding: "8px", fontSize: 16, fontVariantNumeric: "tabular-nums" }} />
               </label>
-              <label style={{ display: "grid", gap: 4 }}>
+              <label style={{ display: "grid", gap: 4, minWidth: 0 }}>
                 <span style={{ color: "var(--muted, #475569)", fontWeight: 600 }}>{tr("驱动轴皮重 (kg)", "Drive Tare (kg)")}</span>
-                <input type="number" min={0} step={50} value={driveTare} onChange={(e) => { const v = e.target.value; setDriveTare(v === "" ? 0 : Math.max(0, Number(v))); }} style={{ width: "100%", minWidth: 116, padding: "6px 8px", fontSize: 13, fontVariantNumeric: "tabular-nums" }} />
+                <input type="number" min={0} step={50} value={driveTare} onChange={(e) => { const v = e.target.value; setDriveTare(v === "" ? 0 : Math.max(0, Number(v))); }} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", padding: "8px", fontSize: 16, fontVariantNumeric: "tabular-nums" }} />
               </label>
-              <label style={{ display: "grid", gap: 4 }}>
+              <label style={{ display: "grid", gap: 4, minWidth: 0 }}>
                 <span style={{ color: "var(--muted, #475569)", fontWeight: 600 }}>{tr("挂车空载皮重 (kg)", "Trailer Tare (kg)")}</span>
-                <input type="number" min={0} step={50} value={trailerTare} onChange={(e) => { const v = e.target.value; setTrailerTare(v === "" ? 0 : Math.max(0, Number(v))); }} style={{ width: "100%", minWidth: 116, padding: "6px 8px", fontSize: 13, fontVariantNumeric: "tabular-nums" }} />
+                <input type="number" min={0} step={50} value={trailerTare} onChange={(e) => { const v = e.target.value; setTrailerTare(v === "" ? 0 : Math.max(0, Number(v))); }} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", padding: "8px", fontSize: 16, fontVariantNumeric: "tabular-nums" }} />
               </label>
             </div>
 
