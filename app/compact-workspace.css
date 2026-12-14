@@ -539,8 +539,9 @@
   .packaging-editor-with-preview { grid-template-columns: minmax(0,1fr); }
 }
 .result-capacity-details { order: 6; border-top: 1px solid var(--line); }
-.result-capacity-details > summary, .shipping-mark-editor > summary, .scene-inspector-disclosure > summary { padding: 9px 12px; cursor: pointer; font-size: 13px; font-weight: 600; }
-.result-capacity-details > summary small, .shipping-mark-editor > summary small { margin-inline-start: 10px; color: var(--muted); font-weight: 400; }
+.result-capacity-details > h4 { padding: 9px 12px; }
+.shipping-mark-editor > summary, .scene-inspector-disclosure > summary { padding: 9px 12px; cursor: pointer; font-size: 13px; font-weight: 600; }
+.shipping-mark-editor > summary small { margin-inline-start: 10px; color: var(--muted); font-weight: 400; }
 .result-capacity-details .order-capacity-trial { margin: 0 12px 12px; }
 .result-capacity-details .tail-trial-fields { max-width: 840px; }
 .scene-inspector-disclosure { border-bottom: 1px solid var(--line); }

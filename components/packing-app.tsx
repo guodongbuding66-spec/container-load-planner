@@ -3181,10 +3181,10 @@ export function PackingApp() {
                 </section></details>
               </>
             ) : null}
-            {capacityTrial&&<details id="loading-diagnosis" className="result-capacity-details">
-              <summary>{tr("装载诊断与补货试算", "Loading diagnosis and replenishment trials")}{result&&<small>{formatNumber(result.metrics.loadedCount)} / {formatNumber(result.metrics.requestedCount)} {tr("箱", "cartons")}</small>}</summary>
+            {capacityTrial&&<section data-flat-group="" id="loading-diagnosis" aria-labelledby="diagnosis-title" className="result-capacity-details">
+              <h4 id="diagnosis-title">{tr("装载诊断与补货试算", "Loading diagnosis and replenishment trials")}{result&&<small>{formatNumber(result.metrics.loadedCount)} / {formatNumber(result.metrics.requestedCount)} {tr("箱", "cartons")}</small>}</h4>
               {capacityTrial}
-            </details>}
+            </section>}
             <details className="viewer-input-details">
               <summary>{tr("输入快照", "Input snapshot")} · {activeProducts.length} SKU · {inputVolume.toFixed(2)} m³ · {formatNumber(inputWeight,1)} kg</summary>
               <section className="viewer-input-strip" aria-label={tr("当前统一输入快照")}>
