@@ -1733,3 +1733,22 @@ body:has(.cargo-workbench) { background:#f4f6f8; }
   .allocation-table-wrap .allocation-number { gap: 4px; }
   .allocation-total { white-space: normal; }
 }
+
+.cargo-loading-allocation .allocation-table-wrap :is(input.numeric-input, select) {
+  min-height: 38px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line, #cbd5e1);
+  background: var(--surface, #fff);
+  color: inherit;
+}
+.cargo-loading-allocation .allocation-table-wrap :is(input, select):focus-visible {
+  outline: 2px solid var(--accent, #0f766e);
+  outline-offset: 2px;
+}
+.cargo-loading-allocation .allocation-table-wrap input[aria-invalid="true"] { border-color: #b91c1c; }
+@media (max-width: 760px) {
+  .cargo-loading-allocation .allocation-table-wrap :is(input.numeric-input, select) { min-height: 44px; }
+  .cargo-loading-allocation .allocation-table-wrap td:nth-child(4) { grid-column: 1 / -1; }
+  .cargo-loading-allocation .allocation-table-wrap td:nth-child(5) { grid-row: 2; grid-column: 2; }
+}

@@ -30,9 +30,9 @@ export async function verifyLooseRemainder(page, capture) {
     color:"#2f7f89", quantity:ratio * 11, priority:50, rotationPolicy:"upright", stackable:true,
     maxStackLayers:0, setCode:"GARDEN", unitsPerSet:ratio,
   }));
-  await page.evaluate(products => {
+  await page.addInitScript(products => {
     const key = "cargo-fit-workspace-v1";
-    const work = JSON.parse(localStorage.getItem(key));
+    const work = JSON.parse(localStorage.getItem(key) || "{}");
     localStorage.setItem(key, JSON.stringify({...work, workflow:"palletized", mode:"mixed", products}));
   }, products);
   await page.reload({waitUntil:"domcontentloaded"});
