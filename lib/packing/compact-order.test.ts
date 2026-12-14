@@ -32,7 +32,13 @@ describe("complete kit compaction and remaining pallet space",()=>{
     expect(plan.validation.valid).toBe(true);
     expect(plan.summaries.map(s=>s.loaded)).toEqual(products.map(p=>p.quantity));
     const review=reviewPlan(plan,products);
-    expect(review.transportGaps!.largestInternalMm).toBeLessThanOrEqual(40);
+    expect(review.transportGaps).toMatchObject({
+      complete:true,largestInternalMm:0,floorSideMm:75,floorEndMm:101,
+      supportReview:{spanning:15,unknown:299,peakKg:406},
+    });
+    expect(plan.placements.filter(b=>b.z===0)).toHaveLength(37);
+    expect(Math.max(...plan.placements.map(b=>b.z+b.dz))).toBeLessThanOrEqual(2250);
+    expect(review.checks.find(c=>c.id==="bearing")?.state).toBe("unverified");
     expect(review.transportGaps!.maxCumulativeMm).toBeLessThanOrEqual(80);
     expect(review.checks.find(c=>c.id==="securing")?.state).toBe("unverified");
   },30000);

@@ -51,8 +51,7 @@ export function bearingLimit(b: PlacedBox, p: ProductInput|undefined) {
   if (p.maxTopLoadKg !== undefined) values.push(p.maxTopLoadKg);
   return values.length ? Math.min(...values) : undefined;
 }
-export function bearingStatus(boxes: PlacedBox[], products: ProductInput[]) {
-  const loads = bearingLoads(boxes,products);
+export function bearingStatus(boxes: PlacedBox[], products: ProductInput[], loads = bearingLoads(boxes,products)) {
   const unknown = boxes.filter(b => (loads.get(b.id) ?? 0) > 0 && bearingLimit(b, products.find(p => p.id === b.productId)!) === undefined);
   return { unknownIds: unknown.map(b => b.id), verified: unknown.length === 0 };
 }

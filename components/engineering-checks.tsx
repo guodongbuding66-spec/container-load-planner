@@ -57,9 +57,9 @@ export function AxleForm({value,onApply,disabled}:{value?:AxleProfile;onApply:(v
    </>}
    <label>{tr("图纸与称重来源","Drawing and weighing source")}<input required maxLength={500} value={fields.source} onChange={e=>edit("source",e.target.value)}/></label>
    <label>{tr("资料日期","Source date")}<input required type="date" value={fields.date} onChange={e=>edit("date",e.target.value)}/></label>
-   <details><summary>{tr("实测轴组分配（可选）","Measured per-axle shares (optional)")}</summary><p>{tr("按 front、rear、trailer 填写各轴的实测空载、增载份额和额定值。每组份额合计为 1，空载之和须等于轴组实测空载。","Use front, rear or trailer groups. Enter each axle's measured empty load, incremental share and rating. Shares sum to 1 and empty loads must match the group total.")}</p>
+   <section data-flat-group=""><h4>{tr("实测轴组分配（可选）","Measured per-axle shares (optional)")}</h4><p>{tr("按 front、rear、trailer 填写各轴的实测空载、增载份额和额定值。每组份额合计为 1，空载之和须等于轴组实测空载。","Use front, rear or trailer groups. Enter each axle's measured empty load, incremental share and rating. Shares sum to 1 and empty loads must match the group total.")}</p>
     <label>{tr("轴组资料 JSON","Axle group data JSON")}<textarea maxLength={16000} placeholder={'{"rear":[{"name":"A","emptyKg":0,"share":1,"limitKg":null}]}'} value={fields.axleGroups} onChange={e=>edit("axleGroups",e.target.value)}/></label>
-   </details>
+   </section>
    <button className="button" type="submit">{tr("复核并保存静态轴荷","Review and save static reactions")}</button>
   </fieldset><p role="status">{message}</p>
  </form>;

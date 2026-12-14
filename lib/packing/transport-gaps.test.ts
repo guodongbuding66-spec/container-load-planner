@@ -51,6 +51,22 @@ describe("transport gap screen", () => {
       .toMatchObject({ largestInternalMm: 200, largestSideMm: 0, largestEndMm: 0 });
   });
 
+  it("separates physical floor-face clearance from a longer narrow strip and upper voids",()=>{
+    const boxes=[box("wide",0,0,0,800,660,200),box("short",800,0,0,980,600,200),
+      box("top",0,0,200,350,200,100)];
+    const report=scanTransportGaps(boxes,container,10);
+    expect(report).toMatchObject({floorSideMm:90,floorEndMm:10,largestSideMm:490,largestEndMm:1440,largestInternalMm:0});
+    expect(report.examples).toContainEqual(expect.objectContaining({distanceMm:90,sku:"short",kind:"side-wall"}));
+    expect(scanTransportGaps(boxes,{...container,loadingAccess:"open"},10))
+      .toMatchObject({closedWalls:false,floorSideMm:0,floorEndMm:0,examples:[]});
+  });
+
+  it("preserves small first-contact distances and both box identifiers",()=>{
+    const result=scanTransportGaps([box("a",0,0,0,800,700,100),box("b",840,0,0,960,700,100)],container,0);
+    expect(result).toMatchObject({largestInternalMm:40,largestClearTravelMm:40});
+    expect(result.examples[0]).toMatchObject({cartonId:"a",neighborId:"b",distanceMm:40});
+  });
+
   it("chooses a tighter practical mixed plan while retaining every order line and the independent dense plan", () => {
     const specs = [[1400, 750, 350, 22], [1500, 550, 150, 34], [1500, 550, 350, 26]];
     const products = SAMPLE_PRODUCTS.map((p, index) => {

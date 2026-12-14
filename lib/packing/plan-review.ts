@@ -3,7 +3,7 @@ import {inspectAccessorySupports,hasAccessorySupports} from "./accessory-support
 import {accessoryInstallationPlan} from "./container-accessories";
 import {inspectLongSupport,SUPPORT_ISSUES} from "./long-support";
 import { auditAccess, type PathIssue } from "./access";
-import { bearingErrors, bearingStatus } from "./bearing";
+import { bearingErrors, bearingLoads, bearingStatus } from "./bearing";
 import { auditPackingResult, type ResultAudit } from "./result-audit";
 import { computePlanFingerprint } from "./release-policy";
 import type { PackingResult, ProductInput } from "./types";
@@ -173,7 +173,8 @@ export function reviewPlan(
     model: "plan.validation", items: plan.validation.errors });
   const strength = audit.checks.find(c => c.id === "strength");
   const errors = products ? bearingErrors(plan.placements, [...products]) : [];
-  const unknown = products ? bearingStatus(plan.placements, [...products]).unknownIds : [];
+  const loads = products ? bearingLoads(plan.placements, [...products]) : undefined;
+  const unknown = products ? bearingStatus(plan.placements, [...products],loads).unknownIds : [];
   add({ id: "bearing", state: empty ? "not-applicable" : errors.length || strength?.state === "fail" ? "fail" : !products || unknown.length || strength?.state !== "pass" ? "unverified" : "pass",
     scope: ["按输入额定值检查静态垂直上压；木箱框架、柜底局部压力和运输动态载荷尚未核验。", "Checks static vertical top load against entered ratings; crate frames, local floor pressure and dynamic transport loads remain unverified."],
     model: "bearingErrors + bearingStatus + strength", items: [...errors, ...unknown, ...(strength?.state !== "pass" ? strength?.items ?? [] : []), ...(plan.pallets ?? []).filter(p => p.packaging && p.packaging.enclosure !== "none").map(p => p.id)] });
@@ -204,7 +205,7 @@ export function reviewPlan(
         : access.issues.map(i => `${i.phase}/${i.id}: ${i.reason}${i.obstacles.length ? " (" + i.obstacles.join(", ") + ")" : ""}`) });
   }
   const securingValidation = validateSecuringConfirmation(evidence?.securing, fingerprint);
-  const transportGaps = audit.completeCoordinates ? reviewTransportGaps(plan) : undefined;
+  const transportGaps = audit.completeCoordinates ? reviewTransportGaps(plan,loads?{loads,unknown:unknown.length}:undefined) : undefined;
   if (empty || plan.workflow === "pallet-only") {
     add({ id: "securing", state: "not-applicable", scope: ["当前方案无车辆运输固定任务。", "No vehicle transport securing task applies."], model: "not-applicable", items: [] });
   } else if (securingValidation.valid && evidence?.securing) {

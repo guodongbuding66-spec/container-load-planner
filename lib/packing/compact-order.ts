@@ -126,7 +126,7 @@ export function compactOrderCandidates(options:Options):PlacedBox[][] {
   for(const ratio of [.84,.9,.78,1]){
     const layout=rowsFor(options,space.height*ratio);
     if(!layout)continue;
-    const key=layout.rows.map(r=>r.stacks.map(s=>s.count).join(",")).join("/");
+    const key=layout.rows.map(r=>r.stacks.map(s=>[s.product.id,s.face.dx,s.count].join(":")).join(",")).join("/");
     if(seen.has(key))continue;
     seen.add(key);
     for(const level of [false,true]){
@@ -143,33 +143,91 @@ export function compactOrderCandidates(options:Options):PlacedBox[][] {
       rows.sort((a,b)=>b.span-a.span||peak(b)-peak(a));
       // Grow outwards from the widest row. Evaluate only compressed vertical
       // prisms here. Rebuild all individual cartons before accepting a layout.
-      let winner:Block[]=[];
-      let lowest=Infinity;
-      const variants=Math.min(128,2**Math.max(0,rows.length-2));
-      for(let mask=0;mask<variants;mask++){
-        const ordered=[rows[0]];
-        for(let j=1;j<rows.length;j++){
-          if(j>1&&(mask&(1<<(j-2))))ordered.unshift(rows[j]);else ordered.push(rows[j]);
+      for(const widen of [false,true]){
+        let winner:Block[]=[];
+        let lowest=Infinity;
+        const variants=Math.min(128,2**Math.max(0,rows.length-2));
+        for(let mask=0;mask<variants;mask++){
+          const ordered=[rows[0]];
+          for(let j=1;j<rows.length;j++){
+            if(j>1&&(mask&(1<<(j-2))))ordered.unshift(rows[j]);else ordered.push(rows[j]);
+          }
+          let x=(space.length-length)/2;
+          const placed=ordered.flatMap(r=>{
+            const result=blocks.get(r)!.map(s=>({...s,x:x+s.x,y:s.y+(space.width-r.span)/2}));
+            x+=r.depth;
+            return result;
+          });
+          if(widen){
+            if(!extendBase(placed,ordered,space))continue;
+          }
+          const gaps=scanTransportGaps(placed.map((s,i)=>({id:String(i),sku:s.product.sku,
+            x:s.x,y:s.y,z:s.z,dx:s.face.dx,dy:s.face.dy,dz:s.count*s.face.dz})),space,0,{internalOnly:true});
+          const score=gaps.largestInternalMm*space.width*space.height+gaps.internalExposedAreaMm2+
+            Math.abs(peak(ordered[0])-peak(ordered.at(-1)!));
+          if(gaps.complete&&score<lowest){winner=placed;lowest=score;}
         }
-        let x=(space.length-length)/2;
-        const placed=ordered.flatMap(r=>{
-          const result=blocks.get(r)!.map(s=>({...s,x:x+s.x,y:s.y+(space.width-r.span)/2}));
-          x+=r.depth;
-          return result;
-        });
-        const gaps=scanTransportGaps(placed.map((s,i)=>({id:String(i),sku:s.product.sku,
-          x:s.x,y:s.y,z:s.z,dx:s.face.dx,dy:s.face.dy,dz:s.count*s.face.dz})),space,0,{internalOnly:true});
-        const score=gaps.largestInternalMm*space.width*space.height+gaps.internalExposedAreaMm2+
-          Math.abs(peak(ordered[0])-peak(ordered.at(-1)!));
-        if(gaps.complete&&score<lowest){winner=placed;lowest=score;}
+        if(!winner.length)continue;
+        const boxes:PlacedBox[]=[];
+        for(const s of winner)for(let j=0;j<s.count;j++){
+          boxes.push(make(s.product,boxes.length,{x:s.x,y:s.y,z:s.z+j*s.face.dz},s.face,j+1));
+        }
+        const footprint=boxes.reduce((sum,b)=>sum+(b.z===0?b.dx*b.dy:0),0);
+        proposals.push({boxes,score:lowest+space.length*space.width-footprint});
       }
-      if(!winner.length)continue;
-      const boxes:PlacedBox[]=[];
-      for(const s of winner)for(let j=0;j<s.count;j++){
-        boxes.push(make(s.product,boxes.length,{x:s.x,y:s.y,z:s.z+j*s.face.dz},s.face,j+1));
-      }
-      proposals.push({boxes,score:lowest});
     }
   }
   return proposals.sort((a,b)=>a.score-b.score).map(p=>p.boxes);
+}
+
+// A wider first course may support several adjacent strips. This only edits
+// private candidate blocks. Coordinates are relative to the usable interior.
+// Reuse cartons from a single uniform strip and leave every other row intact.
+function extendBase(placed:Block[],ordered:Row[],space:Options['space']){
+  const r=ordered[0],n=r.stacks.length,first=r.stacks[0];
+  if(r.stacks.some(b=>b.product!==first.product||b.x!==0)||first.product.bottomOnly||r.span+first.face.dy>space.width)return false;
+  const columns=Math.floor(space.width/first.face.dy);
+  let count=1;
+  while(count<ordered.length&&ordered[count].depth<=r.depth&&ordered[count].depth>=.95*r.depth&&ordered[count].span<=columns*first.face.dy)count++;
+  const remaining=first.product.quantity-columns*count;
+  if(count<2||remaining<n||!first.product.stackable)return false;
+  const source=placed.filter(b=>b.product===first.product);
+  if(source.length!==n||source.some((b,i)=>b!==placed[i]||b.z!==0||b.face!==first.face))return false;
+  const width=columns*first.face.dy;
+  const length=ordered.slice(0,count).reduce((a,b)=>a+b.depth,0);
+  const shift=count*r.depth-length;
+  const start=placed[0].x;
+  if(shift>2*start)return false;
+  const lifted=placed.filter(b=>b.x<start+length);
+  if(lifted.some(b=>b.product.bottomOnly)||placed.filter(b=>b.z===0).length-lifted.filter(b=>b.z===0).length+count*columns>64)return false;
+  let j=0;
+  for(const b of placed){
+    const lift=b.x<start+length;
+    if(b.product===first.product)b.count=Math.floor(remaining/n)+Number(j++<remaining%n);
+    if(lift){
+      b.z+=first.face.dz;
+      if(b.z+b.count*b.face.dz>space.height)return false;
+    }
+    b.x+=shift/2;
+  }
+  // If the short end has a continuous level shelf, try moving surplus top
+  // cartons there before materializing boxes. The full validator checks each move.
+  const shelf = placed.slice(0,n);
+  const low = Math.min(...shelf.map(s=>s.count));
+  const flat = shelf.filter(s=>s.count===low);
+  const z = (low+1)*first.face.dz;
+  let y = flat[0].y;
+  const end=y+flat.length*first.face.dy;
+  const targets=lifted.filter(s=>s.z===first.face.dz&&s.product!==first.product&&s.count>1&&s.face.dx<=r.depth&&
+    !lifted.some(t=>t.z>s.z&&t.x<s.x+s.face.dx&&s.x<t.x+t.face.dx&&t.y<s.y+s.face.dy&&s.y<t.y+t.face.dy))
+    .sort((a,b)=>b.count*b.face.dz-a.count*a.face.dz);
+  const ceiling=Math.max(...placed.filter(s=>s.z===0).map(s=>s.count*s.face.dz),0);
+  for(const s of targets){
+    if(s.z+s.count*s.face.dz<=ceiling||z+s.face.dz>=s.z+s.count*s.face.dz||y+s.face.dy>end)continue;
+    placed.push({...s,x:shelf[0].x+r.depth-s.face.dx,y,z,count:1});
+    s.count--;
+    y+=s.face.dy;
+  }
+  for(let i=0;i<count;i++)for(let k=0;k<columns;k++)placed.push({...first,x:start-shift/2+i*r.depth,y:(space.width-width)/2+k*first.face.dy,z:0,count:1});
+  return true;
 }

@@ -18,6 +18,7 @@ export type TransportGap = {
   cartonId: string;
   sku: string;
   neighborSku?: string;
+  neighborId?: string;
   x: number; y: number; z: number;
   dx: number; dy: number; dz: number;
 };
@@ -29,7 +30,18 @@ export type TransportGapReport = {
   maxCumulativeMm: number;
   largestClearTravelMm: number;
   internalExposedAreaMm2: number;
+  /** Floor intercepts use physical wall coordinates, including the reserve. */
+  floorSideMm: number;
+  floorEndMm: number;
+  closedWalls: boolean;
   largestSideMm: number;
+  supportReview?: {
+    spanning: number;
+    unknown: number;
+    peakKg: number;
+    peakSku: string;
+    examples: {id:string; sku:string; x:number; y:number; z:number; supports:number}[];
+  };
   largestEndMm: number;
   affectedCartons: number;
   examples: TransportGap[];
@@ -72,13 +84,13 @@ export function scanTransportGaps(
 ): TransportGapReport {
   const report: TransportGapReport = {
     complete: true, largestInternalMm: 0, maxCumulativeMm: 0, largestClearTravelMm: 0, internalExposedAreaMm2: 0, largestSideMm: 0,
-    largestEndMm: 0, affectedCartons: 0, examples: [],
+    floorSideMm: 0, floorEndMm: 0, closedWalls: container.loadingAccess !== "open", largestEndMm: 0, affectedCartons: 0, examples: [],
   };
   if (boxes.length > MAX_SCAN_BOXES) return { ...report, complete: false };
   if (!boxes.length) return report;
   const closedWalls = container.loadingAccess !== "open";
   const affected = new Set<string>();
-  const largestByKind=new Map<TransportGap["kind"],TransportGap>();
+  const largestByKind=new Map<string,TransportGap>();
   let operations = 0;
   let serial = 0;
   // Each gap covers a rectangle on the perpendicular plane. Sweep that plane,
@@ -115,8 +127,16 @@ export function scanTransportGaps(
           {u:patch.u1,z0:patch.z0,z1:patch.z1,delta:-distanceMm});
       }
     }
-    if (distanceMm < TRANSPORT_GAP_REVIEW_MM - EPS && kind!=="between-cargo") return;
-    affected.add(face.box.id);
+    // A narrow strip beside a step can extend to the door without giving the
+    // full carton freedom to move. Report unobstructed floor faces separately.
+    const floor=kind!=="between-cargo"&&patch.z0<=EPS&&
+      patch.u0===face.patch.u0&&patch.u1===face.patch.u1&&patch.z1===face.patch.z1;
+    if(floor){
+      const key=axis==="x"?"floorEndMm":"floorSideMm";
+      report[key]=Math.max(report[key],distanceMm);
+    }
+
+    if (kind==="between-cargo"||distanceMm>=TRANSPORT_GAP_REVIEW_MM-EPS) affected.add(face.box.id);
     if (neighbor) affected.add(neighbor.id);
     const uSize = patch.u1 - patch.u0;
     if (kind === "between-cargo") {
@@ -129,11 +149,13 @@ export function scanTransportGaps(
     if (internalOnly) return;
     const gap: TransportGap = {
       id: `transport-gap-${++serial}`, axis, kind, distanceMm, clearTravelMm,
-      cartonId: face.box.id, sku: face.box.sku, neighborSku: neighbor?.sku,
+      cartonId: face.box.id, sku: face.box.sku, neighborSku: neighbor?.sku, neighborId:neighbor?.id,
       x: axis === "x" ? from : patch.u0, y: axis === "y" ? from : patch.u0, z: patch.z0,
       dx: axis === "x" ? distanceMm : uSize, dy: axis === "y" ? distanceMm : uSize, dz: patch.z1 - patch.z0,
     };
     if(distanceMm>(largestByKind.get(kind)?.distanceMm??0))largestByKind.set(kind,gap);
+    if(floor&&distanceMm>(largestByKind.get("floor-"+kind)?.distanceMm??0))largestByKind.set("floor-"+kind,gap);
+    if(kind!=="between-cargo"&&distanceMm<TRANSPORT_GAP_REVIEW_MM-EPS)return;
     report.examples.push(gap);
     report.examples.sort((a, b) => Number(b.kind === "between-cargo") - Number(a.kind === "between-cargo")
       || (b.clearTravelMm ?? 0) - (a.clearTravelMm ?? 0)
@@ -163,7 +185,7 @@ export function scanTransportGaps(
           if (!intersection(face.patch, other.patch)) continue;
           if (clearTravelMm === undefined) {
             clearTravelMm = Math.max(0, (direction === 1 ? other.from : -other.to) - edge);
-            if (clearTravelMm >= TRANSPORT_GAP_REVIEW_MM - EPS) {
+            if (clearTravelMm > EPS) {
               report.largestClearTravelMm = Math.max(report.largestClearTravelMm, clearTravelMm);
             }
             if (direction === -1 && (internalOnly || !closedWalls)) break;
@@ -194,7 +216,7 @@ export function scanTransportGaps(
   return report;
 }
 
-export function reviewTransportGaps(plan: PackingResult): TransportGapReport | undefined {
+export function reviewTransportGaps(plan: PackingResult, support?: { loads:Map<string,number>; unknown:number }): TransportGapReport | undefined {
   if (!plan.validation.valid || !plan.placements.length || plan.workflow === "pallet-only"
     || plan.palletization || plan.pallets?.length || plan.floorPallets) return undefined;
   // Shape envelopes and nested goods do not represent planar contact surfaces.
@@ -205,5 +227,28 @@ export function reviewTransportGaps(plan: PackingResult): TransportGapReport | u
   });
   if (!cartons.length) return undefined;
   const report = scanTransportGaps(plan.placements, plan.container, plan.clearance);
-  return { ...report, complete: report.complete && cartons.length === plan.placements.length && !plan.container.exclusions?.length };
+  report.complete &&= cartons.length === plan.placements.length && !plan.container.exclusions?.length;
+  if(report.complete&&support){
+    const details:NonNullable<TransportGapReport["supportReview"]>={spanning:0,unknown:support.unknown,peakKg:0,peakSku:"",examples:[]};
+    const tops = new Map<number,Box[]>();
+    for(const b of cartons){
+      const key=Math.round((b.z+b.dz)/EPS);
+      const list=tops.get(key)??[];
+      list.push(b);
+      tops.set(key,list);
+    }
+    for(const b of cartons){
+      const load=support.loads.get(b.id)??0;
+      if(load>details.peakKg){details.peakKg=load;details.peakSku=b.sku;}
+      if(b.z<=EPS)continue;
+      const supports=tops.get(Math.round(b.z/EPS))?.filter(t=>
+        Math.min(t.x+t.dx,b.x+b.dx)-Math.max(t.x,b.x)>EPS&&Math.min(t.y+t.dy,b.y+b.dy)-Math.max(t.y,b.y)>EPS).length??0;
+      if(supports>1){
+        details.spanning++;
+        if(details.examples.length<20)details.examples.push({id:b.id,sku:b.sku,x:b.x,y:b.y,z:b.z,supports});
+      }
+    }
+    report.supportReview=details;
+  }
+  return report;
 }

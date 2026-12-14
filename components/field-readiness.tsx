@@ -65,8 +65,8 @@ export function FieldReadiness({ plan, disabled }: { plan: PackingResult; disabl
     } catch (error) { showError(error); }
   }
 
-  return <details className="upgrade-panel">
-    <summary>{tr("唛头净距与防潮用量预核", "Shipping-mark clearance and moisture budget")}</summary>
+  return <section data-flat-group="" className="upgrade-panel">
+    <h4>{tr("唛头净距与防潮用量预核", "Shipping-mark clearance and moisture budget")}</h4>
     <div className="upgrade-body">
       <form onSubmit={checkMark} onChange={() => setMark(undefined)}>
         <fieldset className="upgrade-rule-grid" disabled={disabled}>
@@ -105,5 +105,5 @@ export function FieldReadiness({ plan, disabled }: { plan: PackingResult; disabl
       <button className="button" disabled={!mark && !moisture} onClick={exportReview}>{tr("下载现场预核 JSON", "Download field preflight JSON")}</button>
       <p role="status">{status}</p>
     </div>
-  </details>;
+  </section>;
 }

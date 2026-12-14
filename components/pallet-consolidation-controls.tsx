@@ -20,8 +20,8 @@ function ConsolidationMoveTable({plan,moves}:{plan:PackingResult;moves:PalletCon
     });
   },[plan,moves]);
   const page=useRecordPage(rows,10);
-  return <details>
-    <summary>{tr("查看调整箱位","View changed positions")} · {moves.length}</summary>
+  return <section data-flat-group="">
+    <h4>{tr("查看调整箱位","View changed positions")} · {moves.length}</h4>
     <RecordPageControls page={page} label={tr("搜索重排箱位","Search changed positions")} placeholder={tr("箱号、SKU 或托号","Carton ID, SKU or pallet ID")}/>
     <div className="coordinate-wrap record-table" role="region" aria-label={tr("调整箱位清单","Changed position list")} tabIndex={0}>
       <table className="coordinate-table">
@@ -31,7 +31,7 @@ function ConsolidationMoveTable({plan,moves}:{plan:PackingResult;moves:PalletCon
         </tr>)}</tbody>
       </table>
     </div>
-  </details>;
+  </section>;
 }
 
 export function PalletConsolidationControls({editor,products,id,disabled,onPendingChange,onViewPallet}:{
@@ -103,6 +103,6 @@ export function PalletConsolidationControls({editor,products,id,disabled,onPendi
       <div className="upgrade-actions"><button type="button" className="button primary" disabled={blocked||preview.running} onClick={apply}>{tr("将联合重排写入草稿","Use consolidation in draft")}</button></div>
     </>}
     {!candidate&&result?.budgetReached&&<p>{tr("已达到本次试排预算，可缩小范围后重试。","The trial budget was reached. Try a smaller selection.")}</p>}
-    {!candidate&&result?.issues.length? <details><summary>{tr("查看候选复核反馈","Review candidate validation")}</summary>{result.issues.map(issue=><p key={issue}>{palletSearchMessage(issue)}</p>)}</details>:null}
+    {!candidate&&result?.issues.length? <section data-flat-group=""><h4>{tr("查看候选复核反馈","Review candidate validation")}</h4>{result.issues.map(issue=><p key={issue}>{palletSearchMessage(issue)}</p>)}</section>:null}
   </details>;
 }

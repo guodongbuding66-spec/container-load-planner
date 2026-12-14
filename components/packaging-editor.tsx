@@ -24,7 +24,7 @@ export function PackagingEditor({value,onChange,onValidityChange,resetToken=0,on
   const spec=value.packaging??{...DEFAULT_PACKAGING,opacity:1},inner=packagingInterior(value);
   const previewConfig=trialConfig??value,previewInterior=trialConfig?packagingInterior(trialConfig):inner;
   const rails=spec.enclosure==="slatted"||spec.enclosure==="frame";
-  const engineering = useRef<HTMLDetailsElement>(null);
+  const engineering = useRef<HTMLElement>(null);
   const railCount=packagingRailCount(spec), panelCount=spec.panelSegments??1;
   const [sessionTemplates,setTemplates]=useState<Template[]|null>(null),[name,setName]=useState(""),[notice,setNotice]=useState("");
   const raw=useSyncExternalStore(subscribeTemplates,readTemplates,()=>"[]");
@@ -39,10 +39,6 @@ export function PackagingEditor({value,onChange,onValidityChange,resetToken=0,on
   const basePreset=BASE_PRESETS.find(p=>p.base===spec.base&&(p.bottomDeck??"runners")===(spec.bottomDeck??"runners")&&p.topDeck===spec.topDeck&&p.deckBoards===spec.deckBoards&&p.runners===spec.runners&&!spec.measurements&&(spec.assembledBase||spec.base==="solid"||spec.base==="corner-feet"));
   const enclosurePreset=ENCLOSURE_PRESETS.find(p=>p.enclosure===spec.enclosure&&p.lid===spec.lid&&(p.railCount??railCount)===railCount&&(p.panelSegments??1)===panelCount&&!spec.railHeight);
   const hasSupports=!!spec.deckSupports?.length;
-  const missingTare=spec.deckSupports?.some(s=>s.weightKg===null);
-  useEffect(()=>{
-    if(missingTare&&engineering.current)engineering.current.open=true;
-  },[missingTare]);
   // Incomplete support data cannot enter the solver. The physical shell remains inspectable.
   const shell=error&&hasSupports?{...value,packaging:{...spec,deckSupports:undefined}}:value;
   const appearance=<label className="preview-opacity">
@@ -56,7 +52,6 @@ export function PackagingEditor({value,onChange,onValidityChange,resetToken=0,on
       {hasSupports&&<button type="button" className="button small" onClick={()=>{
         const details=engineering.current;
         if(!details)return;
-        details.open=true;
         const supports=details.querySelector<HTMLDetailsElement>(".deck-support-settings");
         if(supports){supports.open=true;supports.querySelector("summary")?.focus();}
       }}>{tr("打开托内支承件","Open deck supports")}</button>}
@@ -90,12 +85,12 @@ export function PackagingEditor({value,onChange,onValidityChange,resetToken=0,on
     <BottomDeckSettings value={value} onChange={onChange} disabled={invalid}/>
     </details>
     {inner.crate&&<CrateExteriorHeight value={value} onChange={onChange} onValidityChange={onValidityChange} resetToken={resetToken}/>}
-    <details ref={engineering} className="packaging-engineering">
-      <summary>{tr("承重与实测资料","Load ratings and measurements")}</summary>
+    <section ref={engineering} className="packaging-engineering" data-flat-group="">
+      <h4>{tr("承重与实测资料","Load ratings and measurements")}</h4>
       <DeckSupportSettings value={value} onChange={onChange} onValidityChange={onValidityChange} resetToken={resetToken} invalid={invalid}/>
     <ForkInterfaceSettings value={value} onChange={onChange} onValidityChange={onValidityChange} resetToken={resetToken} invalid={invalid}/>
     {inner.crate&&<CrateBearingSettings value={value} onChange={onChange} onValidityChange={onValidityChange} resetToken={resetToken} invalid={invalid}/>}
-    </details>
+    </section>
     {notice&&<small role="status">{notice}</small>}
     <p className="helper-text">{tr("输入的长宽为外尺寸；原包装自重包含底座、围板和箱盖；新增托内支承件自重另填并自动合计。材质用于显示，额定承重采用实测数据。","Length and width are exterior dimensions. Base tare includes the deck, enclosure and lid; added deck-support mass is entered separately and summed automatically. Material controls appearance; use measured load ratings.")}</p>
   </section>

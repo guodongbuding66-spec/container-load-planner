@@ -3050,7 +3050,14 @@ export function PackingApp() {
           ]}/>}
           <div className="workbench-pane result-view-pane" hidden={!!result&&resultPane!=="view"}>
           {result&&status!=="working"&&!hasPendingDimensionChanges&&!resultAudit?.hasErrors&&<LoadingShortfall plan={result} products={activeProducts} onDetails={openLoadDiagnosis} onGuide={setGuide}/>}
-          {result && <TransportGapReview report={planReview?.transportGaps} selected={visibleTransportGap?.id}
+          {result && <TransportGapReview onLocate={id=>{
+              setGapHighlight(null);
+              setIsPlaying(false);
+              setPackingProgress(result.placements.length);
+              setVisibleProducts(new Set(result.placements.map(box=>box.productId)));
+              locateFromReviewRef.current?.(id);
+              setViewRevision(v=>v+1);
+            }} report={planReview?.transportGaps} selected={visibleTransportGap?.id}
             onSelect={gap => {
               setGapHighlight(gap ? { planId: result.id, gap } : null);
               if (!gap) return;

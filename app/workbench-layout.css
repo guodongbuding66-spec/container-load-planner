@@ -481,3 +481,21 @@
 .transport-gap-review ol { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:6px;list-style:none;padding:0; }
 .transport-gap-review ol button { width:100%;height:auto;min-height:36px;text-align:start;white-space:normal;overflow-wrap:anywhere; }
 .transport-gap-review ol button[aria-pressed=true] { background:var(--teal-soft);color:var(--brand-primary); }
+
+/* A disclosure opens to its controls directly. Inline groups share the parent surface. */
+[data-flat-group] {
+  min-width:0; max-width:100%; overflow-wrap:anywhere;
+  margin-block:8px; padding:0; border:0; border-radius:0; box-shadow:none;
+}
+[data-flat-group] > h4 {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px;
+  font-size:13px; line-height:1.55; margin:0 0 6px; color:var(--text-primary);
+}
+[data-flat-group] > h4 small { font-weight:400; color:var(--text-secondary); }
+.cargo-workbench .packaging-policy-grid > .packaging-policy > h4 {
+  margin:0; padding:8px 12px; border-block-end:1px solid var(--line);
+}
+.cargo-workbench .packaging-policy-body label { min-width:0; max-width:100%; }
+.cargo-workbench .packaging-engineering[data-flat-group] { display:grid;gap:8px;padding:0;border:none; }
+.transport-gap-review .support-locations { display:flex;flex-wrap:wrap;gap:6px;max-height:140px;overflow:auto;padding:3px; }
+.transport-gap-review .support-locations button { max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere; }

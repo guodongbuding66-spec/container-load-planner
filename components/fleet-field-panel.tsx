@@ -66,11 +66,10 @@ function saveEvidence(plan: PackingResult, evidence: FleetFieldEvidence) {
 
 export function FleetFieldPanel(props: Props) {
   useLanguage();
-  const [opened, setOpened] = useState(false);
-  return <details className="upgrade-panel" onToggle={event => { if (event.currentTarget.open) setOpened(true); }}>
-    <summary>{tr("跨柜实物台账与现场交接", "Fleet unit ledger and field handoff")}</summary>
-    {opened && <FleetFieldWorkspace {...props} />}
-  </details>;
+  return <section className="fleet-handoff" data-flat-group="">
+    <h4>{tr("跨柜实物台账与现场交接", "Fleet unit ledger and field handoff")}</h4>
+    <FleetFieldWorkspace {...props} />
+  </section>;
 }
 
 function FleetFieldWorkspace({ request, value, disabled, onApply }: Props) {
