@@ -12,7 +12,7 @@ function Metric({icon,label,value,detail,ratio,tone='teal'}:{icon:ReactNode;labe
  const bar=ratio===undefined?null:utilizationBar(ratio);
  return <article className={`metric-card tone-${tone}`}><div className="metric-icon" aria-hidden="true">{icon}</div><div className="overview-metric-copy"><span>{label}</span><strong>{value}</strong><small>{detail}</small>{bar!==null&&<div className="overview-utilization" data-overlimit={ratio!==undefined&&ratio>1} aria-hidden="true"><i style={{width:`${bar}%`}}/></div>}</div></article>;
 }
-export function ResultOverview({plan,review,pending,auditError,onReview,onSummary}:{plan:PackingResult;review:PlanReview|null;pending:boolean;auditError:boolean;onReview:()=>void;onSummary:()=>void}){
+export function ResultOverview({plan,review,pending,auditError,onReview,onSummary,searching}:{searching?:boolean;plan:PackingResult;review:PlanReview|null;pending:boolean;auditError:boolean;onReview:()=>void;onSummary:()=>void}){
  useLanguage();
  const info=resultOverview(plan,review,pending,auditError),m=plan.metrics;
  const states={pending:[tr('尺寸待提交','Pending dimensions'),'warning'],fail:[tr('复核存在失败项','Review has failures'),'danger'],unknown:[tr('复核尚未生成','Review unavailable'),'warning'],empty:[tr('未装入货物','No cargo loaded'),'warning'],unverified:[tr('仍需复核','Review required'),'warning'],'not-applicable':[tr('无适用检查','No applicable checks'),'neutral'],pass:[tr('适用模型检查通过','Applicable model checks passed'),'success']} as const;
@@ -33,6 +33,6 @@ export function ResultOverview({plan,review,pending,auditError,onReview,onSummar
    <span className="overview-scope">{tr('不替代现场安全验收','Not a field safety approval')}</span>
    <button type="button" className="button small" onClick={onReview}>{tr('查看复核','View review')}<ChevronRight size={14}/></button>
   </div>
-  {info.unmet!==null&&info.unmet>0&&<div className="overview-shortfall"><strong>{tr('订单尚有未装货物','Order has unloaded cargo')} · {n(info.unmet)} {tr('箱','cartons')}</strong><button type="button" className="button small" onClick={onSummary}>{tr('查看 SKU 明细','View SKU breakdown')}<ChevronRight size={14}/></button></div>}
+  {searching ? <p role="status" className="overview-shortfall">{tr("正在继续搜索，当前为中间方案。","Search in progress. This is a provisional layout.")}</p> : info.unmet!==null&&info.unmet>0&&<div className="overview-shortfall"><strong>{tr('订单尚有未装货物','Order has unloaded cargo')} · {n(info.unmet)} {tr('箱','cartons')}</strong><button type="button" className="button small" onClick={onSummary}>{tr('查看 SKU 明细','View SKU breakdown')}<ChevronRight size={14}/></button></div>}
  </section>;
 }

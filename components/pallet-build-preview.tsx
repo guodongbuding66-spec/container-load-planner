@@ -30,13 +30,14 @@ export function PalletBuildPreview({request,value,specId,disabled,active=true,ap
   const [showManifest,setShowManifest] = useState(false);
   const [sampleId,setSampleId] = useState("");
   const [editingId,setEditingId] = useState("");
+  const automatic=request.workflow==="palletized" && request.products.some(p=>p.autoQuantity);
   const title = tr("实时打托预览","Live pallet preview");
 
   const {input,issue} = useMemo(() => {
     try {
       const input = palletPreviewInput(request,value,preparedLayout);
       const activeSpecs = palletSpecifications(value).some(s => s.maxPallets > 0);
-      const hasCargo = request.products.some(p => p.quantity > (value.looseQuantities?.[p.id] ?? 0));
+      const hasCargo = request.products.some(p => p.autoQuantity || p.quantity > (value.looseQuantities?.[p.id] ?? 0));
       return {input: activeSpecs && hasCargo ? input : "",
         issue: !hasCargo ? "cargo" : !activeSpecs ? "stock" : ""};
     } catch (error) {
@@ -107,13 +108,13 @@ export function PalletBuildPreview({request,value,specId,disabled,active=true,ap
       <h3>{title}</h3>
       {preparedLayout && <span>{tr("已采用人工布置","Manual layout applied")}</span>}
     </header>
-    <p className="helper-text">{tr("汇总覆盖全部包装规格。选择托盘可查看或编辑该托。","Totals cover all packaging specifications. Select a pallet to inspect or edit it.")}</p>
+    <p className="helper-text">{automatic ? tr("已按整柜余位试算。固定订单优先，自动部分只追加整托。","Vehicle preview with fixed cargo first and only whole pallets added.") : tr("汇总覆盖全部包装规格。选择托盘可查看或编辑该托。","Totals cover all packaging specifications. Select a pallet to inspect or edit it.")}</p>
     {plan && <dl className="live-preview-metrics">
-      <div><dt>{tr("已打托","Palletized")}</dt><dd>{plan.metrics.loadedCount.toLocaleString()} <small>{tr("箱","cartons")}</small></dd></div>
+      <div><dt>{tr("已打托","Palletized")}</dt><dd>{plan.placements.filter(b=>b.palletIds?.length).length.toLocaleString()} <small>{tr("箱","cartons")}</small></dd></div>
       <div><dt>{tr("整托数量","Pallets")}</dt><dd>{loadedUnits.size}</dd></div>
-      <div><dt>{tr("待打托","Remaining")}</dt><dd>{plan.summaries.reduce((n,s) => n+s.unloaded,0).toLocaleString()} <small>{tr("箱","cartons")}</small></dd></div>
+      <div><dt>{automatic?tr("未入柜","Not loaded"):tr("待打托","Remaining")}</dt><dd>{plan.summaries.reduce((n,s) => n+s.unloaded,0).toLocaleString()} <small>{tr("箱","cartons")}</small></dd></div>
     </dl>}
-    {plan&&plan.summaries.some(s=>s.unloaded>0)&&<p className="cargo-space-warnings" role="status">{tr("仍有货物未打托","Cargo still awaiting pallets")}: {plan.summaries.filter(s=>s.unloaded>0).map(s=>`${s.sku} × ${s.unloaded}`).join(" · ")}</p>}
+    {plan&&plan.summaries.some(s=>s.unloaded>0)&&<p className="cargo-space-warnings" role="status">{automatic?tr("尚未入柜","Not loaded"):tr("仍有货物未打托","Cargo still awaiting pallets")}: {plan.summaries.filter(s=>s.unloaded>0).map(s=>`${s.sku} × ${s.unloaded}`).join(" · ")}</p>}
     {status && <p className="pallet-build-preview-status" role={error?"alert":"status"}>{status}</p>}
     {error && !disabled && <button type="button" className="button small" onClick={()=>setAttempt(v=>v+1)}><RotateCcw size={14}/>{tr("重试预览","Retry preview")}</button>}
     {sample && plan ? <>
@@ -124,9 +125,9 @@ export function PalletBuildPreview({request,value,specId,disabled,active=true,ap
           </select>
         </label>
         <div className="packaging-preview-actions">
-          {onPreparedLayoutChange && <button className="button small" disabled={!fresh} type="button" onClick={()=>setEditingId(sample.id)}><Pencil size={14}/>{tr("编辑托内摆放","Edit pallet layout")}</button>}
+          {!automatic && onPreparedLayoutChange && <button className="button small" disabled={!fresh} type="button" onClick={()=>setEditingId(sample.id)}><Pencil size={14}/>{tr("编辑托内摆放","Edit pallet layout")}</button>}
           <button type="button" className="button ghost small" disabled={!fresh} onClick={()=>setShowManifest(true)}><Rows3 size={14}/>{tr("查看打托清单","View pallet manifest")}</button>
-          {onPreparedLayoutChange && (!plan.palletization?.oneKitPerPallet||plan.placements.some(box=>!box.setCode)) && <PalletOrderConsolidationButton plan={plan} products={stagedProducts} disabled={!fresh} preparation onAdopt={adopt}/>}
+          {!automatic && onPreparedLayoutChange && (!plan.palletization?.oneKitPerPallet||plan.placements.some(box=>!box.setCode)) && <PalletOrderConsolidationButton plan={plan} products={stagedProducts} disabled={!fresh} preparation onAdopt={adopt}/>}
         </div>
       </div>
       {sampleCartons.size>0&&<ul className="pallet-preview-contents" aria-label={tr("当前托内箱型","Cartons on selected pallet")}>

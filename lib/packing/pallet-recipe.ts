@@ -54,7 +54,7 @@ export function redesignPalletRecipeSpec(spec: PalletBuildSpecification): Pallet
 export function palletRecipeGroups(products: readonly ProductInput[], eligible?: readonly string[], loose?: Readonly<Record<string, number>>) {
   const allowed = eligible ? new Set(eligible) : undefined;
   return packagingPriorityGroups(products).filter(group => group.every(p =>
-    p.quantity - (loose?.[p.id] ?? 0) >= (normalizedSetCode(p) ? normalizedUnitsPerSet(p) : 1) && (!allowed || allowed.has(p.id))));
+    (p.autoQuantity || p.quantity - (loose?.[p.id] ?? 0) >= (normalizedSetCode(p) ? normalizedUnitsPerSet(p) : 1)) && (!allowed || allowed.has(p.id))));
 }
 
 /** A starting quantity for a preview, never a certified packing capacity. */
@@ -213,7 +213,7 @@ export function previewPalletRecipe(input: PalletRecipeInput): PalletRecipePrevi
   const orderCartons = perSet * Math.min(...group.map(p => Math.floor(
     (p.quantity - (request.palletBuild?.looseQuantities?.[p.id] ?? 0)) / (perSet > 1 ? normalizedUnitsPerSet(p) : 1),
   )));
-  const sampleCartons = mode === "suggest" ? cartons : Math.min(cartons, orderCartons);
+  const sampleCartons = group.every(p=>p.autoQuantity) || mode === "suggest" ? cartons : Math.min(cartons, orderCartons);
   const products = group.map(p => ({...p, quantity:sampleCartons / perSet * (perSet > 1 ? normalizedUnitsPerSet(p) : 1)}));
   const productMap = new Map(products.map(p => [p.id,p]));
   const {config} = spec, interior = packagingInterior(config);

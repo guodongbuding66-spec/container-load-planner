@@ -38,6 +38,10 @@ export function LoadingShortfall({plan, products, onDetails, onGuide}: {
         <button type="button" className="button ghost small" onClick={() => onGuide(floorOnly || ceiling ? "stack-pallets" : "capacity")}><BookOpen size={15} aria-hidden="true"/>{tr("排查教程","Troubleshooting guide")}</button>
       </div>
     </div>
+    <ul>{plan.summaries.filter(row=>row.unloaded>0).map(row=>{
+      const item=products.find(p=>p.id===row.productId);
+      return <li key={row.productId}><strong>{row.sku} × {number(row.unloaded)}</strong>{item && <span> · {item.length} × {item.width} × {item.height} mm · {number(item.weight)} kg/{tr("箱","carton")}</span>}</li>;
+    })}</ul>
     {facts.length > 0 ? <ul>{facts.map(fact => <li key={fact}>{fact}</li>)}</ul>
       : <p>{tr("本次搜索未安置余货。请在详细诊断中核对货物尺寸、连续空间和装载约束。","The search left some cargo unplaced. Check dimensions, contiguous space and loading constraints in the detailed diagnosis.")}</p>}
   </section>;

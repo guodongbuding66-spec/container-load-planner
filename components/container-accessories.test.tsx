@@ -46,3 +46,12 @@ it("renders current support load and known zero without treating a missing ratin
  setAppLanguage("en");const settings=renderToStaticMarkup(<ContainerAccessorySettings {...props} container={container}/>);expect(settings).toContain('aria-label="Accessory 1 static load limit"');expect(settings).toContain('value="0"');
  const plan=pack({mode:"mixed",strategy:"maximum",container,clearance:0,products:[p]}),html=renderToStaticMarkup(<ContainerAccessoryManifest result={plan} products={[p]}/>);expect(html).toContain("Fixed support static load check");expect(html).toContain("Entered static load check passed");expect(html).not.toMatch(/[\u3400-\u9fff]/u);
 });
+it("opens the region editor, accessory form and installation fields in a single disclosure",()=>{
+ const html=renderToStaticMarkup(<TransportAppearanceProvider>
+  <SiteExclusionSettings container={c} clearance={0} onChange={()=>{}} onValidityChange={()=>{}}
+    accessoryEditor={<ContainerAccessorySettings {...props}/>}/>
+ </TransportAppearanceProvider>);
+ expect(html.match(/<details\b/g)).toHaveLength(1);
+ expect(html).toContain("新增实体附件");
+ expect(html).toContain("资料、货物关联与安装依赖");
+});

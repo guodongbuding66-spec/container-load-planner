@@ -25,6 +25,8 @@ export type TransportGap = {
 export type TransportGapReport = {
   complete: boolean;
   largestInternalMm: number;
+  /** Single uninterrupted horizontal scan line, excluding wall clearance. */
+  maxCumulativeMm: number;
   largestClearTravelMm: number;
   internalExposedAreaMm2: number;
   largestSideMm: number;
@@ -69,26 +71,55 @@ export function scanTransportGaps(
   { internalOnly = false }: { internalOnly?: boolean } = {},
 ): TransportGapReport {
   const report: TransportGapReport = {
-    complete: true, largestInternalMm: 0, largestClearTravelMm: 0, internalExposedAreaMm2: 0, largestSideMm: 0,
+    complete: true, largestInternalMm: 0, maxCumulativeMm: 0, largestClearTravelMm: 0, internalExposedAreaMm2: 0, largestSideMm: 0,
     largestEndMm: 0, affectedCartons: 0, examples: [],
   };
   if (boxes.length > MAX_SCAN_BOXES) return { ...report, complete: false };
   if (!boxes.length) return report;
   const closedWalls = container.loadingAccess !== "open";
   const affected = new Set<string>();
+  const largestByKind=new Map<TransportGap["kind"],TransportGap>();
   let operations = 0;
   let serial = 0;
+  // Each gap covers a rectangle on the perpendicular plane. Sweep that plane,
+  // removing intervals before adding neighbours sharing the same boundary.
+  // Summing only overlapping rectangles avoids adding different lanes or tiers.
+  const strips: {u:number;z0:number;z1:number;delta:number}[]=[];
+  function accumulate() {
+    if(!strips.length)return;
+    const levels=[...new Set(strips.flatMap(e=>[e.z0,e.z1]))].sort((a,b)=>a-b);
+    const index=new Map(levels.map((z,i)=>[z,i]));
+    const totals=new Float64Array(levels.length);
+    strips.sort((a,b)=>a.u-b.u || a.delta-b.delta);
+    for(const {z0,z1,delta} of strips){
+      const end=index.get(z1)!;
+      for(let k=index.get(z0)!;k<end;k++){
+        if(++operations>MAX_SCAN_OPERATIONS){report.complete=false;return;}
+        totals[k]+=delta;
+        report.maxCumulativeMm=Math.max(report.maxCumulativeMm,totals[k]);
+      }
+    }
+    strips.length=0;
+  }
   const record = (
     axis: TransportGap["axis"], kind: TransportGap["kind"],
     face: PlacedFace, from: number, to: number, patch: Patch, neighbor?: Box, clearTravelMm?: number,
   ) => {
     const distanceMm = to - from;
-    if (distanceMm < TRANSPORT_GAP_REVIEW_MM - EPS) return;
+    if(distanceMm<=EPS)return;
+    if(kind==="between-cargo"){
+      report.largestInternalMm=Math.max(report.largestInternalMm,distanceMm);
+      if(!internalOnly){
+        if(strips.length>=100_000){report.complete=false;return;}
+        strips.push({u:patch.u0,z0:patch.z0,z1:patch.z1,delta:distanceMm},
+          {u:patch.u1,z0:patch.z0,z1:patch.z1,delta:-distanceMm});
+      }
+    }
+    if (distanceMm < TRANSPORT_GAP_REVIEW_MM - EPS && kind!=="between-cargo") return;
     affected.add(face.box.id);
     if (neighbor) affected.add(neighbor.id);
     const uSize = patch.u1 - patch.u0;
     if (kind === "between-cargo") {
-      report.largestInternalMm = Math.max(report.largestInternalMm, distanceMm);
       report.internalExposedAreaMm2 += uSize * (patch.z1 - patch.z0);
     } else if (kind === "side-wall") {
       report.largestSideMm = Math.max(report.largestSideMm, distanceMm);
@@ -102,6 +133,7 @@ export function scanTransportGaps(
       x: axis === "x" ? from : patch.u0, y: axis === "y" ? from : patch.u0, z: patch.z0,
       dx: axis === "x" ? distanceMm : uSize, dy: axis === "y" ? distanceMm : uSize, dz: patch.z1 - patch.z0,
     };
+    if(distanceMm>(largestByKind.get(kind)?.distanceMm??0))largestByKind.set(kind,gap);
     report.examples.push(gap);
     report.examples.sort((a, b) => Number(b.kind === "between-cargo") - Number(a.kind === "between-cargo")
       || (b.clearTravelMm ?? 0) - (a.clearTravelMm ?? 0)
@@ -152,7 +184,12 @@ export function scanTransportGaps(
         }
       }
     }
+    accumulate();
+    if(!report.complete)break;
   }
+  // Preserve a selectable example for each maximum even in a dense load.
+  const maxima=[...largestByKind.values()].sort((a,b)=>Number(b.kind==="between-cargo")-Number(a.kind==="between-cargo"));
+  report.examples=[...new Set([...maxima,...report.examples])].slice(0,MAX_EXAMPLES);
   report.affectedCartons = affected.size;
   return report;
 }

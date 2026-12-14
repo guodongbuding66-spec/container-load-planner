@@ -70,7 +70,7 @@ export function SiteExclusionSettings({
   const zones = useMemo(() => allExclusions.filter((z) => !z.accessory), [allExclusions]);
   const accessories = useMemo(() => allExclusions.filter((z) => !!z.accessory), [allExclusions]);
   const accessoryWeightKg = useMemo(
-    () => accessories.reduce((sum, z) => sum + (((z.accessory?.unitWeightKg ?? 0) * (z.accessory?.quantity ?? 1))), 0),
+    () => accessories.some(z => z.accessory?.unitWeightKg == null) ? null : accessories.reduce((sum, z) => sum + (((z.accessory?.unitWeightKg ?? 0) * (z.accessory?.quantity ?? 1))), 0),
     [accessories],
   );
 
@@ -325,13 +325,12 @@ export function SiteExclusionSettings({
   const selectedZone = allExclusions.find(z => z.id === activeAccessoryId || (!activeAccessoryId && z.id === selectedId)) ?? zones[0] ?? accessories[0] ?? null;
 
   return (
-    <details className="site-exclusion-panel" open={zones.length > 0 || invalid || Boolean(error)} data-testid="site-exclusion-panel">
+    <details className="stage-options space-advanced site-exclusion-panel" open={allExclusions.length > 0 || invalid || Boolean(error)} data-testid="site-exclusion-panel">
       <summary>
-        {tr("柜内障碍与禁占区（真实 3D / 三视图交互编辑）", "Obstacles and keep-clear regions (3D / Ortho)")} · {zones.length}
-        {accessories.length > 0 && ` · ${tr("附件", "Accessories")} ${accessories.length} (${accessoryWeightKg} kg)`}
+        {tr("柜内障碍与禁占区", "Obstacles and keep-clear regions")} {zones.length} · {tr("附件", "Accessories")} {accessories.length}
       </summary>
 
-      <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
+      <div className="site-exclusion-body">
         {/* Unified Container Sync Bar + Metrics + Quick Presets (CF-175, CF-176, CF-178) */}
         <div
           style={{
@@ -355,7 +354,7 @@ export function SiteExclusionSettings({
               {accessories.length > 0 && (
                 <>
                   {" "}
-                  · {tr("附件重量", "Accessory mass")}: <strong>{accessoryWeightKg} kg</strong>
+                  · {tr("附件重量", "Accessory mass")}: <strong>{accessoryWeightKg == null ? tr("未填写完整", "Incomplete") : accessoryWeightKg + " kg"}</strong>
                 </>
               )}
             </div>
@@ -500,7 +499,6 @@ export function SiteExclusionSettings({
         <div className="site-exclusion-editor-grid">
           {/* Left column: Compact Region List + Inline Property Inspector */}
           <div className="site-exclusion-properties">
-            {accessoryEditor}
             {zones.length === 0 ? (
               <div
                 style={{
@@ -649,6 +647,7 @@ export function SiteExclusionSettings({
                 })}
               </div>
             )}
+            {accessoryEditor}
           </div>
 
           <div className="site-exclusion-preview" style={{ display: "grid", gap: 8 }}>

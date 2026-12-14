@@ -171,6 +171,7 @@ import { PlanReviewPanel, ResultAuditPanel, SecuringReviewSignoffPanel } from ".
 import { reviewPlan, type PlanReviewEvidence } from "../lib/packing/plan-review";
 import { TransportGapReview } from "./transport-gap-review";
 import type { TransportGap } from "../lib/packing/transport-gaps";
+import {AutomaticPalletSummary} from "./automatic-pallet-summary";
 import {ResultOverview} from "./result-overview";
 import {SkuResultSummary} from "./sku-result-summary";
 import { withSetCode } from "../lib/packing/set-utils";
@@ -844,7 +845,7 @@ export function PackingApp() {
   };
 
   const enteredProducts = useMemo(() => selectProductsForMode(products, mode), [mode, products]);
-  const canAutoQuantities = mode === "mixed" && workflow === "direct";
+  const canAutoQuantities = mode === "mixed" && (workflow === "direct" || workflow === "palletized");
   const hasAutoQuantities = enteredProducts.some(p => p.autoQuantity);
   const specifiedProducts = useMemo(() => resolveKitQuantities(enteredProducts), [enteredProducts]);
   const autoGroups = useMemo(() => automaticGroups(specifiedProducts), [specifiedProducts]);
@@ -1166,7 +1167,7 @@ export function PackingApp() {
   const addProduct = () => {
     if(hasPendingDimensionChanges||invalidNumericFields.size)return;
     setProductPage(Math.floor(activeProducts.length/PRODUCT_PAGE_SIZE));
-    setProducts(current => [...current, { ...createProduct(current.length), ...(canAutoQuantities ? { quantity: 0, autoQuantity: true } : {}) }]);
+    setProducts(current => [...current, { ...createProduct(current.length), ...(canAutoQuantities && (workflow==="direct" || !hasAutoQuantities) ? { quantity: 0, autoQuantity: true } : {}) }]);
     markDirty();
   };
 
@@ -1178,7 +1179,7 @@ export function PackingApp() {
       const setCode = nextSetCode(existing, safeCount);
       const components = Array.from({ length: safeCount }, (_, componentIndex) =>
         ({ ...createSetComponent(existing.length + componentIndex, setCode, componentIndex, safeCount),
-          ...(canAutoQuantities ? { quantity: 0, autoQuantity: true } : {}) }),
+          ...(canAutoQuantities && (workflow==="direct" || !hasAutoQuantities) ? { quantity: 0, autoQuantity: true } : {}) }),
       );
       return mode === "single" ? components : [...existing, ...components];
     });
@@ -1250,7 +1251,7 @@ export function PackingApp() {
   };
 
   const removeProduct = (id: string) => {
-    clearNumericDraftErrors();
+    setInvalidNumericFields(current=>new Set([...current].filter(key=>!key.startsWith("product:"+id+":"))));
     setProducts((current) => (current.length <= 1 ? current : current.filter((item) => item.id !== id)));
     markDirty();
   };
@@ -1431,8 +1432,10 @@ export function PackingApp() {
   const validateInputs = useCallback(() => {
     if (invalidNumericFields.size) return tr("有数字输入尚未完成，请填写后再计算。");
     if (!enteredProducts.length) return tr("请至少添加一个产品。");
+    if (workflow==="palletized" && automaticGroups(resolveKitQuantities(enteredProducts)).length>1)
+      return tr("一次只留空一个产品或一整套，其余填写数量或填 0 跳过。","Leave just one product or kit blank. Enter quantities or 0 to skip other rows.");
     if (mode === "mixed" && hasAutoQuantities && !canAutoQuantities) {
-      return tr("打托货物需要填写实际箱数。留空自动补装适用于直接装柜。","Enter actual carton quantities for pallets. Blank quantities are supported for direct loading.");
+      return tr("仅打托模式请填写实际箱数。选择先打托再装柜可留空反算。","Enter actual quantities for pallet-only mode. Use palletized loading for auto-fill.");
     }
     if (mode === "mixed" && !enteredProducts.some(p => p.quantity > 0 || p.autoQuantity)) {
       return tr("请至少留空一个箱型用于自动测算，或填写大于 0 的需求箱数。","Leave at least one quantity blank for auto-fill, or enter a positive carton quantity.");
@@ -1989,7 +1992,9 @@ export function PackingApp() {
   const capacityRequest: PackingRequest = {workflow,palletBuild:isPalletWorkflow?palletBuild:undefined,floorPallets:isPalletWorkflow?undefined:floorPallets,loadingRules,mode,strategy,practicalTargetUtilization:practicalTargetPercent/100,container,clearance,products:activeProducts};
   const applyCapacityStock=(next:ProductInput[])=>{if(result?.deliveryIdentity||hasManualPreparation)return;clearActiveCalculation();setAutoCalculate(false);setProducts(next);clearNumericDraftErrors();rulesDraftRef.current=null;markDirty();setToolsOpen(false);setResultPane("view");setWorkflowStep(7);setManualRun(value=>value+1);};
   const applyPalletBuildTrial=(next:PalletBuildOptions)=>{if(result?.deliveryIdentity||hasManualPreparation)return;clearActiveCalculation();setAutoCalculate(false);setPalletBuild(next);persistDraft({palletBuild:next});clearNumericDraftErrors();palletDraftRef.current=null;rulesDraftRef.current=null;markDirty();setToolsOpen(false);setResultPane("view");setWorkflowStep(7);setManualRun(value=>value+1);};
-  const palletPreviewRequest = previewRuleDraft ? {...capacityRequest, loadingRules:previewRuleDraft.rules, products:selectProductsForMode(previewRuleDraft.products,mode)} : capacityRequest;
+  const palletPreviewRequest = workflow==="palletized" && hasAutoQuantities
+    ? {...capacityRequest,products:enteredProducts,loadingRules:previewRuleDraft?.rules??loadingRules}
+    : previewRuleDraft ? {...capacityRequest, loadingRules:previewRuleDraft.rules, products:selectProductsForMode(previewRuleDraft.products,mode)} : capacityRequest;
   const changePreparedLayout=(layout:PreparedPalletLayout|undefined)=>{
     setPreparedPalletLayout(layout);
     markDirty();
@@ -2595,8 +2600,6 @@ export function PackingApp() {
               <SpaceModelPreview space={container}/>
             </div>
           </div>
-          {(workflow!=="pallet-only"||!!container.exclusions?.length)&&<details className="stage-options space-advanced">
-            <summary>{tr("柜内障碍、附件与配重","Obstacles, accessories and weight distribution")}</summary>
           {(workflow!=="pallet-only"||!!container.exclusions?.length)&&<SiteExclusionSettings
             container={container} clearance={clearance} only={workflow==="pallet-only"} invalid={invalidNumericFields.size>0}
             resetToken={numericResetVersion} activeAccessoryId={selectedAccessoryId} onSelectAccessory={setSelectedAccessoryId}
@@ -2608,7 +2611,6 @@ export function PackingApp() {
           />}
 
           {workflow!=="pallet-only"&&<VehicleEngineeringSettings key={JSON.stringify([container.id,container.engineering])} container={container} onChange={next=>{setContainer(next);markDirty();}}/>}
-          </details>}
         </section>}
         {workflowStep===2 && <section className="wizard-page" aria-label={tr("第二步：打托包装","Step 2: Packaging")}>
           <div className="wizard-page-heading"><div><h2>{isPalletWorkflow?tr("选择打托包装","Choose pallet packaging"):tr("选用底层托盘","Optional floor pallets")}</h2><p>{workflow==="pallet-only"?tr("只打托","Palletize only"):tr(container.name)}</p></div>
@@ -2817,7 +2819,7 @@ export function PackingApp() {
           </div>
           <SkuLibraryDrawer currentProducts={activeProducts} onAppendProducts={(rows)=>{const next=[...products,...rows];setProducts(next);persistDraft({products:next});clearNumericDraftErrors();markDirty();}}/>
           <CargoSpaceWarnings products={activeProducts} container={container} clearance={clearance} palletBuild={workflow==="pallet-only"||workflow==="palletized"?palletBuild:undefined} includeVehicleCheck={workflow!=="pallet-only"}/>
-          {canAutoQuantities && <p className="helper-text">{tr("需求箱数留空即自动补装，填 0 跳过。整套自动测算时，各组成箱型都留空；同一套装只填写部分箱型时，空白箱型按已填写箱型的套内比例补齐。", "Leave quantities blank to auto-fill or enter 0 to skip. Leave every component blank to calculate a kit. If only some components have quantities, the blank rows follow the entered kit ratio.")}</p>}
+          {workflow==="palletized" ? <p className="helper-text">{tr("留空一个产品或一整套的需求箱数，按每托配方自动试算还能补几托。先装指定数量，填 0 跳过。","Leave one product or a whole kit blank to try additional full pallets after fixed cargo. Enter 0 to skip.")}</p> : canAutoQuantities && <p className="helper-text">{tr("需求箱数留空即自动补装，填 0 跳过。整套自动测算时，各组成箱型都留空；同一套装只填写部分箱型时，空白箱型按已填写箱型的套内比例补齐。", "Leave quantities blank to auto-fill or enter 0 to skip. Leave every component blank to calculate a kit. If only some components have quantities, the blank rows follow the entered kit ratio.")}</p>}
           <div className="mobile-cargo-cards" aria-label={tr("移动端货物卡片列表","Mobile cargo cards")}>
             {enteredProducts.map((product) => (
               <details key={`mc-${product.id}`} className={`mobile-cargo-card ${mode==="mixed"&&!product.autoQuantity&&product.quantity===0?"is-zero-qty":""}`}>
@@ -2860,7 +2862,7 @@ export function PackingApp() {
                     <td className="numeric-cell" data-label={`${tr("毛重")} (${weightUnit})`}><NumericInput showError resetToken={numericResetVersion} ariaLabel={tt`${rowLabel} 毛重`} value={fromKilograms(product.weight, weightUnit)} precision={weightUnitPrecision(weightUnit)} onValueChange={(value) => updateProduct(product.id, "weight", toKilograms(value, weightUnit))} onValidityChange={(valid) => setNumericFieldValidity(`product:${product.id}:weight`, valid)} />{product.weight===0&&!invalidNumericFields.has(`product:${product.id}:weight`)&&<small className="cargo-field-note">{tr("当前按零重量计算","Counted as zero mass")}</small>}</td>
                     {mode === "mixed" ? <td className="numeric-cell" data-label={tr("需求箱数")}>{quantityInput(product, `${rowLabel} ${tr("需求箱数", "Cartons")}`)}{!product.autoQuantity&&product.quantity===0&&!invalidNumericFields.has(`product:${product.id}:quantity`)&&<small className="cargo-field-note">{tr("数量为 0，本次跳过装柜","Qty 0 · Skipped")}</small>}</td> : null}
                     {mode === "mixed" || isSingleProductSet ? <><td data-label={tr("套装编码")}><input className="set-code-input" aria-label={tt`${rowLabel} 套装编码`} disabled={invalidNumericFields.size>0} maxLength={80} value={product.setCode ?? ""} placeholder={tr("留空=散箱")} readOnly={mode === "single"} onChange={(event) => updateProduct(product.id, "setCode", event.target.value)} /></td><td className="numeric-cell" data-label={tr("套内数量 (箱/套)","Cartons / Kit")}><NumericInput resetToken={numericResetVersion} ariaLabel={tt`${rowLabel} 套内数量`} value={product.unitsPerSet || 1} integer min={1} max={99} onValueChange={(value) => updateProduct(product.id, "unitsPerSet", value)} onValidityChange={(valid) => setNumericFieldValidity(`product:${product.id}:unitsPerSet`, valid)} /></td></> : null}
-                    <td className="cargo-row-actions">{mode === "mixed"&&<button type="button" className="icon-button cargo-copy" aria-label={`${tr("复制","Duplicate")} ${rowLabel}`} title={product.setCode?.trim()?tr("复制完整套装","Duplicate whole kit"):tr("复制订单行","Duplicate order row")} onClick={()=>duplicateOrderRow(product.id)} disabled={hasPendingDimensionChanges||invalidNumericFields.size>0}><Copy size={16}/></button>}{mode === "mixed" || isSingleProductSet ? <button className="icon-button danger" aria-label={tt`删除 ${rowLabel}`} onClick={() => removeProduct(product.id)} disabled={activeProducts.length <= 1||hasPendingDimensionChanges||invalidNumericFields.size>0}><Trash2 size={16} /></button> : null}</td>
+                    <td className="cargo-row-actions">{mode === "mixed"&&<button type="button" className="icon-button cargo-copy" aria-label={`${tr("复制","Duplicate")} ${rowLabel}`} title={product.setCode?.trim()?tr("复制完整套装","Duplicate whole kit"):tr("复制订单行","Duplicate order row")} onClick={()=>duplicateOrderRow(product.id)} disabled={hasPendingDimensionChanges||invalidNumericFields.size>0}><Copy size={16}/></button>}{mode === "mixed" || isSingleProductSet ? <button className="icon-button danger" aria-label={tt`删除 ${rowLabel}`} onClick={() => removeProduct(product.id)} disabled={activeProducts.length <= 1||hasPendingDimensionChanges}><Trash2 size={16} /></button> : null}</td>
                   </tr>
                   {showProductRules&&<tr className="cargo-rules-row"><td colSpan={cargoEntryColumns(lengthUnit,weightUnit,mode==="mixed",isSingleProductSet).length}><div className="cargo-rules-fields" role="group" aria-label={`${rowLabel} ${tr("详细规则","Detailed Rules")}`}><strong>{rowLabel} · {tr("详细规则","Detailed Rules")}</strong>{mode==="mixed"&&<label className="cargo-rule-field"><span>{tr("装载优先级")}</span><NumericInput resetToken={numericResetVersion} ariaLabel={tt`${rowLabel} 装载优先级`} value={product.priority} integer max={100} onValueChange={(value) => updateProduct(product.id, "priority", value)} onValidityChange={(valid) => setNumericFieldValidity(`product:${product.id}:priority`, valid)} /><small className="cell-meta">{tr("数值越高越先装")}</small></label>}{mode==="mixed"&&<div className="cargo-rule-field"><span>{tr("必装")}</span><label className="switch" title={tr("必装货物优先于塞货，并在缺装时单独告警")}><input aria-label={tt`${rowLabel} 必装`} type="checkbox" checked={product.mustLoad !== false} onChange={(event) => updateProduct(product.id, "mustLoad", event.target.checked)} /><span /></label></div>}<label className="cargo-rule-field"><span>{tr("方向规则")}</span>
                       <select className="constraint-select" aria-label={tt`${rowLabel} 方向规则`} value={product.rotationPolicy} onChange={(event) => updateProduct(product.id, "rotationPolicy", event.target.value)}>
@@ -3025,15 +3027,16 @@ export function PackingApp() {
           <div className="plan-command-actions"><details className="plan-calculation-menu"><summary className="button"><Settings2 size={15}/>{tr("计算设置", "Calculation settings")}</summary><div className="plan-calculation-panel">          <section className="calculation-controls" aria-label={tr("计算控制")}><label><input type="checkbox" checked={autoCalculate} onChange={e=>setAutoCalculate(e.target.checked)}/>{tr("方案阶段自动更新")}</label><label>{tr("计算时限")}<select aria-label={tr("计算时限")} value={calculationBudget} onChange={e=>setCalculationBudget(Number(e.target.value))}><option value={0}>{tr("按设备自动")}</option><option value={15}>{tr("15 秒")}</option><option value={35}>{tr("35 秒")}</option><option value={60}>{tr("60 秒")}</option><option value={120}>{tr("120 秒")}</option></select></label></section></div></details><button className="button primary" disabled={status==="working"||hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={recalculatePlan}>{tr("重新计算方案")}</button>{status==="working"&&<button className="button" onClick={stopCalculation}>{tr("停止并保留已完成方案")}</button>}</div>
 
           </div>
-          {result&&<ResultOverview plan={result} review={planReview} pending={hasPendingDimensionChanges} auditError={!!resultAudit?.hasErrors} onReview={()=>scrollTo("plan-review",true)} onSummary={()=>scrollTo("load-summary",true)}/>}
+          {result&&<ResultOverview plan={result} searching={status==="working"} review={planReview} pending={hasPendingDimensionChanges} auditError={!!resultAudit?.hasErrors} onReview={()=>scrollTo("plan-review",true)} onSummary={()=>scrollTo("load-summary",true)}/>}
           {result && !dirty && !resultAudit?.hasErrors && canAutoQuantities && autoGroups.length > 0 && <section className="order-audit-banner" aria-label={tr("自动补装结果", "Auto-fill result")}>
             <div className="fill-order-heading">
               <strong>{tr("自动补装结果", "Auto-fill result")}</strong>
-              <button type="button" className="button small" disabled={upgradesDisabled || !result.validation.valid || !result.metrics.loadedCount || result.summaries.some(s => s.unloaded > 0)}
+              <button type="button" className="button small" disabled={status==="working" || upgradesDisabled || !result.validation.valid || !result.metrics.loadedCount || result.summaries.some(s => s.unloaded > 0)}
                 onClick={() => downloadFile("CargoFit-" + result.strategy + "-order.csv", "\uFEFF" + buildOrderRowsCsv(activeProducts), "text/csv;charset=utf-8")}>
                 <Download size={15} aria-hidden="true"/>{tr("导出补装后订单", "Export filled order")}
               </button>
             </div>
+            {workflow==="palletized" && <AutomaticPalletSummary result={result} group={autoGroups[0]}/> }
             <ul>{autoGroups.map(group => {
               const product = group[0];
               const code = product.setCode?.trim();
@@ -3046,7 +3049,7 @@ export function PackingApp() {
             ["view",workflow==="pallet-only"?tr("打托预览","Pallet preview"):tr("装柜预览","Load preview")],["review",tr("装载明细与复核","Breakdown & review")],["optimize",tr("优化试算","Optimization")],["exports",tr("清单与导出","Manifests & exports")],
           ]}/>}
           <div className="workbench-pane result-view-pane" hidden={!!result&&resultPane!=="view"}>
-          {result&&!hasPendingDimensionChanges&&!resultAudit?.hasErrors&&<LoadingShortfall plan={result} products={activeProducts} onDetails={openLoadDiagnosis} onGuide={setGuide}/>}
+          {result&&status!=="working"&&!hasPendingDimensionChanges&&!resultAudit?.hasErrors&&<LoadingShortfall plan={result} products={activeProducts} onDetails={openLoadDiagnosis} onGuide={setGuide}/>}
           {result && <TransportGapReview report={planReview?.transportGaps} selected={visibleTransportGap?.id}
             onSelect={gap => {
               setGapHighlight(gap ? { planId: result.id, gap } : null);

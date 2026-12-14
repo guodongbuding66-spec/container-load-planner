@@ -3,6 +3,7 @@ import {accessoryProductErrors} from "./container-accessories";
 import { pack } from "./engine";
 import { palletizeThenPack } from "./palletize";
 import { parseLoadingWorkflow, parsePalletBuild } from "./loading-workflow";
+import { automaticGroups, resolveKitQuantities } from "./automatic-quantities";
 import { packAutomaticOrder } from "./automatic-packing";
 import type { PackingRequest, PackingResult } from "./types";
 
@@ -12,7 +13,14 @@ export function packLoadingWorkflow(request: PackingRequest): PackingResult {
   if(accessoryProductErrors(request.container,new Set(request.products.map(p=>p.id))).length)throw Error("Unknown accessory cargo reference / 附件关联了不存在的货物");
   const workflow = parseLoadingWorkflow(request.workflow, request.mode);
   if (request.mode === "mixed" && request.products.some(product => product.autoQuantity)) {
-    if (workflow !== "direct") throw new Error("留空自动测算适用于直接装柜。请填写打托货物的实际箱数。 / Blank quantities use direct loading. Enter actual quantities to prepare pallet loads.");
+    if (workflow === "palletized" && request.palletBuild) {
+      const build = parsePalletBuild(request.palletBuild);
+      const products = resolveKitQuantities(request.products);
+      if (automaticGroups(products).length > 1) throw Error("一次只留空一个产品或整套，其余请填写数量 / Leave one product or complete kit blank at a time");
+      if (request.preparedPalletLayout) throw Error("请保留人工方案，另用自动打托试算余量 / Keep the manual layout and use automatic preparation in a copy");
+      return palletizeThenPack({...request, workflow, products, floorPallets:undefined},build.config,build.mix,build.maxPallets,build).plan;
+    }
+    if (workflow !== "direct") throw new Error("请设置托盘方案或填写实际箱数。仅打托没有目标柜。 / Set up pallet loading or enter actual carton quantities. Pallet-only mode has no vehicle.");
     return { ...packAutomaticOrder(request), workflow };
   }
   if (workflow === "pallet-only" || workflow === "palletized") {

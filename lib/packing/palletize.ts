@@ -1,3 +1,5 @@
+import {automaticGroups} from "./automatic-quantities";
+import {MAX_CARTONS_PER_PALLET} from "./pallet-specifications";
 import {usableCargoLength} from "./site-exclusions";
 import {declaredUnitStacking,declaredStackLayers,declaredTopLoad,openUnitLayers} from "./unit-stacking";
 import {reviewPalletLowerBound,type PalletSearchSummary} from "./pallet-search";
@@ -9,7 +11,7 @@ import {completePackagingTare,deckSupportHeight} from "./deck-support";
 import {assertAccessorySupportWorkflow} from "./accessory-support";
 import {inspectLongSupport,longSupportViolation} from "./long-support";
 import {containerAccessoryWeight} from "./container-accessories";
-import { pack, searchRigidUnits, restorePackingSnapshot, getOrientations, MAX_VISIBLE_PLACEMENTS } from "./engine";
+import { pack, searchFixedCargo, searchRigidUnits, restorePackingSnapshot, getOrientations, MAX_VISIBLE_PLACEMENTS } from "./engine";
 import { quarterTurnOrientation, bodyContactArea } from "./cargo-body";
 import { packagingInterior, packagingHeight } from "./packaging";
 import { bearingLoads, bearingLimit } from "./bearing";
@@ -126,7 +128,7 @@ function buildPalletCandidate(request: PackingRequest, input: FloorPalletConfig,
   const sourceProducts=new Map(request.products.map(p=>[p.id,p]));
   const productIds = new Set(sourceProducts.keys());
   for(const s of specifications)if(s.productIds?.some(id=>!productIds.has(id)))throw new Error("Packaging rule refers to an unknown SKU");
-  const remaining = request.products.map(p=>({...p,quantity:p.quantity-(options.looseQuantities?.[p.id]??0)})).sort((a,b)=>Number(b.mustLoad!==false)-Number(a.mustLoad!==false)||b.priority-a.priority);
+  const remaining = request.products.map(p=>({...p,quantity:(p.autoQuantity?0:p.quantity)-(options.looseQuantities?.[p.id]??0)})).sort((a,b)=>Number(b.mustLoad!==false)-Number(a.mustLoad!==false)||b.priority-a.priority);
   const groupKey = packagingGroupKey;
   const groups = new Map<string,ProductInput[]>();
   for(const p of remaining){const key=groupKey(p);groups.set(key,[...groups.get(key)??[],p]);}
@@ -233,6 +235,45 @@ function buildPalletCandidate(request: PackingRequest, input: FloorPalletConfig,
     if(!chosen){failed.add(firstKey);continue;}
     recordUnit(chosen);
   }
+  // Prepare a complete additional unit independently. A blank is never allowed
+  // to take cartons, space or stock away from the fixed part of the order.
+  const autoGroup = !only ? automaticGroups(request.products)[0] : undefined;
+  const fixedUnits = prepared.length;
+  let autoSpec: string | undefined;
+  if(autoGroup){
+    const key=groupKey(autoGroup[0]);
+    const spec=specifications.find(s=>eligible.get(s.id)!.has(key)&&used.get(s.id)!<s.maxPallets);
+    if(!spec&&!specifications.some(s=>eligible.get(s.id)!.has(key)))
+      throw Error("请为自动补托的货物选择适用规格 / Assign a packaging specification to the blank cargo");
+    if(spec && prepared.length<options.maxPallets && !remaining.some(p=>p.quantity>0)){
+      const c=spec.config, interior=packagingInterior(c);
+      const height=interior.crate?c.maxCargoHeight!:palletCargoCeiling(request.container,request.clearance,c)-c.height;
+      const kit=!!normalizedSetCode(autoGroup[0]);
+      const units=autoGroup.map(p=>kit?normalizedUnitsPerSet(p):1);
+      const perSet=units.reduce((a,b)=>a+b,0);
+      const oneKit=kit&&options.oneKitPerPallet;
+      const target=oneKit?perSet:spec.cartonLimit;
+      if((target&&target%perSet)||oneKit&&spec.cartonLimit!==undefined&&spec.cartonLimit<perSet)
+        throw Error("每托箱数须匹配完整套装 / Set cartons per pallet to a whole number of kits");
+      const sample=Math.floor((target??MAX_CARTONS_PER_PALLET)/perSet);
+      const trial=autoGroup.map((p,i)=>({...p,quantity:units[i]*sample,autoQuantity:undefined}));
+      if(height<=deckSupportHeight(c)||sample<1)throw Error("检查托内净高与每套箱数 / Check pallet height and kit size");
+      const {plan:local,violation}=oneKit?packSingleKit(request,c,height,trial):packPalletCargo(request,c,height,trial,spec.cartonLimit);
+      if(violation||!local.placements.length||target&&local.placements.length!==target)
+        throw Error("当前配方未排出完整一托，请核对每托箱数、限高与承重 / Could not build a full unit. Check cartons per pallet, height and payload.");
+      const cargo=local.placements;
+      const gross=local.metrics.grossWeight+c.weight;
+      const top=interior.crate?packagingHeight(c):Math.max(...cargo.map(b=>b.z+b.dz))+c.height;
+      const unit:PreparedUnit={id:"",specificationId:spec.id,cargo,height:top,weight:gross,tail:false,
+        topCapacity:topCapacity(cargo,request,c,{...options,config:c,stackLayers:spec.stackLayers,maxTopLoadKg:spec.maxTopLoadKg})};
+      const limit=Math.min(options.maxPallets-fixedUnits,spec.maxPallets-used.get(spec.id)!,
+        Math.floor((MAX_VISIBLE_PLACEMENTS-cartonCount-looseProducts.reduce((n,p)=>n+p.quantity,0))/cargo.length));
+      autoSpec=spec.id;
+      if(!loadedPalletFits(request.container,request.clearance,c,top,unitDirections(unit)))
+        throw Error("完整托盘超出柜门或柜内净空 / Full unit exceeds vehicle or door clearance");
+      for(let n=0;n<limit;n++)prepared.push({...unit,id:nextUnitId()});
+    }
+  }
   if(!prepared.length&&!looseProducts.length)throw new Error(lastReason||"没有货物能按当前尺寸、限高、载重、朝向或完整套装规则放上托盘");
   const units:ProductInput[]=prepared.map(p=>{
     const spec=bySpecification.get(p.specificationId)!,c=spec.config;
@@ -253,19 +294,32 @@ function buildPalletCandidate(request: PackingRequest, input: FloorPalletConfig,
     return crateCandidateAllowed(candidate,placed,resolveCrate);
   };
   const packOuter=(r:PackingRequest)=>looseProducts.length||prepared.some(u=>isCrate(bySpecification.get(u.specificationId)!.config))?searchRigidUnits(r,candidateAllowed):pack(r);
-  let outer=only?null:packOuter(outerRequest),compactOrderImproved=false;
+  const extraIds=new Set(prepared.slice(fixedUnits).map(u=>u.id));
+  const fixedLoad=outerRequest.products.filter(p=>!extraIds.has(p.id));
+  let outer=only?null:packOuter(fixedLoad.length?{...outerRequest,products:fixedLoad}:outerRequest),compactOrderImproved=false;
   // Once small-spec stock is exhausted, larger fallback units still exist in the
   // prepared list. Volume-first sorting can let them displace all small units.
   // Compare an alternate order under automatic search, using original carton
   // rows rather than proxy-unit counts. Explicit cargo-order preferences stay intact.
-  if(outer&&options.selection==="compact"&&specifications.length>1&&(!request.loadingRules||request.loadingRules.cargoOrder==="auto")){
+  if(!autoGroup&&outer&&options.selection==="compact"&&specifications.length>1&&(!request.loadingRules||request.loadingRules.cargoOrder==="auto")){
     const candidate=packOuter({...outerRequest,loadingRules:{...DEFAULT_LOADING_RULES,...outerRequest.loadingRules,cargoOrder:"small-first"}});
     const cargoRows=(plan:Pick<PackingResult,"placements">)=>plan.placements.flatMap(b=>unitById.get(b.productId)?.cargo??[b]);
     const baselineRows=cargoRows(outer),candidateRows=cargoRows(candidate);
     if(candidate.validation.valid&&candidateRows.length>baselineRows.length&&retainsLoadedRows(candidateRows,baselineRows)){outer=candidate;compactOrderImproved=true;}
   }
   if(outer&&!outer.validation.valid)throw new Error(outer.validation.errors.join("; "));
-  const outerBoxes:PlacedBox[]=outer?.placements??prepared.map((u,i)=>{const c=bySpecification.get(u.specificationId)!.config;return {id:u.id,productId:u.id,sku:u.id,name:c.name,color:"#997947",x:i%columns*(cellLength+200),y:Math.floor(i/columns)*(cellWidth+200),z:0,dx:c.length,dy:c.width,dz:u.height,weight:u.weight,layer:1,orientation:"LWH"};});
+  let loaded=outer?.placements;
+  if(outer && autoSpec){
+    const fixedComplete=outer.placements.length===fixedUnits+looseProducts.reduce((sum,p)=>sum+p.quantity,0);
+    if(fixedLoad.length&&fixedComplete&&extraIds.size){
+      loaded=searchFixedCargo(outerRequest,outer.placements,0,candidateAllowed);
+    }
+    // Unused trial units are not demand, prepared stock or an outstanding order.
+    const placed=new Set(loaded!.map(b=>b.productId));
+    for(let j=prepared.length-1;j>=fixedUnits;j--)if(!placed.has(prepared[j].id))prepared.splice(j,1);
+    used.set(autoSpec,used.get(autoSpec)!+prepared.length-fixedUnits);
+  }
+  const outerBoxes:PlacedBox[]=loaded??prepared.map((u,i)=>{const c=bySpecification.get(u.specificationId)!.config;return {id:u.id,productId:u.id,sku:u.id,name:c.name,color:"#997947",x:i%columns*(cellLength+200),y:Math.floor(i/columns)*(cellWidth+200),z:0,dx:c.length,dy:c.width,dz:u.height,weight:u.weight,layer:1,orientation:"LWH"};});
   const selectionChoices:PackagingChoice[]=[];
   const placements:PlacedBox[]=[],pallets:PlacedPallet[]=[],setCounters=new Map<string,number>();
   for(const b of outerBoxes.filter(b=>unitById.has(b.productId))){
@@ -282,13 +336,14 @@ function buildPalletCandidate(request: PackingRequest, input: FloorPalletConfig,
   }
   if(placements.length>MAX_VISIBLE_PLACEMENTS)throw Error("Mixed load exceeds the coordinate limit / 混装超过箱位上限，请减少生成托盘或散装预留");
   const bounded=(prepared.length===options.maxPallets||coordinateLimit||cartonCount>=MAX_VISIBLE_PLACEMENTS)&&remaining.some(p=>p.quantity>0);
-  const palletization={...(manual?{manualPreparation:true}:{}),...(options.oneKitPerPallet?{oneKitPerPallet:true}:{}),...(options.looseQuantities?{looseQuantities:options.looseQuantities}:{}),...(options.selection===undefined?{}:{selection:options.selection}),...(!manual&&options.selection==="compact"?{selectionChoices}:{}),config:options.config,mix:options.mix,...(build?{stackLayers:options.stackLayers,maxTopLoadKg:options.maxTopLoadKg,preparedCount:prepared.length,bounded,only}:{}),...(multiple?{specifications,preparedBySpecification:Object.fromEntries(used)}:{})};
+  const palletization={...(manual?{manualPreparation:true}:{}),...(options.oneKitPerPallet?{oneKitPerPallet:true}:{}),...(options.looseQuantities?{looseQuantities:options.looseQuantities}:{}),...(options.selection===undefined?{}:{selection:options.selection}),...(!manual&&!autoGroup&&options.selection==="compact"?{selectionChoices}:{}),config:options.config,mix:options.mix,...(build?{stackLayers:options.stackLayers,maxTopLoadKg:options.maxTopLoadKg,preparedCount:prepared.length,bounded,only}:{}),...(multiple?{specifications,preparedBySpecification:Object.fromEntries(used)}:{})};
   const plan:PackingResult=restorePackingSnapshot({...request,floorPallets:undefined,container,clearance:only?0:request.clearance,strategy},{strategy,placements,pallets,palletization,delivery:request.delivery,accessConfig:request.accessConfig});
   plan.warnings=["货物打托与整托坐标已通过独立校验"];
+  if(autoGroup)plan.warnings.push("先装指定数量，再按适用规格试补整托。结果受备托上限与搜索范围影响 / Fixed cargo first, then complete units. Preparation limits and search coverage apply.");
   if(compactOrderImproved)plan.warnings.push("已比较小包装优先的整托入柜顺序；采用的候选增加箱数且各已装订单行不减量 / Compared compact-first unit loading; the adopted candidate increases cartons without reducing any loaded order row");
   if(bounded)plan.warnings.push("已达到托盘或箱位搜索上限，未完成订单仍保留");
   if(manual)plan.warnings.push("已采用人工托内布置 / Using the approved manual pallet layout");
-  else if(options.selection==="compact")plan.warnings.push("多规格逐托比较：优先满足必装与高优先级货量，同货量依次选更小外包络、更小占地和更轻包装；局部启发式不保证全局最少托数或费用。");
+  else if(!autoGroup&&options.selection==="compact")plan.warnings.push("多规格逐托比较：优先满足必装与高优先级货量，同货量依次选更小外包络、更小占地和更轻包装；局部启发式不保证全局最少托数或费用。");
   else if(multiple)plan.warnings.push("多种包装按列表顺序和适用 SKU 尝试；每种可用数量独立限制，不推定全局最少包装数。");
   if(prepared.length&&!pallets.length)plan.warnings.push("完整托盘无法在当前柜型、门洞、净空或载重条件下装入；请调整打托规格或柜型");
   if(remaining.some(p=>p.quantity>0)&&(multiple||options.oneKitPerPallet))plan.warnings.push(lastReason||"仍有货物待打包，请核对各规格适用 SKU、可用数量、净空与完整套装要求。");

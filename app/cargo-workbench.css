@@ -230,7 +230,8 @@ body:has(.cargo-workbench) {
 .stage-options[open]>:not(summary),
 .package-options[open]>:not(summary),
 .packaging-engineering[open]>:not(summary) { margin-inline: 10px; }
-.space-advanced > details { margin-block: 6px 0; }
+.site-exclusion-body { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; min-width:0; overflow-wrap:anywhere; }
+.vehicle-limits > .upgrade-body { min-width:0; width:auto; }
 .space-stage-grid { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: stretch; gap: 16px; }
 .space-stage-form,.space-stage-preview { min-width: 0; }
 .space-stage-form .stage-mode { padding-top: 12px; border-top: 1px solid var(--line); }

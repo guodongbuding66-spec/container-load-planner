@@ -37,7 +37,7 @@ export function VehicleEngineeringSettings({container,onChange}:{container:Conta
   let n=zones.length+1;while(zones.some(z=>z.id===`floor-${n}`))n++;
   setZones([...zones,{id:`floor-${n}`,name:"",x:"0",y:"0",dx:"",dy:"",maxKg:""}]);
  };
- return <details className="wizard-advanced">
+ return <details className="stage-options vehicle-limits">
   <summary>{tr("地板载荷与配重约束","Floor loads and balance limits")}{current?` · ${current.revision}`:""}</summary>
   <form className="upgrade-body" onSubmit={e=>{e.preventDefault();apply(e.currentTarget);}}>
    <p>{tr("使用实际柜型资料填写限值。分区和配重坐标从柜头、左壁量起。接触面按累计重量的保守上界复核。","Enter limits from the actual vehicle documentation. Zones and balance coordinates start at the nose and left wall. Contact checks use conservative cumulative mass bounds.")}</p>

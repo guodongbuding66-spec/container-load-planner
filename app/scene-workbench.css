@@ -584,7 +584,7 @@
 .dimension-step small { opacity:.75; }
 .scene-layer-summary { display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:.8rem; }
 .site-exclusion-properties { display:grid; gap:10px; min-width:0; }
-.site-exclusion-properties .container-accessory-settings { padding:12px; min-width:0; }
+.site-exclusion-properties .container-accessory-settings { padding:12px 0 0; border-top:1px solid var(--line); min-width:0; }
 .site-exclusion-properties .accessory-fields,
 .site-exclusion-properties .accessory-envelope,
 .site-exclusion-properties .accessory-secondary-fields {
