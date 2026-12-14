@@ -1,6 +1,7 @@
+import { kitWallSearch, levelKitWalls } from "./kit-walls";
 import { scanTransportGaps } from "./transport-gaps";
 import { automaticGroups, placedQuantities, resolveKitQuantities, resolvePlacedQuantities } from "./automatic-quantities";
-import { assertValidRequest, MAX_VISIBLE_PLACEMENTS, pack, rebuildPlacementLayers, restorePackingSnapshot } from "./engine";
+import { assertValidRequest, MAX_VISIBLE_PLACEMENTS, pack, recommendedPracticalTarget, rebuildPlacementLayers, restorePackingSnapshot } from "./engine";
 import { normalizedSetCode, normalizedUnitsPerSet } from "./set-utils";
 import { availablePackingVolume } from "./site-exclusions";
 import type { PackingRequest, PackingResult, PlacedBox, ProductInput } from "./types";
@@ -58,13 +59,13 @@ function overlapsFootprint(a: PlacedBox, b: PlacedBox) {
  * A rectangular trial may arrange individual components in separate blocks.
  * Drop only unsupported tails, rebuild complete-kit tracing, then validate the entire layout.
  */
-function trimToCompleteKits(boxes: readonly PlacedBox[], products: ProductInput[]): PlacedBox[] | null {
+function trimToCompleteKits(boxes: readonly PlacedBox[], products: ProductInput[], unitCap = Infinity): PlacedBox[] | null {
   const counts = placedQuantities(boxes);
   const caps = new Map<string, number>();
   for (const group of automaticGroups(products)) {
-    if (!normalizedSetCode(group[0])) continue;
-    const kits = Math.min(...group.map(p => Math.floor((counts.get(p.id) ?? 0) / normalizedUnitsPerSet(p))));
-    for (const p of group) caps.set(p.id, kits * normalizedUnitsPerSet(p));
+    if (!normalizedSetCode(group[0]) && !Number.isFinite(unitCap)) continue;
+    const kits = Math.min(unitCap, ...group.map(p => Math.floor((counts.get(p.id) ?? 0) / cartonsPerUnit(p))));
+    for (const p of group) caps.set(p.id, kits * cartonsPerUnit(p));
   }
 
   const retained: PlacedBox[] = [];
@@ -109,13 +110,13 @@ export function packAutomaticOrder(request: PackingRequest): PackingResult {
   let best: PackingResult | undefined;
   let bestAutomatic = -1;
   let bestGap: ReturnType<typeof scanTransportGaps> | undefined;
-  const accept = (trial: PackingResult, placements = trial.placements) => {
-    if (!trial.validation.valid || trial.metrics.loadedCount !== trial.placements.length) return;
+  const consider = (placements: PlacedBox[], trial?: PackingResult) => {
+    if (trial && (!trial.validation.valid || trial.metrics.loadedCount !== trial.placements.length)) return;
     const loaded = placedQuantities(placements);
     if (fixed.some(p => (loaded.get(p.id) ?? 0) !== p.quantity)) return;
     const count = products.reduce((sum, p) => sum + (p.autoQuantity ? loaded.get(p.id) ?? 0 : 0), 0);
     if (count < bestAutomatic) return;
-    const gap = scanTransportGaps(placements, trial.container, trial.clearance, { internalOnly: true });
+    const gap = scanTransportGaps(placements, request.container, request.clearance, { internalOnly: true });
     if (count === bestAutomatic && bestGap) {
       if (bestGap.complete && !gap.complete) return;
       if (bestGap.complete === gap.complete) {
@@ -128,8 +129,8 @@ export function packAutomaticOrder(request: PackingRequest): PackingResult {
     const resolved = resolvePlacedQuantities(products, loaded);
     // Inferred stock and temporary trial priorities must never leak into the order or its audit.
     try {
-      best = restorePackingSnapshot({ ...request, products: resolved }, { ...trial, placements });
-      best.warnings = trial.warnings;
+      best = restorePackingSnapshot({ ...request, products: resolved }, { strategy: request.strategy ?? "maximum", ...trial, placements });
+      best.warnings = trial?.warnings ?? ["分区排布已通过坐标校验，请复核现场堆码、承重及运输固定。 / Section layout validated. Review stacking, bearing and cargo securing before loading."];
       bestAutomatic = count;
       bestGap = gap;
     } catch {
@@ -144,8 +145,38 @@ export function packAutomaticOrder(request: PackingRequest): PackingResult {
       && (!request.loadingRules?.layout || request.loadingRules.layout === "auto")
       && (!request.loadingRules?.cargoOrder || request.loadingRules.cargoOrder === "auto");
     const triedStock = new Set<string>();
-    const maxCartons = bounds.reduce((sum, row) => sum + row.cartons * row.units, 0);
+    let maxCartons = bounds.reduce((sum, row) => sum + row.cartons * row.units, 0);
     const hasKits = products.some(p => normalizedSetCode(p));
+    // Try coherent walls before the individual-carton heuristic. Only one
+    // independent auto group is varied, so all fixed demand stays intact.
+    if (geometryTrial && hasKits && bounds.length === 1 && products.length <= 6
+      && products.every(p => p.stackable && !p.bottomOnly && !p.longSupport)
+      && fixed.reduce((n, p) => n + p.quantity, maxCartons) <= 650) {
+      const { units, cartons, group } = bounds[0];
+      const volume = (p: ProductInput) => p.length * p.width * p.height;
+      const target = request.strategy === "practical"
+        ? request.practicalTargetUtilization ?? recommendedPracticalTarget(request.container) : 1;
+      const free = availablePackingVolume(request.container, request.clearance) * target
+        - fixed.reduce((v, p) => v + p.quantity * volume(p), 0);
+      const perUnit = group.reduce((v, p) => v + cartonsPerUnit(p) * volume(p), 0);
+      const ceiling = Math.min(units, Math.floor(free / perUnit + 1e-8));
+      const search = kitWallSearch(request);
+      // Also trim a slightly denser wall layout to the field target. Removing
+      // only exposed top cartons keeps the lower supporting layers intact.
+      for (let q = Math.min(units, ceiling + 2); search && ceiling > 0 && q > Math.max(0, ceiling - 24); q--) {
+        const layout = search(products.map(p => p.autoQuantity ? cartonsPerUnit(p) * q : p.quantity));
+        if (!layout) continue;
+        const numbered = trimToCompleteKits(layout, products, ceiling);
+        if (!numbered) continue;
+        const layered = rebuildPlacementLayers(numbered, [], products, request.loadingRules, request.container, request.clearance);
+        consider(layered);
+        consider(levelKitWalls(layered));
+        if (bestAutomatic >= q * cartons) {
+          maxCartons = ceiling * cartons;
+          break;
+        }
+      }
+    }
     const tryStock = (fraction: number, withAtomicTrial: boolean) => {
       if (bestAutomatic === maxCartons) return false;
       const stock = trialProducts(products, bounds, fraction);
@@ -155,11 +186,14 @@ export function packAutomaticOrder(request: PackingRequest): PackingResult {
       const automaticCartons = stock.reduce((sum, p, i) => sum + (products[i].autoQuantity ? p.quantity : 0), 0);
       if (automaticCartons < bestAutomatic) return false;
       const before = bestAutomatic;
-      if (withAtomicTrial) accept(pack({ ...request, products: stock }));
+      if (withAtomicTrial) {
+        const trial = pack({ ...request, products: stock });
+        consider(trial.placements, trial);
+      }
       if (geometryTrial && hasKits && stock.reduce((sum, p) => sum + p.quantity, 0) <= 650) {
         const trial = pack({ ...request, products: stock.map(p => ({ ...p, setCode: "", unitsPerSet: 1 })) });
         const trimmed = trimToCompleteKits(trial.placements, products);
-        if (trimmed) accept(trial, rebuildPlacementLayers(trimmed, [], products, request.loadingRules, request.container, request.clearance));
+        if (trimmed) consider(rebuildPlacementLayers(trimmed, [], products, request.loadingRules, request.container, request.clearance), trial);
       }
       return bestAutomatic > before;
     };

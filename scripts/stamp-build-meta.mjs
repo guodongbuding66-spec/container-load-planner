@@ -109,8 +109,8 @@ if (artifactArg) {
   const artifactManifest = {
     schema: "cargofit-artifact-manifest-v1",
     releaseVersion: "4.2.0",
-    releaseStage: "V13",
-    releaseLabel: "v4.2.0-V13",
+    releaseStage: "V14",
+    releaseLabel: "v4.2.0-V14",
     buildTimestamp,
     gitCommitRef: prov.gitRef,
     sourceTreeSha256: prov.sourceTreeSha256,
@@ -135,14 +135,14 @@ if (artifactArg) {
 
 // Pre-build source stamping mode (CF-225): strictly distinguishes sourceTreeSha256 from post-build artifact hash.
 const sourceDigestId = createHash("sha256")
-  .update(`4.2.0|V13|${prov.gitRef}|${prov.sourceTreeSha256}`)
+  .update(`4.2.0|V14|${prov.gitRef}|${prov.sourceTreeSha256}`)
   .digest("hex")
   .slice(0, 32);
 
 const manifest = {
   releaseVersion: "4.2.0",
-  releaseStage: "V13",
-  releaseLabel: "v4.2.0-V13",
+  releaseStage: "V14",
+  releaseLabel: "v4.2.0-V14",
   buildTimestamp,
   gitCommitRef: prov.gitRef,
   sourceTreeSha256: prov.sourceTreeSha256,

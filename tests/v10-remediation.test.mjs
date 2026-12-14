@@ -275,13 +275,13 @@ test("V10 P1-04: U-shape & L-shape use exact sub-box collision (0% AABB waste) a
   assert.equal(intersectsExclusionShape({ x: 400, y: 400, z: 0, dx: 200, dy: 200, dz: 500 }, cylZone), true, "Box at cylinder center must collide");
 });
 
-test("Traceable V13 build metadata includes the stamped SHA-256 source fingerprint", () => {
+test("Traceable V14 build metadata includes the stamped SHA-256 source fingerprint", () => {
   assert.equal(RELEASE_VERSION, "4.2.0");
-  assert.equal(RELEASE_STAGE, "V13");
+  assert.equal(RELEASE_STAGE, "V14");
   assert.match(SOURCE_TREE_SHA256, /^[0-9a-f]{64}$/);
   assert.match(BUILD_METADATA.gitCommitRef, /^(?:[0-9a-f]{12,40}|src-[0-9a-f]{12})$/);
   assert.match(BUILD_METADATA.buildArtifactHash, /^(?:src-digest-[0-9a-f]{32}|[0-9a-f]{64})$/);
-  assert.ok(BUILD_METADATA.ledgerSummary.noteZh.includes("V13"));
+  assert.ok(BUILD_METADATA.ledgerSummary.noteZh.includes("V14"));
   assert.ok(!BUILD_METADATA.ledgerSummary.noteZh.includes("V6 整改构建"), "Stale V6 label must be removed");
 });
 

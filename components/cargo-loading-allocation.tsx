@@ -14,6 +14,30 @@ type Props={
   resetToken?:number;
 };
 
+function LooseRemainder({group, apply}: {
+  group: ReturnType<typeof cargoAllocationGroups>[number];
+  apply: (units: number) => void;
+}) {
+  const [size, setSize] = useState<number | null>(null);
+  const [valid, setValid] = useState(true);
+  const label = group.kit ? tr("每托套数","Kits per pallet") : tr("每托箱数","Cartons per pallet");
+  const remainder = valid && size ? group.maximum % size : null;
+  return <details className="loose-remainder">
+    <summary>{tr("按每托数量分配","Split by pallet size")}</summary>
+    <label>{label}
+      <NumericInput ariaLabel={group.label + " " + label} integer min={1} max={1000000} showError
+        value={size ?? 0} empty={size === null} onEmpty={() => setSize(null)} onValueChange={setSize} onValidityChange={setValid}/>
+    </label>
+    {remainder !== null && size && <small>
+      {tr("计划整托","Planned pallets")} {Math.floor(group.maximum / size)} · {tr("散装","Loose")} {remainder} {group.kit ? tr("套","kits") : tr("箱","cartons")}
+    </small>}
+    <button type="button" className="button small" disabled={remainder === null} onClick={() => {
+      if (remainder !== null) apply(remainder);
+    }}>{tr("余数转散装","Use loose remainder")}</button>
+    <small>{tr("仅分配数量，实际托数由尺寸和承重决定。","Allocation only. Dimensions and weight determine the actual pallet count.")}</small>
+  </details>;
+}
+
 export function CargoLoadingAllocation({products,value,onChange,onValidityChange,resetToken}:Props) {
   useLanguage();
   const [custom,setCustom]=useState<string[]>([]);
@@ -63,6 +87,11 @@ export function CargoLoadingAllocation({products,value,onChange,onValidityChange
                 <option value="loose">{group.kit?tr("完整套装散装","All whole kits loose"):tr("全部散装","All loose")}</option>
                 <option value="split">{tr("分别指定数量","Split quantity")}</option>
               </select>
+              {group.maximum > 0 && <LooseRemainder key={group.key + "-" + resetToken} group={group} apply={units => {
+                onValidityChange(`cargo-allocation:${group.key}`, true);
+                setCustom(keys => keys.filter(k => k !== group.key));
+                onChange(withCargoAllocation(value,group.members,units));
+              }}/>}
             </td>
             <td data-label={tr("散装数量","Loose quantity")}>
               {selected==="split"?<div className="allocation-number"><NumericInput key={`${group.key}-${resetToken}`} showError integer
@@ -70,7 +99,7 @@ export function CargoLoadingAllocation({products,value,onChange,onValidityChange
                 value={Number.isFinite(count)?count:0} min={0} max={group.maximum} onValueChange={n=>onChange(withCargoAllocation(value,group.members,n))}
                 onValidityChange={v=>onValidityChange(`cargo-allocation:${group.key}`,v)}/><span>{group.kit?tr("套","kits"):tr("箱","cartons")}</span></div>:
                 <span>{group.kit?`${count} ${tr("套","kits")} · `:""}{reservedCartons} {tr("箱","cartons")}</span>}
-              {group.kit&&group.orderCartons%group.cartonsPerUnit!==0&&<small>{tr("余下组成箱保留在待打托数量中。","Remaining components stay in the pallet allocation.")}</small>}
+              {group.kit&&group.orderCartons!==group.maximum*group.cartonsPerUnit&&<small>{tr("余下组成箱保留在待打托数量中。","Remaining components stay in the pallet allocation.")}</small>}
             </td>
             <td data-label={tr("待打托箱数","Cartons to palletize")}>{Math.max(0,group.orderCartons-reservedCartons)}</td>
           </tr>;

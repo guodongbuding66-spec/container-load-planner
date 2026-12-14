@@ -15,7 +15,7 @@ type Props = {
   onDragging: (value: boolean) => void;
 };
 
-/** Projects a pointer ray onto the floor, while retaining each selected unit's height. */
+/** Keep the grabbed surface under the pointer, including on tall stacks in perspective. */
 export function SceneFloorDrag(props: Props) {
   const { gl, get } = useThree();
   const latest = useRef(props);
@@ -34,19 +34,18 @@ export function SceneFloorDrag(props: Props) {
       const rect = canvas.getBoundingClientRect();
       ray.setFromCamera(new Vector2((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2), get().camera);
     };
-    const floorPoint = () => {
+    const dragPoint = () => {
       if (Math.abs(ray.ray.direction.y) < 0.08) return null;
-      plane.constant = -latest.current.offset.y;
       return ray.ray.intersectPlane(plane, new Vector3());
     };
     const consume = (event: PointerEvent) => { event.preventDefault(); event.stopImmediatePropagation(); };
 
     const onDown = (event: PointerEvent) => {
-      if (event.button !== 0 || gesture) return;
+      if (gesture) { consume(event); return; }
+      if (event.button !== 0 || !event.isPrimary) return;
       const { editor, boxes, scale, offset, onDragging } = latest.current;
       project(event);
-      const origin = floorPoint();
-      if (!origin) return;
+      const origin = new Vector3();
       let picked: PlacedBox | undefined;
       let nearest = Infinity;
       for (const candidate of boxes) {
@@ -54,9 +53,11 @@ export function SceneFloorDrag(props: Props) {
         box.max.set(candidate.dx * scale, candidate.dz * scale, candidate.dy * scale).add(min);
         if (!ray.ray.intersectBox(box, hit)) continue;
         const distance = hit.distanceToSquared(ray.ray.origin);
-        if (distance < nearest) { nearest = distance; picked = candidate; }
+        if (distance < nearest) { nearest = distance; picked = candidate; origin.copy(hit); }
       }
       if (!picked) { editor.selectMany([]); return; }
+      if (Math.abs(ray.ray.direction.y) < 0.08) return;
+      plane.constant = -origin.y;
       const palletId = picked.supportOnly ? picked.id : editor.group === "pallet" ? picked.palletIds?.[0] : undefined;
       const id = palletId ?? picked.id;
       const group = palletId ? "pallet" : editor.group;
@@ -70,7 +71,7 @@ export function SceneFloorDrag(props: Props) {
     const displacement = (event: PointerEvent) => {
       if (!gesture || Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 3) return null;
       project(event);
-      const position = floorPoint();
+      const position = dragPoint();
       if (!position) return null;
       const d = position.sub(gesture.origin).divideScalar(latest.current.scale);
       const lock = latest.current.editor.axisLock;
@@ -102,6 +103,9 @@ export function SceneFloorDrag(props: Props) {
       end();
       if (delta && (Math.abs(delta.x) > 0.01 || Math.abs(delta.y) > 0.01)) editor.moveFloorSelection(current.ids, current.group, delta);
     };
+    const cancelPointer = (event: PointerEvent) => {
+      if (event.pointerId === gesture?.id) end();
+    };
     const cancelByKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !gesture) return;
       event.preventDefault();
@@ -111,8 +115,8 @@ export function SceneFloorDrag(props: Props) {
     canvas.addEventListener("pointerdown", onDown, true);
     canvas.addEventListener("pointermove", onMove, true);
     canvas.addEventListener("pointerup", onUp, true);
-    canvas.addEventListener("pointercancel", end);
-    canvas.addEventListener("lostpointercapture", end);
+    canvas.addEventListener("pointercancel", cancelPointer);
+    canvas.addEventListener("lostpointercapture", cancelPointer);
     window.addEventListener("keydown", cancelByKey, true);
     window.addEventListener("blur", end);
     return () => {
@@ -120,8 +124,8 @@ export function SceneFloorDrag(props: Props) {
       canvas.removeEventListener("pointerdown", onDown, true);
       canvas.removeEventListener("pointermove", onMove, true);
       canvas.removeEventListener("pointerup", onUp, true);
-      canvas.removeEventListener("pointercancel", end);
-      canvas.removeEventListener("lostpointercapture", end);
+      canvas.removeEventListener("pointercancel", cancelPointer);
+      canvas.removeEventListener("lostpointercapture", cancelPointer);
       window.removeEventListener("keydown", cancelByKey, true);
       window.removeEventListener("blur", end);
     };

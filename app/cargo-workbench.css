@@ -1714,3 +1714,22 @@ body:has(.cargo-workbench) { background:#f4f6f8; }
   min-width: 0;
   overflow-wrap: break-word;
 }
+
+.fill-order-heading, .loose-remainder label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.loose-remainder { margin-top: 6px; max-width: 300px; }
+.loose-remainder summary { cursor: pointer; color: var(--accent, #0f766e); padding-block: 6px; }
+.loose-remainder .button { margin-block: 6px; }
+.loose-remainder input, .allocation-number input { width: 116px; max-width: 100%; }
+@media (max-width: 760px) {
+  .allocation-table-wrap .loose-remainder { max-width: none; }
+  .allocation-table-wrap :is(input,select,button), .fill-order-heading button { min-height: 44px; }
+  .allocation-table-wrap :is(input,select) { font-size: 16px; }
+  .allocation-table-wrap .allocation-number { gap: 4px; }
+  .allocation-total { white-space: normal; }
+}

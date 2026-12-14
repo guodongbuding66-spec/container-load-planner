@@ -34,14 +34,14 @@ export const BUILD_METADATA = {
   buildArtifactHash: envArtifactHash,
   artifactManifestPath: GENERATED_BUILD_MANIFEST.artifactManifestPath,
   hashedFileCount: GENERATED_BUILD_MANIFEST.hashedFileCount,
-  releaseChannel: "v13",
+  releaseChannel: "v14",
   ledgerSummary: {
     totalDirections: 32,
     coreVerifiedCount: 30,
     partialExternalCount: 2,
     externalBlockedCount: 0,
-    noteZh: "v4.2.0 V13 更新主页和 3D 摆位。支持拖移单箱或整托、精确坐标输入、轴向手柄与撤销。采用试摆方案前，仍需通过几何及承重校验。",
-    noteEn: "v4.2.0 V13 updates the homepage and 3D placement editor. Drag cartons or whole pallets, enter exact coordinates, use axis handles, and undo changes. Trial plans must pass geometry and support checks before adoption.",
+    noteZh: "v4.2.0 V14 优化整套补装，可将尾数转为散装，导出补装后订单。3D 中断时自动切换俯视图。",
+    noteEn: "v4.2.0 V14 improves kit filling, allocates loose remainders and exports filled orders. Top view stays available if 3D is interrupted.",
   },
 } as const;
 

@@ -613,3 +613,19 @@
   .scene-dock-toolbar button { transition:none; }
 }
 .cad-move-feedback { flex:1 0 100%; display:block; color:#9a3412; background:#fff4eb; padding:5px 9px; border-radius:6px; font-size:.78rem; overflow-wrap:anywhere; }
+
+.scene-shell .scene-retry {
+  position: absolute;
+  inset: auto 8px 8px;
+  z-index: 8;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--surface, white);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.scene-retry button { flex-shrink: 0; min-height: 40px; }

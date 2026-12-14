@@ -1,3 +1,4 @@
+import {verifyFilledOrder} from "./verify-v14.mjs";
 import assert from "node:assert/strict";
 
 const products = ["FIXED", "KIT-A", "KIT-B", "KIT-C", "SKIP"].map((sku, i) => ({
@@ -67,4 +68,5 @@ export async function verifyAutomaticQuantities(page, capture) {
   await page.locator(".result-strategy-switch button").last().click();
   await result.getByText(/AUTO-KIT · 2 (完整套|complete kits)/).waitFor();
   await capture("auto-quantity-result");
+  await verifyFilledOrder(page, result);
 }
