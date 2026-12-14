@@ -446,7 +446,7 @@ test("CF-224: Unified parametric carton topology preserves exact 2D-to-3D 0% par
 });
 
 test("CF-225: Build provenance covers public/scripts/configs and separates source hash from post-build artifact manifest", () => {
-  assert.equal(RELEASE_STAGE, "V13");
+  assert.equal(RELEASE_STAGE, "V14");
   assert.match(SOURCE_TREE_SHA256, /^[0-9a-f]{64}$/);
   assert.equal(BUILD_METADATA.artifactManifestPath, "/artifact-manifest.json");
 

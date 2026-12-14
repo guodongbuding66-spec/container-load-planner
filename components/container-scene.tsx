@@ -162,9 +162,16 @@ function InstancedBoxes({ group, scale, offset, reducedRendering, labels, onSele
   return <><instancedMesh ref={meshRef} args={[geometry,materials,group.boxes.length]} castShadow={!reducedRendering} receiveShadow={!reducedRendering} raycast={function(this:THREE.InstancedMesh,raycaster:THREE.Raycaster,hits:THREE.Intersection[]){const start=hits.length;THREE.InstancedMesh.prototype.raycast.call(this,raycaster,hits);for(let i=hits.length-1;i>=start;i--){const p=hits[i].point;if(!acceptPoint([(p.x-offset.x)/scale,(p.z-offset.z)/scale,(p.y-offset.y)/scale]))hits.splice(i,1);}}} onClick={e=>{if(e.delta>3||e.instanceId===undefined)return;const box=group.sources[e.instanceId];if(!box)return;const point:Point3=[(e.point.x-offset.x)/scale,(e.point.z-offset.z)/scale,(e.point.y-offset.y)/scale];if(!acceptPoint(point))return;e.stopPropagation();onSelect(box,point,e.shiftKey);}}></instancedMesh>{labels&&(group.solidModel||shape!=="box")&&<CargoSurfaceLabels sku={group.sku} source={geometry} dimensions={bodyDimensions} count={group.boxes.length} instanceRef={labelRef} mark={front??side??mark}/>}</>;
 }
 
-function SceneCapture({ register }: { register: (capture: (() => Promise<Blob>) | null) => void }) {
+function SceneCapture({ register, onLoss }: { onLoss: (lost: boolean) => void; register: (capture: (() => Promise<Blob>) | null) => void }) {
   useLanguage();
   const { gl,scene,camera } = useThree();
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const lost = (event: Event) => { event.preventDefault(); onLoss(true); };
+    canvas.addEventListener("webglcontextlost", lost);
+    if (gl.getContext().isContextLost()) onLoss(true);
+    return () => canvas.removeEventListener("webglcontextlost", lost);
+  }, [gl, onLoss]);
   useEffect(()=>{register(()=>new Promise((resolve,reject)=>{gl.render(scene,camera);gl.domElement.toBlob(blob=>blob?resolve(blob):reject(new Error("Image export failed")),"image/png");}));return()=>register(null);},[gl,scene,camera,register]);
   return null;
 }
@@ -489,7 +496,9 @@ export function ContainerScene({
   </>;
   const [captureError,setCaptureError] = useState("");
   const saveImage=async()=>{ try { const blob=await captureRef.current?.();if(!blob)throw new Error(tr("图形尚未准备完成。", "Scene is not ready."));const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="CargoFit_3D.png";link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);setCaptureError(""); } catch(e) {setCaptureError(e instanceof Error?e.message:"Image export failed");}};
-  const webglSupported = useWebGLSupport();
+  const [contextLost, setContextLost] = useState(false);
+  const gpu = useWebGLSupport();
+  const webglSupported = contextLost ? false : gpu;
   const isDarkTheme = useIsDarkTheme();
   const reducedRendering = webglSupported === true && detectRuntimePolicy().reducedRendering;
   const containerSize = useMemo<SceneSize>(() => (result ? normalizedSceneSize(result) : [5.6, 1.25, 1.1]), [result]);
@@ -517,13 +526,17 @@ export function ContainerScene({
 <SceneWorkbench editor={editor} externalInspector={externalEditorControls} onStartEdit={editor&&result?()=>startPlacement(true):undefined} result={result} boxes={palletMode?palletRows:inspection.displayBoxes} palletMode={palletMode} selectionTools={selectionTools} onClearSelection={clearSelection} selected={selected} onSelect={selectBox} inspector={result&&<><nav className="scene-inspector-tabs" aria-label={tr("装载视图工具","Loading view tools")}>{[["inspect","属性与测量","Inspect & measure"],["edit","编辑","Edit"],["space","空隙","Gaps"],["load","承重","Loads"],["access","装卸","Access"]].map(([id,zh,en])=><button title={tr(zh,en)} key={id} disabled={id!=="inspect"&&(!products.length||result.metrics.loadedCount!==result.placements.length)||id==="edit"&&!editor||id==="space"&&result.workflow==="pallet-only"} aria-pressed={tool===id} onClick={()=>{setTool(id);if(id==="edit"&&editor&&!editor.disabled){startPlacement(false);}else if(id!=="edit"&&editor?.enabled){editor.update({enabled:false,rectangle:false});}}}>{id==="inspect"?tr("属性","Info"):tr(zh,en)}</button>)}</nav>{tool==="edit"&&editor&&<SceneEditPanel editor={editor} onLocateBox={(id)=>{const box=result.placements.find(b=>b.id===id);if(box){selectBox(box);setFocusId(id);}}}/>} {tool==="space"&&<SceneSpacePanel plan={result} products={products} report={spaces} selected={gapId} onSelect={setGapId} onOpen={setSpaceOpen}/>} {tool==="load"&&<SceneLoadPanel report={loads} mode={heat} onMode={setHeat} selected={selected}/>} {tool==="access"&&<SceneAccessPanel key={result.id} plan={result} products={products} onAdopt={onAdopt} onHighlight={setHighlight} disabled={!!editor?.disabled||!!editor?.changed}/>} {tool==="inspect"&&<SceneInspector result={result} selected={selected} inspection={inspection} onClearSelection={clearSelection} onFocus={webglSupported!==false&&selected?()=>{setFocusId(selected.id);onCameraViewChange("perspective");onProjectionModeChange("perspective");}:undefined}/>}</>}>
     <div className="scene-shell" role="region" tabIndex={0} onPointerDown={event=>{if((event.target as Element).closest("canvas,svg")&&!event.currentTarget.contains(document.activeElement))event.currentTarget.focus({preventScroll:true});}}
       aria-label={webglSupported === false ? tr("交互俯视图","Interactive top view") : tr("可交互三维装柜视图")}>
+      {contextLost && result && <div className="scene-retry" role="status">
+        <span>{tr("3D 已中断，当前显示俯视图。","3D paused. Showing top view.")}</span>
+        <button type="button" className="button small" onClick={() => setContextLost(false)}>{tr("重试 3D","Retry 3D")}</button>
+      </div>}
       {!result ? (
         <div className="scene-empty">
           <div className="scene-empty-cube" aria-hidden="true" />
           <strong>{tr("等待计算方案")}</strong>
           <span>{tr("填写左侧参数后，柜内真实摆放会显示在这里")}</span>
         </div>
-      ) : <ViewportRenderer resetKey={result.id} fallback={<LoadingSceneFallback editor={editor?.enabled?editor:undefined} regions={regions} heatColors={heatColors} result={result} visibleProducts={visibleProducts} visibleCount={visibleCount} selected={selected} onSelect={selectBox} onClearSelection={clearSelection} palletPicking={palletPicking} section={section} manualMeasurement={inspection.measurement} manualMeasurements={inspection.savedOverlays}/> }>
+      ) : <ViewportRenderer forceFallback={contextLost} resetKey={result.id} fallback={<LoadingSceneFallback editor={editor?.enabled?editor:undefined} regions={regions} heatColors={heatColors} result={result} visibleProducts={visibleProducts} visibleCount={visibleCount} selected={selected} onSelect={selectBox} onClearSelection={clearSelection} palletPicking={palletPicking} section={section} manualMeasurement={inspection.measurement} manualMeasurements={inspection.savedOverlays}/> }>
         <>
           <div className="scene-canvas">
             <Canvas
@@ -539,7 +552,7 @@ export function ContainerScene({
               <hemisphereLight args={["#ffffff", "#61747a", .8]} />
               <directionalLight castShadow={!reducedRendering} position={[5, 9, 4]} intensity={2.1} shadow-mapSize-width={reducedRendering ? 256 : 1024} shadow-mapSize-height={reducedRendering ? 256 : 1024} />
               <ContainerModel shellOpacityOverride={shellOpacityOverride} editor={editor} onDragging={setDragging} regions={regions} heatColors={heatColors} result={result} visibleProducts={visibleProducts} visibleCount={visibleCount} reducedRendering={reducedRendering} presentation={presentation} modelMode={appearance.mode} transparency={appearance.transparency} labels={labels} selected={selected} onSelect={selectBox} palletPicking={palletPicking} section={section} manualMeasurement={inspection.measurement} manualMeasurements={inspection.savedOverlays}/>
-              <SceneCapture register={registerCapture}/>
+              <SceneCapture register={registerCapture} onLoss={setContextLost}/>
               <SceneCameraRig
                 enabled={!dragging&&!editor?.rectangle}
                 controller={cameraController}

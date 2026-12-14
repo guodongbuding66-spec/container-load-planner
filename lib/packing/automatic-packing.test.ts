@@ -4,6 +4,7 @@ import { combineStrategyResults, recommendedPracticalTarget, restorePackingSnaps
 import { packLoadingWorkflow } from "./pack-loading";
 import { updateOrderQuantities } from "./order-lines";
 import { CONTAINER_PRESETS } from "./presets";
+import { reviewTransportGaps } from "./transport-gaps";
 import { auditPackingResult } from "./result-audit";
 import { parseSmartCargoText, smartRowsToProducts } from "./smart-import";
 import { createOrderSpreadsheet, parseSpreadsheet } from "./spreadsheet";
@@ -99,7 +100,10 @@ describe("blank order quantities", () => {
       expect(auditPackingResult(plan, products).hasErrors).toBe(false);
       expect(plan.summaries.slice(0, 2).map(row => row.loaded)).toEqual([100, 100]);
       const kits = plan.setSummaries.find(row => row.setCode === "B")!.loadedSets;
-      expect(kits).toBeGreaterThanOrEqual(39);
+      expect(kits).toBeGreaterThanOrEqual(plan.strategy === "practical" ? 50 : 52);
+      if (plan.strategy === "practical") expect(plan.metrics.volumeUtilization).toBeLessThanOrEqual(0.88);
+      expect(reviewTransportGaps(plan)?.largestClearTravelMm).toBeLessThan(1000);
+      expect(restorePackingSnapshot(input, plan).setSummaries).toEqual(plan.setSummaries);
       expect(plan.summaries.slice(2).map(row => [row.requested, row.loaded])).toEqual([[kits, kits], [kits, kits], [kits, kits]]);
     }
     const bundle = combineStrategyResults(plans[0], plans[1], "maximum");

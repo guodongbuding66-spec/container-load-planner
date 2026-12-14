@@ -1,3 +1,4 @@
+import {verifyContextRecovery, verifyLooseRemainder} from "./verify-v14.mjs";
 /** Strict real-browser release smoke; no fake screenshots or skipped GPU path. */
 import {chromium,firefox} from '@playwright/test';
 import {mkdir,writeFile} from 'node:fs/promises';
@@ -222,6 +223,8 @@ try{
    await gaps.waitFor({state:'visible'});
    assert.equal(await gaps.getByRole('button',{pressed:true}).count(),0);
    await capture('dense-transport-gap');
+   if (graphics === 'webgl2') await verifyContextRecovery(page,capture);
+   await verifyLooseRemainder(page,capture);
    assert.deepEqual(row.errors,[]);row.status='passed';
   }catch(error){row.failure=String(error);await page.screenshot({path:`${output}/${id}-failure.png`,fullPage:true,timeout:10000}).catch(()=>{});}finally{await context.close();}
  }
