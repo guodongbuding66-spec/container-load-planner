@@ -35,15 +35,30 @@ function pair(request:PackingRequest,source:PackingResult,ids:[string,string],li
     counts[i]+=more.added;
     return {...more,counts,added:r.added+more.added,turned:r.turned+more.turned};
   }
+  // Stop only when neither pallet count, carton count nor turns can improve.
+  const ceiling=Math.min(cap,request.palletBuild!.maxPallets-(source.pallets?.length??0),
+    first[0].max+first[1].max,Math.max(first[0].payload,first[1].payload));
+  const mostCartons=Math.max(...ids.map(id=>source.placements.filter(b=>b.palletIds?.includes(id)).length));
+  const saturated=()=>best && best.added===ceiling && best.turned===0 &&
+    best.plan.placements.length-source.placements.length===ceiling*mostCartons;
+  const seed=(r:Trial,i:number)=>({...r,counts:i?[0,r.added]:[r.added,0]});
+  first.forEach((r,i)=>consider(seed(r,i)));
   for(const i of [0,1]){
-    const seed=(r:Trial)=>({...r,counts:i?[0,r.added]:[r.added,0]});
-    const start=seed(first[i]);
-    consider(start);
+    if(saturated())break;
+    const start=seed(first[i],i);
     if(!start.added)continue;
     consider(extend(start,1-i));
     if(start.added>1 && first[1-i].added){
-      const one=seed(single(request,source,ids[i],1));
-      consider(extend(extend(one,1-i),i));
+      // Filling a second lane too early may block its only exact fit.
+      // Try every short prefix, then spread a bounded budget over large loads.
+      const n=start.added;
+      const splits=n<=6?Array.from({length:n-1},(_,k)=>k+1):
+        [1,Math.floor(n/4),Math.floor(n/2),Math.floor(3*n/4),n-1];
+      for(const k of new Set(splits)){
+        if(saturated())break;
+        const prefix=seed(single(request,source,ids[i],k),i);
+        consider(extend(extend(prefix,1-i),i));
+      }
     }
   }
   const result=best!;

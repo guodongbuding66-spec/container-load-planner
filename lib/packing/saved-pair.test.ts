@@ -61,3 +61,19 @@ it("shares inventory across different physical templates using the same specific
   const trial=simulateSavedUnits({backup:JSON.stringify(f),id,secondId});
   expect(trial).toMatchObject({added:1,total:3,stop:"stock"});
 });
+it("leaves a 1200 mm opening for the long deck, then finishes the other lane with a fourth short deck",()=>{
+  const f=palletPairFixture();
+  Object.assign(f.inputs.container,{length:3200,doorWidth:1600,width:1600,maxWeight:3500});
+  f.inputs.palletBuild.primaryRule.maxPallets=4;
+  f.coordinatePlan.palletization.specifications[0].maxPallets=4;
+  f.inputs.palletBuild.additionalSpecs[0].maxPallets=5;
+  const backup=JSON.stringify(f);
+  for(const [a,b] of [[id,secondId],[secondId,id]]){
+    const r=simulateSavedUnits({backup,id:a,secondId:b});
+    expect(r).toMatchObject({added:5,total:7,counts:a===id?[1,4]:[4,1],remaining:1900});
+    const plan=restoreWorkspacePlans(r.copy!,parseWorkspaceBackup(r.copy!))!;
+    expect(plan.pallets?.find(p=>!p.locked&&p.dx===1200)).toMatchObject({x:2000,y:0});
+    expect(plan.pallets?.filter(p=>p.dy===800&&p.y===800)).toHaveLength(4);
+    expect(plan.placements.filter(b=>b.locked)).toHaveLength(2);
+  }
+});
