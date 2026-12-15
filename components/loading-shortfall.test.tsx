@@ -50,3 +50,31 @@ it("explains proven direct-load limits and leaves a complete order without a war
   const tooShort = packLoadingWorkflow({...request, container: {...request.container, doorHeight: 100}});
   expect(inspectLoadShortfall(tooShort, request.products)?.fitBlocked?.reason).toContain("门洞");
 });
+
+it("explains an exact footprint deficit without claiming the order cannot fit after a replan",()=>{
+  const request=orderCapacityFixture(2);
+  request.workflow="direct";
+  request.palletBuild=undefined;
+  request.clearance=0;
+  request.container={...request.container,length:2400,width:1300,height:200,doorWidth:1300,doorHeight:200};
+  request.products[0]={...request.products[0],length:1270,width:660,height:110,minimumSupportRatio:1,rotationPolicy:"fixed"};
+  const plan=packLoadingWorkflow(request);
+  expect(plan.metrics.loadedCount).toBe(1);
+  // Keep a recorded upright pose. The remaining floor has a 1130 mm runway.
+  request.products[0].rotationPolicy="upright";
+  const props={plan,products:request.products,onDetails:vi.fn(),onGuide:vi.fn()};
+  const report=inspectLoadShortfall(plan,request.products);
+  expect(report?.geometry).toMatchObject({planes:1,hasSpace:true,strips:[
+    {width:660,length:1130,need:1270},{width:1270,length:1130,need:660}
+  ]});
+  expect(renderToStaticMarkup(<LoadingShortfall {...props}/>)).toContain("存在几何候选位");
+  request.products[0].rotationPolicy="fixed";
+  const zh=renderToStaticMarkup(<LoadingShortfall {...props}/>);
+  expect(zh).toContain("差 140\u00a0mm");
+  expect(zh).not.toContain("本次搜索未安置余货");
+  vi.stubGlobal("document",{documentElement:{lang:""}});
+  setAppLanguage("en");
+  expect(renderToStaticMarkup(<LoadingShortfall {...props}/>)).toContain("140\u00a0mm short");
+  request.products[0].minimumSupportRatio=.9;
+  expect(inspectLoadShortfall(plan,request.products)?.geometry).toBeUndefined();
+});

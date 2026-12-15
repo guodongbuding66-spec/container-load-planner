@@ -1,3 +1,4 @@
+import {verifyShortfall} from "./verify-shortfall.mjs";
 import {verifySavedPallet} from "./verify-saved-pallet.mjs";
 import {verifyFieldFrames, verifySecuringFields} from "./verify-field-frames.mjs";
 import {verifyContextRecovery, verifyLooseRemainder} from "./verify-v14.mjs";
@@ -242,6 +243,7 @@ try{
    if (graphics === 'webgl2') await verifyContextRecovery(page,capture);
    await verifyLooseRemainder(page,capture);
    await verifySavedPallet(page,capture);
+   await verifyShortfall(page,capture);
    assert.deepEqual(row.errors,[]);row.status='passed';
   }catch(error){row.failure=error instanceof Error ? error.stack || error.message : String(error);await page.screenshot({path:`${output}/${id}-failure.png`,fullPage:true,timeout:10000}).catch(()=>{});}finally{await context.close();}
  }
