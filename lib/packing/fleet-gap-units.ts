@@ -1,4 +1,5 @@
-import {restorePackingSnapshot,searchFixedCargo} from "./engine";
+import {placedQuantities,resolvePlacedQuantities} from "./automatic-quantities";
+import {MAX_VISIBLE_PLACEMENTS,restorePackingSnapshot,searchFixedCargo} from "./engine";
 import {fleetPool} from "./fleet-inventory";
 import {finishFleet,type FleetLoad,type FleetResult} from "./fleet";
 import {intersects} from "./free-space";
@@ -79,7 +80,8 @@ function restoreWithUnits(local:PackingRequest,old:PackingResult,donor?:PackingR
   }
  }
  const preparedBySpecification=Object.fromEntries(specifications.map(s=>[s.id,pallets.filter(p=>(p.specificationId??"primary")===s.id).length]));
- const palletization={...old.palletization!,looseQuantities:build.looseQuantities,specifications,preparedCount:pallets.length,preparedBySpecification,
+ const palletization={...old.palletization!,looseQuantities:build.looseQuantities,preparedCount:pallets.length,
+  ...(build.primaryRule || build.additionalSpecs?.length ? {specifications,preparedBySpecification} : {}),
   ...(choices.length?{selectionChoices:choices}:{})};
  const plan=restorePackingSnapshot(local,{...old,palletBuild:build,palletization,pallets,placements,deliveryIdentity:undefined});
  return {...plan,id:matches.length?`gap-units-${old.id}-${matches.length}`:old.id,createdAt:old.createdAt};
@@ -123,4 +125,62 @@ export function fillFleetUnitGaps(request:PackingRequest,baseline:FleetResult,pr
   loads.push({plan:best,cost:old.cost});
  }
  return finishFleet(request,loads,"原位补入完整整托 / Complete units added into existing floor gaps",pricing);
+}
+
+/** Repeat the actual contents and heading of a saved unit. Keep every source
+ * position, including unlocked neighbours. Only trial copies may be moved. */
+export function trySavedPallet(request:PackingRequest, source:PackingResult, id:string, limit?:number) {
+  const build = request.palletBuild;
+  if (!build || request.workflow !== "palletized" || source.workflow !== "palletized" ||
+      source.deliveryIdentity || !source.validation.valid || source.dimensionScenario?.proxyProductIds.length)
+    throw Error("请使用未签发的有效整托装柜方案 / Use a validated, unissued pallet load");
+  if (limit !== undefined && (!Number.isInteger(limit) || limit<0 || limit>200))
+    throw Error("请填写 0 到 200 的整数或留空 / Enter 0 to 200 whole units or leave blank");
+  const old = restorePackingSnapshot(request,source);
+  const pallets = old.pallets ?? [], meta = old.palletization;
+  const template = pallets.find(p=>p.id===id);
+  if (!meta || !template || template.measuredEnvelope)
+    throw Error("请选择未绑定单托实测记录的样板托 / Select a template without unit-specific measurements");
+  if (old.summaries.some(s=>s.unloaded>0) || (meta.preparedCount??pallets.length)!==pallets.length)
+    throw Error("原单仍有未装货物或待装托盘 / Finish the original order first");
+  const unit = completeUnit(old,template);
+  if (!unit.cargo.length || !(unit.body.weight>0))
+    throw Error("请核实样板托货物和毛重 / Check template contents and gross weight");
+  const products = resolvePlacedQuantities(request.products,placedQuantities(old.placements));
+  const quantities = placedQuantities(unit.cargo);
+  const specId = template.specificationId ?? "primary";
+  const spec = palletSpecifications(build).find(s=>s.id===specId);
+  if (!spec) throw Error("未找到样板规格 / Missing template specification");
+  const stock = Math.min(build.maxPallets-pallets.length,
+    spec.maxPallets-pallets.filter(p=>(p.specificationId??"primary")===specId).length);
+  const payload = Math.floor((old.container.maxWeight-old.metrics.grossWeight+EPS)/unit.body.weight);
+  const max = Math.max(0, Math.min(limit??200, stock, payload, 200-pallets.length,
+    Math.floor((MAX_VISIBLE_PLACEMENTS-old.placements.length)/unit.cargo.length)));
+  const empty = {added:0,plan:old,products,stock,payload};
+  if (!max) return empty;
+
+  const fixed = occupied(old,products).map((body,i)=>proxy("held-"+i,body));
+  const candidate = proxy("trial-copy",unit);
+  const container={...old.container,engineering:undefined,exclusions:old.container.exclusions?.map(z=>
+    z.accessory?{...z,accessory:{...z.accessory,relatedProductIds:[]}}:z)};
+  const search:PackingRequest = {
+    mode:"mixed",workflow:"direct",strategy:old.strategy,clearance:old.clearance,
+    container,practicalTargetUtilization:request.practicalTargetUtilization,
+    products:[...fixed.map(f=>f.product),{...candidate.product,quantity:max}]
+  };
+  const regions = siteExclusionBoxes(container,old.clearance);
+  const found=searchFixedCargo(search,fixed.map(f=>({...f.box,locked:true})),0,
+    (box,placed)=>insertionFits(container,old.clearance,box,[...regions,...placed]));
+  const matches=found.filter(b=>b.productId===candidate.product.id).map(b=>({...b,productId:id}));
+  if (!matches.length) return empty;
+  // A copy has new physical identifiers and no inherited lock or sign-off.
+  const donor = {...old,pallets:[{...template,locked:false}],
+    placements:unit.cargo.map(b=>({...b,locked:false}))};
+  const expanded=products.map(p=>({...p,quantity:p.quantity+(quantities.get(p.id)??0)*matches.length}));
+  const plan=restoreWithUnits({...request,products:expanded},old,donor,matches);
+  if (!gapUnitInsertionValid(old,plan,expanded) || plan.summaries.some(s=>s.unloaded>0) ||
+      plan.metrics.loadedCount!==old.metrics.loadedCount+matches.length*unit.cargo.length ||
+      Math.abs(plan.metrics.grossWeight-old.metrics.grossWeight-matches.length*unit.body.weight)>EPS)
+    throw Error("补装后数量、毛重或进柜路径未通过复核 / Trial quantity, weight or insertion check failed");
+  return {added:matches.length,plan,products:expanded,stock,payload};
 }

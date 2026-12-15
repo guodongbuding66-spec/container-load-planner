@@ -171,6 +171,7 @@ import { PlanReviewPanel, ResultAuditPanel, SecuringReviewSignoffPanel } from ".
 import { reviewPlan, type PlanReviewEvidence } from "../lib/packing/plan-review";
 import { TransportGapReview } from "./transport-gap-review";
 import type { TransportGap } from "../lib/packing/transport-gaps";
+import {SavedPalletTrial} from "./saved-pallet-trial";
 import {AutomaticPalletSummary} from "./automatic-pallet-summary";
 import {ResultOverview} from "./result-overview";
 import {SkuResultSummary} from "./sku-result-summary";
@@ -3472,6 +3473,10 @@ export function PackingApp() {
             )}
 
             {resultPane === "optimize" && <section className="workbench-pane result-optimize-pane" data-testid="drawer-optimize">
+                  {workflow==="palletized" && !!result.pallets?.length && !result.deliveryIdentity &&
+                    !dirty && !upgradesDisabled && canExport && !resultAudit?.hasErrors && result.validation.valid &&
+                    <SavedPalletTrial key={result.id} plan={result} backup={workspaceBackup}
+                      download={contents=>downloadFile("CargoFit-added-pallets.json",contents,"application/json")}/>}
                   <TradeProWorkbench plan={result} products={activeProducts} disabled={!canExport}
                     onAdoptPlan={adoptManualPlan}
                     onApplyQuantities={result.deliveryIdentity||hasManualPreparation?undefined:updates=>{

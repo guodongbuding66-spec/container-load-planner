@@ -1,3 +1,6 @@
+import {simulateSavedUnits} from "./saved-unit-trial";
+import {trySavedPallet} from "./fleet-gap-units";
+import {serializeWorkspaceBackup,parseWorkspaceBackup,restoreWorkspacePlans} from "./workspace-file";
 import { describe,expect,it } from "vitest";
 import { packLoadingWorkflow } from "./pack-loading";
 import { reviewPlan } from "./plan-review";
@@ -82,6 +85,46 @@ describe("complete kit compaction and remaining pallet space",()=>{
     expect(reviewPalletSpacing(loose)).toBeUndefined();
     expect(reviewPalletSpacing({...result,workflow:"pallet-only"})).toBeUndefined();
     expect(reviewPalletSpacing({...result,container:{...result.container,loadingAccess:"open"}})?.gaps.closedWalls).toBe(false);
+  });
+  it("retains moved, locked pallet and carton coordinates when repeating a historical template",()=>{
+    const req=palletOrder(985,14,12);
+    req.products=req.products.slice(0,1);
+    const plan=packLoadingWorkflow(req);
+    const unit=plan.pallets![0];
+    const shift=1200-unit.x;
+    unit.x+=shift;
+    unit.locked=true;
+    for (const box of plan.placements) {box.x+=shift;box.locked=true;}
+    const original=structuredClone(plan);
+    const backup=serializeWorkspaceBackup({...req, strategy:"practical",practicalTargetPercent:95,
+      customContainers:[],targetVolumePercent:100,targetWeightPercent:100,lengthUnit:"mm",weightUnit:"kg"},plan.engineVersion,plan);
+    const auto=simulateSavedUnits({backup,id:unit.id});
+    expect(auto).toMatchObject({added:2,total:3,cartons:24,remaining:85});
+    const inputs=parseWorkspaceBackup(auto.copy!);
+    const after=restoreWorkspacePlans(auto.copy!,inputs)!;
+    expect(inputs.products[0].quantity).toBe(36);
+    expect(after.pallets?.find(p=>p.id===unit.id)).toMatchObject({locked:true,x:1200,y:unit.y});
+    for(const b of original.placements) expect(after.placements.find(a=>a.id===b.id)).toMatchObject({locked:true,x:b.x,y:b.y,z:b.z});
+    expect(after.pallets?.filter(p=>p.locked)).toHaveLength(1);
+    expect(after.placements.filter(b=>b.locked)).toHaveLength(12);
+    expect(after.deliveryIdentity).toBeUndefined();
+    expect(plan).toEqual(original);
+    expect(simulateSavedUnits({backup,id:unit.id,limit:1})).toMatchObject({added:1,remaining:385});
+    expect(simulateSavedUnits({backup,id:unit.id,limit:0})).toMatchObject({added:0,copy:undefined});
+    expect(()=>simulateSavedUnits({backup,id:unit.id,limit:1.5})).toThrow();
+  });
+  it("counts only remaining stock, repeats complete kits and rejects missing templates",()=>{
+    const req=palletOrder(3950,2);
+    req.products=req.products.slice(1).map(p=>({...p,autoQuantity:undefined,quantity:p.id==="A"?8:4}));
+    const plan=packLoadingWorkflow(req);
+    const id=plan.pallets![0].id;
+    const trial=trySavedPallet(req,plan,id);
+    expect(trial).toMatchObject({added:1,stock:1});
+    expect(trial.products.map(p=>p.quantity)).toEqual([16,8]);
+    expect(trial.plan.setSummaries?.[0].loadedSets).toBe(8);
+    expect(new Set(trial.plan.placements.map(b=>b.setNumber)).size).toBe(8);
+    expect(trySavedPallet({...req,container:{...req.container,maxWeight:599}},plan,id).added).toBe(0);
+    expect(()=>trySavedPallet(req,plan,"no-such-template")).toThrow();
   });
   it("adds short gaps on one line without combining adjacent lanes or layers",()=>{
     const boxes=[0,1,2,3].flatMap(i=>[0,1,2].map(j=>({id:i+"-"+j,sku:"X",x:3000*i,y:j===1?500:0,z:j===2?300:0,

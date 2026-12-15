@@ -596,3 +596,25 @@
   .securing-form .securing-field :is(input, textarea) { font-size: 16px; }
   .securing-form .button { width: 100%; min-height: 40px; white-space: normal; }
 }
+
+.saved-pallet-trial {
+  display:grid; gap:10px; min-width:0; padding:14px 0;
+  border-block-end:1px solid var(--border-divider); color:var(--text-primary);
+}
+.saved-pallet-trial h3 { margin:0; font-size:15px; }
+.saved-pallet-trial p { margin:0; font-size:13px; line-height:1.6; color:var(--text-secondary); }
+.saved-pallet-trial [role="alert"] { color:var(--entry-error); }
+.saved-pallet-trial [role="status"] { display:grid; gap:6px; justify-items:start; font-size:14px; }
+.saved-pallet-controls {
+  display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); align-items:end;
+}
+.saved-pallet-controls label { display:grid; gap:5px; min-width:0; font-size:13px; font-weight:600; }
+.saved-pallet-controls :is(select,input) {
+  width:100%; min-width:0; min-height:40px; padding:6px 10px; font-size:14px; font-weight:400;
+  color:var(--text-primary); background:var(--bg-surface); border-radius:var(--radius-control); text-overflow:ellipsis;
+}
+.saved-pallet-controls .button { min-height:40px; justify-self:start; }
+@media(max-width:600px) {
+  .saved-pallet-controls :is(select,input) { font-size:16px; }
+  .saved-pallet-trial .button { width:100%; white-space:normal; }
+}
