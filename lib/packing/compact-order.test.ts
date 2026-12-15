@@ -46,16 +46,19 @@ describe("complete kit compaction and remaining pallet space",()=>{
   },30000);
   it("finds a corner between locked cartons without moving the order or accepting overload",()=>{
     const products = [
-      product("square",{length:600,width:600,height:500,quantity:2}),
+      product("origin",{length:500,width:500,height:500,quantity:1}),
       product("front",{length:600,width:300,height:500,quantity:1}),
       product("side",{length:300,width:600,height:500,quantity:1}),
+      product("square",{length:600,width:600,height:500,quantity:1}),
     ];
     const request: PackingRequest = {mode:"mixed",strategy:"practical",workflow:"direct",clearance:0,
       container:{id:"bay",name:"Bay",length:1200,width:1200,height:500,doorWidth:1200,doorHeight:500,maxWeight:92},
       practicalTargetUtilization:.95, products};
-    const fixed = products.map((p,i) => ({
+    // Stagger the edges. No single locked carton has (600,600) as its
+    // own corner. The right and far boundaries force both coordinates.
+    const fixed = products.slice(0,3).map((p,i) => ({
       id:p.id+"-"+i,productId:p.id,sku:p.sku,name:p.name,color:p.color,weight:p.weight,
-      x:i===1 ? 600 : 0,y:i===2 ? 600 : 0,z:0,dx:p.length,dy:p.width,dz:p.height,
+      x:i===2 ? 900 : 0,y:i===1 ? 900 : 0,z:0,dx:p.length,dy:p.width,dz:p.height,
       locked:true,orientation:"LWH",layer:1
     }));
     const before = structuredClone(fixed);
