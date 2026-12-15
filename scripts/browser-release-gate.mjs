@@ -197,9 +197,12 @@ try{
    const gapSummary=gaps.locator('summary');
    assert.match(await gapSummary.textContent(),/最大货物间空隙|Largest gap between cartons/);
    await gapSummary.click();
-   const highlightGap=gaps.getByRole('button').first();
+   // The support locator is a separate action above the gap list. Exercise
+   // the gap toggle itself, independent of the order of the two controls.
+   const highlightGap=gaps.getByRole('list').getByRole('button').first();
+   assert.equal(await highlightGap.getAttribute('aria-pressed'),'false','Gap starts unselected');
    await highlightGap.click();
-   assert.equal(await highlightGap.getAttribute('aria-pressed'),'true');
+   assert.equal(await highlightGap.getAttribute('aria-pressed'),'true','Gap highlight enabled');
    if(graphics==='forced-fallback')await page.locator('.fallback-analysis-overlay rect').first().waitFor({state:'visible'});
    await capture('practical-transport-gap');
    const gapTabs=page.getByRole('group',{name:/装柜结果|Loading results/});
@@ -226,7 +229,7 @@ try{
    if (graphics === 'webgl2') await verifyContextRecovery(page,capture);
    await verifyLooseRemainder(page,capture);
    assert.deepEqual(row.errors,[]);row.status='passed';
-  }catch(error){row.failure=String(error);await page.screenshot({path:`${output}/${id}-failure.png`,fullPage:true,timeout:10000}).catch(()=>{});}finally{await context.close();}
+  }catch(error){row.failure=error instanceof Error ? error.stack || error.message : String(error);await page.screenshot({path:`${output}/${id}-failure.png`,fullPage:true,timeout:10000}).catch(()=>{});}finally{await context.close();}
  }
 }catch(error){report.push({id:'infrastructure',status:'failed',failure:String(error)});}finally{await browser?.close();await release?.close();await writeFile(`${output}/results.json`,JSON.stringify(report,null,2));}
 console.log(JSON.stringify(report.map(({id,status,failure,capture,exportScreenshot,errors})=>({id,status,failure,capture,exportScreenshot,errors})),null,2));if(report.length!==8||report.some(r=>r.status!=='passed'))process.exitCode=1;
