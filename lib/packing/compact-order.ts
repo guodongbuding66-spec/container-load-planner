@@ -177,7 +177,10 @@ export function compactOrderCandidates(options:Options):PlacedBox[][] {
       }
     }
   }
-  return proposals.sort((a,b)=>a.score-b.score).map(p=>p.boxes);
+  const candidates = proposals.sort((a,b)=>a.score-b.score).map(p=>p.boxes);
+  const refined = candidates.length ? refineUpper(candidates[0], space) : undefined;
+  if (refined) candidates.unshift(refined);
+  return candidates;
 }
 
 // A wider first course may support several adjacent strips. This only edits
@@ -230,4 +233,82 @@ function extendBase(placed:Block[],ordered:Row[],space:Options['space']){
   }
   for(let i=0;i<count;i++)for(let k=0;k<columns;k++)placed.push({...first,x:start-shift/2+i*r.depth,y:(space.width-width)/2+k*first.face.dy,z:0,count:1});
   return true;
+}
+
+// Refine just the leading complete candidate. Move only exposed top cartons
+// onto one fully covering face. Keep the original proposal for validation fallback.
+function refineUpper(source: PlacedBox[], space: Options["space"]) {
+  if (source.length < 4 || source.length > 650) return;
+  const work = source.map(b => ({ ...b }));
+  const top = (b: PlacedBox) => b.z + b.dz;
+  const overlaps = (a: PlacedBox, b: PlacedBox) =>
+    a.x < b.x+b.dx && b.x < a.x+a.dx && a.y < b.y+b.dy && b.y < a.y+a.dy;
+  // Merge flush vertical runs only for horizontal gap tests. Bearing and
+  // identity checks always see individual cartons in the regular validator.
+  function profile() {
+    const runs = new Map<string, PlacedBox>();
+    const solids: PlacedBox[] = [];
+    for (const b of [...work].sort((a,b) => a.z-b.z)) {
+      const key = [b.x,b.y,b.dx,b.dy].join("/");
+      const last = runs.get(key);
+      if (last && top(last) === b.z) last.dz += b.dz;
+      else {
+        const prism = {...b};
+        runs.set(key, prism);
+        solids.push(prism);
+      }
+    }
+    if (solids.length > 80) return;
+    return scanTransportGaps(solids, space, 0);
+  }
+  const first = profile();
+  if (!first?.complete || first.largestInternalMm) return;
+  let current = first;
+  const ceiling = Math.max(...work.map(top));
+  let budget = 64;
+  let changed = false;
+  for (let pass = 0; pass < 5 && budget > 0; pass++) {
+    const free = work.filter(b => !work.some(a => a.z >= top(b) && overlaps(a,b)));
+    const bridges = new Set(free.filter(b => b.z > 0 &&
+      work.filter(a => top(a) === b.z && overlaps(a,b)).length > 1));
+    const donors = free.filter(b => b.z > 0)
+      .sort((a,b) => Number(bridges.has(b))-Number(bridges.has(a)) || b.dz-a.dz || top(b)-top(a));
+    const bases = free.sort((a,b) => top(a)-top(b));
+    let accepted = false;
+    search: for (const b of donors) {
+      for (const base of bases) {
+        if (base === b || b.dx > base.dx || b.dy > base.dy) continue;
+        const z = top(base);
+        const merge = bridges.has(b) && base.productId === b.productId &&
+          base.z === b.z && base.dx === b.dx && base.dy === b.dy;
+        if (!merge && z >= b.z) continue;
+        if (merge && z+b.dz > ceiling) continue;
+        const mate = !merge && donors.find(a => a !== b && a !== base &&
+          a.productId === b.productId && a.z === b.z && a.dx === b.dx &&
+          a.dy === b.dy && a.dz === b.dz && z+b.dz < a.z);
+        const batches = mate ? [[b,mate],[b]] : [[b]];
+        for (const batch of batches) {
+          const previous = batch.map(a => ({x:a.x,y:a.y,z:a.z}));
+          for (const x of new Set([base.x,base.x+base.dx-b.dx])) {
+            for (const y of new Set([base.y,base.y+base.dy-b.dy])) {
+              if (--budget < 0) break search;
+              batch.forEach((a,i) => Object.assign(a,{x,y,z:z+i*b.dz}));
+              const next = profile();
+              if (next?.complete && !next.largestInternalMm &&
+                  next.largestSideMm <= current.largestSideMm &&
+                  next.largestEndMm <= current.largestEndMm) {
+                current = next;
+                accepted = changed = true;
+                break search;
+              }
+              batch.forEach((a,i) => Object.assign(a,previous[i]));
+            }
+          }
+        }
+      }
+    }
+    if (!accepted) break;
+  }
+  const moment = (boxes: PlacedBox[]) => boxes.reduce((sum,b) => sum + b.weight*b.z, 0);
+  if (changed && moment(work) <= moment(source)) return work;
 }

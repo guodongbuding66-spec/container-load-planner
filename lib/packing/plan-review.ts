@@ -1,3 +1,4 @@
+import { reviewPalletSpacing } from "./pallet-spacing";
 import {inspectDeckSupports} from "./deck-support";
 import {inspectAccessorySupports,hasAccessorySupports} from "./accessory-support";
 import {accessoryInstallationPlan} from "./container-accessories";
@@ -29,6 +30,7 @@ export const REVIEW_STATES: Record<ReviewState, [string, string]> = {
 };
 export type PlanReview = {
   transportGaps?: TransportGapReport;
+  palletSpacing?: ReturnType<typeof reviewPalletSpacing>;
   checks: ReviewCheck[];
   state: ReviewState;
   passed: number;
@@ -286,6 +288,21 @@ export function reviewPlan(
     bearing.model+=" + inspectLongSupport";
     bearing.items.push(...longSupport.filter(r=>r.state!=="pass").map(r=>`${r.id}: ${r.issues.map(i=>SUPPORT_ISSUES[i][1]).join("; ")}`));
   }
+  const palletSpacing = audit.completeCoordinates ? reviewPalletSpacing(plan) : undefined;
+  if (palletSpacing) {
+    const check = checks.find(c => c.id === "securing")!;
+    const {gaps, offsets, count, stacked} = palletSpacing;
+    const largest = Math.round(gaps.largestInternalMm);
+    const zh = gaps.complete ? `整托包络间最大空隙 ${largest} mm` : "整托空隙扫描未完成";
+    const en = gaps.complete ? `Largest gap between pallet envelopes ${largest} mm` : "Incomplete pallet gap scan";
+    const inset = offsets.length === count ? Math.round(offsets[0].insetMm) : undefined;
+    const zhOffset = inset === undefined ? "货物重心资料不全" : `按箱体均匀分布估算，托上货物重心投影至托面边缘最近 ${inset} mm`;
+    const enOffset = inset === undefined ? "Incomplete cargo mass data" : `Minimum projected cargo centre inset ${inset} mm assuming uniform cartons`;
+    check.scope = [
+      `${check.scope[0]} ${zh}，叠放 ${stacked} 托。${zhOffset}。包络相邻不保证接触，仍需复核实际支承与运输稳定性。`,
+      `${check.scope[1]} ${en}, ${stacked} upper units. ${enOffset}. Adjacent envelopes do not prove contact. Check actual support and stability.`,
+    ];
+  }
   const passed = checks.filter(c => c.state === "pass").length, failed = checks.filter(c => c.state === "fail").length, unverified = checks.filter(c => c.state === "unverified").length;
-  return { checks, state: failed ? "fail" : unverified ? "unverified" : "pass", passed, failed, unverified, planFingerprint: fingerprint, transportGaps };
+  return { checks, state: failed ? "fail" : unverified ? "unverified" : "pass", passed, failed, unverified, planFingerprint: fingerprint, transportGaps, palletSpacing };
 }

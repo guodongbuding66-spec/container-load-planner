@@ -3,7 +3,8 @@ import { packLoadingWorkflow } from "./pack-loading";
 import { reviewPlan } from "./plan-review";
 import { scanTransportGaps } from "./transport-gaps";
 import { auditPackingResult } from "./result-audit";
-import { restorePackingSnapshot } from "./engine";
+import { reviewPalletSpacing } from "./pallet-spacing";
+import { restorePackingSnapshot, searchFixedCargo } from "./engine";
 import { DEFAULT_PALLET_BUILD } from "./loading-workflow";
 import type { PackingRequest,ProductInput } from "./types";
 
@@ -34,7 +35,8 @@ describe("complete kit compaction and remaining pallet space",()=>{
     const review=reviewPlan(plan,products);
     expect(review.transportGaps).toMatchObject({
       complete:true,largestInternalMm:0,floorSideMm:75,floorEndMm:101,
-      supportReview:{spanning:15,unknown:299,peakKg:406},
+      largestSideMm:1615,largestEndMm:6371,
+      supportReview:{spanning:14,unknown:299,peakKg:406},
     });
     expect(plan.placements.filter(b=>b.z===0)).toHaveLength(37);
     expect(Math.max(...plan.placements.map(b=>b.z+b.dz))).toBeLessThanOrEqual(2250);
@@ -42,6 +44,42 @@ describe("complete kit compaction and remaining pallet space",()=>{
     expect(review.transportGaps!.maxCumulativeMm).toBeLessThanOrEqual(80);
     expect(review.checks.find(c=>c.id==="securing")?.state).toBe("unverified");
   },30000);
+  it("finds a corner between locked cartons without moving the order or accepting overload",()=>{
+    const products = [
+      product("square",{length:600,width:600,height:500,quantity:2}),
+      product("front",{length:600,width:300,height:500,quantity:1}),
+      product("side",{length:300,width:600,height:500,quantity:1}),
+    ];
+    const request: PackingRequest = {mode:"mixed",strategy:"practical",workflow:"direct",clearance:0,
+      container:{id:"bay",name:"Bay",length:1200,width:1200,height:500,doorWidth:1200,doorHeight:500,maxWeight:92},
+      practicalTargetUtilization:.95, products};
+    const fixed = products.map((p,i) => ({
+      id:p.id+"-"+i,productId:p.id,sku:p.sku,name:p.name,color:p.color,weight:p.weight,
+      x:i===1 ? 600 : 0,y:i===2 ? 600 : 0,z:0,dx:p.length,dy:p.width,dz:p.height,
+      locked:true,orientation:"LWH",layer:1
+    }));
+    const before = structuredClone(fixed);
+    const filled = searchFixedCargo(request,fixed,0,()=>true);
+    expect(filled.slice(0,3)).toEqual(before);
+    expect(filled).toHaveLength(4);
+    expect(filled[3]).toMatchObject({x:600,y:600,z:0,productId:"square"});
+    expect(searchFixedCargo(request,fixed,0,()=>false)).toEqual(before);
+    expect(searchFixedCargo({...request,container:{...request.container,maxWeight:91}},fixed,0,()=>true)).toEqual(before);
+    expect(fixed).toEqual(before);
+  });
+  it("reviews loaded pallet envelopes separately from carton contact without signing off",()=>{
+    const request = palletOrder();
+    const result = packLoadingWorkflow(request);
+    const review = reviewPlan(result,request.products);
+    expect(review.transportGaps).toBeUndefined();
+    expect(review.palletSpacing).toMatchObject({count:13,gaps:{complete:true}});
+    expect(review.palletSpacing?.offsets).toHaveLength(13);
+    expect(review.checks.find(c=>c.id==="securing")?.state).toBe("unverified");
+    const loose = {...result,placements:result.placements.map((b,i)=>i?b:{...b,palletIds:[]})};
+    expect(reviewPalletSpacing(loose)).toBeUndefined();
+    expect(reviewPalletSpacing({...result,workflow:"pallet-only"})).toBeUndefined();
+    expect(reviewPalletSpacing({...result,container:{...result.container,loadingAccess:"open"}})?.gaps.closedWalls).toBe(false);
+  });
   it("adds short gaps on one line without combining adjacent lanes or layers",()=>{
     const boxes=[0,1,2,3].flatMap(i=>[0,1,2].map(j=>({id:i+"-"+j,sku:"X",x:3000*i,y:j===1?500:0,z:j===2?300:0,
       dx:2940,dy:500,dz:300})));

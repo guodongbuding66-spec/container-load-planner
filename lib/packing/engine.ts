@@ -1844,6 +1844,29 @@ function propagateBearingDelta(
   return false;
 }
 
+// Independent edges may delimit a free rectangle even though none of the
+// original anchors owns its lower corner. Preserve the usual candidate pool.
+function fixedIntersections(anchors: PlacedBox[], space: EffectiveContainer): Point[] {
+  const result: Point[] = [];
+  const keys = new Set<string>();
+  for (const a of anchors) {
+    const x = a.x + a.dx;
+    if (x >= space.length) continue;
+    for (const b of anchors) {
+      const y = b.y + b.dy;
+      if (y >= space.width || x > b.x+b.dx || y > a.y+a.dy) continue;
+      const z = Math.max(a.z,b.z);
+      if (z >= Math.min(a.z+a.dz,b.z+b.dz)) continue;
+      const key = [x,y,z].join("/");
+      if (keys.has(key)) continue;
+      keys.add(key);
+      result.push({x,y,z});
+      if (result.length >= 96) return result;
+    }
+  }
+  return result;
+}
+
 function packMixedWithStrategy(request: PackingRequest, container: EffectiveContainer, sort: SortStrategy, anchors: PlacedBox[] = [], candidateCheck?: RigidCandidateCheck) {
   const already = new Map<string, number>();
   anchors.forEach(b => already.set(b.productId, (already.get(b.productId) ?? 0) + 1));
@@ -1923,6 +1946,9 @@ function packMixedWithStrategy(request: PackingRequest, container: EffectiveCont
     const unique=new Map(points.map(p=>[pointKey(p),p]));
     points=selectPoints([...unique.values()],strategy==='maximum'?3200:1600);
   }
+  const corners = anchors.length > 1 && anchors.length <= 256 && !request.floorPallets &&
+    !request.palletBuildStage && anchors.some(a => a.locked && !a.supportOnly)
+    ? fixedIntersections(anchors, container) : [];
   const placeProduct = (product: ProductInput) => {
     if (totalWeight + product.weight > request.container.maxWeight + EPS) return false;
     let orientations = orientationCache.get(product.id);
@@ -1937,6 +1963,8 @@ function packMixedWithStrategy(request: PackingRequest, container: EffectiveCont
     const candidateBudget = (strategy === "maximum" ? 2600 : 1200) * depthMultiplier;
     const retainedPointBudget = (strategy === "maximum" ? 3200 : 1600) * depthMultiplier;
     const candidatePoints = selectPoints(points,candidateBudget);
+    // Every extra point goes through collision, support, kit, payload and bearing checks.
+    if (corners.length) candidatePoints.push(...corners);
     for (const point of candidatePoints) {
       for (const orientation of orientations) {
         const candidate = makePlacement(product, placementIndex, point, orientation);
@@ -3333,7 +3361,8 @@ export function improvePacking(original: PackingResult, products: ProductInput[]
   products = applyTypeSupport(products, original.loadingRules);
   const request: PackingRequest = {floorPallets:original.floorPallets,loadingRules:original.loadingRules,mode:original.mode,strategy:original.strategy,container:original.container,clearance:original.clearance,practicalTargetUtilization:original.practicalTargetUtilization,products};
   const baseline=restorePackingSnapshot(request,{strategy:original.strategy,placements:original.placements,pallets:original.pallets});
-  const fixed=new Set(original.placements.filter(b=>b.locked).map(b=>b.id));
+  const lockedBases = new Set(original.pallets?.filter(p => p.locked).map(p => p.id));
+  const fixed=new Set(original.placements.filter(b=>b.locked || b.palletIds?.some(id=>lockedBases.has(id))).map(b=>b.id));
   let changed=true;
   while(changed){changed=false;for(const b of original.placements){if(!fixed.has(b.id))continue;for(const a of original.placements){if(fixed.has(a.id))continue;const sameSet=Boolean(b.setCode&&a.setCode===b.setCode&&a.setNumber===b.setNumber);const support=bodyContactArea(b,a,products.find(p=>p.id===b.productId),products.find(p=>p.id===a.productId))>EPS;if(sameSet||support){fixed.add(a.id);changed=true;}}}}
   const effective=effectiveContainer(request.container,request.clearance);
