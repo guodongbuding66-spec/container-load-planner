@@ -8,7 +8,6 @@ import { auditPackingResult } from "../lib/packing/result-audit.ts";
 import { reviewPlan } from "../lib/packing/plan-review.ts";
 import {
   exclusionCollisionSubBoxes,
-  exclusionShapeVolumeMm3,
   exclusionVolumeBreakdown,
   intersectsExclusionShape,
   siteExcludedVolume,

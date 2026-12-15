@@ -1,4 +1,5 @@
 "use client";
+import { CartonSequence } from "./carton-sequence";
 import { useState } from "react";
 import type { ResultAudit, AuditCheckId } from "../lib/packing/result-audit";
 import {
@@ -31,6 +32,12 @@ const ACCESS_REASONS: Record<PathIssue["reason"],[string,string]> = {
 
 export function PlanReviewPanel({report,plan,onLocate}:{report:PlanReview;plan?:PackingResult;onLocate?:(id:string)=>void}){
   useLanguage();
+  const path=report.checks.find(c=>c.id==="path");
+  const displayChecks=report.checks.map(c=>{
+    if(!c.cartonUnloadOrder||!c.pathIssues)return c;
+    const conflicts=c.pathIssues.filter(i=>i.reason!=="unassigned");
+    return {...c,pathIssues:conflicts,items:c.items.filter(i=>!i.endsWith(": unassigned"))};
+  });
   const refs=new Map<string,{label:string;locatable:boolean}>();
   plan?.placements.forEach((box,index)=>{
     const name=`#${index+1}`;
@@ -50,13 +57,14 @@ export function PlanReviewPanel({report,plan,onLocate}:{report:PlanReview;plan?:
   return <details className={`result-audit ${report.failed?"has-errors":""}`} open={report.failed>0||undefined}>
     <summary><strong>{tr("方案复核", "Plan review")}</strong><span>{report.passed} {tr("项通过", "passed")} · {report.unverified} {tr("项未核验", "unverified")}{report.failed>0&&` · ${report.failed} ${tr("项不通过", "failed")}`}</span></summary>
     <p>{tr("按完整方案复核。通过仅适用于下列模型范围；未核验项仍需补充资料或现场确认。", "Reviews the complete plan. A pass applies only to the stated model scope; unverified checks need data or on-site confirmation.")}</p>
-    <ul>{report.checks.map(c=><li key={c.id} data-review-check={c.id} data-review-state={c.state}><div><strong>{tr(...REVIEW_TITLES[c.id])}</strong><span className={`audit-state ${c.state}`}>{tr(...REVIEW_STATES[c.state])}</span></div><p>{tr(...c.scope)}</p>
+    <ul>{displayChecks.map(c=><li key={c.id} data-review-check={c.id} data-review-state={c.state}><div><strong>{tr(...REVIEW_TITLES[c.id])}</strong><span className={`audit-state ${c.state}`}>{tr(...REVIEW_STATES[c.state])}</span></div><p>{tr(...c.scope)}</p>
       {c.pathIssues?.length ? <ol className="review-issue-list">{c.pathIssues.slice(0,8).map((issue,i)=><li key={`${issue.id}/${issue.phase}/${issue.reason}/${i}`}>
-        {showRef(issue.id)} · {issue.phase==="load"?tr("装货","Loading"):tr("卸货","Unloading")} · {tr(...ACCESS_REASONS[issue.reason])}
+        {showRef(issue.id)} · {issue.phase==="load"?tr("装货","Loading"):tr("卸货","Unloading")} · {issue.phase==="load"&&issue.reason==="support"?tr("下方承托箱尚未装入","Supporting cartons are not in place yet"):tr(...ACCESS_REASONS[issue.reason])}
         {issue.obstacles.length>0&&<small>{tr("关联单元","Related units")} {issue.obstacles.slice(0,4).map((id,index)=><span key={id}>{index>0&&" · "}{showRef(id)}</span>)}{issue.obstacles.length>4&&` +${issue.obstacles.length-4}`}</small>}
       </li>)}</ol>:c.items.length>0&&<small>{c.items.slice(0,8).map((item,i)=><span key={i}>{i>0&&" · "}{showRef(item)}</span>)}</small>}
       {c.items.length>8&&<small className="review-overflow-note">{tr("仅显示前 8 项","First 8 shown")} · {c.items.length} {tr("条","records")}</small>}
     </li>)}</ul>
+    {plan&&path?.cartonUnloadOrder&&<CartonSequence key={report.planFingerprint} check={path} plan={plan} onLocate={onLocate}/>}
   </details>;
 }
 

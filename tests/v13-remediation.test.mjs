@@ -77,7 +77,8 @@ test("CF-226 & CF-227: Missing review/audit planFingerprint and securing=NA on o
   );
 
   // Missing review planFingerprint must block
-  const { planFingerprint: _dropRev, ...revNoFp } = review;
+  const revNoFp = { ...review };
+  delete revNoFp.planFingerprint;
   assert.equal(
     evaluateReleasePolicy({ result: plan, resultAudit: audit, planReview: revNoFp, dirty: false, hasPendingDimensionChanges: false, importingOrder: false }).canFormalRelease,
     false,
@@ -85,7 +86,8 @@ test("CF-226 & CF-227: Missing review/audit planFingerprint and securing=NA on o
   );
 
   // Missing audit planFingerprint must block
-  const { planFingerprint: _dropAud, ...audNoFp } = audit;
+  const audNoFp = { ...audit };
+  delete audNoFp.planFingerprint;
   assert.equal(
     evaluateReleasePolicy({ result: plan, resultAudit: audNoFp, planReview: review, dirty: false, hasPendingDimensionChanges: false, importingOrder: false }).canFormalRelease,
     false,

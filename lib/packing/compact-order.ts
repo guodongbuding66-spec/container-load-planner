@@ -1,3 +1,4 @@
+import { alignUpperRows } from "./align-upper-rows";
 import { bearingLoads } from "./bearing";
 import type { PlacedBox, ProductInput } from "./types";
 import { scanTransportGaps } from "./transport-gaps";
@@ -8,6 +9,7 @@ type Row = { span:number; depth:number; stacks:Stack[] };
 type Options = {
   space:{length:number;width:number;height:number};
   products:ProductInput[];
+  doorInset:number;
   faces:(p:ProductInput)=>Face[];
   layers:(p:ProductInput,f:Face,n:number)=>number;
   make:(p:ProductInput,index:number,point:{x:number;y:number;z:number},face:Face,layer:number)=>PlacedBox;
@@ -184,6 +186,8 @@ export function compactOrderCandidates(options:Options):PlacedBox[][] {
     if (refined) candidates.unshift(refined);
     const exchanged = exchangeTops(candidates[0], space, options.products);
     if (exchanged) candidates.unshift(exchanged);
+    const aligned = alignUpperRows(candidates[0], space, options.products, upperProfile, options.doorInset);
+    if (aligned) candidates.unshift(aligned);
   }
   return candidates;
 }

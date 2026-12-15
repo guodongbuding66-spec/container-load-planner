@@ -2208,6 +2208,7 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
       && activeProducts.reduce((total,p)=>total+p.quantity*p.weight,0)<=request.container.maxWeight+EPS) {
       for (const candidate of compactOrderCandidates({
         space: container, products: activeProducts, make: makePlacement,
+        doorInset: request.container.loadingAccess==="open"?0:Math.max(0,(request.container.width-request.container.doorWidth)/2),
         faces: p => orientationsForStrategy(p, container, strategy),
         layers: maxAllowedLayersForOrientation,
       })) {

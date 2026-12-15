@@ -54,6 +54,7 @@ export function TransportGapReview({ report, selected, onSelect, onLocate }: {
       {report.complete && report.closedWalls && report.longestEndAreaMm2>0 &&
         <p data-testid="longest-end-area">
           {tr("最长柜端空隙对应的截面合计","Combined section at the longest end gap")} <b>{Number((report.longestEndAreaMm2/100).toFixed(2)).toLocaleString()} cm²</b>
+          {report.longEndAreaMm2>0&&<> · {tr("距柜端超过 3 m 的截面合计","Combined sections over 3 m from an end")} <b data-testid="long-end-sections">{Number((report.longEndAreaMm2/100).toFixed(2)).toLocaleString()} cm²</b> · {tr("3 m 仅用于比较方案","3 m is for comparison only")}</>}
           {" · "}{tr("可能分布在不同位置，不能拼成一个箱位。","Separate patches cannot be combined into one carton position.")}
         </p>}
       <ol>{report.examples.slice(0, 8).map(gap => <li key={gap.id}>

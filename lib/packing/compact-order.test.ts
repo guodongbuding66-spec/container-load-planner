@@ -1,3 +1,4 @@
+import {auditAccess} from "./access";
 import {simulateSavedUnits} from "./saved-unit-trial";
 import {trySavedPallet} from "./fleet-gap-units";
 import {serializeWorkspaceBackup,parseWorkspaceBackup,restoreWorkspacePlans} from "./workspace-file";
@@ -38,9 +39,15 @@ describe("complete kit compaction and remaining pallet space",()=>{
     const review=reviewPlan(plan,products);
     expect(review.transportGaps).toMatchObject({
       complete:true,largestInternalMm:0,floorSideMm:75,floorEndMm:101,
-      largestSideMm:1615,largestEndMm:6371,longestEndAreaMm2:148500,
+      largestSideMm:1615,largestEndMm:6371,longestEndAreaMm2:80850,longEndAreaMm2:1366100,
       supportReview:{spanning:14,unknown:299,peakKg:406},
     });
+    expect(review.transportGaps!.supportReview!.examples.map(b=>b.supports).sort())
+      .toEqual([...Array(5).fill(2),...Array(9).fill(4)]);
+    const access=auditAccess(plan);
+    expect(access.issues.every(i=>i.reason==="unassigned")).toBe(true);
+    expect(access.order).toHaveLength(330);
+    expect(review.checks.find(c=>c.id==="path")).toMatchObject({model:"straight-rear",state:"unverified"});
     expect(plan.placements.filter(b=>b.z===0)).toHaveLength(37);
     expect(Math.max(...plan.placements.map(b=>b.z+b.dz))).toBeLessThanOrEqual(2250);
     expect(review.checks.find(c=>c.id==="bearing")?.state).toBe("unverified");

@@ -21,4 +21,16 @@ export async function verifyShortfall(page,capture) {
   assert.match(await report.innerText(),/140\smm/);
   assert.match(await report.innerText(),/1,130\smm/);
   await capture("fixed-footprint",page.locator(".loading-shortfall"));
+  await page.getByText(/^(装载明细与复核|Breakdown & review)$/).first().click();
+  const card=page.locator("#plan-review .result-audit").first();
+  if(!await card.evaluate(e=>e.open))await card.locator("summary").click();
+  const seq=card.getByTestId("carton-sequence");
+  const field=seq.locator("input");
+  await field.fill("2");
+  await seq.locator('input[aria-invalid="true"]').waitFor();
+  await seq.getByRole("button",{name:/^卸出$|^Unload$/}).click();
+  assert.equal(await field.inputValue(),"1");
+  assert.match(await seq.innerText(),/QA/);
+  assert.equal(await seq.locator("details").count(),0);
+  await capture("carton-sequence",seq);
 }

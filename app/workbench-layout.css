@@ -643,3 +643,11 @@
 
 .saved-pallet-totals { display:flex; flex-wrap:wrap; gap:4px 16px; font-variant-numeric:tabular-nums; }
 .saved-pallet-totals span { white-space:nowrap; }
+
+/* One flat review row. The numeric field keeps the shared workbench frame. */
+.carton-sequence { border-top:1px solid var(--line);padding-top:12px;margin-top:12px;min-width:0;overflow-wrap:anywhere; }
+.carton-sequence .carton-sequence-row,.carton-sequence label { display:flex;align-items:center;flex-wrap:wrap;gap:7px 12px;min-width:0; }
+.carton-sequence .carton-sequence-row { margin-bottom:8px; }
+.carton-sequence label .numeric-input { width:116px;max-width:100%; }
+.carton-sequence .review-locate-button { max-width:100%;overflow-wrap:anywhere;white-space:normal; }
+.carton-sequence p[role=alert] { color:var(--danger,#af391e);font-weight:600; }

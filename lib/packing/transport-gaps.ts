@@ -45,6 +45,8 @@ export type TransportGapReport = {
   largestEndMm: number;
   /** Sum of unobstructed face patches tied at the longest end distance. */
   longestEndAreaMm2: number;
+  /** Summed end-facing sections with > 3 m of unobstructed space. Comparison only. */
+  longEndAreaMm2: number;
   affectedCartons: number;
   examples: TransportGap[];
 };
@@ -86,7 +88,7 @@ export function scanTransportGaps(
 ): TransportGapReport {
   const report: TransportGapReport = {
     complete: true, largestInternalMm: 0, maxCumulativeMm: 0, largestClearTravelMm: 0, internalExposedAreaMm2: 0, largestSideMm: 0,
-    floorSideMm: 0, floorEndMm: 0, closedWalls: container.loadingAccess !== "open", largestEndMm: 0, longestEndAreaMm2: 0, affectedCartons: 0, examples: [],
+    floorSideMm: 0, floorEndMm: 0, closedWalls: container.loadingAccess !== "open", largestEndMm: 0, longestEndAreaMm2: 0, longEndAreaMm2: 0, affectedCartons: 0, examples: [],
   };
   if (boxes.length > MAX_SCAN_BOXES) return { ...report, complete: false };
   if (!boxes.length) return report;
@@ -146,6 +148,7 @@ export function scanTransportGaps(
     } else if (kind === "side-wall") {
       report.largestSideMm = Math.max(report.largestSideMm, distanceMm);
     } else {
+      if (distanceMm > 3000 + EPS) report.longEndAreaMm2 += uSize * (patch.z1 - patch.z0);
       if (distanceMm > report.largestEndMm + EPS) report.longestEndAreaMm2 = 0;
       if (distanceMm >= report.largestEndMm - EPS)
         report.longestEndAreaMm2 += uSize * (patch.z1 - patch.z0);

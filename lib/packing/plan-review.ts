@@ -3,7 +3,7 @@ import {inspectDeckSupports} from "./deck-support";
 import {inspectAccessorySupports,hasAccessorySupports} from "./accessory-support";
 import {accessoryInstallationPlan} from "./container-accessories";
 import {inspectLongSupport,SUPPORT_ISSUES} from "./long-support";
-import { auditAccess, type PathIssue } from "./access";
+import { accessReviewLimit, auditAccess, type PathIssue } from "./access";
 import { bearingErrors, bearingLoads, bearingStatus } from "./bearing";
 import { auditPackingResult, type ResultAudit } from "./result-audit";
 import { computePlanFingerprint } from "./release-policy";
@@ -18,6 +18,7 @@ export type ReviewCheck = {
   model: string;
   items: string[];
   pathIssues?: PathIssue[];
+  cartonUnloadOrder?: string[];
 };
 export const REVIEW_TITLES: Record<ReviewCheck["id"], [string, string]> = {
   data: ["数据一致性", "Data consistency"], geometry: ["几何与放置约束", "Geometry and placement rules"],
@@ -184,23 +185,31 @@ export function reviewPlan(
     add({ id: "path", state: "not-applicable", scope: ["当前方案没有入柜装卸任务。", "This plan has no vehicle loading or unloading task."], model: "no-vehicle-task", items: [] });
   } else if (!audit.completeCoordinates) {
     add({ id: "path", state: "unverified", scope: ["缺少完整箱位，无法核验全部装卸路径。", "Incomplete coordinates prevent a complete access review."], model: "incomplete-coordinates", items: [] });
-  } else if ((plan.palletization ? (plan.pallets?.length ?? 0)+plan.placements.filter(b=>!b.palletIds?.length).length : plan.placements.length) > 240) {
-    add({ id: "path", state: "unverified", scope: ["装载单元超过摘要自动路径复核预算（240 件）；尚未核验完整装卸任务。", "Loading units exceed the automatic summary access-review budget (240); the complete handling task is unverified."], model: "review-budget", items: [] });
+  } else if ((plan.palletization ? (plan.pallets?.length ?? 0)+plan.placements.filter(b=>!b.palletIds?.length).length : plan.placements.length) > accessReviewLimit(plan)) {
+    add({ id: "path", state: "unverified", scope: [`装载单元超过自动路径复核上限（${accessReviewLimit(plan)} 件），尚未核验完整装卸任务。`, `Load exceeds the automatic path review limit (${accessReviewLimit(plan)} units). Handling remains unverified.`], model: "review-budget", items: [] });
   } else {
     const access = auditAccess(plan);
     const blocked = access.issues.filter(i => !["unassigned", "search"].includes(i.reason));
     const onlyUnassigned = blocked.length === 0 && !access.issues.some(i => i.reason === "search") && access.issues.length > 0 && access.issues.every(i => i.reason === "unassigned");
     const pathConfirmed = onlyUnassigned && validatePathConfirmation(evidence?.path, fingerprint);
+    const directSummary = access.model==="straight-rear"&&accessReviewLimit(plan)===650;
+    const loadProblems=access.issues.filter(i=>i.phase==="load").length;
+    const unloadProblems=blocked.filter(i=>i.phase==="unload").length;
+    const missing=access.issues.filter(i=>i.reason==="unassigned").length;
     const pathState: ReviewState = blocked.length ? "fail" : pathConfirmed ? "pass" : !access.complete || access.issues.some(i => i.reason === "search") ? "unverified" : "pass";
     add({ id: "path", state: pathState,
       scope: pathConfirmed
         ? ["直线后门几何通道无阻挡；单站整柜卸货顺序已由现场复核人确认并绑定当前方案指纹。", "Straight rear-door geometric path is clear; single-stop unloading order confirmed by site reviewer for this plan fingerprint."]
+        : directSummary ? [
+          `已逐箱检查 ${plan.placements.length} 箱的直线过门、前方遮挡和承托顺序。装入冲突 ${loadProblems} 处，卸出冲突 ${unloadProblems} 处，${missing} 箱未填站次。未模拟人员和设备，具体装卸操作由现场安排。`,
+          `Checked straight door passage, blockers and support order for ${plan.placements.length} cartons. Load conflicts ${loadProblems}, unload conflicts ${unloadProblems}, unassigned cartons ${missing}. People and equipment are excluded.`]
         : access.model === "bounded-maneuver"
           ? ["有限搜索的货物包络通道；未找到路径不等于绝对不可装。具体装卸操作由现场安排。", "Bounded cargo-envelope access search; no route found does not prove impossibility. On-site teams arrange the actual loading operations."]
           : access.model === "open-access"
             ? ["检查开放装载面及卸货支撑顺序；具体装卸操作由现场安排。", "Checks open loading access and unloading support order; on-site teams arrange actual loading operations."]
             : ["检查货物最终位置直线通过后门及卸货支撑顺序；具体装卸操作由现场安排。", "Checks straight rear-door cargo travel at the final position and unloading support order; on-site teams arrange actual loading operations."],
       model: pathConfirmed ? `${access.model} + site-unload-confirmation` : access.model,
+      ...(directSummary?{cartonUnloadOrder:access.order.map(b=>b.id)}:{}),
       pathIssues: pathConfirmed ? [] : access.issues,
       items: pathConfirmed
         ? [`confirmed-by:${evidence!.path!.reviewerName.trim()}`, `verifiedAt:${evidence!.path!.verifiedAt}`]
