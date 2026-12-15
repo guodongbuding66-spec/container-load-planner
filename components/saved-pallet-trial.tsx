@@ -19,7 +19,8 @@ export function SavedPalletTrial({plan,backup,download}:{
     const owner=box.palletIds?.[0];
     if (owner) counts.set(owner,(counts.get(owner)??0)+1);
   }
-  const options=(plan.pallets??[]).filter(p=>!p.measuredEnvelope);
+  const decks=plan.pallets??[];
+  const options=decks.filter(p=>!p.measuredEnvelope);
   const selected=options.find(p=>p.id===id)??options[0];
   const result=outcome?.source===backup?outcome.result:undefined;
   const error=outcome?.source===backup?outcome.error:undefined;
@@ -49,7 +50,7 @@ export function SavedPalletTrial({plan,backup,download}:{
         <label>{tr("样板托","Pallet template")}
           <select disabled={pending} value={selected.id} onChange={e=>{setId(e.target.value);setOutcome(undefined);}}>
             {options.map(p=><option key={p.id} value={p.id}>
-              {p.id} · {p.name} · {counts.get(p.id)??0} {tr("箱","cartons")}{p.locked?tr(" · 已锁定"," · Locked"):""}
+              {tr("托盘","Pallet")} {decks.indexOf(p)+1} · {p.name} · {counts.get(p.id)??0} {tr("箱",counts.get(p.id)===1?"carton":"cartons")}{p.locked?tr(" · 已锁定"," · Locked"):""}
             </option>)}
           </select>
         </label>
@@ -65,7 +66,12 @@ export function SavedPalletTrial({plan,backup,download}:{
       {invalid&&<p role="alert">{tr("请输入 0 到 200 的整数，或留空。","Enter a whole number from 0 to 200 or leave blank.")}</p>}
       {error&&<p role="alert">{error}</p>}
       {result&&<div role="status">
-        <strong>{tr("新增托数","Pallets added")} {result.added} · {tr("新增箱数","Cartons added")} {result.cartons} · {tr("合计托数","Total pallets")} {result.total} · {tr("剩余载重","Remaining payload")} {Number(result.remaining.toFixed(2))} kg</strong>
+        <strong className="saved-pallet-totals">
+          <span>{tr("新增托数","Pallets added")} {result.added}</span>
+          <span>{tr("新增箱数","Cartons added")} {result.cartons}</span>
+          <span>{tr("合计托数","Total pallets")} {result.total}</span>
+          <span>{tr("剩余载重","Remaining payload")} {Number(result.remaining.toFixed(2))} kg</span>
+        </strong>
         {result.turned>0&&<span>{tr("其中转向 90° 的新托","New pallets turned 90°")} · {result.turned}</span>}
         <p>{result.stop==="limit" ? tr("已达到填写的新增托数上限。","Entered limit reached.") :
           result.stop==="stock" ? tr("已达到总备托或样板规格的数量上限。","Total or template stock limit reached.") :

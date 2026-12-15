@@ -32,8 +32,8 @@ export function TransportGapReview({ report, selected, onSelect, onLocate }: {
       <span>{tr("运输固定需单独核验","Check restraints separately")}</span>
     </summary>
     <p>{tr(
-      `箱间距离按同一水平线计算。底层整面距离含预留，仅统计整面无遮挡的箱子。局部截面可能很窄，不能代表整箱能移动的距离。列出各项最大值及部分 ≥ ${TRANSPORT_GAP_REVIEW_MM} mm 的壁端截面。`,
-      `Internal gaps use one horizontal line. Floor distances include reserves and require a fully exposed face. A narrow strip does not imply room to move a carton. Maxima and selected wall or end sections ≥ ${TRANSPORT_GAP_REVIEW_MM} mm are shown.`,
+      `箱间距离按同一水平线计算。底层整面距离含预留，仅统计整面无遮挡的箱子。局部截面可能很窄，不能代表整箱能移动的距离。XYZ 以有效区为原点，负值表示空隙延伸到柜壁预留区。列出各项最大值及部分 ≥ ${TRANSPORT_GAP_REVIEW_MM} mm 的壁端截面。`,
+      `Internal gaps use one horizontal line. Floor distances include reserves and require a fully exposed face. A narrow strip does not imply room to move a carton. XYZ marks the gap start relative to the usable origin. Negative coordinates are in the wall reserve. Maxima and selected wall or end sections ≥ ${TRANSPORT_GAP_REVIEW_MM} mm are shown.`,
     )}</p>
     {support&&support.peakKg>0&&<p>{tr("最大静态上压估算","Peak estimated static top load")} <b>{support.peakSku} · {Number(support.peakKg.toFixed(2))} kg</b>
       {support.unknown>0&&<> · {tr("缺少上压额定值的受载箱","Loaded cartons without ratings")} {support.unknown}</>}
@@ -60,9 +60,13 @@ export function TransportGapReview({ report, selected, onSelect, onLocate }: {
         <button type="button" className="button small ghost" aria-pressed={selected === gap.id}
           onClick={() => onSelect(selected === gap.id ? null : gap)}>
           <Focus size={14} aria-hidden="true"/><b>{mm(gap.distanceMm)}</b>
-          <span>{gapKind(gap.kind)} · {gap.axis.toUpperCase()} · {gap.sku}{gap.neighborSku && ` / ${gap.neighborSku}`}</span>
-          <small>{tr("截面", "Section")} {gap.axis==="x" ? gap.dy : gap.dx} × {gap.dz} mm · Z {mm(gap.z)}</small>
-          {gap.clearTravelMm !== undefined && <small>{tr("整箱净空", "Carton travel")} {mm(gap.clearTravelMm)}</small>}
+          <span>{gapKind(gap.kind)} · {gap.axis.toUpperCase()}</span>
+          <small>{gap.sku}{gap.neighborSku && ` / ${gap.neighborSku}`}</small>
+          <small>{tr("截面", "Section")} <b>{Number((gap.axis==="x" ? gap.dy : gap.dx).toFixed(2))} × {Number(gap.dz.toFixed(2))} mm</b></small>
+          <small className="gap-position">
+            <span>X {mm(gap.x)}</span><span>Y {mm(gap.y)}</span><span>Z {mm(gap.z)}</span>
+          </small>
+          {gap.clearTravelMm !== undefined && <small>{tr("整箱净空", "Carton travel")} <b>{mm(gap.clearTravelMm)}</b></small>}
         </button>
       </li>)}</ol>
     </>}

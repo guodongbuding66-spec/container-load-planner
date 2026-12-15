@@ -206,6 +206,14 @@ try{
    // the gap toggle itself, independent of the order of the two controls.
    const highlightGap=gaps.getByRole('list').getByRole('button').first();
    assert.equal(await highlightGap.getAttribute('aria-pressed'),'false','Gap starts unselected');
+   const splitValues=await gaps.locator('ol button b, ol .gap-position span').evaluateAll(nodes=>
+    nodes.filter(el=>{
+      const range=document.createRange();
+      range.selectNodeContents(el);
+      const rows=new Set([...range.getClientRects()].map(rect=>Math.round(rect.top)));
+      return rows.size>1 || el.scrollWidth>el.clientWidth+1;
+    }).map(el=>el.textContent));
+   assert.deepEqual(splitValues,[],'Gap distances, sections and axis values must stay readable');
    await highlightGap.click();
    assert.equal(await highlightGap.getAttribute('aria-pressed'),'true','Gap highlight enabled');
    if(graphics==='forced-fallback')await page.locator('.fallback-analysis-overlay rect').first().waitFor({state:'visible'});
