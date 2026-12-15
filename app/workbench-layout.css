@@ -499,3 +499,100 @@
 .cargo-workbench .packaging-engineering[data-flat-group] { display:grid;gap:8px;padding:0;border:none; }
 .transport-gap-review .support-locations { display:flex;flex-wrap:wrap;gap:6px;max-height:140px;overflow:auto;padding:3px; }
 .transport-gap-review .support-locations button { max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere; }
+
+/* The perimeter belongs to the editable value, or to its one shared unit/search control.
+   Keep this invariant above page-specific resets, including old transparent !important rules. */
+:root {
+  --entry-edge: #76899b;
+  --entry-active: #0f766e;
+  --entry-error: #b42318;
+  --entry-hover: #436779;
+}
+:root[data-theme="dark"] {
+  --entry-edge: #91a5bb;
+  --entry-active: #5eead4;
+  --entry-error: #fda29b;
+  --entry-hover: #c3d3e5;
+}
+@layer base {
+  :where(input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="color"],
+    [type="button"], [type="submit"], [type="reset"], [type="image"]),
+  select, textarea, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]) {
+    box-sizing: border-box;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    padding: 6px 9px;
+    border-radius: var(--radius-control);
+    color: var(--text-primary);
+    background-color: var(--bg-surface);
+  }
+}
+@layer field-frames {
+  :where(input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="color"],
+    [type="button"], [type="submit"], [type="reset"], [type="image"]),
+  select, textarea, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"],
+    :is(.unit-input, .record-search, .scene-cargo-search, .tutorial-search-field, .cargo-size-fields label > div):has(> input:only-of-type)) {
+    box-sizing: border-box !important;
+    border: 1px solid var(--entry-edge) !important;
+    &:hover { border-color: var(--entry-hover) !important; }
+    &:focus-within {
+      border-color: var(--entry-active) !important;
+      outline: 2px solid var(--entry-active) !important;
+      outline-offset: 1px !important;
+    }
+    &:is(:disabled, [readonly], [aria-disabled="true"]), &:has(> input:is(:disabled, [readonly])) {
+      background-color: var(--bg-hover) !important;
+      color: var(--text-secondary) !important;
+      border-style: dashed !important;
+      opacity: 1 !important;
+    }
+    &:is([aria-invalid="true"], :user-invalid), &:has(> input:is([aria-invalid="true"], :user-invalid)) {
+      border-color: var(--entry-error) !important;
+      outline-color: var(--entry-error) !important;
+    }
+  }
+  :is(.unit-input, .record-search, .scene-cargo-search, .tutorial-search-field, .cargo-size-fields label > div) > input:only-of-type {
+    border: 0 !important;
+    outline: none !important;
+    box-shadow: none !important;
+  }
+}
+.securing-review { container: securing / inline-size; }
+.securing-form {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 14px;
+  padding: 4px 12px 14px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.securing-fields { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
+.securing-field {
+  display: flex; flex-direction: column; justify-content: end;
+  min-width: 0; gap: 6px; font-size: 13px; font-weight: 600; line-height: 1.45;
+}
+.securing-form .securing-field :is(input, textarea) {
+  width: 100%; min-width: 0; min-height: 40px; margin: 0; padding: 8px 10px;
+  border-radius: var(--radius-control); background: var(--bg-surface); color: var(--text-primary);
+  font-size: 14px; font-weight: 400; line-height: 1.5; font-variant-numeric: tabular-nums;
+}
+.securing-field textarea { resize: vertical; }
+.securing-field :is(input,textarea)::placeholder { color: var(--text-muted); opacity: 1; }
+.securing-methods {
+  min-width: 0; margin: 0; padding: 0; border: none;
+}
+.securing-methods legend { padding: 0; margin-bottom: 8px; max-width: 100%; }
+.securing-form input[type="checkbox"] {
+  flex: 0 0 16px; inline-size: 16px; block-size: 16px; margin: 1px 0 0; accent-color: var(--brand-primary);
+}
+.securing-form label:has(input[type="checkbox"]) { cursor: pointer; line-height: 1.6; }
+@container securing (min-width: 500px) {
+  .securing-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@container securing (min-width: 980px) {
+  .securing-fields { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+@container securing (max-width: 499px) {
+  .securing-form .securing-field :is(input, textarea) { font-size: 16px; }
+  .securing-form .button { width: 100%; min-height: 40px; white-space: normal; }
+}

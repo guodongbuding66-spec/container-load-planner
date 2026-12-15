@@ -146,10 +146,9 @@ export function SecuringReviewSignoffPanel({
 
   return (
     <details
-      className="result-audit"
+      className="result-audit securing-review"
       data-testid="securing-review-signoff" data-authority-level="local-self-declaration"
       open={!isSignedForCurrent || undefined}
-      style={{ marginTop: 12 }}
     >
       <summary>
         <strong>{tr("运输固定与正式签发前置复核（CF-219）", "Pre-Release Securing & Site Review Sign-Off")}</strong>
@@ -163,39 +162,43 @@ export function SecuringReviewSignoffPanel({
           `Plan fingerprint: ${planFingerprint}. Software models geometry and static vertical loads only; record actual lashing/blocking/airbag ratings and confirm site responsibility below to unlock formal release and Crew Share. Any plan edit revokes prior sign-off.`,
         )}
       </p>
-      <form onSubmit={handleSubmit} style={{ display: "grid", gap: 10, marginTop: 8 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8 }}>
-          <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+      <form onSubmit={handleSubmit} className="securing-form">
+        <div className="securing-fields">
+          <label className="securing-field">
             <span>{tr("复核签核人姓名 *", "Reviewer Name *")}</span>
             <input
+              aria-required="true"
               data-testid="securing-reviewer-name"
               value={reviewerName}
               onChange={(e) => setReviewerName(e.target.value)}
-              placeholder={tr("例如：张工 / 现场主管", "e.g. Alex Chen")}
+              placeholder={tr("请输入签核人姓名", "Enter reviewer name")}
             />
           </label>
-          <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+          <label className="securing-field">
             <span>{tr("岗位 / 授权角色 *", "Role / Authority *")}</span>
             <input
+              aria-required="true"
               data-testid="securing-reviewer-role"
               value={reviewerRole}
               onChange={(e) => setReviewerRole(e.target.value)}
             />
           </label>
-          <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+          <label className="securing-field">
             <span>{tr("固定件额定承载力 (kg) *", "Rated Securing Capacity (kg) *")}</span>
             <input
+              aria-required="true"
               data-testid="securing-rated-capacity"
               type="number"
               min={1}
-              step={50}
+              step="any"
               value={ratedCapacityKg}
               onChange={(e) => setRatedCapacityKg(e.target.value)}
             />
           </label>
-          <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+          <label className="securing-field">
             <span>{tr("依据标准 / 作业规范 *", "Reference Standard / SOP *")}</span>
             <input
+              aria-required="true"
               data-testid="securing-standard-ref"
               value={standardRef}
               onChange={(e) => setStandardRef(e.target.value)}
@@ -203,7 +206,7 @@ export function SecuringReviewSignoffPanel({
           </label>
         </div>
 
-        <fieldset style={{ border: "1px solid var(--border-subtle, rgba(148,163,184,0.3))", borderRadius: 8, padding: "8px 10px" }}>
+        <fieldset className="securing-methods">
           <legend style={{ fontSize: 12, fontWeight: 600 }}>{tr("已确认的现场固定方式（至少选 1 项）*", "Confirmed Securing Methods (select ≥ 1) *")}</legend>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
             {SECURING_METHODS.map((m) => (
@@ -252,9 +255,9 @@ export function SecuringReviewSignoffPanel({
           </span>
         </label>
 
-        <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+        <label className="securing-field">
           <span>{tr("现场补充备注（可选）", "Site Note (optional)")}</span>
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={tr("例如：尾门加装 2 根顶杆 + 4 条 5T 绑带", "e.g. 2 shoring bars + 4x 5T straps at rear door")} />
+          <textarea data-testid="securing-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={tr("例如：尾门加装 2 根顶杆 + 4 条 5T 绑带", "e.g. 2 shoring bars + 4x 5T straps at rear door")} />
         </label>
 
         {error && (
