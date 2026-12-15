@@ -142,8 +142,17 @@
   grid-template-columns:minmax(280px,var(--inspector-width)) 8px minmax(0,1fr);
   grid-template-rows:1fr;
  }
- .scene-workbench.is-editing.has-inspector.has-cargo { grid-template-rows:140px minmax(0,1fr); }
+ .scene-workbench.is-editing.has-inspector.has-cargo { grid-template-rows:180px minmax(0,1fr); }
  .scene-workbench.is-editing.has-inspector > .scene-cargo-dock { grid-area:1/1/2/2; border-bottom:1px solid var(--line); }
+ /* In split edit mode, keep pagination beside the count, outside the scrollable rows. */
+ .scene-workbench.is-editing.has-inspector:not(.is-compact) > .scene-cargo-dock {
+   display:grid; grid-template-columns:minmax(0,1fr) auto;
+   grid-template-rows:auto auto minmax(44px,1fr); gap:6px; padding:8px; overflow:auto;
+   & > .scene-dock-title { grid-area:1/1/2/2; flex-wrap:wrap; gap:4px; }
+   & > .scene-cargo-pages { grid-area:1/2/2/3; padding:0; border:0; }
+   & > .scene-cargo-search { grid-area:2/1/3/-1; min-width:0; padding:6px 8px; }
+   & > .scene-cargo-items { grid-area:3/1/4/-1; }
+ }
  .scene-workbench.is-editing.has-inspector > .scene-inspector-dock { grid-area:1/1/2/2; }
  .scene-workbench.is-editing.has-inspector.has-cargo > .scene-inspector-dock { grid-area:2/1/3/2; }
  .scene-workbench.is-editing.has-inspector > .dock-resize-left { display:none; }

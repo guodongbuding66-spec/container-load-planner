@@ -11,7 +11,12 @@ export async function verifyPlacementControls(page,capture){
  const selectFirst=async()=>{
   const list=scene.locator('.scene-cargo-items button').first();
   if(!await list.isVisible())await scene.getByRole('button',{name:/^(货物栏|Cargo panel)$/}).click();
-  await scene.locator('.scene-cargo-items button').first().click();
+  const visibleHeight=await list.evaluate(el=>{
+   const box=el.getBoundingClientRect(), clip=el.parentElement.getBoundingClientRect();
+   return Math.min(box.bottom,clip.bottom)-Math.max(box.top,clip.top);
+  });
+  assert.ok(visibleHeight>=32,'First cargo row obscured by search or pagination: '+visibleHeight);
+  await list.click();
   if(!await panel.isVisible())await scene.getByRole('button',{name:/^(属性与测量|Inspect & measure)$/}).click();
   await panel.waitFor({state:'visible'});
  };
