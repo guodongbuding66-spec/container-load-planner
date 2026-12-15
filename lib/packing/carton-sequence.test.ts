@@ -1,3 +1,4 @@
+import { cartonFootprints, footprintLabel } from "./carton-footprints";
 import { expect, it } from "vitest";
 import { auditAccess, accessReviewLimit } from "./access";
 import { DEFAULT_ACCESS } from "./maneuver";
@@ -75,4 +76,33 @@ it("does not touch locked or nested cartons or use an incomplete gap profile",()
     expect(alignUpperRows(boxes,space,[product],()=>{throw Error("should not scan")})).toBeUndefined();
   }
   expect(alignUpperRows(plan.placements,space,[product],()=>undefined)).toBeUndefined();
+});
+
+it("ranks shared supports by smallest base overlap and never normalizes away unsupported area",()=>{
+  const {a,b,bridge}=fixture();
+  const next={...bridge,id:"next",x:99.997};
+  const {contacts,bridges}=cartonFootprints([a,b,bridge,next]);
+  expect(bridges).toEqual([3,2]);
+  expect(contacts[2].map(c=>c.percent)).toEqual([50,50]);
+  expect(contacts[3].map(c=>footprintLabel(c.percent))).toEqual(["<0.01%",">99.99%"]);
+  expect(cartonFootprints([a,bridge]).contacts[1]).toEqual([{index:0,percent:50}]);
+  expect(footprintLabel(.3126)).toBe("0.31%");
+  expect(footprintLabel(100)).toBe("100%");
+});
+
+it("keeps a narrow 1850 mm floor interruption separate from wall clearance",()=>{
+  const {a}=fixture();
+  const boxes=[
+    {...a,id:"left",x:0,y:25,dx:3801,dy:2280,dz:190},
+    {...a,id:"middle",x:3801,y:65,dx:1850,dy:2200,dz:170},
+    {...a,id:"right",x:5651,y:10,dx:1270,dy:2310,dz:110}
+  ];
+  const space={length:7000,width:2350};
+  const r=scanTransportGaps(boxes,space,10);
+  expect(r).toMatchObject({complete:true,largestInternalMm:1850,floorSideMm:75});
+  expect(r.examples).toContainEqual(expect.objectContaining({kind:"between-cargo",dy:40,dx:1850,z:0}));
+  boxes[1]={...boxes[1],y:25,dy:2280};
+  expect(scanTransportGaps(boxes,space,10).largestInternalMm).toBe(0);
+  boxes[0]={...boxes[0],y:215,dy:1900};
+  expect(scanTransportGaps(boxes,space,10)).toMatchObject({floorSideMm:225,largestInternalMm:0});
 });

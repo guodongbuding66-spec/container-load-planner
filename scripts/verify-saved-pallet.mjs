@@ -1,3 +1,4 @@
+import {palletPairFixture} from "./pallet-pair-fixture.mjs";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 
@@ -64,4 +65,18 @@ export async function verifySavedPallet(page,capture) {
   assert.match(await trial.innerText(),/(新增托数|Pallets added) 1/);
   assert.match(await trial.innerText(),/90°( 的新托)? · 1/);
   await capture("turned-pallet-fill",trial);
+  await page.locator('input[type=file][accept=".json,application/json"]').first().setInputFiles({
+    name:"mixed-pallet.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(palletPairFixture()))});
+  await page.getByRole('dialog').locator('button.primary').click();
+  await page.getByRole('group',{name:/装柜结果|Loading results/}).getByRole('button',{name:/优化试算|Optimization/}).click();
+  const secondary=trial.getByLabel(/第二样板托|Second template/);
+  await secondary.selectOption("deck-1");
+  await quantity.fill("");
+  await trial.getByRole("button",{name:/试算补托|Try adding pallets/}).click();
+  await trial.getByRole("status").waitFor({timeout:60000});
+  assert.match(await trial.getByTestId("mixed-counts").innerText(),/#1 × 1.*#2 × 1/);
+  assert.match(await trial.innerText(),/(合计托数|Total pallets) 4/);
+  await capture("mixed-pallet-fill",trial);
+  await secondary.selectOption("");
+  assert.equal(await trial.getByRole("status").count(),0);
 }

@@ -1,0 +1,63 @@
+import {it,expect} from "vitest";
+import {palletPairFixture} from "../../scripts/pallet-pair-fixture.mjs";
+import {simulateSavedUnits} from "./saved-unit-trial";
+import {parseWorkspaceBackup,restoreWorkspacePlans} from "./workspace-file";
+
+const id="deck-0", secondId="deck-1";
+it("fills with two templates, keeps locks and round trips the physical draft",()=>{
+  const backup=JSON.stringify(palletPairFixture());
+  for(const template of [id,secondId])expect(simulateSavedUnits({backup,id:template}).added).toBe(1);
+  const trial=simulateSavedUnits({backup,id,secondId});
+  expect(trial).toMatchObject({counts:[1,1],added:2,cartons:2,remaining:100,total:4,stop:"stock"});
+  const inputs=parseWorkspaceBackup(trial.copy!);
+  const plan=restoreWorkspacePlans(trial.copy!,inputs)!;
+  expect(inputs.products.map(p=>p.quantity)).toEqual([2,2]);
+  expect(plan.palletization?.preparedBySpecification).toEqual({primary:2,mini:2});
+  for(const group of [plan.pallets!,plan.placements]){
+    expect(group.filter(p=>p.locked).map(p=>p.x)).toEqual([0,1200]);
+    expect(group.filter(p=>!p.locked)).toHaveLength(2);
+  }
+});
+
+it("shares the numeric limit across both templates and rejects ambiguous requests",()=>{
+  const backup=JSON.stringify(palletPairFixture());
+  const trial=(limit?:number,other=secondId)=>simulateSavedUnits({backup,id,secondId:other,limit});
+  expect(trial(0)).toMatchObject({counts:[0,0],added:0,copy:undefined,stop:"limit"});
+  expect(trial(1)).toMatchObject({counts:[1,0],added:1,stop:"limit"});
+  for(const n of [201,-1,.1,NaN])expect(()=>trial(n)).toThrow();
+  for(const other of [id,"missing",""])expect(()=>trial(0,other)).toThrow();
+});
+it("respects shared fleet stock and does not claim geometry when the only spare is too heavy",()=>{
+  const f=palletPairFixture();
+  const trial=()=>simulateSavedUnits({backup:JSON.stringify(f),id,secondId});
+  f.inputs.palletBuild.maxPallets=3;
+  expect(trial()).toMatchObject({added:1,stop:"stock"});
+  f.inputs.palletBuild.maxPallets=4;
+  f.inputs.container.maxWeight=700;
+  expect(trial()).toMatchObject({added:1,counts:[0,1],remaining:0,stop:"payload"});
+  f.inputs.container.maxWeight=699;
+  expect(trial()).toMatchObject({added:0,copy:undefined,stop:"payload"});
+  f.inputs.container.maxWeight=1100;
+  f.inputs.container.length=2799;
+  expect(trial()).toMatchObject({added:0,copy:undefined,stop:"search"});
+});
+it("chooses two short units when a long first unit would strand floor space",()=>{
+  const f=palletPairFixture();
+  f.inputs.container.length=3600;
+  f.inputs.palletBuild.additionalSpecs[0].maxPallets=3;
+  const backup=JSON.stringify(f);
+  expect(simulateSavedUnits({backup,id,secondId})).toMatchObject({added:2,counts:[0,2],remaining:200});
+  expect(simulateSavedUnits({backup,id:secondId,secondId:id})).toMatchObject({added:2,counts:[2,0],remaining:200});
+});
+it("shares inventory across different physical templates using the same specification",()=>{
+  const f=palletPairFixture();
+  const {pallets,palletization}=f.coordinatePlan;
+  f.inputs.container.length=6000;
+  f.inputs.container.maxWeight=3000;
+  f.inputs.palletBuild.primaryRule.maxPallets=3;
+  Object.assign(palletization.specifications[0],{maxPallets:3});
+  Object.assign(palletization.preparedBySpecification,{primary:2,mini:0});
+  Object.assign(pallets[1],{...pallets[0],id:secondId,x:1200});
+  const trial=simulateSavedUnits({backup:JSON.stringify(f),id,secondId});
+  expect(trial).toMatchObject({added:1,total:3,stop:"stock"});
+});

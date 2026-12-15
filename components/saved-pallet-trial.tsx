@@ -9,6 +9,7 @@ export function SavedPalletTrial({plan,backup,download}:{
 }) {
   useLanguage();
   const [id,setId]=useState("");
+  const [secondId,setSecondId]=useState("");
   const [quantity,setQuantity]=useState("");
   const [pending,setPending]=useState(false);
   const [outcome,setOutcome]=useState<{source:string;result?:SavedTrial;error?:string}>();
@@ -22,6 +23,10 @@ export function SavedPalletTrial({plan,backup,download}:{
   const decks=plan.pallets??[];
   const options=decks.filter(p=>!p.measuredEnvelope);
   const selected=options.find(p=>p.id===id)??options[0];
+  const second=options.find(p=>p.id===secondId&&p.id!==selected?.id);
+  const option=(p:typeof options[number])=><option key={p.id} value={p.id}>
+    #{decks.indexOf(p)+1} · {p.name} · {p.dx}×{p.dy} mm · {counts.get(p.id)??0} {tr("箱",counts.get(p.id)===1?"carton":"cartons")}{p.locked?tr(" · 已锁定"," · Locked"):""}
+  </option>;
   const result=outcome?.source===backup?outcome.result:undefined;
   const error=outcome?.source===backup?outcome.error:undefined;
   const invalid=quantity!=="" && (!/^\d+$/.test(quantity)||Number(quantity)>200);
@@ -36,7 +41,7 @@ export function SavedPalletTrial({plan,backup,download}:{
       const finish=()=>{worker.terminate();task.current=null;setPending(false);};
       worker.onmessage=({data})=>{finish();setOutcome({source:backup,result:data.result,error:data.error});};
       worker.onerror=()=>{finish();fail();};
-      worker.postMessage({backup,id:selected.id,limit:quantity===""?undefined:Number(quantity)});
+      worker.postMessage({backup,id:selected.id,secondId:second?.id,limit:quantity===""?undefined:Number(quantity)});
     } catch { task.current?.terminate();task.current=null;setPending(false);fail(); }
   };
   const incomplete=plan.summaries.some(s=>s.unloaded>0);
@@ -48,13 +53,17 @@ export function SavedPalletTrial({plan,backup,download}:{
     : <>
       <div className="saved-pallet-controls">
         <label>{tr("样板托","Pallet template")}
-          <select disabled={pending} value={selected.id} onChange={e=>{setId(e.target.value);setOutcome(undefined);}}>
-            {options.map(p=><option key={p.id} value={p.id}>
-              {tr("托盘","Pallet")} {decks.indexOf(p)+1} · {p.name} · {counts.get(p.id)??0} {tr("箱",counts.get(p.id)===1?"carton":"cartons")}{p.locked?tr(" · 已锁定"," · Locked"):""}
-            </option>)}
+          <select disabled={pending} value={selected.id} onChange={e=>{setId(e.target.value);setSecondId("");setOutcome(undefined);}}>
+            {options.map(option)}
           </select>
         </label>
-        <label>{tr("最多新增托数","Additional pallet limit")}
+        {options.length>1&&<label>{tr("第二样板托（可选）","Second template (optional)")}
+          <select disabled={pending} value={second?.id??""} onChange={e=>{setSecondId(e.target.value);setOutcome(undefined);}}>
+            <option value="">{tr("只用第一种","Use first only")}</option>
+            {options.filter(p=>p.id!==selected.id).map(option)}
+          </select>
+        </label>}
+        <label>{second?tr("两种合计最多新增托数","Combined additional limit"):tr("最多新增托数","Additional pallet limit")}
           <input type="text" inputMode="numeric" disabled={pending} value={quantity} aria-invalid={invalid}
             placeholder={tr("留空自动计算","Blank for auto-fill")}
             onChange={e=>{setQuantity(e.target.value);setOutcome(undefined);}}/>
@@ -63,6 +72,7 @@ export function SavedPalletTrial({plan,backup,download}:{
           {pending?tr("试算中…","Calculating…"):tr("试算补托","Try adding pallets")}
         </button>
       </div>
+      {second&&<p>{tr("比较两种样板单独和组合补装的结果。优先多装托数，同托数时优先多装箱数，允许某种新增为 0。","Compare single and mixed trials. Prefer more pallets, then more cartons. Either template may add zero.")}</p>}
       {invalid&&<p role="alert">{tr("请输入 0 到 200 的整数，或留空。","Enter a whole number from 0 to 200 or leave blank.")}</p>}
       {error&&<p role="alert">{error}</p>}
       {result&&<div role="status">
@@ -72,6 +82,7 @@ export function SavedPalletTrial({plan,backup,download}:{
           <span>{tr("合计托数","Total pallets")} {result.total}</span>
           <span>{tr("剩余载重","Remaining payload")} {Number(result.remaining.toFixed(2))} kg</span>
         </strong>
+        {second&&<span data-testid="mixed-counts">{tr("按样板新增","Added by template")}　#{decks.indexOf(selected)+1} × {result.counts[0]}　·　#{decks.indexOf(second)+1} × {result.counts[1]}</span>}
         {result.turned>0&&<span>{tr("其中转向 90° 的新托","New pallets turned 90°")} · {result.turned}</span>}
         <p>{result.stop==="limit" ? tr("已达到填写的新增托数上限。","Entered limit reached.") :
           result.stop==="stock" ? tr("已达到总备托或样板规格的数量上限。","Total or template stock limit reached.") :
