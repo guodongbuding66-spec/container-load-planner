@@ -51,6 +51,11 @@ export function TransportGapReview({ report, selected, onSelect, onLocate }: {
         {report.closedWalls&&<><span>{tr("局部至侧壁", "Local strip to side wall")} <b>{mm(report.largestSideMm)}</b></span>
         <span>{tr("局部至柜端", "Local strip to end")} <b>{mm(report.largestEndMm)}</b></span></>}
       </div>
+      {report.complete && report.closedWalls && report.longestEndAreaMm2>0 &&
+        <p data-testid="longest-end-area">
+          {tr("最长柜端空隙对应的截面合计","Combined section at the longest end gap")} <b>{Number((report.longestEndAreaMm2/100).toFixed(2)).toLocaleString()} cm²</b>
+          {" · "}{tr("可能分布在不同位置，不能拼成一个箱位。","Separate patches cannot be combined into one carton position.")}
+        </p>}
       <ol>{report.examples.slice(0, 8).map(gap => <li key={gap.id}>
         <button type="button" className="button small ghost" aria-pressed={selected === gap.id}
           onClick={() => onSelect(selected === gap.id ? null : gap)}>

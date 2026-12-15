@@ -38,7 +38,7 @@ describe("complete kit compaction and remaining pallet space",()=>{
     const review=reviewPlan(plan,products);
     expect(review.transportGaps).toMatchObject({
       complete:true,largestInternalMm:0,floorSideMm:75,floorEndMm:101,
-      largestSideMm:1615,largestEndMm:6371,
+      largestSideMm:1615,largestEndMm:6371,longestEndAreaMm2:148500,
       supportReview:{spanning:14,unknown:299,peakKg:406},
     });
     expect(plan.placements.filter(b=>b.z===0)).toHaveLength(37);
@@ -99,7 +99,7 @@ describe("complete kit compaction and remaining pallet space",()=>{
     const backup=serializeWorkspaceBackup({...req, strategy:"practical",practicalTargetPercent:95,
       customContainers:[],targetVolumePercent:100,targetWeightPercent:100,lengthUnit:"mm",weightUnit:"kg"},plan.engineVersion,plan);
     const auto=simulateSavedUnits({backup,id:unit.id});
-    expect(auto).toMatchObject({added:2,total:3,cartons:24,remaining:85});
+    expect(auto).toMatchObject({added:2,total:3,cartons:24,remaining:85,turned:0,stop:"payload"});
     const inputs=parseWorkspaceBackup(auto.copy!);
     const after=restoreWorkspacePlans(auto.copy!,inputs)!;
     expect(inputs.products[0].quantity).toBe(36);
@@ -110,8 +110,50 @@ describe("complete kit compaction and remaining pallet space",()=>{
     expect(after.deliveryIdentity).toBeUndefined();
     expect(plan).toEqual(original);
     expect(simulateSavedUnits({backup,id:unit.id,limit:1})).toMatchObject({added:1,remaining:385});
-    expect(simulateSavedUnits({backup,id:unit.id,limit:0})).toMatchObject({added:0,copy:undefined});
+    expect(simulateSavedUnits({backup,id:unit.id,limit:0})).toMatchObject({added:0,copy:undefined,stop:"limit"});
     expect(()=>simulateSavedUnits({backup,id:unit.id,limit:1.5})).toThrow();
+  });
+  it("turns only new whole units into the remaining 800 by 1200 floor slot",()=>{
+    const req=palletOrder(990,3,12);
+    req.products=req.products.slice(0,1);
+    req.products[0].rotationPolicy="upright";
+    req.container={...req.container,length:2000,width:1200,doorWidth:1200};
+    const plan=packLoadingWorkflow(req);
+    const deck=plan.pallets![0];
+    expect(deck.orientation).toBe("LWH");
+    deck.locked=true;
+    for(const b of plan.placements)b.locked=true;
+    expect(trySavedPallet(req,plan,deck.id).added).toBe(0);
+    req.palletBuild!.config.layout="auto";
+    plan.palletization!.config.layout="auto";
+    for (const spec of plan.palletization!.specifications??[]) spec.config.layout="auto";
+    plan.palletBuild=req.palletBuild;
+    const old=structuredClone(plan);
+    const backup=serializeWorkspaceBackup({...req,strategy:"practical",practicalTargetPercent:95,
+      customContainers:[],targetVolumePercent:100,targetWeightPercent:100,lengthUnit:"mm",weightUnit:"kg"},plan.engineVersion,plan);
+    const trial=simulateSavedUnits({backup,id:deck.id});
+    expect(trial).toMatchObject({added:1,turned:1,total:2,remaining:390,stop:"search"});
+    const restored=restoreWorkspacePlans(trial.copy!,parseWorkspaceBackup(trial.copy!))!;
+    expect(restored.pallets![0]).toMatchObject({id:deck.id,locked:true,x:deck.x,y:deck.y});
+    expect(restored.pallets![1]).toMatchObject({x:1200,y:0,dx:800,dy:1200,orientation:"WLH"});
+    const rotated=restored.placements.filter(b=>b.palletIds?.[0]!==deck.id);
+    expect(rotated).toHaveLength(12);
+    expect(rotated.every(b=>b.x===1200 && b.dx===800 && b.dy===1200 && !b.locked)).toBe(true);
+    expect(plan).toEqual(old);
+    req.products[0].rotationPolicy="fixed";
+    expect(trySavedPallet(req,plan,deck.id).added).toBe(0);
+  });
+  it("tries an inset door jamb when the wall-aligned anchor fails straight entry",()=>{
+    const req=palletOrder(985,3,12);
+    req.products=req.products.slice(0,1);
+    req.container={...req.container,length:2400,width:1000,doorWidth:900};
+    const plan=packLoadingWorkflow(req);
+    const deck=plan.pallets![0];
+    const trial=trySavedPallet(req,plan,deck.id);
+    expect(trial.added).toBe(1);
+    const added=trial.plan.pallets!.find(p=>p.id!==deck.id)!;
+    expect(added.y).toBeGreaterThanOrEqual(50);
+    expect(added.y+added.dy).toBeLessThanOrEqual(950);
   });
   it("counts only remaining stock, repeats complete kits and rejects missing templates",()=>{
     const req=palletOrder(3950,2);

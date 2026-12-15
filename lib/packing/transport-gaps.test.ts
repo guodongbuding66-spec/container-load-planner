@@ -10,6 +10,16 @@ const box = (sku: string, x: number, y: number, z: number, dx: number, dy: numbe
 const container = { length: 1800, width: 700 };
 
 describe("transport gap screen", () => {
+  it("sums only equally long uncovered end patches, independent of scan order",()=>{
+    const boxes=[box("a",0,0,0,400,400,100),box("b",0,400,0,400,200,100),
+      box("step",400,0,0,400,120,100)];
+    for(const input of [boxes,[...boxes].reverse()]){
+      expect(scanTransportGaps(input,container,0)).toMatchObject({
+        largestEndMm:1400,longestEndAreaMm2:(400-120+200)*100
+      });
+      expect(scanTransportGaps(input,{...container,loadingAccess:"open"},0).longestEndAreaMm2).toBe(0);
+    }
+  });
   it("finds the lower gap even when another height has a continuous row", () => {
     const boxes = [
       box("near", 0, 0, 0, 500, 700, 400),

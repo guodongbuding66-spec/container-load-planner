@@ -41,7 +41,7 @@ export function SavedPalletTrial({plan,backup,download}:{
   const incomplete=plan.summaries.some(s=>s.unloaded>0);
   return <section className="saved-pallet-trial" data-testid="saved-pallet-trial" aria-labelledby="saved-pallet-title">
     <h3 id="saved-pallet-title">{tr("保留原位补托","Add pallets without moving cargo")}</h3>
-    <p>{tr("保留全部原箱和托位。按样板的实际箱数、朝向和托内布局试放在地板上，数量留空自动试算。","Keep all positions. Repeat the template’s actual contents and orientation on the floor. Leave the limit blank for automatic fill.")}</p>
+    <p>{tr("原箱和托位不动。留空自动补托，填 0 不追加。仅在托盘设为自动且托内所有箱子允许时，试算将新托整体转向 90°。","Keep existing positions. Leave blank for auto-fill or enter 0 to add none. New pallets may turn 90° only with Auto layout and permission for every carton.")}</p>
     {incomplete ? <p>{tr("原单未装齐，补托已暂停。","Fill the existing order before adding pallets.")}</p>
     : !selected ? <p>{tr("单托实测记录不能套用于新托。","Measurements bound to individual units cannot be copied.")}</p>
     : <>
@@ -66,9 +66,13 @@ export function SavedPalletTrial({plan,backup,download}:{
       {error&&<p role="alert">{error}</p>}
       {result&&<div role="status">
         <strong>{tr("新增托数","Pallets added")} {result.added} · {tr("新增箱数","Cartons added")} {result.cartons} · {tr("合计托数","Total pallets")} {result.total} · {tr("剩余载重","Remaining payload")} {Number(result.remaining.toFixed(2))} kg</strong>
-        <p>{result.stock<=0?tr("备托上限或样板规格库存已用尽。","No remaining stock or preparation allowance."):
-          result.payload<=0?tr("剩余载重不足一托。","Insufficient payload for another unit."):
-          tr("按当前约束和直线装入路径试算，未证明全局最大量。副本需另行复核。","Trial based on current constraints and straight insertion. Maximum capacity is unproven. Review the copy separately.")}</p>
+        {result.turned>0&&<span>{tr("其中转向 90° 的新托","New pallets turned 90°")} · {result.turned}</span>}
+        <p>{result.stop==="limit" ? tr("已达到填写的新增托数上限。","Entered limit reached.") :
+          result.stop==="stock" ? tr("已达到总备托或样板规格的数量上限。","Total or template stock limit reached.") :
+          result.stop==="payload" ? tr("剩余载重不足再加一托。","Insufficient payload for another unit.") :
+          result.stop==="capacity" ? tr("已达到软件的托数或箱数上限。","Pallet or carton count limit reached in the app.") :
+          tr("按现有约束和直线进柜路径，未找到更多底层托位。","No further floor position found with the current constraints and straight entry.")}</p>
+        <p>{tr("仅试算底层托位，未证明最大容量。装卸和固定仍需复核。","Floor trial only. Maximum capacity is unproven. Review handling and securing.")}</p>
         {result.copy&&<button className="button" type="button" onClick={()=>download(result.copy!)}>
           {tr("下载补托工作区副本","Download trial workspace")}
         </button>}

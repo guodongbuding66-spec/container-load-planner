@@ -29,6 +29,7 @@ export async function verifySavedPallet(page,capture) {
   await trial.getByRole('button',{name:/试算补托|Try adding pallets/}).click();
   await trial.locator('[role=status],[role=alert]').first().waitFor({timeout:60000});
   assert.match(await trial.innerText(),/(新增托数|Pallets added) 2/);
+  assert.match(await trial.innerText(),/剩余载重不足再加一托|Insufficient payload for another unit/);
   await capture("locked-pallet-fill",trial);
   const download=page.waitForEvent("download");
   await trial.getByRole('button',{name:/下载补托工作区副本|Download trial workspace/}).click();
@@ -43,4 +44,24 @@ export async function verifySavedPallet(page,capture) {
   await trial.getByRole('button',{name:/试算补托|Try adding pallets/}).click();
   await trial.getByRole('status').waitFor({timeout:60000});
   assert.match(await trial.innerText(),/(新增托数|Pallets added) 0/);
+  assert.match(await trial.innerText(),/已达到填写的新增托数上限|Entered limit reached/);
+  await quantity.fill("201");
+  assert.equal(await quantity.getAttribute("aria-invalid"),"true");
+  assert.ok(await trial.getByRole("button",{name:/试算补托|Try adding pallets/}).isDisabled());
+  await capture("pallet-invalid-limit",trial);
+  // Only a turned load fits the remaining floor rectangle.
+  config.layout="auto";
+  product.rotationPolicy="upright";
+  Object.assign(container,{length:2000,width:1200,doorWidth:1200});
+  pallet.x=carton.x=0;
+  await page.locator('input[type=file][accept=".json,application/json"]').first().setInputFiles({
+    name:"turn-pallet.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(backup))});
+  await page.getByRole('dialog').locator('button.primary').click();
+  await page.getByRole('group',{name:/装柜结果|Loading results/}).getByRole('button',{name:/优化试算|Optimization/}).click();
+  await quantity.fill("");
+  await trial.getByRole('button',{name:/试算补托|Try adding pallets/}).click();
+  await trial.locator('[role=status],[role=alert]').first().waitFor({timeout:60000});
+  assert.match(await trial.innerText(),/(新增托数|Pallets added) 1/);
+  assert.match(await trial.innerText(),/90°( 的新托)? · 1/);
+  await capture("turned-pallet-fill",trial);
 }

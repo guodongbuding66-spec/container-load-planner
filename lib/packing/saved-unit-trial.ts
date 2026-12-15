@@ -14,7 +14,7 @@ export function simulateSavedUnits({backup,id,limit}:SavedTrialInput) {
     clearance:source.clearance,palletBuild:source.palletBuild,products:inputs.products,
     practicalTargetUtilization:inputs.practicalTargetPercent/100,loadingRules:inputs.loadingRules
   },source,id,limit);
-  const {added,plan,products,stock,payload}=result;
+  const {added,plan,products,stock,payload,turned,max}=result;
   const cartons=plan.placements.length-source.placements.length;
   const remaining=plan.container.maxWeight-plan.metrics.grossWeight;
   let copy:string|undefined;
@@ -27,6 +27,8 @@ export function simulateSavedUnits({backup,id,limit}:SavedTrialInput) {
     if (!recovered || auditPackingResult(recovered,products).hasErrors)
       throw Error("副本回读未通过复核 / Draft failed its import checks");
   }
-  return {added,cartons,remaining,total:plan.pallets?.length??0,stock,payload,copy};
+  const stop=limit!==undefined && added>=limit?"limit":
+    added>=stock?"stock":added>=payload?"payload":added>=max?"capacity":"search";
+  return {added,cartons,remaining,total:plan.pallets?.length??0,stock,payload,copy,turned,stop};
 }
 export type SavedTrial = ReturnType<typeof simulateSavedUnits>;

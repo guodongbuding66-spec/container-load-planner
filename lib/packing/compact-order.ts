@@ -1,3 +1,4 @@
+import { bearingLoads } from "./bearing";
 import type { PlacedBox, ProductInput } from "./types";
 import { scanTransportGaps } from "./transport-gaps";
 
@@ -178,8 +179,12 @@ export function compactOrderCandidates(options:Options):PlacedBox[][] {
     }
   }
   const candidates = proposals.sort((a,b)=>a.score-b.score).map(p=>p.boxes);
-  const refined = candidates.length ? refineUpper(candidates[0], space) : undefined;
-  if (refined) candidates.unshift(refined);
+  if (candidates.length) {
+    const refined = refineUpper(candidates[0], space);
+    if (refined) candidates.unshift(refined);
+    const exchanged = exchangeTops(candidates[0], space, options.products);
+    if (exchanged) candidates.unshift(exchanged);
+  }
   return candidates;
 }
 
@@ -243,24 +248,7 @@ function refineUpper(source: PlacedBox[], space: Options["space"]) {
   const top = (b: PlacedBox) => b.z + b.dz;
   const overlaps = (a: PlacedBox, b: PlacedBox) =>
     a.x < b.x+b.dx && b.x < a.x+a.dx && a.y < b.y+b.dy && b.y < a.y+a.dy;
-  // Merge flush vertical runs only for horizontal gap tests. Bearing and
-  // identity checks always see individual cartons in the regular validator.
-  function profile() {
-    const runs = new Map<string, PlacedBox>();
-    const solids: PlacedBox[] = [];
-    for (const b of [...work].sort((a,b) => a.z-b.z)) {
-      const key = [b.x,b.y,b.dx,b.dy].join("/");
-      const last = runs.get(key);
-      if (last && top(last) === b.z) last.dz += b.dz;
-      else {
-        const prism = {...b};
-        runs.set(key, prism);
-        solids.push(prism);
-      }
-    }
-    if (solids.length > 80) return;
-    return scanTransportGaps(solids, space, 0);
-  }
+  const profile = () => upperProfile(work, space);
   const first = profile();
   if (!first?.complete || first.largestInternalMm) return;
   let current = first;
@@ -311,4 +299,68 @@ function refineUpper(source: PlacedBox[], space: Options["space"]) {
   }
   const moment = (boxes: PlacedBox[]) => boxes.reduce((sum,b) => sum + b.weight*b.z, 0);
   if (changed && moment(work) <= moment(source)) return work;
+}
+
+// Merge flush vertical runs only for horizontal gap tests. Bearing and
+// identity checks always see individual cartons in the regular validator.
+function upperProfile(work: PlacedBox[], space: Options["space"]) {
+  const top = (b: PlacedBox) => b.z + b.dz;
+  const runs = new Map<string, PlacedBox>();
+  const solids: PlacedBox[] = [];
+  for (const b of [...work].sort((a,b) => a.z-b.z)) {
+    const key = [b.x,b.y,b.dx,b.dy].join("/");
+    const last = runs.get(key);
+    if (last && top(last) === b.z) last.dz += b.dz;
+    else {
+      const prism = {...b};
+      runs.set(key, prism);
+      solids.push(prism);
+    }
+  }
+  if (solids.length > 80) return;
+  return scanTransportGaps(solids, space, 0);
+}
+
+// A small cap may block a second matching carton from using a low stack.
+// Move the cap home and lower the donor together, never accepting a half move.
+function exchangeTops(source: PlacedBox[], space: Options["space"], products: ProductInput[]) {
+  if (source.length > 650 || source.length < 4) return;
+  const initial = upperProfile(source, space);
+  if (!initial?.complete || initial.largestInternalMm || !initial.largestEndMm) return;
+  const top = (b: PlacedBox) => b.z+b.dz;
+  const overlaps = (a: PlacedBox, b: PlacedBox) =>
+    a.x < b.x+b.dx && b.x < a.x+a.dx && a.y < b.y+b.dy && b.y < a.y+a.dy;
+  const same = (a: PlacedBox, b: PlacedBox) =>
+    a.productId === b.productId && a.orientation === b.orientation &&
+    a.dx === b.dx && a.dy === b.dy && a.dz === b.dz;
+  const free = source.filter(b => !source.some(a => a.z >= top(b) && overlaps(a,b)));
+  const peak = Math.max(...source.map(top));
+  const load = (boxes:PlacedBox[]) => Math.max(0,...bearingLoads(boxes,products).values());
+  let limit: number | undefined;
+  let best = initial;
+  let choice: PlacedBox[] | undefined;
+  let budget = 48;
+  for (const cap of free) {
+    if (!cap.z) continue;
+    const base = source.find(a => top(a)===cap.z && a.productId!==cap.productId &&
+      a.x<=cap.x && a.y<=cap.y && a.x+a.dx>=cap.x+cap.dx && a.y+a.dy>=cap.y+cap.dy);
+    if (!base || source.some(a => a!==cap && a.z>=cap.z && overlaps(a,base))) continue;
+    const targets = free.filter(t => same(cap,t) && top(t)+cap.dz<=peak);
+    const donors = free.filter(d => same(base,d) && d.z>cap.z);
+    for (const donor of donors) for (const target of targets) {
+      if (cap.weight*(top(target)-cap.z) > donor.weight*(donor.z-cap.z)) continue;
+      if (--budget < 0) return choice;
+      const trial = source.map(b => b===cap ? {...b,x:target.x,y:target.y,z:top(target)} :
+        b===donor ? {...b,x:base.x,y:base.y,z:cap.z} : {...b});
+      const next = upperProfile(trial,space);
+      if (!next?.complete || next.largestInternalMm || next.largestSideMm>initial.largestSideMm ||
+          next.largestEndMm>best.largestEndMm ||
+          (next.largestEndMm===best.largestEndMm && next.longestEndAreaMm2>=best.longestEndAreaMm2)) continue;
+      limit ??= load(source);
+      if (load(trial)>limit+1e-5) continue;
+      best = next;
+      choice = trial;
+    }
+  }
+  return choice;
 }

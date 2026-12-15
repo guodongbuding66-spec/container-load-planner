@@ -1,5 +1,7 @@
 import {placedQuantities,resolvePlacedQuantities} from "./automatic-quantities";
-import {MAX_VISIBLE_PLACEMENTS,restorePackingSnapshot,searchFixedCargo} from "./engine";
+import {quarterTurnOrientation} from "./cargo-body";
+import {palletQuarterTurns,rotateDeckRect} from "./deck-support";
+import {getOrientations,MAX_VISIBLE_PLACEMENTS,restorePackingSnapshot,searchFixedCargo} from "./engine";
 import {fleetPool} from "./fleet-inventory";
 import {finishFleet,type FleetLoad,type FleetResult} from "./fleet";
 import {intersects} from "./free-space";
@@ -53,7 +55,7 @@ function proxy(id:string,{body,gap}:Occupant){
  return {product,box};
 }
 
-function restoreWithUnits(local:PackingRequest,old:PackingResult,donor?:PackingResult,matches:readonly PlacedBox[]=[]){
+function restoreWithUnits(local:PackingRequest,old:PackingResult,donor?:PackingResult,matches:readonly PlacedBox[]=[],allowTurns=false){
  const pallets=[...old.pallets??[]],placements=[...old.placements],build=local.palletBuild!,specifications=palletSpecifications(build);
  const palletIds=new Set(pallets.map(p=>p.id)),boxIds=new Set(placements.map(b=>b.id));
  const nextKit=new Map<string,number>();
@@ -64,7 +66,11 @@ function restoreWithUnits(local:PackingRequest,old:PackingResult,donor?:PackingR
   const {body,cargo}=completeUnit(donor!,from);
   const dx=match.x-body.x,dy=match.y-body.y,dz=match.z-body.z;
   let id=`gap-unit-${pallets.length+1}`;while(palletIds.has(id))id=`_${id}`;palletIds.add(id);
-  pallets.push({...from,id,x:from.x+dx,y:from.y+dy,z:from.z+dz});
+  const turned=allowTurns && match.orientation==="WLH";
+  const rotation=(palletQuarterTurns(from)+1)%4 as 0|1|2|3;
+  const deck:PlacedPallet=turned?{...from,dx:from.dy,dy:from.dx,quarterTurns:rotation,
+    orientation:rotation%2?"WLH":"LWH"}:from;
+  pallets.push({...deck,id,x:from.x+dx,y:from.y+dy,z:from.z+dz});
   const choice=donor!.palletization?.selectionChoices?.find(c=>c.palletId===from.id);
   if(choice)choices.push({...choice,palletId:id});
   const kits=new Map<string,number>();
@@ -76,7 +82,8 @@ function restoreWithUnits(local:PackingRequest,old:PackingResult,donor?:PackingR
     if(!kits.has(key)){const n=(nextKit.get(box.setCode)??0)+1;kits.set(key,n);nextKit.set(box.setCode,n);}
     setNumber=kits.get(key);
    }
-   placements.push({...box,id:boxId,x:box.x+dx,y:box.y+dy,z:box.z+dz,palletIds:[id],setNumber});
+   const pose=turned?turnCarton(box,from):box;
+   placements.push({...pose,id:boxId,x:pose.x+dx,y:pose.y+dy,z:pose.z+dz,palletIds:[id],setNumber});
   }
  }
  const preparedBySpecification=Object.fromEntries(specifications.map(s=>[s.id,pallets.filter(p=>(p.specificationId??"primary")===s.id).length]));
@@ -127,8 +134,13 @@ export function fillFleetUnitGaps(request:PackingRequest,baseline:FleetResult,pr
  return finishFleet(request,loads,"原位补入完整整托 / Complete units added into existing floor gaps",pricing);
 }
 
-/** Repeat the actual contents and heading of a saved unit. Keep every source
- * position, including unlocked neighbours. Only trial copies may be moved. */
+function turnCarton(box:PlacedBox,deck:PlacedPallet):PlacedBox {
+  const local=rotateDeckRect({...box,x:box.x-deck.x,y:box.y-deck.y},deck.dx,deck.dy,1);
+  return {...local,x:deck.x+local.x,y:deck.y+local.y,...quarterTurnOrientation(box)};
+}
+
+/** Repeat a saved load, leaving every existing box and lock untouched. A
+ * quarter turn applies to an entire new unit or to none of its contents. */
 export function trySavedPallet(request:PackingRequest, source:PackingResult, id:string, limit?:number) {
   const build = request.palletBuild;
   if (!build || request.workflow !== "palletized" || source.workflow !== "palletized" ||
@@ -156,7 +168,7 @@ export function trySavedPallet(request:PackingRequest, source:PackingResult, id:
   const payload = Math.floor((old.container.maxWeight-old.metrics.grossWeight+EPS)/unit.body.weight);
   const max = Math.max(0, Math.min(limit??200, stock, payload, 200-pallets.length,
     Math.floor((MAX_VISIBLE_PLACEMENTS-old.placements.length)/unit.cargo.length)));
-  const empty = {added:0,plan:old,products,stock,payload};
+  const empty = {added:0,plan:old,products,stock,payload,turned:0,max};
   if (!max) return empty;
 
   const fixed = occupied(old,products).map((body,i)=>proxy("held-"+i,body));
@@ -169,18 +181,43 @@ export function trySavedPallet(request:PackingRequest, source:PackingResult, id:
     products:[...fixed.map(f=>f.product),{...candidate.product,quantity:max}]
   };
   const regions = siteExclusionBoxes(container,old.clearance);
-  const found=searchFixedCargo(search,fixed.map(f=>({...f.box,locked:true})),0,
-    (box,placed)=>insertionFits(container,old.clearance,box,[...regions,...placed]));
-  const matches=found.filter(b=>b.productId===candidate.product.id).map(b=>({...b,productId:id}));
-  if (!matches.length) return empty;
-  // A copy has new physical identifiers and no inherited lock or sign-off.
-  const donor = {...old,pallets:[{...template,locked:false}],
+  const rules=new Map(products.map(p=>[p.id,p]));
+  const turnable=spec.config.layout==="auto" && template.dx!==template.dy && unit.cargo.every(box=>{
+    const p=rules.get(box.productId);
+    const pose=turnCarton(box,template);
+    return p && getOrientations(p,false).some(o=>o.label===pose.orientation &&
+      o.dx===pose.dx && o.dy===pose.dy && o.dz===pose.dz);
+  });
+  const donor={...old,pallets:[{...template,locked:false}],
     placements:unit.cargo.map(b=>({...b,locked:false}))};
-  const expanded=products.map(p=>({...p,quantity:p.quantity+(quantities.get(p.id)??0)*matches.length}));
-  const plan=restoreWithUnits({...request,products:expanded},old,donor,matches);
-  if (!gapUnitInsertionValid(old,plan,expanded) || plan.summaries.some(s=>s.unloaded>0) ||
-      plan.metrics.loadedCount!==old.metrics.loadedCount+matches.length*unit.cargo.length ||
-      Math.abs(plan.metrics.grossWeight-old.metrics.grossWeight-matches.length*unit.body.weight)>EPS)
-    throw Error("补装后数量、毛重或进柜路径未通过复核 / Trial quantity, weight or insertion check failed");
-  return {added:matches.length,plan,products:expanded,stock,payload};
+  const anchors=fixed.map(f=>({...f.box,locked:true}));
+  const candidateProduct=search.products.at(-1)!;
+  const modes:("LWH"|"WLH")[][]=[["LWH"]];
+  if (turnable) modes.push(["LWH","WLH"],["WLH"]);
+  let best=empty;
+  let error:unknown;
+  for (const allowedOrientations of modes) {
+    if (best.added===max) break;
+    const probe={...search,products:[...search.products.slice(0,-1),
+      {...candidateProduct,allowedOrientations,rotationPolicy:"upright" as const}]};
+    try {
+      const found=searchFixedCargo(probe,anchors,0,
+        (box,placed)=>insertionFits(container,old.clearance,box,[...regions,...placed]),true);
+      const matches=found.filter(b=>b.productId===candidate.product.id).map(b=>({...b,productId:id}));
+      const turned=matches.filter(b=>b.orientation==="WLH").length;
+      if (matches.length<best.added || (matches.length===best.added && turned>=best.turned)) continue;
+      const expanded=products.map(p=>({...p,quantity:p.quantity+(quantities.get(p.id)??0)*matches.length}));
+      const plan=restoreWithUnits({...request,products:expanded},old,donor,matches,turnable);
+      if (!gapUnitInsertionValid(old,plan,expanded) || plan.summaries.some(s=>s.unloaded>0) ||
+          plan.metrics.loadedCount!==old.metrics.loadedCount+matches.length*unit.cargo.length ||
+          Math.abs(plan.metrics.grossWeight-old.metrics.grossWeight-matches.length*unit.body.weight)>EPS)
+        throw Error("补装后数量、毛重或进柜路径未通过复核 / Trial quantity, weight or insertion check failed");
+      best={...empty,added:matches.length,plan,products:expanded,turned};
+    } catch (failure) {
+      // Invalid optional poses must never replace a validated baseline.
+      error=failure;
+    }
+  }
+  if (!best.added && error) throw error;
+  return best;
 }

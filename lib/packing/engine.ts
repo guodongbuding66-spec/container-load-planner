@@ -1867,7 +1867,7 @@ function fixedIntersections(anchors: PlacedBox[], space: EffectiveContainer): Po
   return result;
 }
 
-function packMixedWithStrategy(request: PackingRequest, container: EffectiveContainer, sort: SortStrategy, anchors: PlacedBox[] = [], candidateCheck?: RigidCandidateCheck) {
+function packMixedWithStrategy(request: PackingRequest, container: EffectiveContainer, sort: SortStrategy, anchors: PlacedBox[] = [], candidateCheck?: RigidCandidateCheck, alignDoor = false) {
   const already = new Map<string, number>();
   anchors.forEach(b => already.set(b.productId, (already.get(b.productId) ?? 0) + 1));
   const batches = buildItemBatches({...request, products:request.products.map(p=>({...p,quantity:Math.max(0,p.quantity-(already.get(p.id)??0))}))}, sort);
@@ -1965,6 +1965,15 @@ function packMixedWithStrategy(request: PackingRequest, container: EffectiveCont
     const candidatePoints = selectPoints(points,candidateBudget);
     // Every extra point goes through collision, support, kit, payload and bearing checks.
     if (corners.length) candidatePoints.push(...corners);
+    // Straight floor insertion needs jamb-aligned points, even when no
+    // existing carton edge happens to lie on the clear door opening.
+    if (alignDoor && container.width > container.doorWidth + EPS) {
+      const inset = (container.width - container.doorWidth) / 2;
+      const xs = new Set(candidatePoints.filter(p => p.z === 0).map(p => p.x));
+      const ys = new Set([inset,...orientations.map(o=>container.width-inset-o.dy)]);
+      for (const x of xs) for (const y of ys)
+        if (y >= inset-EPS) candidatePoints.push({x,y,z:0});
+    }
     for (const point of candidatePoints) {
       for (const orientation of orientations) {
         const candidate = makePlacement(product, placementIndex, point, orientation);
@@ -3347,12 +3356,12 @@ export function searchPalletContents(request:PackingRequest,base:PlacedPallet,fi
 }
 
 /** Internal gap search. The caller validates its immutable source and the complete returned plan. */
-export function searchFixedCargo(request:PackingRequest,fixed:PlacedBox[],pass:number,check:RigidCandidateCheck):PlacedBox[]{
+export function searchFixedCargo(request:PackingRequest,fixed:PlacedBox[],pass:number,check:RigidCandidateCheck,alignDoor=false):PlacedBox[]{
   assertValidRequest(request);
   if(request.mode!=="mixed"||request.palletBuild||request.floorPallets||!Number.isInteger(pass)||pass<0||pass>3||fixed.length>MAX_VISIBLE_PLACEMENTS)throw Error("Invalid fixed-cargo search");
   const normalized={...request,products:applyTypeSupport(request.products,request.loadingRules)};
   const sorts:SortStrategy[]=[(a,b)=>compareRequired(a,b)||b.priority-a.priority||b.length*b.width*b.height-a.length*a.width*a.height,(a,b)=>compareRequired(a,b)||b.weight-a.weight,(a,b)=>compareRequired(a,b)||a.height-b.height,(a,b)=>compareRequired(a,b)||a.length*a.width-b.length*b.width];
-  return packMixedWithStrategy(normalized,effectiveContainer(request.container,request.clearance),sorts[pass],fixed,check);
+  return packMixedWithStrategy(normalized,effectiveContainer(request.container,request.clearance),sorts[pass],fixed,check,alignDoor);
 }
 
 /** Retain locked boxes, their support closure and complete kits; only rebuild the free remainder. */
