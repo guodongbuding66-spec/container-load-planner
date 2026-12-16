@@ -147,6 +147,8 @@ import { CrateStackPreflight } from "./crate-stack-preflight";
 import { DimensionScenarios } from "./dimension-scenarios";
 import { WorkflowTools, type WorkflowToolGroup } from "./workflow-tools";
 import type { GuideTarget } from "../lib/help/topics";
+import {RowTrial} from "./row-trial";
+import {supportsRowTrial} from "../lib/packing/row-trial";
 import { ArchiveLibrary, BearingRules, UnloadedReasons, ManualPlan, FieldGuide, FleetPlanner } from "./planning-upgrades";
 import type {FleetSnapshot} from "../lib/packing/fleet-tail";
 import { RemainingCapacity } from "./remaining-capacity";
@@ -3073,6 +3075,9 @@ export function PackingApp() {
           <div className="workbench-pane result-view-pane" hidden={!!result&&resultPane!=="view"}>
           {result&&status!=="working"&&!hasPendingDimensionChanges&&!resultAudit?.hasErrors&&<LoadingShortfall plan={result} products={activeProducts} onDetails={openLoadDiagnosis} onGuide={setGuide}/>}
           {result && <TransportGapReview report={gapReport} bridges={bridges} disabled={markerDisabled}
+            trial={!markerDisabled&&gapReport?.complete&&supportsRowTrial(result)&&!resultAudit?.hasErrors?
+              <RowTrial key={JSON.stringify([currentPlanFingerprint,result.id])} backup={workspaceBackup}
+                download={data=>downloadFile("CargoFit-row-trial.json",data,"application/json")}/>:null}
             onRatings={result.deliveryIdentity?undefined:()=>{
               setToolGroup("loading");setToolsOpen(true);setToolsVisited(true);setMobileMenuOpen(false);
               scrollTo("rating-entry",true);
@@ -3556,7 +3561,8 @@ export function PackingApp() {
             </button>
           </div>
           <DimensionScenarios key={JSON.stringify([fleetRequest,workflow,palletBuild,result?.id])} request={{...fleetRequest,workflow,palletBuild,floorPallets:isPalletWorkflow?undefined:floorPallets,singleCartonLimit:result?.singleCartonLimit}} result={dirty?null:result} disabled={upgradesDisabled||dirty} unit={lengthUnit} onProducts={next=>replaceProductInputs(products.map(p=>next.find(n=>n.id===p.id)??p))}/>
-          <BearingRules key={JSON.stringify(enteredProducts.map(p=>[p.id,p.sku,p.maxTopLoadKg,p.topLoadByVerticalAxis,p.allowedAboveSkus]))}
+          <BearingRules key={JSON.stringify(enteredProducts.map(p=>[p.id,p.sku,p.length,p.width,p.height,p.weight,p.source,p.packaging,p.maxTopLoadKg,p.topLoadByVerticalAxis,p.allowedAboveSkus]))}
+            plan={!dirty&&gapReport?.complete&&gapReport.supportReview?result??undefined:undefined}
             products={enteredProducts} disabled={upgradesDisabled||!!result?.deliveryIdentity} onChange={next=>{
               const changed=new Map(next.map(p=>[p.id,p]));
               replaceProductInputs(products.map(p=>changed.get(p.id)??p));

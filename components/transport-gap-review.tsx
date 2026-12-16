@@ -13,11 +13,12 @@ const gapKind = (kind: TransportGap["kind"]) => {
   return tr("货物与柜端", "Carton to container end");
 };
 
-export function TransportGapReview({ report, selected, onSelect, bridges, disabled, onRatings }: {
+export function TransportGapReview({ report, selected, onSelect, bridges, disabled, onRatings, trial }: {
   report?: TransportGapReport;
   selected?: string;
   bridges:Bridge[];
   disabled:boolean;
+  trial?: React.ReactNode;
   onRatings?:()=>void;
   onSelect: (gap: ReviewPick | null) => void;
 }) {
@@ -64,6 +65,7 @@ export function TransportGapReview({ report, selected, onSelect, bridges, disabl
           {report.longEndAreaMm2>0&&<> · {tr("距柜端超过 3 m 的截面合计","Combined sections over 3 m from an end")} <b data-testid="long-end-sections">{Number((report.longEndAreaMm2/100).toFixed(2)).toLocaleString()} cm²</b> · {tr("3 m 仅用于比较方案","3 m is for comparison only")}</>}
           {" · "}{tr("可能分布在不同位置，不能拼成一个箱位。","Separate patches cannot be combined into one carton position.")}
         </p>}
+      {trial}
       {report.examples.length>8&&<p>{tr("下列为前 8 处。选中后用「下一处」查看全部样本。","First 8 shown. Select a section and use Next to inspect all samples.")} · {report.examples.length}</p>}
       <ol>{report.examples.slice(0, 8).map(gap => <li key={gap.id}>
         <button type="button" className="button small ghost" aria-pressed={selected === gap.id}

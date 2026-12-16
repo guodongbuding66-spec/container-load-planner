@@ -1,4 +1,6 @@
 "use client";
+import {RatingLibrary} from "./rating-library";
+import {bearingLoads,bearingLimit} from "../lib/packing/bearing";
 import {applyRatingDraft,parseRatingBatch,ratingColumns,validRating,type BearingDraft} from "../lib/packing/bearing-entry";
 import {FleetPackagingPrices,FleetInventoryReport,FleetFiles} from "./fleet-packaging";
 import {FleetTailPreview} from "./fleet-tail-preview";
@@ -55,7 +57,7 @@ export function ArchiveLibrary({backup,disabled,onRestore,onProducts}:{backup:st
   </div></details>;
 }
 
-export function BearingRules({products,disabled,onChange}:{products:ProductInput[];disabled:boolean;onChange:(products:ProductInput[])=>void}) {
+export function BearingRules({products,disabled,onChange,plan}:{plan?:PackingResult;products:ProductInput[];disabled:boolean;onChange:(products:ProductInput[])=>void}) {
   useLanguage();
   const [draft,setDraft]=useState<BearingDraft>({});
   const [text,setText]=useState("");
@@ -66,6 +68,19 @@ export function BearingRules({products,disabled,onChange}:{products:ProductInput
   };
   const batch=useMemo(()=>parseRatingBatch(text,products),[text,products]);
   const invalid=Object.values(draft).some(d=>ratingColumns.some(k=>!validRating(d[k]??"")));
+  const staticLoads=useMemo(()=>{
+    if(!plan)return;
+    const loads=bearingLoads(plan.placements,products);
+    const groups=new Map<string,{box:PackingResult["placements"][number];kg:number;num:number}[]>();
+    plan.placements.forEach((box,i)=>{
+      const kg=loads.get(box.id)??0;
+      if(!kg)return;
+      const group=groups.get(box.productId)??[];
+      group.push({box,kg,num:i+1});groups.set(box.productId,group);
+    });
+    return groups;
+  },[plan,products]);
+  const staged=invalid?products:applyRatingDraft(products,draft);
   const stage=()=>{
     if(!batch.ok)return;
     setDraft(old=>{
@@ -100,8 +115,24 @@ export function BearingRules({products,disabled,onChange}:{products:ProductInput
         {text.trim()&&!batch.ok&&<p role="alert">{tr("第 "+batch.row+" 行","Row "+batch.row)} · {errors[batch.issue]}</p>}
         {count>0&&<p role="status">{tr("已填入 "+count+" 行，核对后请应用。","Filled "+count+" rows. Review and apply below.")}</p>}
       </div>
-      <div className="upgrade-rule-grid">{products.map(p=><fieldset key={p.id} disabled={disabled}>
+      <RatingLibrary products={products} draft={draft} disabled={disabled||invalid||!!text.trim()} stage={next=>{setDraft(next);setCount(0);}}/>
+      {staticLoads?.size?<p>{tr("下列估算沿用当前箱位。额定值修改后先对照，重算时箱位和上压可能变化。","Estimates use the current positions. Compare edits here. Recalculation may change loads and positions.")}</p>:null}
+      <div className="upgrade-rule-grid">{products.map((p,i)=>{
+        const loads=staticLoads?.get(p.id);
+        const peak=loads?.reduce((a,b)=>a.kg>b.kg?a:b);
+        const peaks=peak?loads!.filter(r=>Math.abs(r.kg-peak.kg)<1e-5).map(r=>"#"+r.num):[];
+        let missing=0,over=0;
+        if(!invalid)for(const {box,kg} of loads??[]){
+          const limit=bearingLimit(box,staged[i]);
+          if(limit===undefined)missing++;
+          else if(kg>limit+.00001)over++;
+        }
+        return <fieldset key={p.id} disabled={disabled}>
         <legend>{p.sku}</legend>
+        {peak&&<div className="rating-estimate">
+          {tr("估算峰值","Estimated peak")} <b>{Number(peak.kg.toFixed(2))} kg</b> · {peaks.join(" / ")}
+          {!invalid&&<div>{tr("缺额定值","Missing ratings")} {missing} · <b className={over?"rating-over":""}>{tr("超限","Over limit")} {over}</b></div>}
+        </div>}
         {ratingColumns.map(key=>{
           const original=key==="total"?p.maxTopLoadKg:p.topLoadByVerticalAxis?.[key];
           const cell=draft[p.id]?.[key];
@@ -111,7 +142,7 @@ export function BearingRules({products,disabled,onChange}:{products:ProductInput
           </label>;
         })}
         <label>{tr("允许上方 SKU（逗号分隔）")}<input value={draft[p.id]?.allowed??p.allowedAboveSkus?.join(",")??""} onChange={e=>change(p.id,"allowed",e.target.value)}/></label>
-      </fieldset>)}</div>
+      </fieldset>;})}</div>
       {invalid&&<p role="alert">{errors.number}</p>}
       <button type="button" className="button" disabled={disabled||!!text.trim()||invalid||!Object.keys(draft).length}
         onClick={()=>{onChange(applyRatingDraft(products,draft));setDraft({});setCount(0);}}>

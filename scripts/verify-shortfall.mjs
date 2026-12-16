@@ -1,3 +1,4 @@
+import {rowFixture} from "./row-trial-fixture.mjs";
 import assert from "node:assert/strict";
 
 export async function verifyShortfall(page,capture) {
@@ -33,4 +34,17 @@ export async function verifyShortfall(page,capture) {
   assert.match(await seq.innerText(),/QA/);
   assert.equal(await seq.locator("details").count(),0);
   await capture("carton-sequence",seq);
+
+  await page.locator('input[type=file][accept=".json,application/json"]').first().setInputFiles({
+    name:"rows.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(rowFixture()))});
+  await page.getByRole('dialog').locator('button.primary').click();
+  const gap=page.getByTestId("transport-gap-review");
+  await gap.waitFor({state:"visible"});
+  if(!await gap.evaluate(e=>e.open))await gap.locator("summary").click();
+  const test=gap.getByTestId("row-trial");
+  await test.locator("button").first().click();
+  await test.getByRole("status").waitFor({timeout:10000});
+  assert.match(await test.innerText(),/1,?000 → 0 mm/);
+  assert.match(await test.innerText(),/Y \+300 mm/);
+  await capture("row-shift-comparison",test);
 }

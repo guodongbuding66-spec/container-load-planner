@@ -1,0 +1,14 @@
+export function rowFixture(lock=false){
+  const container={id:"test",name:"Test",category:"container",length:3000,width:1200,height:1100,
+    maxWeight:2000,doorWidth:1200,doorHeight:1100};
+  const p={id:"a",name:"Sample",sku:"A",quantity:6,length:1000,width:600,height:400,
+    weight:30,stackable:true,maxStackLayers:0,priority:100,color:"#346789",rotationPolicy:"fixed",minimumSupportRatio:1};
+  const settings={workflow:"direct",strategy:"practical"};
+  const placements=Array.from({length:6},(_,i)=>({id:"a-"+i,sku:p.sku,productId:p.id,x:Math.floor(i/2)*1000,
+    y:i===2||i===3?0:300,z:i%2*400,dx:1000,dy:600,dz:400,layer:i%2+1,
+    weight:30,orientation:"LWH",locked:lock||i<2||i>3}));
+  return {format:"cargo-fit-workspace",version:1,
+    inputs:{...settings,container,products:[p],mode:"mixed",customContainers:[],practicalTargetPercent:95,
+      clearance:0,lengthUnit:"mm",weightUnit:"kg",targetVolumePercent:100,targetWeightPercent:100},
+    coordinatePlan:{...settings,placements}};
+}

@@ -21,6 +21,7 @@ import { parseAccessConfig } from "./maneuver";
 import { arrangeFloorPallets, parseFloorPalletConfig, palletAnchors, palletSupportProducts, assignPalletReferences, palletCargoCeiling, supportingPalletIds } from "./floor-pallets";
 import { parseLoadingRules, parseOrientations, CARGO_TYPES, requiredSupport, applyTypeSupport } from "./loading-rules";
 import { executionAudit } from "./execution";
+import {improveFreshRows} from "./row-shifts";
 import { compactOrderCandidates } from "./compact-order";
 import { scanTransportGaps, TRANSPORT_GAP_REVIEW_MM } from "./transport-gaps";
 import { bearingErrors, bearingLimit, bearingLoads, hasBearingRules, bearingStatus, contactArea } from "./bearing";
@@ -2236,6 +2237,21 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
         volumeCapMm3: availablePackingVolume(request.container, request.clearance) * practicalTarget(request),
         timeBudgetMs: 95,
       }));
+    }
+    if(bestGaps.complete && (bestGaps.largestInternalMm>=TRANSPORT_GAP_REVIEW_MM ||
+      (best.length===requested && request.container.length>3000 && bestGaps.largestInternalMm<=EPS)) &&
+      request.container.loadingAccess!=="open" && !request.accessConfig?.maneuver &&
+      (!request.workflow||request.workflow==="direct") && !request.delivery &&
+      !activeProducts.some(p=>p.orderLine||p.longSupport||p.nestingDeltaHeightMm||p.palletBaseHeight||p.dimensionAllowance) &&
+      !best.some(b=>b.locked||b.nestedDepth||b.supportOnly||b.palletIds?.length)){
+      const shifted=improveFreshRows({placements:best,container:request.container,clearance:request.clearance});
+      if(shifted){
+        const ordered=orderForLoading(shifted,request.products);
+        const blocked=ordered.some((b,i)=>b.z+b.dz>container.doorHeight+EPS||ordered.some((a,j)=>j<i&&
+          a.x>=b.x+b.dx-EPS && a.y<b.y+b.dy-EPS && b.y<a.y+a.dy-EPS && a.z<b.z+b.dz-EPS && b.z<a.z+a.dz-EPS));
+        if(!blocked&&validatePacking(ordered,request.container,request.clearance,request.products,strategy,request.mode).valid)
+          best=ordered;
+      }
     }
   }
   if (
