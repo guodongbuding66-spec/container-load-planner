@@ -31,6 +31,9 @@ export async function verifySavedPallet(page,capture) {
   await trial.locator('[role=status],[role=alert]').first().waitFor({timeout:60000});
   assert.match(await trial.innerText(),/(新增托数|Pallets added) 2/);
   assert.match(await trial.innerText(),/剩余载重不足再加一托|Insufficient payload for another unit/);
+  const bounds=trial.getByTestId("pallet-bounds");
+  assert.deepEqual(await bounds.locator("b").allTextContents(),["13","2"]);
+  assert.match(await bounds.innerText(),/已达到所选样板|Reached the stock/);
   await capture("locked-pallet-fill",trial);
   const download=page.waitForEvent("download");
   await trial.getByRole('button',{name:/下载补托工作区副本|Download trial workspace/}).click();
@@ -46,6 +49,7 @@ export async function verifySavedPallet(page,capture) {
   await trial.getByRole('status').waitFor({timeout:60000});
   assert.match(await trial.innerText(),/(新增托数|Pallets added) 0/);
   assert.match(await trial.innerText(),/已达到填写的新增托数上限|Entered limit reached/);
+  assert.match(await bounds.innerText(),/留空可取消|Clear the field/);
   await quantity.fill("201");
   assert.equal(await quantity.getAttribute("aria-invalid"),"true");
   assert.ok(await trial.getByRole("button",{name:/试算补托|Try adding pallets/}).isDisabled());
@@ -64,6 +68,7 @@ export async function verifySavedPallet(page,capture) {
   await trial.locator('[role=status],[role=alert]').first().waitFor({timeout:60000});
   assert.match(await trial.innerText(),/(新增托数|Pallets added) 1/);
   assert.match(await trial.innerText(),/90°( 的新托)? · 1/);
+  assert.match(await bounds.innerText(),/未证明已装满|Maximum capacity is unproven/);
   await capture("turned-pallet-fill",trial);
   await page.locator('input[type=file][accept=".json,application/json"]').first().setInputFiles({
     name:"mixed-pallet.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(palletPairFixture()))});
@@ -76,6 +81,7 @@ export async function verifySavedPallet(page,capture) {
   await trial.getByRole("status").waitFor({timeout:60000});
   assert.match(await trial.getByTestId("mixed-counts").innerText(),/#1 × 1.*#2 × 1/);
   assert.match(await trial.innerText(),/(合计托数|Total pallets) 4/);
+  assert.deepEqual(await bounds.locator("b").allTextContents(),["2","2"]);
   await capture("mixed-pallet-fill",trial);
   await secondary.selectOption("");
   assert.equal(await trial.getByRole("status").count(),0);

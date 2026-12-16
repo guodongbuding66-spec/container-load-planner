@@ -15,6 +15,8 @@ export type TransportGap = {
   kind: "between-cargo" | "side-wall" | "container-end";
   distanceMm: number;
   clearTravelMm?: number;
+  /** Wall/end sight line spans this carton's complete face. */
+  wholeFace?: boolean;
   cartonId: string;
   sku: string;
   neighborSku?: string;
@@ -31,6 +33,8 @@ export type TransportGapReport = {
   largestClearTravelMm: number;
   internalExposedAreaMm2: number;
   /** Floor intercepts use physical wall coordinates, including the reserve. */
+  wholeSideMm: number;
+  wholeEndMm: number;
   floorSideMm: number;
   floorEndMm: number;
   closedWalls: boolean;
@@ -91,7 +95,7 @@ export function scanTransportGaps(
 ): TransportGapReport {
   const report: TransportGapReport = {
     complete: true, largestInternalMm: 0, maxCumulativeMm: 0, largestClearTravelMm: 0, internalExposedAreaMm2: 0, largestSideMm: 0, reviewSideAreaMm2: 0, wideSideAreaMm2: 0,
-    floorSideMm: 0, floorEndMm: 0, closedWalls: container.loadingAccess !== "open", largestEndMm: 0, longestEndAreaMm2: 0, longEndAreaMm2: 0, affectedCartons: 0, examples: [],
+    wholeSideMm: 0, wholeEndMm: 0, floorSideMm: 0, floorEndMm: 0, closedWalls: container.loadingAccess !== "open", largestEndMm: 0, longestEndAreaMm2: 0, longEndAreaMm2: 0, affectedCartons: 0, examples: [],
   };
   if (boxes.length > MAX_SCAN_BOXES) return { ...report, complete: false };
   if (!boxes.length) return report;
@@ -136,8 +140,15 @@ export function scanTransportGaps(
     }
     // A narrow strip beside a step can extend to the door without giving the
     // full carton freedom to move. Report unobstructed floor faces separately.
-    const floor=kind!=="between-cargo"&&patch.z0<=EPS&&
-      patch.u0===face.patch.u0&&patch.u1===face.patch.u1&&patch.z1===face.patch.z1;
+    // Uncut patches retain the original face. Compare every edge, including
+    // the lower edge: a full-width slit above a blocker is still partial.
+    const wholeFace=kind!=="between-cargo"&&patch.z0===face.patch.z0&&patch.z1===face.patch.z1&&
+      patch.u0===face.patch.u0&&patch.u1===face.patch.u1;
+    const floor=wholeFace&&patch.z0<=EPS;
+    if(wholeFace){
+      const key=axis==="x"?"wholeEndMm":"wholeSideMm";
+      report[key]=Math.max(report[key],distanceMm);
+    }
     if(floor){
       const key=axis==="x"?"floorEndMm":"floorSideMm";
       report[key]=Math.max(report[key],distanceMm);
@@ -162,12 +173,13 @@ export function scanTransportGaps(
     }
     if (internalOnly) return;
     const gap: TransportGap = {
-      id: `transport-gap-${++serial}`, axis, kind, distanceMm, clearTravelMm,
+      id: `transport-gap-${++serial}`, axis, kind, distanceMm, clearTravelMm, wholeFace,
       cartonId: face.box.id, sku: face.box.sku, neighborSku: neighbor?.sku, neighborId:neighbor?.id,
       x: axis === "x" ? from : patch.u0, y: axis === "y" ? from : patch.u0, z: patch.z0,
       dx: axis === "x" ? distanceMm : uSize, dy: axis === "y" ? distanceMm : uSize, dz: patch.z1 - patch.z0,
     };
     if(distanceMm>(largestByKind.get(kind)?.distanceMm??0))largestByKind.set(kind,gap);
+    if(wholeFace&&distanceMm>(largestByKind.get("whole-"+kind)?.distanceMm??0))largestByKind.set("whole-"+kind,gap);
     if(floor&&distanceMm>(largestByKind.get("floor-"+kind)?.distanceMm??0))largestByKind.set("floor-"+kind,gap);
     if(kind!=="between-cargo"&&distanceMm<TRANSPORT_GAP_REVIEW_MM-EPS)return;
     report.examples.push(gap);

@@ -26,13 +26,15 @@ for(const lanes of [1,2,3])it("matches bounded enumeration with "+lanes+" fixed-
     f.inputs.palletBuild.primaryRule.maxPallets=stocks[0]+1;
     f.coordinatePlan.palletization.specifications.forEach((s,i)=>s.maxPallets=stocks[i]+1);
     const free=Array.from({length:lanes},(_,i)=>length-(i===0?2600:0));
-    let best=0;
+    let best=0,upper=0;
     for(let a=0;a<=stocks[0];a++)for(let b=0;b<=stocks[1];b++)for(let c=0;c<=stocks[2];c++){
       if(a+b+c>5||650+300*a+200*b+150*c>weight)continue;
+      upper=Math.max(upper,a+b+c);
       if(fits([...Array(a).fill(1200),...Array(b).fill(800),...Array(c).fill(600)],free))best=Math.max(best,a+b+c);
     }
     const backup=JSON.stringify(f);
     const trial=simulateSavedUnits({backup,id:"deck-0",secondId:"deck-1",thirdId:"deck-2"});
+    expect(trial.upper).toBe(upper);
     expect(trial.added,JSON.stringify({lanes,length,weight,stocks})).toBe(best);
     if(best){
       const inputs=parseWorkspaceBackup(trial.copy!);

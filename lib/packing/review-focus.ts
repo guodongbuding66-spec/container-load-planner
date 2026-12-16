@@ -33,9 +33,11 @@ export function resolveReviewFocus(report:TransportGapReport|undefined,bridges:B
     if(!gap)return;
     const max=gap.kind==="between-cargo"?report.largestInternalMm:
       gap.kind==="side-wall"?report.largestSideMm:report.largestEndMm;
-    const maximum=report.complete&&gap.distanceMm===max;
+    const wholeMaximum=!!(report.complete&&gap.wholeFace&&
+      gap.distanceMm===(gap.kind==="side-wall"?report.wholeSideMm:report.wholeEndMm));
+    const maximum=report.complete&&(gap.distanceMm===max||wholeMaximum);
     const mark:ReviewMark={...gap,color:maximum?"#dc2626":"#db670f",caption:gap.axis.toUpperCase()+" · "+Number(gap.distanceMm.toFixed(2))+" mm"};
-    return {kind:"gap" as const,mark,gap,maximum,index,ids:report.examples.map(g=>g.id)};
+    return {kind:"gap" as const,mark,gap,maximum,wholeMaximum,index,ids:report.examples.map(g=>g.id)};
   }
   if(!report.complete||!report.supportReview)return;
   const index=bridges.findIndex(b=>b.box.id===pick.id);

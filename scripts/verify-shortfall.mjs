@@ -47,6 +47,11 @@ export async function verifyShortfall(page,capture) {
   await mark.waitFor();
   assert.match(await mark.innerText(),/同类最大值|Maximum in category/);
   await mark.getByRole("button",{name:/清除标注|Clear marker/}).click();
+  assert.match(await gap.getByTestId("whole-gap-summary").innerText(),/600 mm/);
+  await gap.locator('[data-gap-focus="whole-side-wall"]').click();
+  await mark.waitFor();
+  assert.match(await mark.innerText(),/全层整面最大值|Full-face maximum/);
+  await mark.getByRole("button",{name:/清除标注|Clear marker/}).click();
   const test=gap.getByTestId("row-trial");
   await test.locator("button").first().click();
   await test.getByRole("status").waitFor({timeout:10000});

@@ -99,15 +99,17 @@ describe("complete kit compaction and remaining pallet space",()=>{
       expect(joint.geometry[m.newNumber-1].slice(0,3)).toEqual(m.to);
     }
     const layers=topTrial(raw,false,true);
-    expect(layers.before).toMatchObject({reviewSideAreaMm2:9088400,wideSideAreaMm2:2217400});
-    expect(layers.options.map(o=>o.after.reviewSideAreaMm2)).toEqual([9123800,8742500,9123800]);
+    expect(layers.before).toMatchObject({wholeEndMm:3831,wholeSideMm:1315,reviewSideAreaMm2:9088400,wideSideAreaMm2:2217400});
+    expect(layers.options.map(o=>o.after.reviewSideAreaMm2)).toEqual([8742500,9123800,9123800]);
     expect(layers.options.every(o=>o.after.wideSideAreaMm2===1957600)).toBe(true);
     expect(layers.layerAttempts).toBeGreaterThan(0);
     expect(layers.options.map(o=>o.unverified)).toEqual([30,30,24]);
     const best=layers.options[0];
-    expect(best).toMatchObject({joint:true,peak:406,bridges:15,unknown:300,unassigned:true,
-      after:{largestSideMm:1175,largestEndMm:6371,largestInternalMm:0,longEndAreaMm2:1018900,affectedCartons:169}});
-    expect(best.z).toBeCloseTo(956.60,2);
+    expect(layers.options[1]).toMatchObject({joint:true,after:{affectedCartons:169}});
+    expect(layers.options[1].z).toBeCloseTo(956.60,2);
+    expect(best).toMatchObject({joint:false,peak:406,bridges:15,unknown:300,unassigned:true,
+      after:{wholeEndMm:2601,wholeSideMm:1175,largestSideMm:1175,largestEndMm:6371,largestInternalMm:0,longEndAreaMm2:1018900,affectedCartons:171}});
+    expect(best.z).toBeCloseTo(958.17,2);
     expect(best.moves.filter(m=>m.bases.length===2)).toHaveLength(1);
     for(const o of layers.options){
       const next=restoreWorkspacePlans(o.copy,parseWorkspaceBackup(o.copy))!;

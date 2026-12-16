@@ -168,7 +168,7 @@ export function trySavedPallet(request:PackingRequest, source:PackingResult, id:
   const payload = Math.floor((old.container.maxWeight-old.metrics.grossWeight+EPS)/unit.body.weight);
   const max = Math.max(0, Math.min(limit??200, stock, payload, 200-pallets.length,
     Math.floor((MAX_VISIBLE_PLACEMENTS-old.placements.length)/unit.cargo.length)));
-  const empty = {added:0,plan:old,products,stock,payload,turned:0,max};
+  const empty = {added:0,plan:old,products,stock,payload,turned:0,max,specId,unitWeight:unit.body.weight};
   if (!max) return empty;
 
   const fixed = occupied(old,products).map((body,i)=>proxy("held-"+i,body));

@@ -24,9 +24,11 @@ for(const count of [1,2,3])it("matches exhaustive deck counts on 600 layouts wit
     f.coordinatePlan.palletization.specifications[0].maxPallets=na+1;
     f.inputs.palletBuild.additionalSpecs[0].maxPallets=nb+1;
     const lanes=Array.from({length:count},(_,i)=>i?length:length-2000);
-    let best=0,solo=0;
+    let best=0,solo=0,upper=0;
     for(let a=0;a<=na;a++)for(let b=0;b<=nb;b++){
-      if(a+b>6||500+300*a+200*b>weight||!fits(lanes,a,b))continue;
+      if(a+b>6||500+300*a+200*b>weight)continue;
+      upper=Math.max(upper,a+b);
+      if(!fits(lanes,a,b))continue;
       best=Math.max(best,a+b);
       if(!a||!b)solo=Math.max(solo,a+b);
     }
@@ -34,6 +36,7 @@ for(const count of [1,2,3])it("matches exhaustive deck counts on 600 layouts wit
     const r=simulateSavedUnits({backup,id:"deck-0",secondId:"deck-1"});
     const [a,b]=r.counts;
     const info=JSON.stringify({length,weight,na,nb,a,b,best,stop:r.stop});
+    assert.equal(r.upper,upper,info);
     assert.equal(r.added,best,info);
     assert.equal(a+b,r.added,info);
     assert(a<=na&&b<=nb&&r.remaining===weight-500-300*a-200*b,info);

@@ -97,3 +97,29 @@ it("uses three templates with a shared limit and retains all six locks and stock
   expect(simulateSavedUnits({backup:JSON.stringify(f),id,secondId,thirdId}))
     .toMatchObject({added:1,counts:[0,0,1],remaining:0,stop:"payload"});
 });
+
+it("separates per-spec stock, payload and the user limit from actual fit",()=>{
+  const f=palletPairFixture();
+  const run=(limit?:number)=>simulateSavedUnits({backup:JSON.stringify(f),id,secondId,limit});
+  expect(run(0)).toMatchObject({stockBound:2,upper:2,added:0,stop:"limit"});
+  f.inputs.container.maxWeight=999;
+  expect(run()).toMatchObject({stockBound:2,upper:1,added:1});
+  f.inputs.container.maxWeight=1000;
+  f.inputs.container.length=2799;
+  expect(run()).toMatchObject({stockBound:2,upper:2,added:0,stop:"search"});
+  f.inputs.palletBuild.maxPallets=3;
+  expect(run()).toMatchObject({stockBound:1,upper:1});
+});
+
+it("does not count the same stock twice when selecting two units of one spec",()=>{
+  const f=palletPairFixture();
+  const plan=f.coordinatePlan;
+  f.inputs.container.maxWeight=4000;
+  f.inputs.container.length=6000;
+  f.inputs.palletBuild.primaryRule.maxPallets=3;
+  plan.palletization.specifications[0].maxPallets=3;
+  const first=simulateSavedUnits({backup:JSON.stringify(f),id,limit:1});
+  const other=JSON.parse(first.copy!).coordinatePlan.pallets.find((p:{locked?:boolean})=>!p.locked);
+  const trial=simulateSavedUnits({backup:first.copy!,id,secondId:other.id});
+  expect(trial).toMatchObject({stockBound:1,upper:1,added:1});
+});

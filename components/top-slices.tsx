@@ -44,13 +44,17 @@ function Slice({report,boxes,caption,index,gap}:{report:TopTrial;boxes:TopTrial[
 // patch, label both heights and never render the combined area as a cuboid.
 export function TopSlices({report,option}:{report:TopTrial;option:Variant}){
   const [choice,setChoice]=useState(0);
-  const kinds=(["side-wall","container-end","between-cargo"] as const).filter(k=>
-    report.before.examples.some(e=>e.kind===k)||option.after.examples.some(e=>e.kind===k));
-  const move=option.moves[choice],kind=kinds[choice-option.moves.length];
-  const largest=(list:Gap[])=>list.filter(e=>e.kind===kind).sort((a,b)=>b.distanceMm-a.distanceMm)[0];
-  const labels=[...option.moves.map(m=>tr("原箱 #","Carton #")+m.number),
-    ...kinds.map(k=>k==="side-wall"?tr("最大侧隙","Largest side gap"):
-      k==="container-end"?tr("最长端隙","Longest end gap"):tr("最大箱间隙","Largest internal gap"))];
+  const cuts=[
+    {kind:"side-wall",whole:true,label:tr("整面至侧壁","Full face to side")},
+    {kind:"container-end",whole:true,label:tr("整面至柜端","Full face to end")},
+    {kind:"side-wall",whole:false,label:tr("最大侧隙","Largest side gap")},
+    {kind:"container-end",whole:false,label:tr("最长端隙","Longest end gap")},
+    {kind:"between-cargo",whole:false,label:tr("最大箱间隙","Largest internal gap")},
+  ].filter(c=>[report.before,option.after].some(r=>r.examples.some(e=>e.kind===c.kind&&(!c.whole||e.wholeFace))));
+  const move=option.moves[choice],cut=cuts[choice-option.moves.length];
+  const largest=(list:Gap[])=>cut?list.filter(e=>e.kind===cut.kind&&(!cut.whole||e.wholeFace))
+    .sort((a,b)=>b.distanceMm-a.distanceMm)[0]:undefined;
+  const labels=[...option.moves.map(m=>tr("原箱 #","Carton #")+m.number),...cuts.map(c=>c.label)];
   return <div className="top-slices">
     <div className="slice-choices" role="group" aria-label={tr("剖面对照","Compare slices")}>
       {labels.map((label,i)=><button type="button" className="button small" key={i}
@@ -64,6 +68,7 @@ export function TopSlices({report,option}:{report:TopTrial;option:Variant}){
     </div>
     <span>{tr("俯视，右侧为柜门。","Top view, doors on the right. ")}
       {move?tr("深绿标出同一箱。两图各取箱体中间高度。","Teal marks the same carton at its mid-height in each plan."):
+        cut.whole?tr("橙色标出各方案整张箱面无遮挡的最大净空，距离含预留。","Orange marks the largest clearance across a full carton face, including reserves."):
         tr("橙色标出各方案最长的一处局部空隙，位置和高度可能不同。尺寸只对应这一处。","Orange marks one maximum gap per plan. Positions and heights can differ. Dimensions refer to that patch only.")}</span>
   </div>;
 }

@@ -104,3 +104,24 @@ it("sums each uncovered side patch once, including 150 mm but excluding exactly 
   expect(scanTransportGaps([a,b],{...c,width:1351},0)).toMatchObject({reviewSideAreaMm2:80000,wideSideAreaMm2:30000});
   expect(scanTransportGaps([a,b],{...c,loadingAccess:"open"},0)).toMatchObject({reviewSideAreaMm2:0,wideSideAreaMm2:0});
 });
+
+it("an upper slit never stands in for the entire carton face, in either direction",()=>{
+  const boxes=[box("tall",0,0,0,500,700,400),box("step",500,0,0,600,700,370),
+    box("cap",500,0,370,200,300,30)];
+  for(const mirror of [false,true]){
+    const rows=mirror?boxes.map(b=>({...b,x:container.length-b.x-b.dx})).reverse():boxes;
+    const report=scanTransportGaps(rows,container,0);
+    expect(report).toMatchObject({complete:true,largestEndMm:1300,wholeEndMm:1100,floorEndMm:700});
+    expect(report.examples).toContainEqual(expect.objectContaining({sku:"cap",kind:"container-end",wholeFace:true,distanceMm:1100}));
+    expect(report.examples).toContainEqual(expect.objectContaining({sku:"tall",dz:30,wholeFace:false,distanceMm:1300}));
+    expect(scanTransportGaps(rows,{...container,loadingAccess:"open"},0)).toMatchObject({wholeEndMm:0,wholeSideMm:0});
+  }
+});
+it("keeps a selectable full face when many local strips exceed the sample budget",()=>{
+  const boxes=Array.from({length:26},(_,i)=>box("b"+i,0,0,100*i,500,700,100));
+  boxes.push(box("shield",500,0,0,1200,699,2600));
+  const g=scanTransportGaps(boxes,container,0);
+  expect(g.examples).toHaveLength(16);
+  expect(g).toMatchObject({wholeEndMm:100,largestEndMm:1300});
+  expect(g.examples.some(e=>e.wholeFace&&e.distanceMm===100&&e.sku==="shield")).toBe(true);
+});

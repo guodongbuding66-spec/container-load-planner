@@ -33,6 +33,8 @@ export function RowTrial({backup,download}:{backup:string;download:(data:string)
           {([
             [tr("最大箱间隙","Maximum internal gap"),c.before.largestInternalMm,c.after.largestInternalMm,"mm"],
             [tr("最长端隙","Longest end gap"),c.before.largestEndMm,c.after.largestEndMm,"mm"],
+            [tr("全层整面至柜端","Full face to end"),c.before.wholeEndMm,c.after.wholeEndMm,"mm"],
+            [tr("全层整面至侧壁","Full face to side"),c.before.wholeSideMm,c.after.wholeSideMm,"mm"],
             [tr("最长端隙截面合计","Area at longest gap"),c.before.longestEndAreaMm2/100,c.after.longestEndAreaMm2/100,"cm²"],
             [tr("超过 3 米截面合计","Area beyond 3 m"),c.before.longEndAreaMm2/100,c.after.longEndAreaMm2/100,"cm²"],
             [tr("最大侧隙","Largest side gap"),c.before.largestSideMm,c.after.largestSideMm,"mm"],

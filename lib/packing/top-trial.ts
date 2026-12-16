@@ -86,7 +86,8 @@ export function topTrial(backup:string,strict=false,layers=false){
     counts[i]++;
     const after=scan(plan!,relocate(boxes,steps));
     if(!better(before,after))return;
-    if(strict&&(after.reviewSideAreaMm2>before.reviewSideAreaMm2+eps||
+    if(strict&&(after.wholeEndMm>before.wholeEndMm+eps||after.wholeSideMm>before.wholeSideMm+eps||
+      after.reviewSideAreaMm2>before.reviewSideAreaMm2+eps||
       after.wideSideAreaMm2>before.wideSideAreaMm2+eps||after.affectedCartons>before.affectedCartons||
       steps.reduce((sum,{box,to})=>sum+(to.z-box.z)*box.weight,0)>eps)){
       restricted++;
@@ -211,6 +212,8 @@ export function topTrial(backup:string,strict=false,layers=false){
   if(layers)options.sort((a,b)=>a.after.largestInternalMm-b.after.largestInternalMm||
     a.after.largestEndMm-b.after.largestEndMm||a.after.largestSideMm-b.after.largestSideMm||
     a.after.longEndAreaMm2-b.after.longEndAreaMm2||a.unverified-b.unverified||
+    a.after.wholeEndMm-b.after.wholeEndMm||a.after.wholeSideMm-b.after.wholeSideMm||
+    a.after.wideSideAreaMm2-b.after.wideSideAreaMm2||a.after.reviewSideAreaMm2-b.after.reviewSideAreaMm2||
     a.bridges-b.bridges||a.z-b.z||a.after.affectedCartons-b.after.affectedCartons);
   return {before,options,strict,restricted,layers,layerAttempts,bridges,geometry:geometry(boxes),length:plan.container.length,
     width:plan.container.width,clearance:plan.clearance,usableLength:2*halfX,

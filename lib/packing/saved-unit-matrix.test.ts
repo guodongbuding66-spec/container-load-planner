@@ -36,6 +36,7 @@ it("preserves straight-entry capacity and restores every copy across 240 locked-
     config.layout="auto";
     const trial=simulateSavedUnits({backup:JSON.stringify(backup),id:pallet.id});
     assert(trial.added>=baseline.added,context);
+    assert(trial.added<=trial.upper && trial.upper<=trial.stockBound,context);
     if(trial.added>baseline.added)improved++;
     if(trial.turned>0 && trial.turned<trial.added)mixed++;
     assert.equal(!!trial.copy,trial.added>0,context);

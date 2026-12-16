@@ -16,6 +16,9 @@ export function SavedPalletTrial({plan,backup,download}:{
   const [outcome,setOutcome]=useState<{source:string;result?:SavedTrial;error?:string}>();
   const task=useRef<Worker|null>(null);
   useEffect(()=>()=>{task.current?.terminate();task.current=null;},[]);
+  function cancel(){
+    task.current?.terminate();task.current=null;setPending(false);
+  }
   const counts=new Map<string,number>();
   for (const box of plan.placements) {
     const owner=box.palletIds?.[0];
@@ -41,8 +44,8 @@ export function SavedPalletTrial({plan,backup,download}:{
       task.current=worker;
       setPending(true);
       const finish=()=>{worker.terminate();task.current=null;setPending(false);};
-      worker.onmessage=({data})=>{finish();setOutcome({source:backup,result:data.result,error:data.error});};
-      worker.onerror=()=>{finish();fail();};
+      worker.onmessage=({data})=>{if(task.current!==worker)return;finish();setOutcome({source:backup,result:data.result,error:data.error});};
+      worker.onerror=worker.onmessageerror=()=>{if(task.current===worker){finish();fail();}};
       worker.postMessage({backup,id:selected.id,secondId:second?.id,thirdId:third?.id,limit:quantity===""?undefined:Number(quantity)});
     } catch { task.current?.terminate();task.current=null;setPending(false);fail(); }
   };
@@ -76,8 +79,8 @@ export function SavedPalletTrial({plan,backup,download}:{
             placeholder={tr("留空自动计算","Blank for auto-fill")}
             onChange={e=>{setQuantity(e.target.value);setOutcome(undefined);}}/>
         </label>
-        <button type="button" className="button" disabled={pending||invalid} onClick={run}>
-          {pending?tr("试算中…","Calculating…"):tr("试算补托","Try adding pallets")}
+        <button type="button" className="button" disabled={invalid} onClick={pending?cancel:run}>
+          {pending?tr("取消补托试算","Cancel pallet trial"):tr("试算补托","Try adding pallets")}
         </button>
       </div>
       {second&&<p>{tr("比较所选样板单独和组合补装的结果。优先多装托数，同托数时优先多装箱数，允许某种新增为 0。","Compare single and mixed trials. Prefer more pallets, then more cartons. A template may add zero.")}</p>}
@@ -97,7 +100,15 @@ export function SavedPalletTrial({plan,backup,download}:{
           result.stop==="payload" ? tr("剩余载重不足再加一托。","Insufficient payload for another unit.") :
           result.stop==="capacity" ? tr("已达到软件的托数或箱数上限。","Pallet or carton count limit reached in the app.") :
           tr("按现有约束和直线进柜路径，未找到更多底层托位。","No further floor position found with the current constraints and straight entry.")}</p>
-        <p>{tr("仅试算底层托位，未证明最大容量。装卸和固定仍需复核。","Floor trial only. Maximum capacity is unproven. Review handling and securing.")}</p>
+        <p data-testid="pallet-bounds">
+          {tr("备托可新增","Stock allows")} <b>{result.stockBound}</b>
+          {" · "}{tr("计入载重后最多可新增","Stock and payload cap")} <b>{result.upper}</b>
+          {" · "}{result.upper===result.added
+            ?tr("已达到所选样板的备托与载重上限。","Reached the stock and payload bound for these templates.")
+            :result.stop==="limit"?tr("留空可取消本次手填上限。","Clear the field to remove your limit.")
+            :tr("未达到该上限，未证明已装满。","Below the bound. Maximum capacity is unproven.")}
+        </p>
+        <p>{tr("上限未扣除空间和路径限制，以新增托数为准。仅试算底层，装卸和固定仍需复核。","The bound ignores space and access. Use the added count. Floor trials only. Review handling and securing.")}</p>
         {result.copy&&<button className="button" type="button" onClick={()=>download(result.copy!)}>
           {tr("下载补托工作区副本","Download trial workspace")}
         </button>}

@@ -7,12 +7,35 @@ import {MAX_VISIBLE_PLACEMENTS} from "./engine";
 
 export type SavedTrialInput = {backup:string;id:string;secondId?:string;thirdId?:string;limit?:number};
 
+// A non-spatial bound independent of the placement search and the user limit.
+// Templates of a common specification consume the same stock. Repeating its
+// lightest template gives an optimistic bound even when geometry forces a mix.
+function bounds(source:PackingResult,units:ReturnType<typeof trySavedPallet>[]){
+  const groups=new Map<string,{stock:number;weight:number}>();
+  for(const u of units){
+    const previous=groups.get(u.specId);
+    if(!previous||previous.weight>u.unitWeight)groups.set(u.specId,{stock:Math.max(0,u.stock),weight:u.unitWeight});
+  }
+  const sorted=[...groups.values()].sort((a,b)=>a.weight-b.weight);
+  const available=Math.max(0,source.palletBuild!.maxPallets-(source.pallets?.length??0));
+  const stockBound=Math.min(available,sorted.reduce((s,g)=>s+g.stock,0));
+  const budget=source.container.maxWeight-source.metrics.grossWeight;
+  let mass=0,upper=0;
+  for(const g of sorted){
+    const n=Math.max(0,Math.min(g.stock,stockBound-upper,Math.floor((budget-mass+0.0001)/g.weight)));
+    upper+=n;
+    mass+=n*g.weight;
+    if(n<g.stock||upper>=stockBound)break;
+  }
+  return {upper,stockBound};
+}
+
 function single(request:PackingRequest,source:PackingResult,id:string,limit?:number) {
   const r=trySavedPallet(request,source,id,limit);
   const {added,stock,payload,max}=r;
   const stop=limit!==undefined && added>=limit?"limit":
     added>=stock?"stock":added>=payload?"payload":added>=max?"capacity":"search";
-  return {...r,stop,counts:[added]};
+  return {...r,stop,counts:[added],...bounds(source,[r])};
 }
 
 // A shared limit covers all selected templates. Each pass uses the actual remaining
@@ -82,7 +105,7 @@ function combine(request:PackingRequest,source:PackingResult,ids:string[],limit?
   const stop=added===limit?"limit":!available.length?"stock":available.every(t=>t.payload<=0)?"payload":
     (plan.pallets?.length??0)>=200||plan.placements.length>=MAX_VISIBLE_PLACEMENTS?"capacity":"search";
   // Do not report a single template's stock or payload count for a mixed load.
-  return {...result,stock:undefined,payload:undefined,stop};
+  return {...result,stock:undefined,payload:undefined,stop,...bounds(source,first)};
 }
 
 export function simulateSavedUnits({backup,id,secondId,thirdId,limit}:SavedTrialInput) {
@@ -98,7 +121,7 @@ export function simulateSavedUnits({backup,id,secondId,thirdId,limit}:SavedTrial
   if(thirdId!==undefined&&secondId===undefined)throw Error("请先选择第二样板 / Select a second template first");
   const result=secondId===undefined?single(request,source,id,limit):
     combine(request,source,thirdId===undefined?[id,secondId]:[id,secondId,thirdId],limit);
-  const {added,plan,products,stock,payload,turned,stop,counts}=result;
+  const {added,plan,products,stock,payload,turned,stop,counts,upper,stockBound}=result;
   const cartons=plan.placements.length-source.placements.length;
   const remaining=plan.container.maxWeight-plan.metrics.grossWeight;
   let copy:string|undefined;
@@ -111,6 +134,6 @@ export function simulateSavedUnits({backup,id,secondId,thirdId,limit}:SavedTrial
     if (!recovered || auditPackingResult(recovered,products).hasErrors)
       throw Error("副本回读未通过复核 / Draft failed its import checks");
   }
-  return {added,cartons,remaining,total:plan.pallets?.length??0,stock,payload,copy,turned,stop,counts};
+  return {added,cartons,remaining,upper,stockBound,total:plan.pallets?.length??0,stock,payload,copy,turned,stop,counts};
 }
 export type SavedTrial = ReturnType<typeof simulateSavedUnits>;
