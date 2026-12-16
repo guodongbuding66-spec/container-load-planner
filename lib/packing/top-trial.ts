@@ -86,7 +86,8 @@ export function topTrial(backup:string,strict=false,layers=false){
     counts[i]++;
     const after=scan(plan!,relocate(boxes,steps));
     if(!better(before,after))return;
-    if(strict&&(after.affectedCartons>before.affectedCartons||
+    if(strict&&(after.reviewSideAreaMm2>before.reviewSideAreaMm2+eps||
+      after.wideSideAreaMm2>before.wideSideAreaMm2+eps||after.affectedCartons>before.affectedCartons||
       steps.reduce((sum,{box,to})=>sum+(to.z-box.z)*box.weight,0)>eps)){
       restricted++;
       return;

@@ -95,3 +95,12 @@ describe("transport gap screen", () => {
     expect(result.strategyPlans?.maximum?.placements).toEqual(dense.placements);
   });
 });
+
+it("sums each uncovered side patch once, including 150 mm but excluding exactly 1 m from the wide subset",()=>{
+  const c={width:1350,length:400};
+  const a=box("A",0,150,0,400,200,100);
+  const b=box("B",0,350,0,100,100,100);
+  expect(scanTransportGaps([a],c,0)).toMatchObject({reviewSideAreaMm2:80000,wideSideAreaMm2:0});
+  expect(scanTransportGaps([a,b],{...c,width:1351},0)).toMatchObject({reviewSideAreaMm2:80000,wideSideAreaMm2:30000});
+  expect(scanTransportGaps([a,b],{...c,loadingAccess:"open"},0)).toMatchObject({reviewSideAreaMm2:0,wideSideAreaMm2:0});
+});

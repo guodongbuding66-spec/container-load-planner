@@ -16,6 +16,8 @@ function Comparison({report,option}:{report:TopTrial;option:Variant}){
     [tr("最长端隙截面合计","Area at longest end gap"),a.longestEndAreaMm2/100,b.longestEndAreaMm2/100,"cm²"],
     [tr("最大箱间隙","Largest internal gap"),a.largestInternalMm,b.largestInternalMm,"mm"],
     [tr("门侧余量（已扣预留）","Door margin after reserves"),report.margin,option.margin,"mm"],
+    [tr("侧隙 ≥ 150 mm 截面合计","Side sections ≥ 150 mm"),a.reviewSideAreaMm2/100,b.reviewSideAreaMm2/100,"cm²"],
+    [tr("侧隙 > 1 m 截面合计","Side sections > 1 m"),a.wideSideAreaMm2/100,b.wideSideAreaMm2/100,"cm²"],
     [tr("重心高度","Centre of gravity height"),report.z,option.z,"mm"],
     [tr("空隙涉及箱数","Cartons exposed to gaps"),a.affectedCartons,b.affectedCartons,""],
     [tr("全柜估算上压峰值","Overall peak top load"),report.peak,option.peak,"kg"],
@@ -88,6 +90,8 @@ export function TopTrialPanel({backup,download}:{backup:string;download:(count:n
         </div>
         <Comparison report={report} option={option}/>
         <div className="top-warning">
+          {option.after.reviewSideAreaMm2>report.before.reviewSideAreaMm2&&
+            <strong>{tr("侧隙达到 150 mm 的截面合计增加。","Total side area at or above 150 mm increases. ")}</strong>}
           {option.unverified>0&&<strong>{tr("上压增加且缺少额定值的箱数","Higher loads without ratings")} {option.unverified} · </strong>}
           {option.unassigned&&<strong>{tr("卸货站次未填全。","Unload stops incomplete. ")}</strong>}
           {report.layers&&<strong>{tr("仅供比较，未按严格条件筛选。","Comparison only. Strict filters are off. ")}</strong>}

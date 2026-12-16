@@ -35,6 +35,9 @@ export type TransportGapReport = {
   floorEndMm: number;
   closedWalls: boolean;
   largestSideMm: number;
+  /** Exposed faces reaching a side wall at the review threshold and beyond one metre. */
+  reviewSideAreaMm2: number;
+  wideSideAreaMm2: number;
   supportReview?: {
     spanning: number;
     unknown: number;
@@ -87,7 +90,7 @@ export function scanTransportGaps(
   { internalOnly = false }: { internalOnly?: boolean } = {},
 ): TransportGapReport {
   const report: TransportGapReport = {
-    complete: true, largestInternalMm: 0, maxCumulativeMm: 0, largestClearTravelMm: 0, internalExposedAreaMm2: 0, largestSideMm: 0,
+    complete: true, largestInternalMm: 0, maxCumulativeMm: 0, largestClearTravelMm: 0, internalExposedAreaMm2: 0, largestSideMm: 0, reviewSideAreaMm2: 0, wideSideAreaMm2: 0,
     floorSideMm: 0, floorEndMm: 0, closedWalls: container.loadingAccess !== "open", largestEndMm: 0, longestEndAreaMm2: 0, longEndAreaMm2: 0, affectedCartons: 0, examples: [],
   };
   if (boxes.length > MAX_SCAN_BOXES) return { ...report, complete: false };
@@ -146,6 +149,9 @@ export function scanTransportGaps(
     if (kind === "between-cargo") {
       report.internalExposedAreaMm2 += uSize * (patch.z1 - patch.z0);
     } else if (kind === "side-wall") {
+      const area=uSize*(patch.z1-patch.z0);
+      if(distanceMm>=TRANSPORT_GAP_REVIEW_MM-EPS)report.reviewSideAreaMm2+=area;
+      if(distanceMm>1000+EPS)report.wideSideAreaMm2+=area;
       report.largestSideMm = Math.max(report.largestSideMm, distanceMm);
     } else {
       if (distanceMm > 3000 + EPS) report.longEndAreaMm2 += uSize * (patch.z1 - patch.z0);

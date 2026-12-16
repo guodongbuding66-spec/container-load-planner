@@ -46,7 +46,8 @@ function measures(p:PackingResult,products:ProductInput[]){
   return {review,loads,missing,summary:{count:p.metrics.loadedCount,weight:p.metrics.grossWeight,
     peak:Math.max(0,...loads.values()),unknown:missing.length,bridges:cartonFootprints(p.placements).bridges.length,
     z:p.metrics.centerOfGravity.z,affected:review.affectedCartons,internal:review.largestInternalMm,
-    side:review.largestSideMm,end:review.largestEndMm,area:review.longEndAreaMm2/100,longest:review.longestEndAreaMm2/100}};
+    side:review.largestSideMm,reviewSide:review.reviewSideAreaMm2/100,wideSide:review.wideSideAreaMm2/100,
+    end:review.largestEndMm,area:review.longEndAreaMm2/100,longest:review.longestEndAreaMm2/100}};
 }
 
 export function continuousRefill({backup,productId,gapId,limit}:RefillRequest){

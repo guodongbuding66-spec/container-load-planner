@@ -41,6 +41,7 @@ export async function verifyShortfall(page,capture) {
   const gap=page.getByTestId("transport-gap-review");
   await gap.waitFor({state:"visible"});
   if(!await gap.evaluate(e=>e.open))await gap.locator("summary").click();
+  assert.match(await gap.getByTestId("side-sections").innerText(),/40,?000 cm²/);
   await gap.locator('[data-gap-focus="between-cargo"]').click();
   const mark=page.getByTestId("review-focus");
   await mark.waitFor();

@@ -99,6 +99,9 @@ describe("complete kit compaction and remaining pallet space",()=>{
       expect(joint.geometry[m.newNumber-1].slice(0,3)).toEqual(m.to);
     }
     const layers=topTrial(raw,false,true);
+    expect(layers.before).toMatchObject({reviewSideAreaMm2:9088400,wideSideAreaMm2:2217400});
+    expect(layers.options.map(o=>o.after.reviewSideAreaMm2)).toEqual([9123800,8742500,9123800]);
+    expect(layers.options.every(o=>o.after.wideSideAreaMm2===1957600)).toBe(true);
     expect(layers.layerAttempts).toBeGreaterThan(0);
     expect(layers.options.map(o=>o.unverified)).toEqual([30,30,24]);
     const best=layers.options[0];
