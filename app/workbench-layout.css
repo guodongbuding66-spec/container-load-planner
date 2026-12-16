@@ -699,3 +699,5 @@
  .row-trial button { display:block; margin-block:8px; }
 }
 .rating-ref { flex:1 0 100%; min-width:0; color:var(--text-secondary); overflow-wrap:anywhere; }
+.transport-gap-review .row-trial b { white-space:normal; overflow-wrap:anywhere; }
+.row-shift-summary { display:flex; flex-wrap:wrap; gap:2px 12px; margin-block:4px; }

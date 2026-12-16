@@ -24,7 +24,11 @@ export function RowTrial({backup,download}:{backup:string;download:(data:string)
     {result&&<div role="status">
       {tr("已试算","Trials")} {result.attempts}
       {!c?tr(" · 本轮未找到同时满足比较条件的改进。"," · No improvement met all criteria in this search."):<>
-        <b> · {tr("移动箱数","Moved cartons")} {c.moved} · X {fmt(c.start)}–{fmt(c.end)} mm · Y {c.dy>0?"+":""}{c.dy} mm</b>
+        <b className="row-shift-summary">
+          <span>{tr("移动箱数","Moved cartons")} {c.moved}</span>
+          <span>X {fmt(c.start)}–{fmt(c.end)} mm</span>
+          <span>Y {c.dy>0?"+":""}{c.dy} mm</span>
+        </b>
         <div className="row-metrics">
           {([
             [tr("最大箱间隙","Maximum internal gap"),c.before.largestInternalMm,c.after.largestInternalMm,"mm"],
