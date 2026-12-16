@@ -1,6 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
+import {TopSlices} from "./top-slices";
 import type {TopTrial} from "../lib/packing/top-trial";
 import {tr,useLanguage} from "./language";
 
@@ -29,7 +30,7 @@ function Comparison({report,option}:{report:TopTrial;option:Variant}){
   </div>;
 }
 
-export function TopTrialPanel({backup,download}:{backup:string;download:(count:number,data:string)=>void}){
+export function TopTrialPanel({backup,download}:{backup:string;download:(count:number,data:string,joint:boolean)=>void}){
   useLanguage();
   const task=useRef<Worker|null>(null);
   const [busy,setBusy]=useState(false);
@@ -42,7 +43,7 @@ export function TopTrialPanel({backup,download}:{backup:string;download:(count:n
   function stop(){
     task.current?.terminate();task.current=null;setBusy(false);
   }
-  function run(){
+  function run(strict=false){
     if(task.current)return;
     setState(undefined);select(0);setShowLoads(false);
     const fail=()=>{stop();setState({source:backup});};
@@ -54,28 +55,34 @@ export function TopTrialPanel({backup,download}:{backup:string;download:(count:n
         stop();setState({source:backup,report:data.result});
       };
       worker.onerror=worker.onmessageerror=()=>{if(task.current===worker)fail();};
-      worker.postMessage(backup);
+      worker.postMessage({backup,strict});
     }catch{fail();}
   }
   return <div className="row-trial top-trial" data-testid="top-trial">
-    <button type="button" className="button small" onClick={busy?stop:run}>
+    <button type="button" className="button small" onClick={busy?stop:()=>run()}>
       {busy?tr("取消试算","Cancel search"):tr("试算顶层换位","Compare top moves")}
     </button>
-    <span>{tr("将同一列的 1 或 2 个顶箱移到同规格箱顶。仅生成独立副本。","Move one or two top cartons from one stack to matching supports. Separate drafts only.")}</span>
+    <button type="button" className="button small" disabled={busy} onClick={()=>run(true)}>
+      {tr("严格试算","Strict search")}
+    </button>
+    <span>{tr("比较单列和双列换位，只生成副本。严格试算限制重心高度、空隙涉及箱数和各 SKU 上压峰值上升，且不允许缺额定值的箱子增加上压。","Compare one or two stacks in separate drafts. Strict search disallows increases in centre height, exposed carton count, each SKU’s peak load and loads on unrated cartons.")}</span>
     {state?.source===backup&&!report&&<p role="alert">{tr("无法完成试算，请核对箱重、坐标及原方案装卸路径。","Check carton weights, positions and access in the original plan.")}</p>}
     {report&&<div className="top-results">
       <div role="status">{tr("已比较","Trials")} {report.attempts}
+        {" · "}{tr("双列","Two stacks")} {report.jointAttempts}
+        {report.strict&&<> · {tr("严格试算","Strict search")}{report.restricted>0&&<> · {tr("额外排除","Additional exclusions")} {report.restricted}</>}</>}
         {!option&&tr(" · 本轮未找到通过复核的改善方案。原单保持不变。"," · No verified improvement in this search. Original unchanged.")}</div>
       {option&&<>
         <div className="top-picks">
           {report.options.map((v,i)=><button type="button" key={i} className="button small" aria-pressed={index===i}
-            onClick={()=>select(i)}>{tr("移动","Move")} {v.moves.length} {tr("箱",v.moves.length===1?"carton":"cartons")}</button>)}
+            onClick={()=>select(i)}>{v.joint?tr("双列移 2 箱","Two stacks · 2 cartons"):v.moves.length===1?tr("移动 1 箱","Move 1 carton"):tr("单列移 2 箱","One stack · 2 cartons")}</button>)}
           <span>{tr("原方案 → 候选方案","Original → candidate")}</span>
         </div>
         <Comparison report={report} option={option}/>
         <div className="top-warning">
           {option.unverified>0&&<strong>{tr("上压增加且缺少额定值的箱数","Higher loads without ratings")} {option.unverified} · </strong>}
           {tr("上压是静态估算。请复核箱体额定值、重心、装卸及运输固定。","Static estimates only. Check ratings, balance, handling and restraints.")}</div>
+        <TopSlices report={report} option={option} key={index}/>
         {option.moves.map(v=><div key={v.number} className="top-position">
           <b>{v.sku} {v.set!=null&&<>{tr("套号","Set")} {v.set}</>} · #{v.number} → #{v.newNumber}</b>
           <span>XYZ (mm) <span className="top-vector">{v.from.join(" / ")}</span> <span className="top-vector">→ {v.to.join(" / ")}</span></span>
@@ -95,7 +102,7 @@ export function TopTrialPanel({backup,download}:{backup:string;download:(count:n
             </div>)}
           </div>
         </div>}
-        <button type="button" className="button small" onClick={()=>download(option.moves.length,option.copy)}>
+        <button type="button" className="button small" onClick={()=>download(option.moves.length,option.copy,option.joint)}>
           {tr("下载顶层换位副本","Download top-move draft")}</button>
       </>}
     </div>}

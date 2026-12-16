@@ -1,4 +1,4 @@
-import {rowFixture,topFixture} from "./row-trial-fixture.mjs";
+import {rowFixture,topFixture,jointFixture} from "./row-trial-fixture.mjs";
 import assert from "node:assert/strict";
 
 export async function verifyShortfall(page,capture) {
@@ -65,4 +65,27 @@ export async function verifyShortfall(page,capture) {
   await top.locator("button[aria-expanded]").click();
   assert.equal(await top.locator(".top-load-changes b").count(),2);
   await capture("top-shift",top);
+  await top.locator("button").nth(1).click();
+  await top.getByRole("status").waitFor({timeout:20000});
+  assert.equal(await picks.count(),0);
+  assert.equal(await top.locator(".slice-pair").count(),0);
+  assert.match(await top.innerText(),/额外排除|Additional exclusions/);
+
+  await page.locator('input[type=file][accept=".json,application/json"]').first().setInputFiles({
+    name:"joint.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(jointFixture()))});
+  await page.getByRole('dialog').locator('button.primary').click();
+  await gap.waitFor({state:"visible"});
+  if(!await gap.evaluate(e=>e.open))await gap.locator("summary").click();
+  await top.locator("button").nth(1).click();
+  await top.getByRole("status").waitFor({timeout:20000});
+  assert.equal(await picks.count(),3);
+  await picks.nth(2).click();
+  assert.match(await top.innerText(),/60 → 30 kg/);
+  const cuts=top.locator(".slice-choices button");
+  await cuts.nth(1).click();
+  assert.equal(await top.locator("rect[data-selected]").count(),2);
+  await cuts.last().click();
+  assert.equal(await top.locator("rect[data-gap=container-end]").count(),1);
+  assert.equal(await top.locator(".patch-fit").count(),1);
+  await capture("joint-end-comparison",top);
 }

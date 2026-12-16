@@ -716,3 +716,13 @@
 .top-position .top-vector { display:inline-block; max-width:100%; }
 .top-trial button[aria-expanded] { margin:6px 10px 6px 0; }
 .top-load-changes { margin-block:8px; }
+.top-slices { margin-block:12px; }
+.slice-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,370px),1fr)); gap:12px 20px; margin:8px 0; }
+.slice-pair figure { margin:0; min-width:0; font-variant-numeric:tabular-nums; }
+.slice-pair svg { background:#f8fafc; width:100%; height:auto; display:block; margin-block:4px; outline:1px solid #708899; }
+.slice-pair span,.top-slices>span { color:var(--text-secondary); }
+.slice-choices { display:flex; flex-wrap:wrap; gap:6px; }
+.top-trial .slice-choices button { margin:0; min-height:40px; }
+.top-trial .slice-choices button[aria-pressed=true] { background:#115e59; color:#fff; border-color:#115e59; }
+.patch-fit { margin-top:4px; }
+.patch-fit :is(b,span) { display:block; }

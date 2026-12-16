@@ -21,3 +21,15 @@ export function topFixture(){
     ...f.coordinatePlan.placements[i],x:x*1000,y:300,z:z*400,layer:z+1,locked:false}));
   return f;
 }
+
+// Two adjacent tall stacks and two lower stacks. Redistributing both
+// caps removes the end gap without increasing any SKU peak.
+export function jointFixture(){
+  const f=topFixture();
+  f.inputs.container.length=4000;
+  Object.assign(f.inputs.products[0],{quantity:8,maxTopLoadKg:60});
+  const first=f.coordinatePlan.placements[0];
+  f.coordinatePlan.placements=[3,3,1,1].flatMap((n,x)=>Array.from({length:n},(_,z)=>({
+    ...first,id:"sample-"+x+"-"+z,x:x*1000,z:z*400,layer:z+1})));
+  return f;
+}

@@ -1,3 +1,4 @@
+import {usablePatch} from "./usable-patch";
 import {topTrial} from "./top-trial";
 import {auditAccess} from "./access";
 import {simulateSavedUnits} from "./saved-unit-trial";
@@ -59,9 +60,28 @@ describe("complete kit compaction and remaining pallet space",()=>{
       targetVolumePercent:100,targetWeightPercent:100} as const;
     const raw=serializeWorkspaceBackup({...input,customContainers:[]},plan.engineVersion,plan);
     const result=topTrial(raw);
-    expect(result.options.map(o=>o.moves.length)).toEqual([1,2]);
-    expect(result.options.map(o=>o.after.longEndAreaMm2)).toEqual([1192500,1018900]);
-    expect(result.options.map(o=>o.unverified)).toEqual([6,12]);
+    expect(result.options.map(o=>o.moves.length)).toEqual([1,2,2]);
+    expect(result.options.map(o=>o.after.longEndAreaMm2)).toEqual([1192500,1018900,1018900]);
+    expect(result.options.map(o=>o.unverified)).toEqual([6,12,12]);
+    expect(result.minEdge).toBe(110);
+    const end=result.before.examples.find(e=>e.kind==="container-end")!;
+    expect(usablePatch(result,end)).toEqual([6361,495,60]);
+    expect(usablePatch(result,{x:-10,y:40,dx:100,dy:100,dz:50})).toEqual([90,100,50]);
+    expect(usablePatch({...result,usableLength:11912},end)).toEqual([6261,495,60]);
+    const joint=result.options.find(o=>o.joint)!;
+    expect(result.jointAttempts).toBeGreaterThan(0);
+    expect(result.jointAttempts).toBeLessThanOrEqual(160);
+    expect(joint.after.affectedCartons).toBe(170);
+    expect(joint.z).toBeCloseTo(957.53,2);
+    expect(new Set(joint.moves.map(m=>m.from[0])).size).toBe(2);
+    expect(new Set(joint.moves.map(m=>m.base)).size).toBe(2);
+    for(const m of joint.moves){
+      expect(result.geometry[m.number-1].slice(0,3)).toEqual(m.from);
+      expect(joint.geometry[m.newNumber-1].slice(0,3)).toEqual(m.to);
+    }
+    const strict=topTrial(raw,true);
+    expect(strict.options).toHaveLength(0);
+    expect(strict.restricted).toBeGreaterThan(0);
     for(const o of result.options){
       expect(o).toMatchObject({margin:5,peak:406,unknown:299,increases:[{sku:"item1",was:175,now:210}],
         after:{largestInternalMm:0,largestSideMm:1315,largestEndMm:6371,floorSideMm:75,floorEndMm:101}});
@@ -77,7 +97,7 @@ describe("complete kit compaction and remaining pallet space",()=>{
     capped.inputs.products[1].maxTopLoadKg=200;
     expect(topTrial(JSON.stringify(capped)).options).toHaveLength(0);
     capped.inputs.products[1].maxTopLoadKg=210;
-    expect(topTrial(JSON.stringify(capped)).options.map(o=>o.unverified)).toEqual([0,0]);
+    expect(topTrial(JSON.stringify(capped)).options.map(o=>o.unverified)).toEqual([0,0,0]);
     expect(scanTransportGaps(plan.placements,plan.container,plan.clearance).largestSideMm).toBe(1615);
   },30000);
   it("finds a corner between locked cartons without moving the order or accepting overload",()=>{
