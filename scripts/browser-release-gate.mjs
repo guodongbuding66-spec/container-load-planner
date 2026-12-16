@@ -218,6 +218,9 @@ try{
    await highlightGap.click();
    assert.equal(await highlightGap.getAttribute('aria-pressed'),'true','Gap highlight enabled');
    if(graphics==='forced-fallback')await page.locator('.fallback-analysis-overlay rect').first().waitFor({state:'visible'});
+   const marker=page.getByTestId('review-focus');
+   await marker.waitFor({state:'visible'});
+   assert.match(await marker.innerText(),/cm²/);
    await capture('practical-transport-gap');
    const gapTabs=page.getByRole('group',{name:/装柜结果|Loading results/});
    await gapTabs.getByRole('button',{name:/清单与导出|Manifests & exports/}).click();

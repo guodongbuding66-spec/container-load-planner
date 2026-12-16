@@ -170,7 +170,8 @@ import { LongSupportPanel } from "./long-support-panel";
 import { PlanReviewPanel, ResultAuditPanel, SecuringReviewSignoffPanel } from "./result-audit-panel";
 import { reviewPlan, type PlanReviewEvidence } from "../lib/packing/plan-review";
 import { TransportGapReview } from "./transport-gap-review";
-import type { TransportGap } from "../lib/packing/transport-gaps";
+import { resolveReviewFocus, sharedSupports, type ReviewPick } from "../lib/packing/review-focus";
+import { ReviewFocusStrip } from "./review-focus-strip";
 import {SavedPalletTrial} from "./saved-pallet-trial";
 import {AutomaticPalletSummary} from "./automatic-pallet-summary";
 import {ResultOverview} from "./result-overview";
@@ -857,8 +858,7 @@ export function PackingApp() {
       : enteredProducts,
     [canAutoQuantities, enteredProducts, hasAutoQuantities, result],
   );
-  const [gapHighlight, setGapHighlight] = useState<{ planId: string; gap: TransportGap } | null>(null);
-  const visibleTransportGap = result?.id === gapHighlight?.planId ? gapHighlight?.gap : undefined;
+  const [reviewPick,setReviewPick]=useState<{planId:string;fingerprint:string;pick:ReviewPick}|null>(null);
   const resultAudit = useMemo(() => result ? auditPackingResult(result, activeProducts) : null, [result, activeProducts]);
   const centerOfGravityReport = useMemo(()=>result?computeCenterOfGravity(result):null,[result]);
   const [reviewEvidenceByFingerprint, setReviewEvidenceByFingerprint] = useState<Record<string, PlanReviewEvidence>>({});
@@ -2024,6 +2024,27 @@ export function PackingApp() {
 
   const adoptSceneEdit=(next:PackingResult)=>adoptManualPlan(result ? retainOtherStrategy(result,next) : next);
   const planEditor=usePlanEditor(result,activeProducts,upgradesDisabled||!result?.validation.valid||result.metrics.loadedCount!==result.placements.length,adoptSceneEdit);
+  const gapReport=planReview?.transportGaps;
+  const bridges=useMemo(()=>result && gapReport?.complete && gapReport.supportReview?.spanning
+    ?sharedSupports(result.placements):[],[result,gapReport]);
+  const markerDisabled=planEditor.enabled||upgradesDisabled||dirty;
+  const reviewFocus=reviewPick&&reviewPick.planId===result?.id&&reviewPick.fingerprint===currentPlanFingerprint&&
+      !markerDisabled&&!isPlaying&&packingProgress===result.placements.length&&
+      result.placements.every(b=>visibleProducts.has(b.productId))
+    ?resolveReviewFocus(gapReport,bridges,reviewPick.pick):undefined;
+  const locateReview=(pick:ReviewPick|null,scroll=true)=>{
+    if(!pick){setReviewPick(null);return;}
+    if(!result||markerDisabled||!currentPlanFingerprint)return;
+    const next=resolveReviewFocus(gapReport,bridges,pick);
+    if(!next)return;
+    setReviewPick({planId:result.id,fingerprint:currentPlanFingerprint,pick});
+    setIsPlaying(false);
+    setPackingProgress(result.placements.length);
+    setVisibleProducts(new Set(result.placements.map(box=>box.productId)));
+    locateFromReviewRef.current?.(next.kind==="gap"?next.gap.cartonId:next.bridge.box.id);
+    setViewRevision(v=>v+1);
+    if(scroll)scrollTo("result");
+  };
   const fleetRequest: PackingRequest = {delivery:orderDelivery(activeProducts,Object.fromEntries(Object.entries(result?.delivery??{}).filter(([id])=>activeProducts.some(p=>p.id===id&&!p.orderLine)))),accessConfig:result?.accessConfig??(demoOrder&&workflow==="palletized"?DEMO_ACCESS:undefined), floorPallets, loadingRules, mode, strategy, practicalTargetUtilization: practicalTargetPercent / 100, container, clearance, products: activeProducts };
 
   const downloadExcelTemplate = async () => { setMessage(tr("正在生成 Excel 模板…")); try { const { createSpreadsheetTemplate } = await import("../lib/packing/spreadsheet"); const bytes=await createSpreadsheetTemplate(); const url=URL.createObjectURL(new Blob([bytes as BlobPart],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));const a=document.createElement("a");a.href=url;a.download="CargoFit_products_template.xlsx";document.body.appendChild(a);a.click();a.remove();setMessage(tr("Excel 模板已生成。"), "done");setTimeout(()=>URL.revokeObjectURL(url),10000); } catch(e) {setMessage(e instanceof Error?e.message:tr("Excel 模板导出失败。","The Excel template could not be exported."), "error");} };
@@ -3051,24 +3072,12 @@ export function PackingApp() {
           ]}/>}
           <div className="workbench-pane result-view-pane" hidden={!!result&&resultPane!=="view"}>
           {result&&status!=="working"&&!hasPendingDimensionChanges&&!resultAudit?.hasErrors&&<LoadingShortfall plan={result} products={activeProducts} onDetails={openLoadDiagnosis} onGuide={setGuide}/>}
-          {result && <TransportGapReview onLocate={id=>{
-              setGapHighlight(null);
-              setIsPlaying(false);
-              setPackingProgress(result.placements.length);
-              setVisibleProducts(new Set(result.placements.map(box=>box.productId)));
-              locateFromReviewRef.current?.(id);
-              setViewRevision(v=>v+1);
-            }} report={planReview?.transportGaps} selected={visibleTransportGap?.id}
-            onSelect={gap => {
-              setGapHighlight(gap ? { planId: result.id, gap } : null);
-              if (!gap) return;
-              setIsPlaying(false);
-              setPackingProgress(result.placements.length);
-              setVisibleProducts(new Set(result.placements.map(box => box.productId)));
-              locateFromReviewRef.current?.(gap.cartonId);
-              setViewRevision(v => v + 1);
-              scrollTo("result");
-            }}/>}
+          {result && <TransportGapReview report={gapReport} bridges={bridges} disabled={markerDisabled}
+            onRatings={result.deliveryIdentity?undefined:()=>{
+              setToolGroup("loading");setToolsOpen(true);setToolsVisited(true);setMobileMenuOpen(false);
+              scrollTo("rating-entry",true);
+            }}
+            selected={reviewFocus?.ids[reviewFocus.index]} onSelect={locateReview}/>}
           <section id="result" className="viewer-column">
             <div className="viewer-head">
               <div><h3>{tr("装载视图","Loading views")}</h3></div>
@@ -3089,6 +3098,7 @@ export function PackingApp() {
                 <div className="validation-chip">{hasPendingDimensionChanges ? <LoaderCircle size={16} /> : result?.metrics.loadedCount === 0 ? <AlertTriangle size={16} /> : result?.validation.valid ? <CheckCircle2 size={16} /> : status === "working" ? <LoaderCircle className="spin" size={16} /> : <ShieldCheck size={16} />}{hasPendingDimensionChanges ? tr("尺寸录入中 · 已暂停计算") : result ? result.metrics.loadedCount === 0 ? tr("未装入货物，请查看原因", "No cargo loaded; review the causes") : result.validation.valid ? tr("布局校验通过") : tr("发现异常") : status === "working" ? tr("待重新计算") : tr("等待计算")}</div>
               </div>
             </div>
+            {reviewFocus&&<ReviewFocusStrip focus={reviewFocus} select={pick=>locateReview(pick,false)}/>}
             {result?.metrics.loadedCount === 0 && <ZeroLoadNotice result={result} products={activeProducts} unit={lengthUnit} onEdit={id=>{goToStep(3);if(id)setActiveCargo(id);}}/>}
             {result ? (
               <PlanViews result={result} visibleProducts={visibleProducts} visibleCount={packingProgress}
@@ -3102,7 +3112,7 @@ export function PackingApp() {
                   result={result}
                   editor={planEditor}
                   locateRef={locateFromReviewRef}
-                  transportGap={visibleTransportGap ? { ...visibleTransportGap, color: "#cf6018" } : undefined}
+                  transportGap={reviewFocus?.mark}
                   products={activeProducts}
                   onAdopt={adoptManualPlan}
                   visibleProducts={visibleProducts}
@@ -3340,6 +3350,8 @@ export function PackingApp() {
 
             <section id="plan-review" className="result-review-details" aria-label={tr("方案复核","Plan review")}>
                 {planReview && <PlanReviewPanel report={planReview} plan={result} onLocate={planEditor.enabled?undefined:id=>{
+                  if(!markerDisabled&&bridges.some(b=>b.box.id===id)){locateReview({kind:"support",id});return;}
+                  setReviewPick(null);
                   setIsPlaying(false);setPackingProgress(result.placements.length);
                   setVisibleProducts(new Set(result.placements.map(box=>box.productId)));
                   locateFromReviewRef.current?.(id);
@@ -3348,7 +3360,7 @@ export function PackingApp() {
                 }}/>}
                 {planReview && (
                   <SecuringReviewSignoffPanel
-                    key={currentPlanFingerprint ?? "none"}
+                    key={JSON.stringify([currentPlanFingerprint,activeReviewEvidence?.securing?.verifiedAt])}
                     planFingerprint={currentPlanFingerprint}
                     report={planReview}
                     evidence={activeReviewEvidence}
@@ -3544,7 +3556,12 @@ export function PackingApp() {
             </button>
           </div>
           <DimensionScenarios key={JSON.stringify([fleetRequest,workflow,palletBuild,result?.id])} request={{...fleetRequest,workflow,palletBuild,floorPallets:isPalletWorkflow?undefined:floorPallets,singleCartonLimit:result?.singleCartonLimit}} result={dirty?null:result} disabled={upgradesDisabled||dirty} unit={lengthUnit} onProducts={next=>replaceProductInputs(products.map(p=>next.find(n=>n.id===p.id)??p))}/>
-          <BearingRules key={JSON.stringify(products.map(p=>[p.id,p.maxTopLoadKg]))} products={activeProducts} disabled={upgradesDisabled} onChange={next=>replaceProductInputs(products.map(p=>next.find(n=>n.id===p.id)??p))}/>
+          <BearingRules key={JSON.stringify(enteredProducts.map(p=>[p.id,p.sku,p.maxTopLoadKg,p.topLoadByVerticalAxis,p.allowedAboveSkus]))}
+            products={enteredProducts} disabled={upgradesDisabled||!!result?.deliveryIdentity} onChange={next=>{
+              const changed=new Map(next.map(p=>[p.id,p]));
+              replaceProductInputs(products.map(p=>changed.get(p.id)??p));
+              setToolsOpen(false);setWorkflowStep(7);setResultPane("view");setManualRun(n=>n+1);
+            }}/>
           {mode === "mixed" && workflow!=="pallet-only" ? <FleetPlanner key={JSON.stringify([fleetRequest,customContainers,workflow,palletBuild])} request={{...fleetRequest,workflow,palletBuild:workflow==="palletized"?palletBuild:undefined,floorPallets:isPalletWorkflow?undefined:floorPallets}} customContainers={customContainers} disabled={upgradesDisabled||setupInvalid} initialFleet={pendingFleetTail} onInitialConsumed={consumeFleetTail} canApplyTail={!result?.deliveryIdentity&&!hasManualPreparation} onApplyTail={next=>{if(upgradesDisabled||setupInvalid||result?.deliveryIdentity||hasManualPreparation||!next.request.palletBuild)return false;setPendingFleetTail(next);applyPalletBuildTrial(next.request.palletBuild);return true;}}/> : null}
             {result && !hasPendingDimensionChanges ? <>
             <CrateStackPreflight key={result.id} plan={result} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors}/>

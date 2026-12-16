@@ -306,6 +306,9 @@ try {
 
     if (signoffVisible) {
       await page.locator('[data-testid="securing-reviewer-name"]').fill("Zhang Gong");
+      await page.locator('[data-testid="securing-reviewer-role"]').fill("QA Supervisor");
+      await page.locator('[data-testid="securing-standard-ref"]').fill("Synthetic QA SOP");
+      await page.locator('[data-testid="securing-method-lashing-straps"]').check();
       await page.locator('[data-testid="securing-rated-capacity"]').fill("5000");
       await page.locator('[data-testid="securing-onsite-verified"]').check();
       const singleStopBox = page.locator('[data-testid="securing-confirm-single-stop"]');

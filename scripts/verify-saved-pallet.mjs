@@ -1,4 +1,4 @@
-import {palletPairFixture} from "./pallet-pair-fixture.mjs";
+import {palletPairFixture,palletTripleFixture} from "./pallet-pair-fixture.mjs";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 
@@ -78,5 +78,27 @@ export async function verifySavedPallet(page,capture) {
   assert.match(await trial.innerText(),/(合计托数|Total pallets) 4/);
   await capture("mixed-pallet-fill",trial);
   await secondary.selectOption("");
+  assert.equal(await trial.getByRole("status").count(),0);
+  await page.locator('input[type=file][accept=".json,application/json"]').first().setInputFiles({
+    name:"three-pallets.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(palletTripleFixture()))});
+  await page.getByRole('dialog').locator('button.primary').click();
+  await page.getByRole('group',{name:/装柜结果|Loading results/}).getByRole('button',{name:/优化试算|Optimization/}).click();
+  await secondary.selectOption("deck-1");
+  const third=trial.getByLabel(/第三样板托|Third template/);
+  await third.selectOption("deck-2");
+  await trial.getByRole("button",{name:/试算补托|Try adding pallets/}).click();
+  await trial.getByRole("status").waitFor({timeout:60000});
+  assert.match(await trial.getByTestId("mixed-counts").innerText(),/#1 × 1.*#2 × 1.*#3 × 1/);
+  await capture("three-pallet-fill",trial);
+  const tripleDownload=page.waitForEvent("download");
+  await trial.getByRole("button",{name:/下载补托工作区副本|Download trial workspace/}).click();
+  const draft=JSON.parse(await readFile(await (await tripleDownload).path(),"utf8"));
+  assert.deepEqual(draft.inputs.products.map(p=>p.quantity),[2,2,2]);
+  for(const group of [draft.coordinatePlan.pallets,draft.coordinatePlan.placements]){
+    assert.equal(group.length,6);
+    assert.deepEqual(group.filter(p=>p.locked).map(p=>p.x),[0,1200,2000]);
+  }
+  await secondary.selectOption("");
+  assert.equal(await third.count(),0);
   assert.equal(await trial.getByRole("status").count(),0);
 }

@@ -89,4 +89,19 @@ export async function verifySecuringFields(page, capture, width) {
       else document.documentElement.setAttribute('data-theme',old);
     },previous);
   }
+
+  // Placeholders must never become site evidence for a fresh plan.
+  for (const id of ['reviewer-role', 'rated-capacity', 'standard-ref']) {
+    assert.equal(await panel.getByTestId('securing-'+id).inputValue(), '');
+  }
+  assert.equal(await panel.locator('[data-testid^="securing-method-"]:checked').count(), 0);
+  const acknowledgment = panel.getByTestId('securing-onsite-verified');
+  assert.equal(await acknowledgment.isChecked(), false);
+  await name.fill('QA Reviewer');
+  await acknowledgment.check();
+  await panel.getByTestId('securing-signoff-submit').click();
+  await panel.getByRole('alert').waitFor({state:'visible'});
+  assert.equal(await panel.getByTestId('securing-signoff-revoke').count(), 0);
+  await name.fill('');
+  await acknowledgment.uncheck();
 }

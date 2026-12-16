@@ -22,3 +22,20 @@ export function palletPairFixture() {
       palletization:{config,mix:"single",stackLayers:1,maxTopLoadKg:0,preparedCount:2,only:false,
         specifications:specs,preparedBySpecification:{primary:1,mini:1}}}};
 }
+
+// Three loaded decks, each specification has one spare.
+export function palletTripleFixture(){
+  const f=palletPairFixture();
+  const {inputs,coordinatePlan:plan}=f;
+  Object.assign(inputs.container,{length:5200,maxWeight:1500});
+  const c={...inputs.palletBuild.config,presetId:"short",name:"Short",length:600};
+  const spec={...inputs.palletBuild.additionalSpecs[0],config:c,id:"short"};
+  inputs.palletBuild.additionalSpecs.push(spec);
+  plan.palletization.specifications.push(spec);
+  plan.palletization.preparedCount=3;
+  Object.assign(plan.palletization.preparedBySpecification,{short:1});
+  inputs.products.push({...inputs.products[0],length:600,id:"short",name:"Short",sku:"Short",weight:126});
+  plan.pallets.push({...plan.pallets[0],id:"deck-2",specificationId:"short",name:"Short",presetId:"short",x:2000,dx:600});
+  plan.placements.push({...plan.placements[0],id:"carton-2",sku:"Short",productId:"short",palletIds:["deck-2"],x:2000,dx:600,weight:126});
+  return f;
+}

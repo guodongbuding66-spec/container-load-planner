@@ -96,10 +96,10 @@ export function SecuringReviewSignoffPanel({
     pathCheck.pathIssues.every((i) => i.reason === "unassigned");
 
   const [reviewerName, setReviewerName] = useState(evidence?.securing?.reviewerName ?? "");
-  const [reviewerRole, setReviewerRole] = useState(evidence?.securing?.reviewerRole ?? tr("装柜主管 / 包装工程师", "Loading Supervisor / Packaging Engineer"));
-  const [methods, setMethods] = useState<SecuringMethod[]>(evidence?.securing?.methods ?? ["lashing-straps", "blocking-chocking"]);
-  const [ratedCapacityKg, setRatedCapacityKg] = useState(String(evidence?.securing?.ratedCapacityKg ?? 2500));
-  const [standardRef, setStandardRef] = useState(evidence?.securing?.standardRef ?? "CTU Code / EN 12195-1");
+  const [reviewerRole, setReviewerRole] = useState(evidence?.securing?.reviewerRole ?? "");
+  const [methods, setMethods] = useState<SecuringMethod[]>(evidence?.securing?.methods ?? []);
+  const [ratedCapacityKg, setRatedCapacityKg] = useState(String(evidence?.securing?.ratedCapacityKg ?? ""));
+  const [standardRef, setStandardRef] = useState(evidence?.securing?.standardRef ?? "");
   const [onSiteVerified, setOnSiteVerified] = useState(Boolean(evidence?.securing?.onSiteVerified));
   const [confirmSingleStop, setConfirmSingleStop] = useState(Boolean(evidence?.path?.singleStopDirectUnload));
   const [note, setNote] = useState(evidence?.securing?.note ?? "");
@@ -160,17 +160,17 @@ export function SecuringReviewSignoffPanel({
     >
       <summary>
         <strong>{tr("运输固定与正式签发前置复核（CF-219）", "Pre-Release Securing & Site Review Sign-Off")}</strong>
-        <span className={`audit-state ${isSignedForCurrent ? "pass" : "unverified"}`}>
-          {isSignedForCurrent ? tr("已绑定当前方案指纹", "Signed for Current Fingerprint") : tr("待现场复核签核", "Awaiting Site Sign-Off")}
+        <span className="audit-state unverified">
+          {isSignedForCurrent ? tr("现场记录已登记 · 动态固定未核验", "Site Record Saved · Dynamic Securing Unverified") : tr("待现场复核签核", "Awaiting Site Sign-Off")}
         </span>
       </summary>
       <p style={{ fontSize: 12, opacity: 0.9 }}>
         {tr(
-          `当前方案指纹：${planFingerprint}。本系统仅建模几何与静态上压载荷；完成下方真实绑扎/挡木/气袋额定值登记并勾选现场责任确认后，方可解锁正式签发与现场扫码。修改方案后旧签核将自动失效。`,
-          `Plan fingerprint: ${planFingerprint}. Software models geometry and static vertical loads only; record actual lashing/blocking/airbag ratings and confirm site responsibility below to unlock formal release and Crew Share. Any plan edit revokes prior sign-off.`,
+          `方案指纹 ${planFingerprint}。请按现场实际情况填写固定方式、额定值和复核人。系统只计算几何和静态上压。签发与扫码还需通过其他复核。修改方案后旧记录失效。`,
+          `Plan fingerprint ${planFingerprint}. Record actual restraints, ratings and reviewer. Only geometry and static loads are modeled. Release and Crew Share require additional checks. Editing the plan invalidates this record.`,
         )}
       </p>
-      <form onSubmit={handleSubmit} className="securing-form">
+      <form onSubmit={handleSubmit} onChange={()=>setError("")} className="securing-form">
         <div className="securing-fields">
           <label className="securing-field">
             <span>{tr("复核签核人姓名 *", "Reviewer Name *")}</span>
@@ -189,6 +189,7 @@ export function SecuringReviewSignoffPanel({
               data-testid="securing-reviewer-role"
               value={reviewerRole}
               onChange={(e) => setReviewerRole(e.target.value)}
+              placeholder={tr("填写实际岗位或授权角色", "Enter actual role or authority")}
             />
           </label>
           <label className="securing-field">
@@ -201,6 +202,7 @@ export function SecuringReviewSignoffPanel({
               step="any"
               value={ratedCapacityKg}
               onChange={(e) => setRatedCapacityKg(e.target.value)}
+              placeholder={tr("按现场固定件铭牌或文件填写", "Enter the documented site rating")}
             />
           </label>
           <label className="securing-field">
@@ -210,6 +212,7 @@ export function SecuringReviewSignoffPanel({
               data-testid="securing-standard-ref"
               value={standardRef}
               onChange={(e) => setStandardRef(e.target.value)}
+              placeholder={tr("填写现场采用的标准或作业规范", "Enter the standard or SOP actually used")}
             />
           </label>
         </div>
@@ -265,7 +268,7 @@ export function SecuringReviewSignoffPanel({
 
         <label className="securing-field">
           <span>{tr("现场补充备注（可选）", "Site Note (optional)")}</span>
-          <textarea data-testid="securing-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={tr("例如：尾门加装 2 根顶杆 + 4 条 5T 绑带", "e.g. 2 shoring bars + 4x 5T straps at rear door")} />
+          <textarea data-testid="securing-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={tr("填写现场实测信息或文件编号","Enter actual measurements or document references")} />
         </label>
 
         {error && (
@@ -276,7 +279,7 @@ export function SecuringReviewSignoffPanel({
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button type="button" className="button primary small" data-testid="securing-signoff-submit" onClick={handleSubmit}>
-            {isSignedForCurrent ? tr("更新现场复核签核", "Update Site Sign-Off") : tr("提交现场复核并解锁签发", "Submit Site Review & Unlock Release")}
+            {isSignedForCurrent ? tr("更新现场复核签核", "Update Site Sign-Off") : tr("登记现场复核记录", "Record Site Review")}
           </button>
           {isSignedForCurrent && (
             <button type="button" className="button ghost small" data-testid="securing-signoff-revoke" onClick={onRevoke}>

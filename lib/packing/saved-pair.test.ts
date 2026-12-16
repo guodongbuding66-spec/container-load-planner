@@ -1,5 +1,5 @@
 import {it,expect} from "vitest";
-import {palletPairFixture} from "../../scripts/pallet-pair-fixture.mjs";
+import {palletPairFixture,palletTripleFixture} from "../../scripts/pallet-pair-fixture.mjs";
 import {simulateSavedUnits} from "./saved-unit-trial";
 import {parseWorkspaceBackup,restoreWorkspacePlans} from "./workspace-file";
 
@@ -76,4 +76,24 @@ it("leaves a 1200 mm opening for the long deck, then finishes the other lane wit
     expect(plan.pallets?.filter(p=>p.dy===800&&p.y===800)).toHaveLength(4);
     expect(plan.placements.filter(b=>b.locked)).toHaveLength(2);
   }
+});
+
+it("uses three templates with a shared limit and retains all six locks and stock counters",()=>{
+  const f=palletTripleFixture(),backup=JSON.stringify(f),thirdId="deck-2";
+  const result=simulateSavedUnits({backup,id,secondId,thirdId});
+  expect(result).toMatchObject({added:3,cartons:3,total:6,remaining:200,counts:[1,1,1],stop:"stock"});
+  const copy=restoreWorkspacePlans(result.copy!,parseWorkspaceBackup(result.copy!))!;
+  expect(copy.pallets!.filter(p=>p.locked)).toHaveLength(3);
+  expect(copy.placements.filter(b=>b.locked)).toHaveLength(3);
+  expect(copy.palletization?.preparedBySpecification).toEqual({primary:2,mini:2,short:2});
+  for(const limit of [0,1,2,3]){
+    const r=simulateSavedUnits({backup,id,secondId,thirdId,limit});
+    expect(r.added).toBe(limit);
+    expect(r.counts.reduce((a,b)=>a+b,0)).toBe(limit);
+  }
+  expect(()=>simulateSavedUnits({backup,id,thirdId})).toThrow();
+  expect(()=>simulateSavedUnits({backup,id,secondId,thirdId:id})).toThrow();
+  f.inputs.container.maxWeight=800;
+  expect(simulateSavedUnits({backup:JSON.stringify(f),id,secondId,thirdId}))
+    .toMatchObject({added:1,counts:[0,0,1],remaining:0,stop:"payload"});
 });

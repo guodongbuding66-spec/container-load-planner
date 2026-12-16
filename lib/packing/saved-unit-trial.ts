@@ -5,7 +5,7 @@ import {auditPackingResult} from "./result-audit";
 import type {PackingRequest,PackingResult} from "./types";
 import {MAX_VISIBLE_PLACEMENTS} from "./engine";
 
-export type SavedTrialInput = {backup:string;id:string;secondId?:string;limit?:number};
+export type SavedTrialInput = {backup:string;id:string;secondId?:string;thirdId?:string;limit?:number};
 
 function single(request:PackingRequest,source:PackingResult,id:string,limit?:number) {
   const r=trySavedPallet(request,source,id,limit);
@@ -15,19 +15,20 @@ function single(request:PackingRequest,source:PackingResult,id:string,limit?:num
   return {...r,stop,counts:[added]};
 }
 
-// A shared limit covers both templates. Each pass uses the actual remaining
+// A shared limit covers all selected templates. Each pass uses the actual remaining
 // stock and payload, and the previous placements become fixed obstacles.
-function pair(request:PackingRequest,source:PackingResult,ids:[string,string],limit?:number) {
-  if(ids[0]===ids[1])throw Error("请选择不同的样板托 / Select two different pallets");
+function combine(request:PackingRequest,source:PackingResult,ids:string[],limit?:number) {
+  if(new Set(ids).size!==ids.length)throw Error("请选择不同的样板托 / Choose distinct pallets");
   const cap=limit??200;
   const first=ids.map(id=>single(request,source,id,limit));
   type Trial=typeof first[number];
   let best:Trial|undefined;
-  const consider=(r:Trial)=>{
-    if(!best || r.added>best.added || (r.added===best.added &&
-      (r.plan.placements.length>best.plan.placements.length ||
-      (r.plan.placements.length===best.plan.placements.length && r.turned<best.turned)))) best=r;
-  };
+  function better(r:Trial,base:Trial){
+    return r.added>base.added || (r.added===base.added &&
+      (r.plan.placements.length>base.plan.placements.length ||
+      (r.plan.placements.length===base.plan.placements.length && r.turned<base.turned)));
+  }
+  const consider=(r:Trial)=>{if(!best||better(r,best))best=r;};
   function extend(r:Trial,i:number) {
     if(r.added>=cap)return r;
     const more=single({...request,products:r.products},r.plan,ids[i],cap-r.added);
@@ -37,29 +38,40 @@ function pair(request:PackingRequest,source:PackingResult,ids:[string,string],li
   }
   // Stop only when neither pallet count, carton count nor turns can improve.
   const ceiling=Math.min(cap,request.palletBuild!.maxPallets-(source.pallets?.length??0),
-    first[0].max+first[1].max,Math.max(first[0].payload,first[1].payload));
+    first.reduce((sum,r)=>sum+r.max,0),Math.max(...first.map(r=>r.payload)));
   const mostCartons=Math.max(...ids.map(id=>source.placements.filter(b=>b.palletIds?.includes(id)).length));
   const saturated=()=>best && best.added===ceiling && best.turned===0 &&
     best.plan.placements.length-source.placements.length===ceiling*mostCartons;
-  const seed=(r:Trial,i:number)=>({...r,counts:i?[0,r.added]:[r.added,0]});
+  const seed=(r:Trial,i:number)=>({...r,counts:ids.map((_,j)=>i===j?r.added:0)});
   first.forEach((r,i)=>consider(seed(r,i)));
-  for(const i of [0,1]){
-    if(saturated())break;
-    const start=seed(first[i],i);
-    if(!start.added)continue;
-    consider(extend(start,1-i));
-    if(start.added>1 && first[1-i].added){
-      // Filling a second lane too early may block its only exact fit.
-      // Try every short prefix, then spread a bounded budget over large loads.
-      const n=start.added;
-      const splits=n<=6?Array.from({length:n-1},(_,k)=>k+1):
-        [1,Math.floor(n/4),Math.floor(n/2),Math.floor(3*n/4),n-1];
-      for(const k of new Set(splits)){
-        if(saturated())break;
-        const prefix=seed(single(request,source,ids[i],k),i);
-        consider(extend(extend(prefix,1-i),i));
+  // Keep each pair as a baseline. For three templates, also try the unused
+  // one after the best pair, preserving physical insertion order throughout.
+  for(let i=0;i<ids.length&&!saturated();i++)for(let j=i+1;j<ids.length&&!saturated();j++){
+    let pairBest=seed(first[i],i);
+    const record=(r:Trial)=>{
+      consider(r);
+      if(better(r,pairBest))pairBest=r;
+    };
+    record(seed(first[j],j));
+    for(const [a,b] of [[i,j],[j,i]]){
+      if(saturated())break;
+      const start=seed(first[a],a);
+      if(!start.added)continue;
+      const both=extend(start,b);
+      record(both);
+      if(ids.length===3&&!saturated())consider(extend(both,3-i-j));
+      if(start.added>1 && first[b].added){
+        const n=start.added;
+        const splits=n<=6?Array.from({length:n-1},(_,k)=>k+1):
+          [1,Math.floor(n/4),Math.floor(n/2),Math.floor(3*n/4),n-1];
+        for(const k of new Set(splits)){
+          if(saturated())break;
+          const prefix=seed(single(request,source,ids[a],k),a);
+          record(extend(extend(prefix,b),a));
+        }
       }
     }
+    if(ids.length===3&&!saturated())consider(extend(pairBest,3-i-j));
   }
   const result=best!;
   const {plan,products,added}=result;
@@ -73,7 +85,7 @@ function pair(request:PackingRequest,source:PackingResult,ids:[string,string],li
   return {...result,stock:undefined,payload:undefined,stop};
 }
 
-export function simulateSavedUnits({backup,id,secondId,limit}:SavedTrialInput) {
+export function simulateSavedUnits({backup,id,secondId,thirdId,limit}:SavedTrialInput) {
   const inputs=parseWorkspaceBackup(backup);
   const source=restoreWorkspacePlans(backup,inputs);
   if (!source || !source.palletBuild || source.workflow!=="palletized")
@@ -83,7 +95,9 @@ export function simulateSavedUnits({backup,id,secondId,limit}:SavedTrialInput) {
     clearance:source.clearance,palletBuild:source.palletBuild,products:inputs.products,
     practicalTargetUtilization:inputs.practicalTargetPercent/100,loadingRules:inputs.loadingRules
   };
-  const result=secondId===undefined?single(request,source,id,limit):pair(request,source,[id,secondId],limit);
+  if(thirdId!==undefined&&secondId===undefined)throw Error("请先选择第二样板 / Select a second template first");
+  const result=secondId===undefined?single(request,source,id,limit):
+    combine(request,source,thirdId===undefined?[id,secondId]:[id,secondId,thirdId],limit);
   const {added,plan,products,stock,payload,turned,stop,counts}=result;
   const cartons=plan.placements.length-source.placements.length;
   const remaining=plan.container.maxWeight-plan.metrics.grossWeight;

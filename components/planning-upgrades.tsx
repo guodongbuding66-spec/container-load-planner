@@ -1,4 +1,5 @@
 "use client";
+import {applyRatingDraft,parseRatingBatch,ratingColumns,validRating,type BearingDraft} from "../lib/packing/bearing-entry";
 import {FleetPackagingPrices,FleetInventoryReport,FleetFiles} from "./fleet-packaging";
 import {FleetTailPreview} from "./fleet-tail-preview";
 import {FleetOptimization} from "./fleet-optimization";
@@ -56,12 +57,70 @@ export function ArchiveLibrary({backup,disabled,onRestore,onProducts}:{backup:st
 
 export function BearingRules({products,disabled,onChange}:{products:ProductInput[];disabled:boolean;onChange:(products:ProductInput[])=>void}) {
   useLanguage();
-  const [draft,setDraft]=useState<Record<string,Record<string,string>>>({});
-  const [message,setMessage]=useState("");
-  const change=(id:string,key:string,value:string)=>setDraft(d=>({...d,[id]:{...d[id],[key]:value}}));
-  const apply=()=>{try{const parse=(s:string)=>{if(!s.trim())return undefined;const n=Number(s);if(!Number.isFinite(n)||n<0)throw new Error(tr("承重必须为非负数字"));return n;};const next=products.map(p=>{const d=draft[p.id];if(!d)return p;const n={...p,topLoadByVerticalAxis:{...p.topLoadByVerticalAxis}};if(d.total!==undefined)n.maxTopLoadKg=parse(d.total);for(const axis of ["length","width","height"] as const)if(d[axis]!==undefined){const v=parse(d[axis]);if(v===undefined)delete n.topLoadByVerticalAxis[axis];else n.topLoadByVerticalAxis[axis]=v;}if(d.allowed!==undefined)n.allowedAboveSkus=d.allowed.trim()?d.allowed.split(/[,，]/).map(x=>x.trim()).filter(Boolean):undefined;return n;});onChange(next);setDraft({});setMessage(tr("承重规则已提交，将重新计算。"));}catch(e){setMessage(errorMessage(e));}};
-  return <details className="upgrade-panel"><ToolSummary kind="bearing" title={tr("包装承重规则")} description={tr("按箱型设置上压重量、摆放朝向和叠放要求。")}/><div className="upgrade-body"><p>{tr("累计上压重量包含所有上层箱。留空为承重未核验；0 禁止上压。朝向以哪条原始尺寸成为竖直方向确定，累计和朝向限制取较小值。白名单留空不限制，填写 SKU 后只允许这些箱型直接叠放。")}</p><div className="upgrade-rule-grid">{products.map(p=><fieldset key={p.id}><legend>{p.sku}</legend>{[["total",tr("累计上压"),p.maxTopLoadKg],["height",tr("平放（高朝上）"),p.topLoadByVerticalAxis?.height],["width",tr("侧放（宽朝上）"),p.topLoadByVerticalAxis?.width],["length",tr("立放（长朝上）"),p.topLoadByVerticalAxis?.length]].map(([key,label,value])=><label key={key}>{label} kg<input aria-label={`${p.sku} ${label} kg`} inputMode="decimal" value={draft[p.id]?.[key as string]??(value===undefined?"":String(value))} placeholder={tr("未核验")} onChange={e=>change(p.id,key as string,e.target.value)}/></label>)}<label>{tr("允许上方 SKU（逗号分隔）")}<input value={draft[p.id]?.allowed??p.allowedAboveSkus?.join(",")??""} onChange={e=>change(p.id,"allowed",e.target.value)}/></label></fieldset>)}</div><button className="button" onClick={apply} disabled={disabled||!Object.keys(draft).length}>{tr("应用承重规则并重算")}</button><p role="status">{trText(message)}</p></div></details>;
+  const [draft,setDraft]=useState<BearingDraft>({});
+  const [text,setText]=useState("");
+  const [count,setCount]=useState(0);
+  const change=(id:string,key:string,value:string)=>{
+    setCount(0);
+    setDraft(d=>({...d,[id]:{...d[id],[key]:value}}));
+  };
+  const batch=useMemo(()=>parseRatingBatch(text,products),[text,products]);
+  const invalid=Object.values(draft).some(d=>ratingColumns.some(k=>!validRating(d[k]??"")));
+  const stage=()=>{
+    if(!batch.ok)return;
+    setDraft(old=>{
+      const fields=Object.entries(batch.values).map(([id,row])=>[id,{...old[id],...row}]);
+      return {...old,...Object.fromEntries(fields)};
+    });
+    setText("");setCount(batch.count);
+  };
+  const errors={
+    columns:tr("每行请粘贴 2 列或 5 列，用制表符分隔。","Paste 2 or 5 tab-separated columns per row."),
+    sku:tr("SKU 为空、查无此项或对应多个货物，请核对。","SKU missing, unknown or matched to multiple lines."),
+    duplicate:tr("表格内 SKU 重复，请合并后重试。","Duplicate SKU. Combine its entries first."),
+    empty:tr("至少填写一项承重。","Enter at least one rating."),
+    number:tr("请输入非负十进制数，小数点用英文句点。","Use non-negative decimal numbers with a decimal point.")
+  };
+  const labels={total:tr("累计上压"),height:tr("平放（高朝上）"),width:tr("侧放（宽朝上）"),length:tr("立放（长朝上）")};
+  return <details className="upgrade-panel" data-testid="bearing-editor">
+    <ToolSummary kind="bearing" title={tr("包装承重规则")} description={tr("按箱型设置上压重量、摆放朝向和叠放要求。")}/>
+    <div className="upgrade-body">
+      <p>{tr("累计上压重量包含所有上层箱。留空为承重未核验；0 禁止上压。朝向以哪条原始尺寸成为竖直方向确定，累计和朝向限制取较小值。白名单留空不限制，填写 SKU 后只允许这些箱型直接叠放。")}</p>
+      <div className="rating-paste" id="rating-entry">
+        <label>{tr("从 Excel 批量粘贴额定上压（kg）","Paste top load ratings from Excel (kg)")}
+          <textarea rows={3} disabled={disabled} value={text} aria-invalid={!!text.trim()&&!batch.ok}
+            aria-describedby="rating-columns" placeholder={tr("在此粘贴表格数据","Paste rows here")}
+            onChange={e=>{setText(e.target.value);setCount(0);}}/>
+        </label>
+        <p id="rating-columns">{tr("列顺序为 SKU、累计上压、平放、侧放、立放。","Column order is SKU, total, upright, side, end.")}</p>
+        <p>{tr("不含表头，复制前两列或全部五列。粘贴中的空格子保留原值。需要清除时，在下方单独删掉该数值。","Copy the first two columns or all five without headers. Blank cells keep current values. Clear a rating in its individual field below.")}</p>
+        <button type="button" className="button small" disabled={disabled||!batch.ok} onClick={stage}>
+          {tr("填入下方待核对","Fill fields for review")}{batch.ok?" · "+batch.count:""}
+        </button>
+        {text.trim()&&!batch.ok&&<p role="alert">{tr("第 "+batch.row+" 行","Row "+batch.row)} · {errors[batch.issue]}</p>}
+        {count>0&&<p role="status">{tr("已填入 "+count+" 行，核对后请应用。","Filled "+count+" rows. Review and apply below.")}</p>}
+      </div>
+      <div className="upgrade-rule-grid">{products.map(p=><fieldset key={p.id} disabled={disabled}>
+        <legend>{p.sku}</legend>
+        {ratingColumns.map(key=>{
+          const original=key==="total"?p.maxTopLoadKg:p.topLoadByVerticalAxis?.[key];
+          const cell=draft[p.id]?.[key];
+          return <label key={key}>{labels[key]} kg
+            <input aria-label={p.sku+" "+labels[key]+" kg"} inputMode="decimal" value={cell??String(original??"")}
+              aria-invalid={cell!==undefined&&!validRating(cell)} placeholder={tr("未核验")} onChange={e=>change(p.id,key,e.target.value)}/>
+          </label>;
+        })}
+        <label>{tr("允许上方 SKU（逗号分隔）")}<input value={draft[p.id]?.allowed??p.allowedAboveSkus?.join(",")??""} onChange={e=>change(p.id,"allowed",e.target.value)}/></label>
+      </fieldset>)}</div>
+      {invalid&&<p role="alert">{errors.number}</p>}
+      <button type="button" className="button" disabled={disabled||!!text.trim()||invalid||!Object.keys(draft).length}
+        onClick={()=>{onChange(applyRatingDraft(products,draft));setDraft({});setCount(0);}}>
+        {tr("应用承重规则并重算")}
+      </button>
+    </div>
+  </details>;
 }
+
 
 export function UnloadedReasons({result,products,onFocus}:{result:PackingResult;products:ProductInput[];onFocus?:(id:string)=>void}) {
   useLanguage();

@@ -1,5 +1,7 @@
 "use client";
 
+import {footprintLabel} from "../lib/packing/carton-footprints";
+import type {Bridge,ReviewPick} from "../lib/packing/review-focus";
 import { AlertTriangle, Focus } from "lucide-react";
 import { tr, useLanguage } from "./language";
 import { TRANSPORT_GAP_REVIEW_MM, type TransportGap, type TransportGapReport } from "../lib/packing/transport-gaps";
@@ -11,11 +13,13 @@ const gapKind = (kind: TransportGap["kind"]) => {
   return tr("货物与柜端", "Carton to container end");
 };
 
-export function TransportGapReview({ report, selected, onSelect, onLocate }: {
+export function TransportGapReview({ report, selected, onSelect, bridges, disabled, onRatings }: {
   report?: TransportGapReport;
   selected?: string;
-  onLocate?: (id:string)=>void;
-  onSelect: (gap: TransportGap | null) => void;
+  bridges:Bridge[];
+  disabled:boolean;
+  onRatings?:()=>void;
+  onSelect: (gap: ReviewPick | null) => void;
 }) {
   useLanguage();
   if (!report) return null;
@@ -36,12 +40,15 @@ export function TransportGapReview({ report, selected, onSelect, onLocate }: {
       `Internal gaps use one horizontal line. Floor distances include reserves and require a fully exposed face. A narrow strip does not imply room to move a carton. XYZ marks the gap start relative to the usable origin. Negative coordinates are in the wall reserve. Maxima and selected wall or end sections ≥ ${TRANSPORT_GAP_REVIEW_MM} mm are shown.`,
     )}</p>
     {support&&support.peakKg>0&&<p>{tr("最大静态上压估算","Peak estimated static top load")} <b>{support.peakSku} · {Number(support.peakKg.toFixed(2))} kg</b>
-      {support.unknown>0&&<> · {tr("缺少上压额定值的受载箱","Loaded cartons without ratings")} {support.unknown}</>}
+      {support.unknown>0&&<> · {tr("缺少上压额定值的受载箱","Loaded cartons without ratings")} {support.unknown} {onRatings&&<button type="button" className="button small ghost" disabled={disabled} data-testid="open-ratings" onClick={onRatings}>
+        {tr("批量录入承重","Enter ratings")}
+      </button>}</>}
       {" · "}{tr("按接触面积分配，未验证抗倾覆能力。","Area-based estimate. Resistance to tipping is unverified.")}</p>}
     {support&&support.spanning>0&&<>
-      <p>{tr("跨箱位置，点选定位。坐标从有效区起点量起","Multi-box supports. Select a carton to locate it. Coordinates use the usable origin")} · XYZ (mm) · {support.examples.length} / {support.spanning}</p>
-      <p className="support-locations">{support.examples.map(b=><button type="button" className="button small ghost" key={b.id}
-        disabled={!onLocate} onClick={()=>onLocate?.(b.id)}>{b.sku} · {b.x}, {b.y}, {b.z} · {b.supports} {tr("个底箱","supports")}</button>)}</p>
+      <p>{tr("按最小重叠占比排序，点选查看接触面","Smallest overlaps first. Select to inspect contact.")} · {Math.min(20,bridges.length)} / {bridges.length}</p>
+      <p className="support-locations">{bridges.slice(0,20).map(b=><button type="button" className="button small ghost" key={b.box.id}
+        disabled={disabled} aria-pressed={selected===b.box.id} onClick={()=>onSelect(selected===b.box.id?null:{kind:"support",id:b.box.id})}>
+        #{b.number} · {b.box.sku} · {b.patches.length} {tr("个底箱","supports")} · {footprintLabel(b.patches[0].percent)}</button>)}</p>
     </>}
     {!report.complete && <p>{tr("当前为部分扫描。异形、附件和超出扫描预算的货物需要另行复核。", "Partial scan. Review non-rectangular shapes, accessories and cargo beyond the scan budget separately.")}</p>}
     {report.examples.length > 0 && <>
@@ -57,9 +64,10 @@ export function TransportGapReview({ report, selected, onSelect, onLocate }: {
           {report.longEndAreaMm2>0&&<> · {tr("距柜端超过 3 m 的截面合计","Combined sections over 3 m from an end")} <b data-testid="long-end-sections">{Number((report.longEndAreaMm2/100).toFixed(2)).toLocaleString()} cm²</b> · {tr("3 m 仅用于比较方案","3 m is for comparison only")}</>}
           {" · "}{tr("可能分布在不同位置，不能拼成一个箱位。","Separate patches cannot be combined into one carton position.")}
         </p>}
+      {report.examples.length>8&&<p>{tr("下列为前 8 处。选中后用「下一处」查看全部样本。","First 8 shown. Select a section and use Next to inspect all samples.")} · {report.examples.length}</p>}
       <ol>{report.examples.slice(0, 8).map(gap => <li key={gap.id}>
         <button type="button" className="button small ghost" aria-pressed={selected === gap.id}
-          onClick={() => onSelect(selected === gap.id ? null : gap)}>
+          disabled={disabled} onClick={() => onSelect(selected === gap.id ? null : {kind:"gap",id:gap.id})}>
           <Focus size={14} aria-hidden="true"/><b>{mm(gap.distanceMm)}</b>
           <span>{gapKind(gap.kind)} · {gap.axis.toUpperCase()}</span>
           <small>{gap.sku}{gap.neighborSku && ` / ${gap.neighborSku}`}</small>
