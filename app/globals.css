@@ -275,7 +275,7 @@ input:focus, select:focus { border-color: #75aeb4 !important; box-shadow: 0 0 0 
 .product-table td.cbm-cell { min-width: 148px; }
 .cbm-auto-value { width: 92px; height: 29px; display: flex; align-items: center; border: 1px solid rgba(63, 143, 151, .2); border-radius: 7px; padding: 0 8px; color: #1e6670; background: rgba(226, 244, 245, .72); font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; box-shadow: inset 0 1px rgba(255,255,255,.88); }
 .product-table td input.sku-input { color: #213d45; font-weight: 800; }
-.product-table td input.name-input { margin-top: 4px; color: #788a8f; border-color: transparent !important; background: transparent; }
+.product-table td input.name-input { margin-top: 4px; color: var(--text-secondary); background: var(--bg-surface); }
 .product-table td small { display: block; color: #9aa9ac; font-size: 8px; margin-top: 2px; }
 .product-table td.numeric-cell { text-align: center; }
 .product-table td.numeric-cell .numeric-input { display: block; margin-inline: auto; text-align: center; font-variant-numeric: tabular-nums; }

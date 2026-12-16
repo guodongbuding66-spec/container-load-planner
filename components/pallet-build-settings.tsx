@@ -1,5 +1,5 @@
 "use client";
-import {ChevronRight} from "lucide-react";
+
 import {UnitInput} from "./ui/unit-input";
 import {UnitStackingSettings} from "./unit-stacking-settings";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -18,8 +18,8 @@ import type {PalletLayerTemplate} from "../lib/packing/pallet-layer";
 import type { PackingRequest, PalletBuildOptions, PalletBuildSpecification, ProductInput } from "../lib/packing/types";
 import { NumericInput } from "./numeric-input";
 import { tr, useLanguage } from "./language";
-function PackagingPolicySummary({title,status}:{title:string;status:string}){
-  return <summary><ChevronRight size={16} aria-hidden="true"/><span>{title}</span><small>{status}</small></summary>;
+function PackagingPolicyHeading({title,status}:{title:string;status:string}){
+  return <h4><span>{title}</span><small>{status}</small></h4>;
 }
 const NO_PRODUCTS:readonly ProductInput[]=[];
 
@@ -113,35 +113,35 @@ export function PalletBuildSettings({value,only,products=NO_PRODUCTS,request,pre
         <label className="packaging-selection-mode">{tr("包装选择方式","Packaging selection mode")}<select aria-label={tr("包装选择方式","Packaging selection mode")} disabled={invalid||draftInvalid} value={value.selection??"ordered"} onChange={e=>onChange({...value,selection:e.target.value as "ordered"|"compact"})}><option value="ordered">{tr("按列表顺序","Use list order")}</option><option value="compact">{tr("自动比选：同货量优先小包装","Compare candidates: compact at equal load")}</option></select></label>
         {current.id!=="primary"&&<div className="packaging-specification-actions"><button type="button" className="button small" disabled={draftInvalid||value.additionalSpecs?.[0]?.id===current.id} onClick={()=>reorder(-1)}>{tr("上移优先级","Move earlier")}</button><button type="button" className="button small" disabled={draftInvalid||value.additionalSpecs?.at(-1)?.id===current.id} onClick={()=>reorder(1)}>{tr("下移优先级","Move later")}</button><button type="button" className="button small" disabled={draftInvalid} onClick={remove}>{tr("删除此规格","Remove specification")}</button></div>}
       </div>
-      <details className="packaging-selection-help">
-        <summary>{tr("比选规则","Selection rules")}</summary>
+      <section data-flat-group="" className="packaging-selection-help">
+        <h4>{tr("比选规则","Selection rules")}</h4>
         <p className="helper-text">{value.selection==="compact"?tr("每托先比较必装与高优先级货量。同货量依次比较外包络、占地、自重，尾托可选更小规格。比选只针对当前这一托。","Compare required and high-priority loads first, then envelope, footprint and tare at equal load. Tail loads may use smaller packaging. The per-unit comparison does not guarantee minimum units or cost."):tr("按列表顺序使用适用规格，库存用尽或不适装时尝试下一种。套装整套打托。","Try eligible specifications in list order. When one is exhausted or does not fit, try the next. Whole kits stay in one packaging unit.")}</p>
-      </details>
+      </section>
       </details>
       {!chooseOnly&&error&&<p role="alert">{error}</p>}
       {!chooseOnly&&<>
       <details className="package-options">
       <summary>{tr("适用货物、混装与整托堆叠","Eligible cargo, loose cartons and stacking")}</summary>
       <div className="packaging-policy-grid">
-        {products.length>0&&<details className="packaging-policy packaging-product-selection">
-          <PackagingPolicySummary title={tr("适用货物","Eligible products")} status={current.productIds?`${current.productIds.length} SKU`:tr("全部 SKU","All SKUs")}/>
+        {products.length>0&&<section data-flat-group="" className="packaging-policy packaging-product-selection">
+          <PackagingPolicyHeading title={tr("适用货物","Eligible products")} status={current.productIds?`${current.productIds.length} SKU`:tr("全部 SKU","All SKUs")}/>
           <div className="packaging-policy-body">
             <label><input type="checkbox" checked={current.productIds===undefined} onChange={e=>update({productIds:e.target.checked?undefined:[products[0].id]})}/>{tr("允许全部货物","Allow all products")}</label>
             <div className="packaging-eligible-list">{products.map(p=><label key={p.id}><input type="checkbox" disabled={current.productIds===undefined} checked={current.productIds===undefined||current.productIds.includes(p.id)} onChange={e=>update({productIds:e.target.checked?[...current.productIds??[],p.id]:current.productIds?.filter(id=>id!==p.id)})}/><span>{p.sku}{p.setCode&&<small> · {p.setCode}</small>}</span></label>)}</div>
             <small>{tr("套装须同时选择全部组成 SKU，至少保留一个适用 SKU。","For kits, select every component SKU together. Select at least one eligible SKU.")}</small>
           </div>
-        </details>}
-        {products.length>0&&<details className="packaging-policy loose-reservations"><PackagingPolicySummary title={tr("整托与散箱混装","Complete units and loose cartons")} status={`${Object.values(value.looseQuantities??{}).reduce((n,v)=>n+v,0)} ${tr("箱","cartons")}`}/><div className="packaging-policy-body">
+        </section>}
+        {products.length>0&&<section data-flat-group="" className="packaging-policy loose-reservations"><PackagingPolicyHeading title={tr("整托与散箱混装","Complete units and loose cartons")} status={`${Object.values(value.looseQuantities??{}).reduce((n,v)=>n+v,0)} ${tr("箱","cartons")}`}/><div className="packaging-policy-body">
           <p>{tr("直接散装","Loose")} <strong>{Object.values(value.looseQuantities??{}).reduce((n,v)=>n+v,0)}</strong> {tr("箱","cartons")}</p>
           <small>{tr("在上一步「录入货物」按产品设置。当前预览只试排待打托货物，装柜时合并散箱。","Configure each product in the Cargo step. This preview arranges palletized cargo. Loose cartons are included when loading the vehicle.")}</small>
           {only&&value.looseQuantities&&<button type="button" className="button small" onClick={()=>onChange({...value,looseQuantities:undefined})}>{tr("清除散装预留","Clear loose reservations")}</button>}
-        </div></details>}
-        {!only&&<details className="packaging-policy saved-stacking-rules">
-          <PackagingPolicySummary title={tr("已采用规格的整托堆叠","Stacking for the saved specification")} status={current.config.unitStacking?.enabled||(!current.config.unitStacking&&current.stackLayers>1)?tr("已启用","Enabled"):tr("未启用","Off")}/>
+        </div></section>}
+        {!only&&<section data-flat-group="" className="packaging-policy saved-stacking-rules">
+          <PackagingPolicyHeading title={tr("已采用规格的整托堆叠","Stacking for the saved specification")} status={current.config.unitStacking?.enabled||(!current.config.unitStacking&&current.stackLayers>1)?tr("已启用","Enabled"):tr("未启用","Off")}/>
           <div className="packaging-policy-body">
             <UnitStackingSettings key={`${current.id}-${resetToken}`} value={current.config.unitStacking} onChange={unitStacking=>update({config:{...current.config,unitStacking}})} onValidityChange={valid=>fieldValidity("pallet-build:unit-stacking",valid)}/>
           </div>
-        </details>}
+        </section>}
       </div>
       </details>
       </>}

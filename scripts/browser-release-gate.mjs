@@ -1,3 +1,6 @@
+import {verifyShortfall} from "./verify-shortfall.mjs";
+import {verifySavedPallet} from "./verify-saved-pallet.mjs";
+import {verifyFieldFrames, verifySecuringFields} from "./verify-field-frames.mjs";
 import {verifyContextRecovery, verifyLooseRemainder} from "./verify-v14.mjs";
 /** Strict real-browser release smoke; no fake screenshots or skipped GPU path. */
 import {chromium,firefox} from '@playwright/test';
@@ -13,7 +16,7 @@ try{
  release=await startStaticRelease(process.env.QA_EXPORT_DIR??'out');
  const engine=process.env.QA_BROWSER==='firefox'?firefox:chromium;browser=await engine.launch(process.env.QA_BROWSER==='firefox'?{headless:true}:{headless:true,channel:process.env.QA_BROWSER_CHANNEL||undefined,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  for(const [width,height] of [[1440,900],[390,844]])for(const language of ['zh','en'])for(const graphics of ['webgl2','forced-fallback']){
-  const id=`${width}x${height}-${language}-${graphics}`,row={id,status:'failed',screenshots:[],errors:[]};report.push(row);
+  const id=`${width}x${height}-${language}-${graphics}`,row={id,status:'failed',fieldsChecked:0,screenshots:[],errors:[]};report.push(row);
   const context=await browser.newContext({viewport:{width,height},locale:language==='zh'?'zh-CN':'en-US',acceptDownloads:true});
   await context.addInitScript(({language,graphics})=>{localStorage.setItem('cargo-fit-language',language);if(graphics==='forced-fallback'){const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(kind,...args){if(kind==='webgl'||kind==='webgl2'||kind==='experimental-webgl')return null;return original.call(this,kind,...args);};}},{language,graphics});
   const page=await context.newPage();page.on('pageerror',e=>row.errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')row.errors.push(m.text());});
@@ -22,6 +25,7 @@ try{
    const overflow=await sourcePage.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
    assert.ok(overflow<=2,`${name}: horizontal overflow ${overflow}px`);
    await verifyHeaderGeometry(sourcePage);
+   row.fieldsChecked += await verifyFieldFrames(sourcePage,name);
    const options={path,animations:'disabled',timeout:60000};
    row.capture=name;
    await (target===sourcePage?sourcePage.screenshot({...options,fullPage:true}):target.screenshot(options));
@@ -35,6 +39,7 @@ try{
      const eres=await page.goto(release.url+er,{waitUntil:'domcontentloaded',timeout:30000});
      assert.ok(eres?.ok(),`${er}: HTTP ${eres?.status()}`);
      await page.locator('body').waitFor({state:'visible'});
+     row.fieldsChecked += await verifyFieldFrames(page,er);
      const eover=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
      assert.ok(eover<=2,`${er}: horizontal overflow ${eover}px`);
     }
@@ -147,6 +152,7 @@ try{
    assert.ok(await sku.locator('.summary-item .unloaded').first().isVisible());
    assert.ok(await sku.locator('.summary-item .progress').first().isVisible());
    await page.locator('[data-testid="engineering-heatmap-card"]').waitFor({state:'visible',timeout:15000});
+   await verifySecuringFields(page,capture,width);
    await capture('result-review');
    await page.getByRole('tab',{name:/清单与导出|exports/i}).click().catch(async()=>{await page.getByRole('button',{name:/清单与导出|exports/i}).first().click();});
    await page.locator('[data-testid="export-status-gate"]').waitFor({state:'visible',timeout:15000});
@@ -197,10 +203,24 @@ try{
    const gapSummary=gaps.locator('summary');
    assert.match(await gapSummary.textContent(),/最大货物间空隙|Largest gap between cartons/);
    await gapSummary.click();
-   const highlightGap=gaps.getByRole('button').first();
+   // The support locator is a separate action above the gap list. Exercise
+   // the gap toggle itself, independent of the order of the two controls.
+   const highlightGap=gaps.getByRole('list').getByRole('button').first();
+   assert.equal(await highlightGap.getAttribute('aria-pressed'),'false','Gap starts unselected');
+   const splitValues=await gaps.locator('ol button b, ol .gap-position span').evaluateAll(nodes=>
+    nodes.filter(el=>{
+      const range=document.createRange();
+      range.selectNodeContents(el);
+      const rows=new Set([...range.getClientRects()].map(rect=>Math.round(rect.top)));
+      return rows.size>1 || el.scrollWidth>el.clientWidth+1;
+    }).map(el=>el.textContent));
+   assert.deepEqual(splitValues,[],'Gap distances, sections and axis values must stay readable');
    await highlightGap.click();
-   assert.equal(await highlightGap.getAttribute('aria-pressed'),'true');
+   assert.equal(await highlightGap.getAttribute('aria-pressed'),'true','Gap highlight enabled');
    if(graphics==='forced-fallback')await page.locator('.fallback-analysis-overlay rect').first().waitFor({state:'visible'});
+   const marker=page.getByTestId('review-focus');
+   await marker.waitFor({state:'visible'});
+   assert.match(await marker.innerText(),/cm²/);
    await capture('practical-transport-gap');
    const gapTabs=page.getByRole('group',{name:/装柜结果|Loading results/});
    await gapTabs.getByRole('button',{name:/清单与导出|Manifests & exports/}).click();
@@ -225,8 +245,10 @@ try{
    await capture('dense-transport-gap');
    if (graphics === 'webgl2') await verifyContextRecovery(page,capture);
    await verifyLooseRemainder(page,capture);
+   await verifySavedPallet(page,capture);
+   await verifyShortfall(page,capture);
    assert.deepEqual(row.errors,[]);row.status='passed';
-  }catch(error){row.failure=String(error);await page.screenshot({path:`${output}/${id}-failure.png`,fullPage:true,timeout:10000}).catch(()=>{});}finally{await context.close();}
+  }catch(error){row.failure=error instanceof Error ? error.stack || error.message : String(error);await page.screenshot({path:`${output}/${id}-failure.png`,fullPage:true,timeout:10000}).catch(()=>{});}finally{await context.close();}
  }
 }catch(error){report.push({id:'infrastructure',status:'failed',failure:String(error)});}finally{await browser?.close();await release?.close();await writeFile(`${output}/results.json`,JSON.stringify(report,null,2));}
-console.log(JSON.stringify(report.map(({id,status,failure,capture,exportScreenshot,errors})=>({id,status,failure,capture,exportScreenshot,errors})),null,2));if(report.length!==8||report.some(r=>r.status!=='passed'))process.exitCode=1;
+console.log(JSON.stringify(report.map(({id,status,fieldsChecked,failure,capture,exportScreenshot,errors})=>({id,status,fieldsChecked,failure,capture,exportScreenshot,errors})),null,2));if(report.length!==8||report.some(r=>r.status!=='passed'))process.exitCode=1;

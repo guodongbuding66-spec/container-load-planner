@@ -1,7 +1,7 @@
 import { GENERATED_BUILD_MANIFEST } from "./build-manifest.generated";
 
 // Source version; package.json, package-lock.json, and version-meta are checked by release regressions.
-export const RELEASE_VERSION = "4.2.0";
+export const RELEASE_VERSION = "4.3.0";
 export const RELEASE_STAGE = GENERATED_BUILD_MANIFEST.releaseStage;
 export const SOURCE_TREE_SHA256 = GENERATED_BUILD_MANIFEST.sourceTreeSha256;
 
@@ -34,14 +34,14 @@ export const BUILD_METADATA = {
   buildArtifactHash: envArtifactHash,
   artifactManifestPath: GENERATED_BUILD_MANIFEST.artifactManifestPath,
   hashedFileCount: GENERATED_BUILD_MANIFEST.hashedFileCount,
-  releaseChannel: "v14",
+  releaseChannel: "v15",
   ledgerSummary: {
     totalDirections: 32,
     coreVerifiedCount: 30,
     partialExternalCount: 2,
     externalBlockedCount: 0,
-    noteZh: "v4.2.0 V14 优化整套补装，可将尾数转为散装，导出补装后订单。3D 中断时自动切换俯视图。",
-    noteEn: "v4.2.0 V14 improves kit filling, allocates loose remainders and exports filled orders. Top view stays available if 3D is interrupted.",
+    noteZh: "v4.3.0 V15 支持多规格留空补托、运输空隙定位和装载方案复核。静态复核不代表批准运输。",
+    noteEn: "v4.3.0 V15 adds mixed-pallet refill, transport gap location, and loading-plan review. Static review does not approve transport.",
   },
 } as const;
 

@@ -11,6 +11,47 @@ const EPS=.0001;
 function corridor(a:PlacedBox,b:PlacedBox){return a.x>=b.x+b.dx-EPS&&a.y<b.y+b.dy-EPS&&b.y<a.y+a.dy-EPS&&a.z<b.z+b.dz-EPS&&b.z<a.z+a.dz-EPS;}
 /** Door centered on cabinet width. At the final Y/Z, straight motion is the ONLY tested path. */
 function throughDoor(b:PlacedBox,plan:PackingResult){const lo=(plan.container.width-plan.container.doorWidth)/2,hi=lo+plan.container.doorWidth-2*plan.clearance;return b.y>=lo-EPS&&b.y+b.dy<=hi+EPS&&b.z+b.dz<=plan.container.doorHeight-plan.clearance+EPS;}
+// Limit the expanded automatic review to ordinary direct carton loads.
+// Equipment routes, exclusion regions and non-planar shapes retain their existing budget.
+function plainCartons(plan:PackingResult){
+  return plan.workflow==="direct"&&!plan.palletization&&!plan.pallets?.length&&!plan.floorPallets&&
+    !plan.dimensionScenario&&!plan.container.exclusions?.length&&plan.placements.every(b=>{
+      const d=plan.cargoDetails?.[b.productId];
+      return !b.supportOnly&&!b.nestedDepth&&!b.palletIds?.length&&!d?.solidModel&&!d?.longSupport&&
+        !d?.protectionGap&&(!d?.cargoShape||d.cargoShape==="box")&&(!d?.cargoType||d.cargoType==="carton");
+    });
+}
+export function accessReviewLimit(plan:PackingResult){
+  return !plan.accessConfig?.maneuver&&plainCartons(plan)?650:240;
+}
+
+function onTop(a:PlacedBox,b:PlacedBox){
+  return Math.abs(b.z+b.dz-a.z)<EPS&&a.x<b.x+b.dx-EPS&&b.x<a.x+a.dx-EPS&&
+    a.y<b.y+b.dy-EPS&&b.y<a.y+a.dy-EPS;
+}
+
+// Within one stop remove blockers and all cartons above a base before the base.
+// Retain the door-first tie break. Never change a stop to conceal a conflict.
+function unloadAtStop(group:PlacedBox[],open:boolean){
+  const after=group.map(()=>[] as number[]);
+  const pending=group.map(()=>0);
+  for(const [i,b] of group.entries()){
+    for(const [j,a] of group.entries()){
+      if(i===j||!(onTop(a,b)||(!open&&corridor(a,b))))continue;
+      pending[i]++;
+      after[j].push(i);
+    }
+  }
+  const out:PlacedBox[]=[];
+  while(out.length<group.length){
+    const i=pending.indexOf(0);
+    if(i<0)return group; // Preserve actual conflicts for the independent replay.
+    out.push(group[i]);
+    pending[i]=-1;
+    for(const j of after[i])pending[j]--;
+  }
+  return out;
+}
 export function auditAccess(plan:PackingResult,delivery:DeliveryMap=plan.delivery??{},config:AccessConfig=plan.accessConfig??DEFAULT_ACCESS){
   const routes:Record<string,ManeuverRoute>={},issues:PathIssue[]=[],open=plan.container.loadingAccess==="open";
   const fixed=siteExclusionBoxes(plan.container,plan.clearance);
@@ -19,7 +60,28 @@ export function auditAccess(plan:PackingResult,delivery:DeliveryMap=plan.deliver
   const items=plan.palletization?palletAnchors(plan.pallets??[]).map(p=>{const cargo=plan.placements.filter(b=>b.palletIds?.includes(p.id)),values=cargo.map(b=>delivery[b.productId]),numbers=new Set(values.filter(d=>d?.stop>0).map(d=>d.stop));if(numbers.size>1)issues.push({id:p.id,phase:"unload",reason:"mixed-stop",obstacles:cargo.map(b=>b.id)});if(values.length&&values.every(d=>d?.stop>0))stops[p.id]={customer:"",destination:"",stop:Math.min(...values.map(d=>d.stop))};return {...p,...palletLoadEnvelope((plan.pallets??[]).find(q=>q.id===p.id)!,cargo),weight:p.weight+cargo.reduce((n,b)=>n+b.weight,0)};}).concat(plan.placements.filter(b=>!b.palletIds?.length)).sort((a,b)=>(ranks.get(a.id)??0)-(ranks.get(b.id)??0)):plan.placements;
   const seen:PlacedBox[]=[...fixed,...(plan.palletization?[]:palletAnchors(plan.pallets??[]))];
   for(const b of items){if(!open){const obstacles=seen.filter(a=>corridor(a,b)).map(a=>a.id);if(!throughDoor(b,plan))issues.push({id:b.id,phase:"load",reason:"door",obstacles:[]});if(obstacles.length)issues.push({id:b.id,phase:"load",reason:"blocked",obstacles});}seen.push(b);}
-  const order=[...items].sort((a,b)=>(stops[a.productId]?.stop||999)-(stops[b.productId]?.stop||999)||b.x-a.x||b.z-a.z||b.y-a.y),remaining=new Set(order.map(b=>b.id));
+  const ordinary=plainCartons(plan);
+  if(ordinary){
+    // Imported snapshots can put a bridging carton before its final support.
+    for(let i=0;i<items.length;i++){
+      const b=items[i];
+      if(!b.z)continue;
+      const late:string[]=[];
+      for(let j=i+1;j<items.length;j++)if(onTop(b,items[j]))late.push(items[j].id);
+      if(late.length)issues.push({id:b.id,phase:"load",reason:"support",obstacles:late});
+    }
+  }
+  const stop=(b:PlacedBox)=>stops[b.productId]?.stop||Infinity;
+  const sorted=[...items].sort((a,b)=>stop(a)-stop(b)||b.x-a.x||b.z-a.z||b.y-a.y);
+  const order:PlacedBox[]=[];
+  for(let i=0;i<sorted.length;){
+    let j=i+1;
+    while(j<sorted.length&&stop(sorted[j])===stop(sorted[i]))j++;
+    const group=sorted.slice(i,j);
+    order.push(...(ordinary&&!config.maneuver&&group.length<=650?unloadAtStop(group,open):group));
+    i=j;
+  }
+  const remaining=new Set(order.map(b=>b.id));
   for(const b of order){
     if(!stops[b.productId]?.stop)issues.push({id:b.id,phase:"unload",reason:"unassigned",obstacles:[]});
     const other=items.filter(a=>a.id!==b.id&&remaining.has(a.id));
@@ -28,6 +90,8 @@ export function auditAccess(plan:PackingResult,delivery:DeliveryMap=plan.deliver
     remaining.delete(b.id);
   }
   if(config.maneuver&&!open){for(const [phase,sequence] of [["load",items],["unload",order]] as const){let context:PlacedBox[]=[...fixed,...(phase==='load'?(plan.palletization?[]:palletAnchors(plan.pallets??[])):[...items])];for(let i=0;i<sequence.length;i++){const b=sequence[i],others=context.filter(a=>a.id!==b.id),route=i<60?findManeuverRoute(b,others,plan,config):{status:'not-found' as const,steps:[],visited:0,distance:0,turns:0,maxLift:0,maxDrop:0};routes[`${phase}/${b.id}`]=phase==='load'&&route.status==='verified'?{...route,steps:[...route.steps].reverse()}:route;for(let n=issues.length-1;n>=0;n--)if(issues[n].id===b.id&&issues[n].phase===phase&&['door','blocked'].includes(issues[n].reason))issues.splice(n,1);if(route.status!=='verified')issues.push({id:b.id,phase,reason:'search',obstacles:others.filter(a=>corridor(a,b)).map(a=>a.id)});if(phase==='load')context.push(b);else context=context.filter(a=>a.id!==b.id);}}}
+  // A missing stop must not displace a physical obstruction from a short display list.
+  issues.sort((a,b)=>Number(a.reason==="unassigned")-Number(b.reason==="unassigned"));
   return {routes,issues,order,model:open?"open-access":config.maneuver?"bounded-maneuver":"straight-rear",complete:order.every(b=>!!stops[b.productId]?.stop),valid:issues.every(i=>i.reason==="unassigned")};
 }
 export function parseDelivery(value:unknown,productIds:Set<string>):DeliveryMap|undefined{

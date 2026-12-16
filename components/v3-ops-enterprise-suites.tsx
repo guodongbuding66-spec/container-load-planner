@@ -46,17 +46,6 @@ const NINE_TRANSPORT_CARDS = [
   { id: "bulk-cargo-hold", labelZh: "散杂货船舱 (Breakbulk)", labelEn: "Breakbulk Vessel Hold", tagZh: "专业散杂模块" },
 ];
 
-const EIGHT_PLATFORM_MODULES = [
-  { name: "CargoFit Engine", zh: "核心装载算法引擎", en: "Core Hybrid Loading Solver" },
-  { name: "CargoFit Pack", zh: "包装工程与智能打托", en: "Packaging Eng & Smart Palletizing" },
-  { name: "CargoFit 3D Studio", zh: "三维建模与装载编辑", en: "3D CAD Studio & Load Editing" },
-  { name: "CargoFit Optimize", zh: "多柜及成本全局优化", en: "Multi-Container & Cost Optimizer" },
-  { name: "CargoFit Warehouse", zh: "仓库装载与现场执行", en: "Warehouse Execution & Mobile Sync" },
-  { name: "CargoFit AI", zh: "智能分析与决策助手", en: "Deterministic AI Loading Copilot" },
-  { name: "CargoFit Cloud", zh: "企业数据与团队协作", en: "Enterprise Data, RBAC & Approvals" },
-  { name: "CargoFit Connect", zh: "API、SDK、MCP 生态", en: "REST API, SDK, MCP & Webhooks" },
-];
-
 export function V3OpsEnterpriseSuites({
   result,
   products,

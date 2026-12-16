@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { Box } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { markArtworkUrl, type MarkBoard, type MarkFace } from "../lib/packing/shipping-mark-artwork";
@@ -188,7 +189,10 @@ export function ShippingMark3DPreview({
     return (
       <>
         {hasArt ? (
-          <img
+          <Image
+            unoptimized
+            width={Math.max(1, Math.round(board.width))}
+            height={Math.max(1, Math.round(board.height))}
             src={urls[face]}
             alt={`${tr(info.zh, info.en)} (${board.width}×${board.height} mm)`}
             draggable={false}

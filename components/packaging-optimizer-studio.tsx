@@ -1,6 +1,5 @@
 "use client";
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { writeToolTransfer } from "../lib/packing/tool-transfer";
 import { CONTAINER_PRESETS } from "../lib/packing/presets";
 import { pack } from "../lib/packing/engine";
@@ -28,7 +27,6 @@ interface CandidateResult {
 
 export function PackagingOptimizerStudio() {
   useLanguage();
-  const router = useRouter();
   const [netL, setNetL] = useState(460);
   const [netW, setNetW] = useState(320);
   const [netH, setNetH] = useState(270);

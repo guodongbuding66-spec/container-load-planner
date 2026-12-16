@@ -30,8 +30,8 @@ export function ContainerAccessorySettings({container,products,only=false,prebui
   };
   const add=(kind:SiteExclusion["kind"])=>{const id=`a-${crypto.randomUUID()}`;onChange({...container,exclusions:[...container.exclusions??[],{id,name:tr(kind==="obstacle"?"整柜材料":"安装预留",kind==="obstacle"?"Container material":"Installation reservation")+` ${rows.length+1}`,kind,x:0,y:0,z:0,dx:Math.min(100,container.length/4),dy:Math.min(100,container.width/4),dz:Math.min(100,container.height/4),accessory:{type:"timber",quantity:1,unitWeightKg:kind==="reserved"?0:null,phase:"before-cargo",relatedProductIds:[],afterAccessoryIds:[],source:"",revision:"",note:""}}]});onSelect?.(id);};
   const mass=containerAccessoryWeight(container);
-  return <details className="panel container-accessory-settings">
-    <summary>{tr("整柜附件与固定预留","Container accessories and securing reservations")} <small>{rows.length} {tr("项","items")}</small></summary>
+  return <section className="container-accessory-settings">
+    <h3>{tr("整柜附件与固定预留","Container accessories and securing reservations")} <small>{rows.length} {tr("项","items")}</small></h3>
     <div className="accessory-header">
       <div className="accessory-actions">
         {(["obstacle","reserved"] as const).map(kind=><button key={kind} type="button" className="button small" disabled={invalid||!!error||only||(container.exclusions?.length??0)>=MAX_SITE_EXCLUSIONS} onClick={()=>add(kind)}>{tr(kind==="obstacle"?"新增实体附件":"新增安装预留",kind==="obstacle"?"Add physical accessory":"Add installation reservation")}</button>)}
@@ -41,11 +41,10 @@ export function ContainerAccessorySettings({container,products,only=false,prebui
         <strong>{Number.isFinite(mass)?`${mass.toLocaleString()} kg`:tr("未填写完整","Incomplete")}</strong>
       </div>
     </div>
-    <details className="accessory-entry-help">
-      <summary>{tr("坐标与重量录入说明","Coordinate and mass guidance")}</summary>
+    <div className="accessory-entry-help">
       <p>{tr("坐标从实际柜内柜头、左壁、地板起算。每行包络覆盖该行全部数量，分散位置请分条录入。实体材料和安装空间始终禁占，重叠容积只扣一次。","Coordinates use the physical inner nose, left wall and floor. Each row envelope covers its entire quantity. Use separate rows for distributed positions. Both types remain clear and overlapping volume is deducted once.")}</p>
       <p>{tr("附件与柜内区域合计最多 16 条。单箱或托盘自重已包含的材料无需再填。计划重量以实称复核，固定强度和安装可达仍须核验。","Accessories and site exclusions share a 16-region limit. Enter independent accessories once, excluding material covered by carton or pallet tare. Planned mass is not a scale reading. Securing strength and installation reach remain unverified.")}</p>
-    </details>
+    </div>
     {error&&<p role="alert">{error}</p>}
     {rows.map((z,index)=>{const a=z.accessory,label=`${tr("附件","Accessory")} ${index+1}`;return <fieldset key={z.id} data-active={activeId===z.id} onFocus={()=>onSelect?.(z.id)}><legend>{label} · {z.kind==="reserved"?tr("安装预留（无重量）","Installation space (no mass)"):tr("实体材料","Physical material")}</legend>
       <button type="button" className="button small accessory-locate" aria-pressed={activeId===z.id} onClick={()=>onSelect?.(z.id)}>{tr("在预览中选中","Select in preview")}</button>
@@ -75,8 +74,8 @@ export function ContainerAccessorySettings({container,products,only=false,prebui
       </div>}
       </div>
       <div className="accessory-row-footer">
-        <details className="accessory-installation">
-          <summary>{tr("资料、货物关联与安装依赖","Source, associated cargo and dependencies")}</summary>
+        <div className="accessory-installation">
+          <strong>{tr("资料、货物关联与安装依赖","Source, associated cargo and dependencies")}</strong>
           <div className="accessory-secondary-fields">
             <label>{tr("资料来源","Source")}<input aria-label={`${label} ${tr("资料来源","source")}`} maxLength={500} value={a.source} onChange={e=>edit(z,{source:e.target.value})}/></label>
             <label>{tr("版本","Revision")}<input aria-label={`${label} ${tr("版本","revision")}`} maxLength={100} value={a.revision} onChange={e=>edit(z,{revision:e.target.value})}/></label>
@@ -90,9 +89,9 @@ export function ContainerAccessorySettings({container,products,only=false,prebui
             {rows.filter(v=>v.id!==z.id).map(v=><label className="accessory-check" key={v.id}><input type="checkbox" checked={a.afterAccessoryIds.includes(v.id)} onChange={e=>edit(z,{afterAccessoryIds:e.target.checked?[...a.afterAccessoryIds,v.id]:a.afterAccessoryIds.filter(id=>id!==v.id)})}/>{v.name} · {v.id}</label>)}
             {a.afterAccessoryIds.some(id=>!rows.some(v=>v.id===id))&&<button type="button" className="button small" onClick={()=>edit(z,{afterAccessoryIds:a.afterAccessoryIds.filter(id=>rows.some(v=>v.id===id))})}>{tr("清除失效安装依赖","Clear missing installation dependencies")}</button>}
           </div>}
-        </details>
+        </div>
         <button type="button" className="button small accessory-remove" onClick={()=>remove(z.id)}>{tr("删除附件及其依赖引用","Remove accessory and references")} {index+1}</button>
       </div>
     </fieldset>;})}
-  </details>;
+  </section>;
 }

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { useThree } from "@react-three/fiber";
 import { Html, TransformControls } from "@react-three/drei";
 import * as THREE from "three";
@@ -23,10 +23,10 @@ export function SceneEditHandles({
   onDragging: (v: boolean) => void;
 }) {
   const { gl, camera, size, get, invalidate } = useThree();
-  const setOrbitEnabled = (enabled: boolean) => {
+  const setOrbitEnabled = useCallback((enabled: boolean) => {
     const ctrl = get().controls as unknown as { enabled?: boolean } | null;
     if (ctrl && "enabled" in ctrl) ctrl.enabled = enabled;
-  };
+  }, [get]);
   const anchor = useMemo(() => new THREE.Object3D(), []);
   const start = useRef<THREE.Vector3 | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -76,7 +76,7 @@ export function SceneEditHandles({
       tc.removeEventListener?.("dragging-changed", onDragChanged);
       setOrbitEnabled(true);
     };
-  }, [get, generation, bounds, editor.rectangle]);
+  }, [setOrbitEnabled, generation, bounds, editor.rectangle]);
 
   // Cancel active drag ONLY if plan or selection identity changes externally
   const prevDragContext = useRef<{ plan: PlanEditor["plan"]; sel: string }>({ plan: planRef, sel: selectionKey });

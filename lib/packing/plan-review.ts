@@ -1,9 +1,10 @@
+import { reviewPalletSpacing } from "./pallet-spacing";
 import {inspectDeckSupports} from "./deck-support";
 import {inspectAccessorySupports,hasAccessorySupports} from "./accessory-support";
 import {accessoryInstallationPlan} from "./container-accessories";
 import {inspectLongSupport,SUPPORT_ISSUES} from "./long-support";
-import { auditAccess, type PathIssue } from "./access";
-import { bearingErrors, bearingStatus } from "./bearing";
+import { accessReviewLimit, auditAccess, type PathIssue } from "./access";
+import { bearingErrors, bearingLoads, bearingStatus } from "./bearing";
 import { auditPackingResult, type ResultAudit } from "./result-audit";
 import { computePlanFingerprint } from "./release-policy";
 import type { PackingResult, ProductInput } from "./types";
@@ -17,6 +18,7 @@ export type ReviewCheck = {
   model: string;
   items: string[];
   pathIssues?: PathIssue[];
+  cartonUnloadOrder?: string[];
 };
 export const REVIEW_TITLES: Record<ReviewCheck["id"], [string, string]> = {
   data: ["数据一致性", "Data consistency"], geometry: ["几何与放置约束", "Geometry and placement rules"],
@@ -29,6 +31,7 @@ export const REVIEW_STATES: Record<ReviewState, [string, string]> = {
 };
 export type PlanReview = {
   transportGaps?: TransportGapReport;
+  palletSpacing?: ReturnType<typeof reviewPalletSpacing>;
   checks: ReviewCheck[];
   state: ReviewState;
   passed: number;
@@ -173,7 +176,8 @@ export function reviewPlan(
     model: "plan.validation", items: plan.validation.errors });
   const strength = audit.checks.find(c => c.id === "strength");
   const errors = products ? bearingErrors(plan.placements, [...products]) : [];
-  const unknown = products ? bearingStatus(plan.placements, [...products]).unknownIds : [];
+  const loads = products ? bearingLoads(plan.placements, [...products]) : undefined;
+  const unknown = products ? bearingStatus(plan.placements, [...products],loads).unknownIds : [];
   add({ id: "bearing", state: empty ? "not-applicable" : errors.length || strength?.state === "fail" ? "fail" : !products || unknown.length || strength?.state !== "pass" ? "unverified" : "pass",
     scope: ["按输入额定值检查静态垂直上压；木箱框架、柜底局部压力和运输动态载荷尚未核验。", "Checks static vertical top load against entered ratings; crate frames, local floor pressure and dynamic transport loads remain unverified."],
     model: "bearingErrors + bearingStatus + strength", items: [...errors, ...unknown, ...(strength?.state !== "pass" ? strength?.items ?? [] : []), ...(plan.pallets ?? []).filter(p => p.packaging && p.packaging.enclosure !== "none").map(p => p.id)] });
@@ -181,30 +185,38 @@ export function reviewPlan(
     add({ id: "path", state: "not-applicable", scope: ["当前方案没有入柜装卸任务。", "This plan has no vehicle loading or unloading task."], model: "no-vehicle-task", items: [] });
   } else if (!audit.completeCoordinates) {
     add({ id: "path", state: "unverified", scope: ["缺少完整箱位，无法核验全部装卸路径。", "Incomplete coordinates prevent a complete access review."], model: "incomplete-coordinates", items: [] });
-  } else if ((plan.palletization ? (plan.pallets?.length ?? 0)+plan.placements.filter(b=>!b.palletIds?.length).length : plan.placements.length) > 240) {
-    add({ id: "path", state: "unverified", scope: ["装载单元超过摘要自动路径复核预算（240 件）；尚未核验完整装卸任务。", "Loading units exceed the automatic summary access-review budget (240); the complete handling task is unverified."], model: "review-budget", items: [] });
+  } else if ((plan.palletization ? (plan.pallets?.length ?? 0)+plan.placements.filter(b=>!b.palletIds?.length).length : plan.placements.length) > accessReviewLimit(plan)) {
+    add({ id: "path", state: "unverified", scope: [`装载单元超过自动路径复核上限（${accessReviewLimit(plan)} 件），尚未核验完整装卸任务。`, `Load exceeds the automatic path review limit (${accessReviewLimit(plan)} units). Handling remains unverified.`], model: "review-budget", items: [] });
   } else {
     const access = auditAccess(plan);
     const blocked = access.issues.filter(i => !["unassigned", "search"].includes(i.reason));
     const onlyUnassigned = blocked.length === 0 && !access.issues.some(i => i.reason === "search") && access.issues.length > 0 && access.issues.every(i => i.reason === "unassigned");
     const pathConfirmed = onlyUnassigned && validatePathConfirmation(evidence?.path, fingerprint);
+    const directSummary = access.model==="straight-rear"&&accessReviewLimit(plan)===650;
+    const loadProblems=access.issues.filter(i=>i.phase==="load").length;
+    const unloadProblems=blocked.filter(i=>i.phase==="unload").length;
+    const missing=access.issues.filter(i=>i.reason==="unassigned").length;
     const pathState: ReviewState = blocked.length ? "fail" : pathConfirmed ? "pass" : !access.complete || access.issues.some(i => i.reason === "search") ? "unverified" : "pass";
     add({ id: "path", state: pathState,
       scope: pathConfirmed
         ? ["直线后门几何通道无阻挡；单站整柜卸货顺序已由现场复核人确认并绑定当前方案指纹。", "Straight rear-door geometric path is clear; single-stop unloading order confirmed by site reviewer for this plan fingerprint."]
+        : directSummary ? [
+          `已逐箱检查 ${plan.placements.length} 箱的直线过门、前方遮挡和承托顺序。装入冲突 ${loadProblems} 处，卸出冲突 ${unloadProblems} 处，${missing} 箱未填站次。未模拟人员和设备，具体装卸操作由现场安排。`,
+          `Checked straight door passage, blockers and support order for ${plan.placements.length} cartons. Load conflicts ${loadProblems}, unload conflicts ${unloadProblems}, unassigned cartons ${missing}. People and equipment are excluded.`]
         : access.model === "bounded-maneuver"
           ? ["有限搜索的货物包络通道；未找到路径不等于绝对不可装。具体装卸操作由现场安排。", "Bounded cargo-envelope access search; no route found does not prove impossibility. On-site teams arrange the actual loading operations."]
           : access.model === "open-access"
             ? ["检查开放装载面及卸货支撑顺序；具体装卸操作由现场安排。", "Checks open loading access and unloading support order; on-site teams arrange actual loading operations."]
             : ["检查货物最终位置直线通过后门及卸货支撑顺序；具体装卸操作由现场安排。", "Checks straight rear-door cargo travel at the final position and unloading support order; on-site teams arrange actual loading operations."],
       model: pathConfirmed ? `${access.model} + site-unload-confirmation` : access.model,
+      ...(directSummary?{cartonUnloadOrder:access.order.map(b=>b.id)}:{}),
       pathIssues: pathConfirmed ? [] : access.issues,
       items: pathConfirmed
         ? [`confirmed-by:${evidence!.path!.reviewerName.trim()}`, `verifiedAt:${evidence!.path!.verifiedAt}`]
         : access.issues.map(i => `${i.phase}/${i.id}: ${i.reason}${i.obstacles.length ? " (" + i.obstacles.join(", ") + ")" : ""}`) });
   }
   const securingValidation = validateSecuringConfirmation(evidence?.securing, fingerprint);
-  const transportGaps = audit.completeCoordinates ? reviewTransportGaps(plan) : undefined;
+  const transportGaps = audit.completeCoordinates ? reviewTransportGaps(plan,loads?{loads,unknown:unknown.length}:undefined) : undefined;
   if (empty || plan.workflow === "pallet-only") {
     add({ id: "securing", state: "not-applicable", scope: ["当前方案无车辆运输固定任务。", "No vehicle transport securing task applies."], model: "not-applicable", items: [] });
   } else if (securingValidation.valid && evidence?.securing) {
@@ -285,6 +297,21 @@ export function reviewPlan(
     bearing.model+=" + inspectLongSupport";
     bearing.items.push(...longSupport.filter(r=>r.state!=="pass").map(r=>`${r.id}: ${r.issues.map(i=>SUPPORT_ISSUES[i][1]).join("; ")}`));
   }
+  const palletSpacing = audit.completeCoordinates ? reviewPalletSpacing(plan) : undefined;
+  if (palletSpacing) {
+    const check = checks.find(c => c.id === "securing")!;
+    const {gaps, offsets, count, stacked} = palletSpacing;
+    const largest = Math.round(gaps.largestInternalMm);
+    const zh = gaps.complete ? `整托包络间最大空隙 ${largest} mm` : "整托空隙扫描未完成";
+    const en = gaps.complete ? `Largest gap between pallet envelopes ${largest} mm` : "Incomplete pallet gap scan";
+    const inset = offsets.length === count ? Math.round(offsets[0].insetMm) : undefined;
+    const zhOffset = inset === undefined ? "货物重心资料不全" : `按箱体均匀分布估算，托上货物重心投影至托面边缘最近 ${inset} mm`;
+    const enOffset = inset === undefined ? "Incomplete cargo mass data" : `Minimum projected cargo centre inset ${inset} mm assuming uniform cartons`;
+    check.scope = [
+      `${check.scope[0]} ${zh}，叠放 ${stacked} 托。${zhOffset}。包络相邻不保证接触，仍需复核实际支承与运输稳定性。`,
+      `${check.scope[1]} ${en}, ${stacked} upper units. ${enOffset}. Adjacent envelopes do not prove contact. Check actual support and stability.`,
+    ];
+  }
   const passed = checks.filter(c => c.state === "pass").length, failed = checks.filter(c => c.state === "fail").length, unverified = checks.filter(c => c.state === "unverified").length;
-  return { checks, state: failed ? "fail" : unverified ? "unverified" : "pass", passed, failed, unverified, planFingerprint: fingerprint, transportGaps };
+  return { checks, state: failed ? "fail" : unverified ? "unverified" : "pass", passed, failed, unverified, planFingerprint: fingerprint, transportGaps, palletSpacing };
 }

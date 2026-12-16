@@ -7,7 +7,9 @@ import type { FloorPalletConfig, PackingRequest, PackingResult, PalletBuildOptio
 const PRIMARY = "primary";
 
 export function palletPreviewInput(request: PackingRequest, build: PalletBuildOptions, layout?: PreparedPalletLayout) {
-  const preparation = palletPreparationRequest(request, build);
+  // Blank demand requires the destination vehicle and its occupied floor.
+  const preparation = request.workflow==="palletized" && request.products.some(p=>p.autoQuantity)
+    ? {...request,palletBuild:build} : palletPreparationRequest(request, build);
   const forSolve = (config: FloorPalletConfig): FloorPalletConfig => config.packaging ? {
     ...config,
     packaging: {...config.packaging, color: DEFAULT_PACKAGING.color, opacity: 1},

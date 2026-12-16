@@ -44,6 +44,8 @@ export interface CartonPanelNode {
   stageEnd: number;
   /** Physical board thickness compensation offset along hinge normal (mm) */
   thicknessOffsetMm: number;
+  /** Offset along the edge from its midpoint (mm). */
+  hingeAlongMm?: number;
   /** Optional lock slots / cutouts on this panel */
   slots?: PanelSlotCutout[];
 }
@@ -157,6 +159,7 @@ export function buildCartonFoldTopology(params: {
   widthMm: number;
   heightMm: number;
   thicknessMm: number;
+  slotWidthMm?: number;
 }): CartonFoldTopology {
   const { boxType, lengthMm: L, widthMm: W, heightMm: H, thicknessMm: t } = params;
   if (!VALID_FOLD_BOX_TYPES.has(String(boxType))) {
@@ -176,7 +179,7 @@ export function buildCartonFoldTopology(params: {
 
   // Query real FEFCO dieline geometry strictly (no silent fallback) so 2D & 3D share identical blank/crease geometry (CF-230, CF-232)
   const fefcoStyle: FefcoStyle = boxType === "US_SIDE_SEAL" ? "0201" : boxType;
-  const geo = computeFefcoDieline({ style: fefcoStyle, innerL: L, innerW: W, innerH: H, caliperMm: t });
+  const geo = computeFefcoDieline({ style: fefcoStyle, innerL: L, innerW: W, innerH: H, caliperMm: t, slotWidthMm: params.slotWidthMm });
   const glueTabMm = geo.glueTabMm;
   const slotWidthMm = geo.slotWidthMm;
   const flapHeightMm = geo.flapHeightMm;
@@ -195,6 +198,7 @@ export function buildCartonFoldTopology(params: {
       stageStart: number;
       stageEnd: number;
       thicknessOffsetMm?: number;
+      hingeAlongMm?: number;
       slots?: PanelSlotCutout[];
     },
   ): CartonPanelNode => {
@@ -213,6 +217,8 @@ export function buildCartonFoldTopology(params: {
       flatX = parent.flatX + (parent.widthMm - spec.widthMm) / 2;
       flatY = parent.flatY - spec.heightMm;
     }
+    if (spec.hingeEdge === "left" || spec.hingeEdge === "right") flatY += spec.hingeAlongMm ?? 0;
+    else flatX += spec.hingeAlongMm ?? 0;
     const node: CartonPanelNode = {
       id: spec.id,
       role: spec.role,
@@ -227,6 +233,7 @@ export function buildCartonFoldTopology(params: {
       stageStart: spec.stageStart,
       stageEnd: spec.stageEnd,
       thicknessOffsetMm: spec.thicknessOffsetMm ?? 0,
+      ...(spec.hingeAlongMm === undefined ? {} : { hingeAlongMm: spec.hingeAlongMm }),
       ...(spec.slots ? { slots: spec.slots } : {}),
     };
     panels.push(node);
@@ -241,8 +248,7 @@ export function buildCartonFoldTopology(params: {
     const rollWallH = Math.max(12, H - t);
     const lockTabH = Math.min(18, Math.max(8, t * 3.5));
     const tuckLen = Math.max(14, Math.min(wallH * 0.88, H - 2 * t));
-    const slotW = Math.max(10, Math.min(35, baseL * 0.14));
-    const slotH = Math.max(t * 1.4, 4);
+    const slots = geo.mailerLockSlots ?? [];
     const base: CartonPanelNode = {
       id: "base",
       role: "base",
@@ -257,10 +263,7 @@ export function buildCartonFoldTopology(params: {
       stageStart: 0,
       stageEnd: 0,
       thicknessOffsetMm: 0,
-      slots: [
-        { uMm: -baseL * 0.3, vMm: baseW / 2 - slotH, widthMm: slotW, heightMm: slotH },
-        { uMm: baseL * 0.3, vMm: baseW / 2 - slotH, widthMm: slotW, heightMm: slotH },
-      ],
+      slots,
     };
     panels.push(base);
     addChild(base, {
@@ -320,28 +323,31 @@ export function buildCartonFoldTopology(params: {
       stageStart: 0,
       stageEnd: 0.48,
     });
+    const leftSlots = slots.filter((slot) => slot.uMm < 0);
     const leftRollWall = addChild(leftWall, {
       id: "left-dust-wing",
       role: "wing",
       hingeEdge: "left",
       widthMm: rollWallH,
-      heightMm: Math.max(8, baseW - 2 * t),
+      heightMm: baseW,
       foldSign: 1,
-      maxAngleRad: Math.PI / 2,
-      stageStart: 0.45,
-      stageEnd: 0.72,
+      maxAngleRad: Math.PI,
+      stageStart: 0.48,
+      stageEnd: 0.82,
+      thicknessOffsetMm: t + (leftSlots[0]?.widthMm ?? 0) / 2,
     });
-    addChild(leftRollWall, {
-      id: "left-lock-tab",
+    leftSlots.forEach((slot, index) => addChild(leftRollWall, {
+      id: `left-lock-tab-${index + 1}`,
       role: "lock-tab",
       hingeEdge: "left",
+      hingeAlongMm: slot.vMm,
       widthMm: lockTabH,
-      heightMm: Math.max(8, baseW * 0.55),
+      heightMm: slot.heightMm,
       foldSign: 1,
-      maxAngleRad: Math.PI / 2,
+      maxAngleRad: 0,
       stageStart: 0.7,
       stageEnd: 0.92,
-    });
+    }));
     const rightWall = addChild(base, {
       id: "right-wall",
       role: "wall",
@@ -353,28 +359,31 @@ export function buildCartonFoldTopology(params: {
       stageStart: 0,
       stageEnd: 0.48,
     });
+    const rightSlots = slots.filter((slot) => slot.uMm > 0);
     const rightRollWall = addChild(rightWall, {
       id: "right-dust-wing",
       role: "wing",
       hingeEdge: "right",
       widthMm: rollWallH,
-      heightMm: Math.max(8, baseW - 2 * t),
+      heightMm: baseW,
       foldSign: 1,
-      maxAngleRad: Math.PI / 2,
-      stageStart: 0.45,
-      stageEnd: 0.72,
+      maxAngleRad: Math.PI,
+      stageStart: 0.48,
+      stageEnd: 0.82,
+      thicknessOffsetMm: t + (rightSlots[0]?.widthMm ?? 0) / 2,
     });
-    addChild(rightRollWall, {
-      id: "right-lock-tab",
+    rightSlots.forEach((slot, index) => addChild(rightRollWall, {
+      id: `right-lock-tab-${index + 1}`,
       role: "lock-tab",
       hingeEdge: "right",
+      hingeAlongMm: slot.vMm,
       widthMm: lockTabH,
-      heightMm: Math.max(8, baseW * 0.55),
+      heightMm: slot.heightMm,
       foldSign: 1,
-      maxAngleRad: Math.PI / 2,
+      maxAngleRad: 0,
       stageStart: 0.7,
       stageEnd: 0.92,
-    });
+    }));
   } else if (boxType === "US_SIDE_SEAL") {
     // US Side-Seal Wrap-Around Folder: base + front/back walls + hinged top lid + left/right side seal flaps
     const sideSealLen = Math.max(15, Math.min(H, L * 0.35));
@@ -668,22 +677,23 @@ export function evaluateFoldedCarton3D(topology: CartonFoldTopology, foldPct: nu
         [0, 0, 1],
       ];
       const lift = localProgress * node.thicknessOffsetMm;
+      const along = node.hingeAlongMm ?? 0;
 
       if (node.hingeEdge === "right") {
-        hingeLocal = [parent.widthMm / 2, lift, 0];
+        hingeLocal = [parent.widthMm / 2, lift, along];
         childCenterFromHinge = [node.widthMm / 2, 0, 0];
         localRot = rotZ(angleRad);
       } else if (node.hingeEdge === "left") {
-        hingeLocal = [-parent.widthMm / 2, lift, 0];
+        hingeLocal = [-parent.widthMm / 2, lift, along];
         childCenterFromHinge = [-node.widthMm / 2, 0, 0];
         localRot = rotZ(-angleRad);
       } else if (node.hingeEdge === "bottom") {
-        hingeLocal = [0, lift, parent.heightMm / 2];
+        hingeLocal = [along, lift, parent.heightMm / 2];
         childCenterFromHinge = [0, 0, node.heightMm / 2];
         localRot = rotX(-angleRad);
       } else {
         // top
-        hingeLocal = [0, lift, -parent.heightMm / 2];
+        hingeLocal = [along, lift, -parent.heightMm / 2];
         childCenterFromHinge = [0, 0, -node.heightMm / 2];
         localRot = rotX(angleRad);
       }

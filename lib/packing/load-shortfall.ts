@@ -1,3 +1,4 @@
+import { inspectSupportedStrip } from "./supported-strip";
 import { crateAutoEnabled, isCrate } from "./crate-auto-stack";
 import { inspectCargoFit } from "./engine";
 import { oneLayerPalletCeilings } from "./pallet-height";
@@ -52,8 +53,10 @@ export function inspectLoadShortfall(plan: PackingResult, products: ProductInput
       if (reason) { fitBlocked = {sku: product.sku, reason}; break; }
     }
   }
+  const geometry = !weightBlocked && !fitBlocked && missing.size===1 && unplaced.length===1
+    ? inspectSupportedStrip(plan,products,unplaced[0]) : undefined;
   return {
-    remaining, only, loadedPallets, prepared, waiting, totalLimit: reachedTotal ? build?.maxPallets : undefined,
+    geometry, remaining, only, loadedPallets, prepared, waiting, totalLimit: reachedTotal ? build?.maxPallets : undefined,
     limitedSearch: !!packed?.bounded && !reachedTotal, usedStock, floorOnly, ceiling, remainingKg, weightBlocked, fitBlocked,
   };
 }

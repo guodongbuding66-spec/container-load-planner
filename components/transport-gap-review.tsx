@@ -1,8 +1,10 @@
 "use client";
 
+import {footprintLabel} from "../lib/packing/carton-footprints";
+import type {Bridge,ReviewPick} from "../lib/packing/review-focus";
 import { AlertTriangle, Focus } from "lucide-react";
 import { tr, useLanguage } from "./language";
-import { TRANSPORT_GAP_REVIEW_MM, type TransportGap, type TransportGapReport } from "../lib/packing/transport-gaps";
+import { BROAD_FACE_RATIO, TRANSPORT_GAP_REVIEW_MM, type TransportGap, type TransportGapReport } from "../lib/packing/transport-gaps";
 
 const mm = (value: number) => `${Number(value.toFixed(1)).toLocaleString()} mm`;
 const gapKind = (kind: TransportGap["kind"]) => {
@@ -11,41 +13,96 @@ const gapKind = (kind: TransportGap["kind"]) => {
   return tr("货物与柜端", "Carton to container end");
 };
 
-export function TransportGapReview({ report, selected, onSelect }: {
+export function TransportGapReview({ report, selected, onSelect, bridges, disabled, onRatings, trial }: {
   report?: TransportGapReport;
   selected?: string;
-  onSelect: (gap: TransportGap | null) => void;
+  bridges:Bridge[];
+  disabled:boolean;
+  trial?: React.ReactNode;
+  onRatings?:()=>void;
+  onSelect: (gap: ReviewPick | null) => void;
 }) {
   useLanguage();
   if (!report) return null;
+  const support=report.supportReview;
+  function metric(kind:TransportGap["kind"],label:string,value:number,whole:boolean|"broad"=false){
+    const target=report?.examples.find(g=>g.kind===kind&&g.distanceMm===value&&(whole==="broad"?(g.faceFraction??0)>=BROAD_FACE_RATIO:!whole||g.wholeFace));
+    if(!target||!report?.complete)return <span>{label} <b>{mm(value)}</b></span>;
+    return <button type="button" className="button small ghost" disabled={disabled} data-gap-focus={whole==="broad"?"broad-"+kind:whole?"whole-"+kind:kind}
+      aria-pressed={selected===target.id} onClick={()=>onSelect(selected===target.id?null:{kind:"gap",id:target.id})}>
+      <Focus size={14} aria-hidden="true"/>{label} <b>{mm(value)}</b>
+    </button>;
+  }
   return <details className="transport-gap-review" data-testid="transport-gap-review">
     <summary>
       <AlertTriangle size={16} aria-hidden="true"/>
       <strong>{tr("运输固定与空隙复核", "Transport securing and gap review")}</strong>
-      <span>{report.largestInternalMm
-        ? `${tr("最大货物间空隙", "Largest gap between cartons")} ${mm(report.largestInternalMm)}`
-        : report.examples.length ? tr("发现柜壁或柜端空隙", "Wall or end gaps detected")
-          : report.complete ? tr("仍需复核固定方案", "Securing still needs review")
-            : tr("仅完成部分空隙扫描", "Partial gap scan")}</span>
+      {!report.complete && <strong>{tr("仅部分扫描", "Partial scan")}</strong>}
+      {(report.complete||report.largestInternalMm>0)&&<span>{tr("最大货物间空隙", "Largest gap between cartons")} {mm(report.largestInternalMm)}</span>}
+      {report.maxCumulativeMm>0 && <span>{tr("同向箱间累计最大", "Largest same-line sum")} {mm(report.maxCumulativeMm)}</span>}
+      {report.closedWalls&&report.complete&&<span data-testid="whole-gap-summary">{tr("全层整面最大净空","Full-face maxima across tiers")} · {tr("侧壁","Side")} <b>{mm(report.wholeSideMm)}</b> · {tr("柜端","End")} <b>{mm(report.wholeEndMm)}</b></span>}
+      {report.closedWalls&&report.complete&&report.broadEndMm>report.wholeEndMm&&
+        <strong>{tr("箱面无遮挡 ≥90% 至柜端","≥90% clear to end")} {mm(report.broadEndMm)}</strong>}
+      {report.closedWalls&&report.complete&&report.broadSideMm>report.wholeSideMm&&
+        <strong>{tr("箱面无遮挡 ≥90% 至侧壁","≥90% clear to side")} {mm(report.broadSideMm)}</strong>}
+      {report.closedWalls&&report.complete&&<span>{tr("底层整面至侧壁","Floor face to side wall")} {mm(report.floorSideMm)} · {tr("至柜端","To end")} {mm(report.floorEndMm)}</span>}
+      {!!support?.spanning&&<span>{tr("跨箱承托","Multi-box support")} {support.spanning}</span>}
+      <span>{tr("运输固定需单独核验","Check restraints separately")}</span>
     </summary>
     <p>{tr(
-      `按同高度箱面检查柜长和柜宽。表中空隙为 ≥ ${TRANSPORT_GAP_REVIEW_MM} mm 的单段测量。整箱平移净空是沿一个方向移动到首次碰到邻箱的距离。固定方式及强度仍须复核。`,
-      `Checks faces at the same elevation along length and width. The list shows individual gaps ≥ ${TRANSPORT_GAP_REVIEW_MM} mm. Carton travel is the translation to first contact with another carton. Verify the restraint method and rated strength.`,
+      `箱间距离按同一水平线计算。全层整面统计各高度整张箱面至柜壁无遮挡的最大距离，包含预留。底层只计落地箱。局部截面可能很窄，不能代表整箱能移动的距离。XYZ 以有效区为原点，负值表示空隙延伸到柜壁预留区。列出各项最大值及部分 ≥ ${TRANSPORT_GAP_REVIEW_MM} mm 的壁端截面。`,
+      `Internal gaps use one horizontal line. Full-face maxima use unobstructed faces across all tiers, including reserves. Floor values use floor cartons only. A narrow strip does not imply room to move a carton. XYZ marks the gap start relative to the usable origin. Negative coordinates are in the wall reserve. Maxima and selected wall or end sections ≥ ${TRANSPORT_GAP_REVIEW_MM} mm are shown.`,
     )}</p>
+    {report.complete&&report.closedWalls&&<p>{tr("≥90% 统计同一箱面朝同一柜壁无遮挡的面积占比，包含整面。仅供比较。分开的区域不能拼成一个箱位，比例也不能判定运输安全。","≥90% sums clear areas of one face toward one wall, including full faces. For comparison only. Separate patches cannot form one slot. This percentage does not establish transport safety.")}</p>}
+    {support&&support.peakKg>0&&<p>{tr("最大静态上压估算","Peak estimated static top load")} <b>{support.peakSku} · {Number(support.peakKg.toFixed(2))} kg</b>
+      {support.unknown>0&&<> · {tr("缺少上压额定值的受载箱","Loaded cartons without ratings")} {support.unknown} {onRatings&&<button type="button" className="button small ghost" disabled={disabled} data-testid="open-ratings" onClick={onRatings}>
+        {tr("批量录入承重","Enter ratings")}
+      </button>}</>}
+      {" · "}{tr("按接触面积分配，未验证抗倾覆能力。","Area-based estimate. Resistance to tipping is unverified.")}</p>}
+    {support&&support.spanning>0&&<>
+      <p>{tr("按最小重叠占比排序，点选查看接触面","Smallest overlaps first. Select to inspect contact.")} · {Math.min(20,bridges.length)} / {bridges.length}</p>
+      <p className="support-locations">{bridges.slice(0,20).map(b=><button type="button" className="button small ghost" key={b.box.id}
+        disabled={disabled} aria-pressed={selected===b.box.id} onClick={()=>onSelect(selected===b.box.id?null:{kind:"support",id:b.box.id})}>
+        #{b.number} · {b.box.sku} · {b.patches.length} {tr("个底箱","supports")} · {footprintLabel(b.patches[0].percent)}</button>)}</p>
+    </>}
     {!report.complete && <p>{tr("当前为部分扫描。异形、附件和超出扫描预算的货物需要另行复核。", "Partial scan. Review non-rectangular shapes, accessories and cargo beyond the scan budget separately.")}</p>}
     {report.examples.length > 0 && <>
       <div className="transport-gap-metrics">
-        <span>{tr("箱间", "Between cartons")} <b>{mm(report.largestInternalMm)}</b></span>
-        <span>{tr("最大整箱平移净空", "Maximum carton travel")} <b>{report.largestClearTravelMm ? mm(report.largestClearTravelMm) : tr("低于筛查阈值", "Below reporting threshold")}</b></span>
-        <span>{tr("侧壁", "Side wall")} <b>{mm(report.largestSideMm)}</b></span>
-        <span>{tr("柜端", "Container end")} <b>{mm(report.largestEndMm)}</b></span>
+        {metric("between-cargo",tr("箱间", "Between cartons"),report.largestInternalMm)}
+        <span>{tr("至邻箱的最大整面净空", "Maximum travel to a neighbor")} <b>{mm(report.largestClearTravelMm)}</b></span>
+        {report.closedWalls&&report.complete&&<>
+          {metric("side-wall",tr("全层整面至侧壁","Full face to side"),report.wholeSideMm,true)}
+          {metric("container-end",tr("全层整面至柜端","Full face to end"),report.wholeEndMm,true)}
+          {report.broadSideMm>report.wholeSideMm&&metric("side-wall",tr("≥90% 至侧壁","≥90% clear to side"),report.broadSideMm,"broad")}
+          {report.broadEndMm>report.wholeEndMm&&metric("container-end",tr("≥90% 至柜端","≥90% clear to end"),report.broadEndMm,"broad")}
+        </>}
+        {report.closedWalls&&<>{metric("side-wall",tr("局部至侧壁", "Local strip to side wall"),report.largestSideMm)}
+        {metric("container-end",tr("局部至柜端", "Local strip to end"),report.largestEndMm)}</>}
       </div>
+      {report.complete && report.closedWalls && report.longestEndAreaMm2>0 &&
+        <p data-testid="longest-end-area">
+          {tr("最长柜端空隙对应的截面合计","Combined section at the longest end gap")} <b>{Number((report.longestEndAreaMm2/100).toFixed(2)).toLocaleString()} cm²</b>
+          {report.longEndAreaMm2>0&&<> · {tr("距柜端超过 3 m 的截面合计","Combined sections over 3 m from an end")} <b data-testid="long-end-sections">{Number((report.longEndAreaMm2/100).toFixed(2)).toLocaleString()} cm²</b> · {tr("3 m 仅用于比较方案","3 m is for comparison only")}</>}
+          {" · "}{tr("可能分布在不同位置，不能拼成一个箱位。","Separate patches cannot be combined into one carton position.")}
+        </p>}
+      {report.complete&&report.closedWalls&&report.reviewSideAreaMm2>0&&<p data-testid="side-sections">
+        {tr("侧隙 ≥ 150 mm 截面合计","Side sections ≥ 150 mm")} <b>{Number((report.reviewSideAreaMm2/100).toFixed(2)).toLocaleString()} cm²</b>
+        {" · "}{tr("其中 > 1 m","of which > 1 m")} <b>{Number((report.wideSideAreaMm2/100).toFixed(2)).toLocaleString()} cm²</b>
+        {" · "}{tr("沿两侧柜壁分别累计。两档有重叠，仅用于比较。","Both sides combined. The larger gaps are a subset. For comparison only.")}
+      </p>}
+      {trial}
+      {report.examples.length>8&&<p>{tr("下列为前 8 处。选中后用「下一处」查看全部样本。","First 8 shown. Select a section and use Next to inspect all samples.")} · {report.examples.length}</p>}
       <ol>{report.examples.slice(0, 8).map(gap => <li key={gap.id}>
         <button type="button" className="button small ghost" aria-pressed={selected === gap.id}
-          onClick={() => onSelect(selected === gap.id ? null : gap)}>
+          disabled={disabled} onClick={() => onSelect(selected === gap.id ? null : {kind:"gap",id:gap.id})}>
           <Focus size={14} aria-hidden="true"/><b>{mm(gap.distanceMm)}</b>
-          <span>{gapKind(gap.kind)} · {gap.axis.toUpperCase()} · {gap.sku}{gap.neighborSku && ` / ${gap.neighborSku}`}</span>
-          {gap.clearTravelMm !== undefined && <small>{tr("整箱净空", "Carton travel")} {mm(gap.clearTravelMm)}</small>}
+          <span>{gapKind(gap.kind)}{gap.wholeFace&&report.complete&&tr(" · 整面"," · Full face")} · {gap.axis.toUpperCase()}</span>
+          <small>{gap.sku}{gap.neighborSku && ` / ${gap.neighborSku}`}</small>
+          <small>{tr("截面", "Section")} <b>{Number((gap.axis==="x" ? gap.dy : gap.dx).toFixed(2))} × {Number(gap.dz.toFixed(2))} mm</b></small>
+          <small className="gap-position">
+            <span>X {mm(gap.x)}</span><span>Y {mm(gap.y)}</span><span>Z {mm(gap.z)}</span>
+          </small>
+          {gap.clearTravelMm !== undefined && <small>{tr("整箱净空", "Carton travel")} <b>{mm(gap.clearTravelMm)}</b></small>}
         </button>
       </li>)}</ol>
     </>}

@@ -581,7 +581,7 @@ export function CinematicLanding() {
 
   const currentCase = useMemo(
     () => solvedCases.find((c) => c.id === selectedCaseId) ?? solvedCases[0],
-    [selectedCaseId],
+    [selectedCaseId, solvedCases],
   );
   const currentAct = SEVEN_ACTS[activeAct] ?? SEVEN_ACTS[0];
   const loadedStepCount = Math.round((progress / 100) * currentCase.plan.placements.length);

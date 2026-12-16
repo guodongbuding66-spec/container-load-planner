@@ -66,7 +66,7 @@ test("CF-125 / CF-142 / CF-146: version consistency, verify gate wiring, and hon
   assert.equal(lock.packages?.[""]?.version, RELEASE_VERSION);
   assert.equal(BUILD_METADATA.appVersion, RELEASE_VERSION);
   assert.equal(BUILD_METADATA.engineVersion, RELEASE_VERSION);
-  assert.equal(RELEASE_VERSION, "4.2.0");
+  assert.equal(RELEASE_VERSION, "4.3.0");
   assert.ok(!BUILD_METADATA.gitCommitRef.includes("4.1.20"));
   assert.ok(typeof BUILD_METADATA.buildArtifactHash === "string" && BUILD_METADATA.buildArtifactHash.length > 0);
   // CF-142: verify must invoke test:qa-remediation

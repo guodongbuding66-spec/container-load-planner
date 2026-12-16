@@ -48,3 +48,9 @@ CargoFit maintains strict separation between two surfaces sharing one brand lang
 - Reuse `ExcelDataGrid`, `StatusBadge`, `UnitInput`, `NumericInput`, `SectionCard`, and `PublicSiteHeader`/`PublicSiteFooter`.
 - CAD 3D editing must preview live entity translation (`SceneEditHandles`), commit Type-In absolute/offset coordinates on Enter (`SceneEditPanel`), support rigid-body full-pallet selection (`ContainerScene`), and preserve independent physical validation (`validatePacking`).
 - Do not inject commercial pricing cards or developer SDK code blocks into daily loading results, do not hide engineering warnings, and never replace missing measured ratings (BCT/ECT/MSL) with green pass badges.
+
+## Editable fields
+
+- Give every visible text, number, date, select, multiline and editable surface a complete, contrasting perimeter before interaction, including prefilled values. Keep a visible label and an independent focus ring. Preserve error, disabled and read-only states.
+- A unit suffix or search icon shares one perimeter with its own input. A table, panel or label never substitutes for the field frame. Do not add nested disclosure panels.
+- Keep the shared field styles in app/workbench-layout.css. Check new input surfaces in scripts/verify-field-frames.mjs and cover their routes in the browser release gate. Include desktop and narrow widths, light and dark appearance, and both languages.

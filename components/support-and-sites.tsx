@@ -32,8 +32,8 @@ export function SupportAndSites() {
         <button type="button" className="support-copy" onClick={copyEmail} aria-label={tr("复制联系邮箱")}><Copy size={15} aria-hidden="true" /></button>
         <span className="support-copy-result" role="status">{copyMessage}</span>
       </div>
-      <details className="support-sites">
-        <summary><Network size={16} aria-hidden="true" />{tr("备用网站")}</summary>
+      <section data-flat-group="" className="support-sites">
+        <h4><Network size={16} aria-hidden="true" />{tr("备用网站")}</h4>
         <div className="support-sites-panel">
           <strong>{tr("站点地址与备用线路")}</strong>
           <nav aria-label={tr("装柜智算站点线路")}>
@@ -48,7 +48,7 @@ export function SupportAndSites() {
           <p className="support-sites-pending">{tr("其余备用线路暂未开放：Netlify、GitHub Pages、EdgeOne Makers。上线核验后将在这里提供访问入口。")}</p>
           <small>{tr("建议收藏备用地址，主站无法打开时也能直接访问。")}</small>
         </div>
-      </details>
+      </section>
     </section>
   );
 }

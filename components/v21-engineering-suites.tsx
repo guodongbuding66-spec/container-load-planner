@@ -2,18 +2,6 @@
 
 import { useMemo, useState } from "react";
 import { auditSpecialCargoCompliance } from "../lib/packing/special-cargo-rules";
-import {
-  exportCompetitorBenchmarkPacket,
-  runCargoFitCompetitorBaseline,
-  type TwelveMetricScorecard,
-} from "../lib/packing/competitor-benchmark-harness";
-import {
-  INDEPENDENT_CORPUS_ROADMAP,
-  PLANNED_CORPUS_TOTAL_TARGET,
-  PLANNED_FACTORY_CASES_TARGET,
-  runIndependentCorpusBatch,
-  type IndependentCorpusRunReport,
-} from "../lib/packing/independent-test-corpus";
 import type { ContainerSpec, PackingResult, ProductInput } from "../lib/packing/types";
 import { V3VisualSuites, type RoleWorkbenchPreset } from "./v3-visual-suites";
 import { V3OpsEnterpriseSuites } from "./v3-ops-enterprise-suites";
@@ -84,34 +72,6 @@ export const ROLE_WORKBENCH_CARDS: Array<{
   },
 ];
 
-const TWELVE_CAPABILITY_SCORES: Array<{ zh: string; en: string; score: number }> = [
-  { zh: "外贸业务适配能力", en: "Export Trade Workflow Fit", score: 5 },
-  { zh: "多箱套装与订单管理", en: "Multi-Carton Kits & Orders", score: 5 },
-  { zh: "打托与包装联合规划", en: "Pallet & Packaging Co-Design", score: 5 },
-  { zh: "3D 可视化与工程测量", en: "3D Studio & Precision Measure", score: 4 },
-  { zh: "多柜装载与成本优化", en: "Multi-Container Cost Optimization", score: 4 },
-  { zh: "反向改箱与 BOM 核算", en: "Reverse Sizing & 6-Level BOM", score: 5 },
-  { zh: "真实异形几何优化", en: "Irregular Geometry & Nesting", score: 4 },
-  { zh: "工程安全与热力验证", en: "Engineering & Heatmap Audit", score: 4 },
-  { zh: "仓库现场执行闭环", en: "Warehouse Field Sync Loop", score: 4 },
-  { zh: "算法最优性与基准证明", en: "Algorithm Proof & Benchmarks", score: 4 },
-  { zh: "多式联运空间库支持", en: "Multimodal Transport Spaces", score: 4 },
-  { zh: "企业协作与 API/MCP 生态", en: "Enterprise RBAC & API/MCP", score: 4 },
-];
-
-const TEN_AUTOMATED_QA_CHECKS: Array<{ zh: string; en: string }> = [
-  { zh: "全页面交互控件与按钮闭环", en: "All interactive controls & apply callbacks" },
-  { zh: "Chrome / Edge / Firefox / Safari 兼容", en: "Chrome / Edge / Firefox / Safari parity" },
-  { zh: "Windows / macOS / Android / iOS", en: "Windows / macOS / Android / iOS" },
-  { zh: "720P–4K 与手机小屏响应式布局", en: "720P–4K & mobile responsive layouts" },
-  { zh: "中英文切换与零文字重叠检查", en: "EN/ZH switching & zero text overlap" },
-  { zh: "WebGL 3D 渲染与帧率性能", en: "WebGL 3D rendering & frame pacing" },
-  { zh: "Excel/CSV/PDF/JSON 导入导出备份", en: "Excel/CSV/PDF/JSON import & backup" },
-  { zh: "连续计算/暂停/取消/重算异常恢复", en: "Pause, cancel & recalculation recovery" },
-  { zh: "审批权限、审计日志与云端同步", en: "Approvals, audit trail & cloud sync" },
-  { zh: "GitHub CI 与双站部署版本一致", en: "GitHub CI & dual-site version parity" },
-];
-
 interface V21EngineeringSuitesProps {
   result: PackingResult;
   products: readonly ProductInput[];
@@ -144,57 +104,7 @@ export function V21EngineeringSuites({
     onRoleChange?.(next);
   };
 
-  const [corpusReport, setCorpusReport] = useState<IndependentCorpusRunReport | null>(null);
-  const [competitorCard, setCompetitorCard] = useState<TwelveMetricScorecard | null>(null);
-  const [packetExportedNote, setPacketExportedNote] = useState<string>("");
-
   const specialReport = useMemo(() => auditSpecialCargoCompliance(result, products), [result, products]);
-
-  const handleRunCorpus = () => {
-    setCorpusReport(runIndependentCorpusBatch(36, "maximum", 20261128));
-  };
-
-  const handleRunCompetitorBaseline = () => {
-    const scenario = {
-      scenarioId: `cargofit-live-${result.container.id}`,
-      title: `${result.container.name} (${products.length} SKUs)`,
-      timeBudgetMs: 5000,
-      container: result.container,
-      products: [...products],
-      clearanceMm: result.clearance,
-    };
-    setCompetitorCard(runCargoFitCompetitorBaseline(scenario, 3));
-  };
-
-  const handleDownloadCompetitorPacket = (format: "json" | "csv") => {
-    const scenario = {
-      scenarioId: `cargofit-live-${result.container.id}`,
-      title: `${result.container.name} (${products.length} SKUs)`,
-      timeBudgetMs: 5000,
-      container: result.container,
-      products: [...products],
-      clearanceMm: result.clearance,
-    };
-    const packet = exportCompetitorBenchmarkPacket(scenario);
-    const content = format === "json" ? packet.json : packet.csv;
-    const blob = new Blob([content], {
-      type: format === "json" ? "application/json;charset=utf-8" : "text/csv;charset=utf-8",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `cargofit-competitor-benchmark.${format}`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setPacketExportedNote(
-      tr(
-        `已导出标准化竞品对照输入包（${format.toUpperCase()}），可直接导入 EasyCargo / Goodloading / CargoWiz / Cargo-Planner 进行同条件测试。`,
-        `Exported standardized competitor benchmark packet (${format.toUpperCase()}).`,
-      ),
-    );
-  };
-
-  const maxCorpusCategoryTarget = Math.max(...INDEPENDENT_CORPUS_ROADMAP.map((c) => c.plannedTarget), 1);
 
   return (
     <div className="v21-engineering-suites" style={{ display: "grid", gap: 14 }}>

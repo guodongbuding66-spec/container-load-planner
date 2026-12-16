@@ -87,6 +87,10 @@ function computeSourceProvenance() {
   return { sourceTreeSha256, hashedFileCount, sourceTotalBytes, gitRef };
 }
 
+const releaseVersion = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
+const releaseStage = "V15";
+const releaseLabel = `v${releaseVersion}-${releaseStage}`;
+
 const artifactArg = process.argv.find((a) => a.startsWith("--artifact-dir="));
 const prov = computeSourceProvenance();
 const buildTimestamp = process.env.NEXT_PUBLIC_BUILD_TIMESTAMP || new Date().toISOString();
@@ -108,9 +112,9 @@ if (artifactArg) {
 
   const artifactManifest = {
     schema: "cargofit-artifact-manifest-v1",
-    releaseVersion: "4.2.0",
-    releaseStage: "V14",
-    releaseLabel: "v4.2.0-V14",
+    releaseVersion,
+    releaseStage,
+    releaseLabel,
     buildTimestamp,
     gitCommitRef: prov.gitRef,
     sourceTreeSha256: prov.sourceTreeSha256,
@@ -135,14 +139,14 @@ if (artifactArg) {
 
 // Pre-build source stamping mode (CF-225): strictly distinguishes sourceTreeSha256 from post-build artifact hash.
 const sourceDigestId = createHash("sha256")
-  .update(`4.2.0|V14|${prov.gitRef}|${prov.sourceTreeSha256}`)
+  .update(`${releaseVersion}|${releaseStage}|${prov.gitRef}|${prov.sourceTreeSha256}`)
   .digest("hex")
   .slice(0, 32);
 
 const manifest = {
-  releaseVersion: "4.2.0",
-  releaseStage: "V14",
-  releaseLabel: "v4.2.0-V14",
+  releaseVersion,
+  releaseStage,
+  releaseLabel,
   buildTimestamp,
   gitCommitRef: prov.gitRef,
   sourceTreeSha256: prov.sourceTreeSha256,

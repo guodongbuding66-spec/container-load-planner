@@ -53,6 +53,7 @@ import { SceneAccessPanel } from "./scene-access-panel";
 import { SceneEditPanel } from "./scene-edit-panel";
 import { SceneEditHandles } from "./scene-edit-handles";
 import { SceneFloorDrag } from "./scene-floor-drag";
+import { focusBounds } from "../lib/packing/review-focus";
 import { SceneAnalysisOverlay, type AnalysisRegion } from "./scene-analysis-overlay";
 import type { PlanEditor } from "./use-plan-editor";
 import type { PackingResult, ProductInput, PlacedBox, OrientationCode } from "../lib/packing/types";
@@ -445,6 +446,7 @@ export function ContainerScene({
     const target=pallet?palletAnchors([pallet])[0]:result.placements.find(item=>item.id===id);
     if(!target)return;
     inspection.update({ section:EMPTY_SECTION });
+    setGapId("");setHighlight([]);setHeat("off");
     setSelectPallets(!!pallet);
     setSelection({planId:result.id,box:target});
     setTool("inspect");
@@ -457,12 +459,12 @@ export function ContainerScene({
     const bounds = isolated ? isolatedBounds(result, section, inspection.displayBoxes, inspection.displayPallets)
       : focusId && focusId === selected?.id ? selectedBounds(result, selected) : undefined;
     if (!bounds) return;
-    const { bounds: scene } = sceneMeasurement(result.container, result.clearance, bounds);
+    const { bounds: scene } = sceneMeasurement(result.container, result.clearance, focusBounds(bounds,isolated||editor?.enabled?undefined:transportGap));
     return {
       size: scene.max.map((value, axis) => value - scene.min[axis]) as SceneSize,
       origin: [(scene.min[0] + scene.max[0]) / 2, scene.min[1], (scene.min[2] + scene.max[2]) / 2] as SceneSize,
     };
-  }, [result, isolated, section, inspection.displayBoxes, inspection.displayPallets, selected, focusId]);
+  }, [result, isolated, section, inspection.displayBoxes, inspection.displayPallets, selected, focusId, transportGap,editor?.enabled]);
   const selectedPalletId = selected?.supportOnly ? selected.id : selected?.palletIds?.[0];
   const setKey = selected ? isolationKey(selected, "set") : "";
   const selectionTools = result && <>

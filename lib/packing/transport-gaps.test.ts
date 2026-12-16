@@ -10,6 +10,40 @@ const box = (sku: string, x: number, y: number, z: number, dx: number, dy: numbe
 const container = { length: 1800, width: 700 };
 
 describe("transport gap screen", () => {
+  it("combines only visible pieces of one face at the inclusive 90% cutoff",()=>{
+    for(const width of [100,110]){
+      const raw=[box("a",0,0,0,400,1000,100),box("block",400,450,0,1400,width,100)];
+      for(const mirror of [false,true])for(const swap of [false,true]){
+        const boxes=raw.map(b=>({...b,x:mirror?1800-b.x-b.dx:b.x})).map(b=>swap?
+          {...b,x:b.y,y:b.x,dx:b.dy,dy:b.dx}:b);
+        const c=swap?{length:1000,width:1800}:{length:1800,width:1000};
+        const r=scanTransportGaps(boxes,c,0);
+        expect(swap?r.wholeSideMm:r.wholeEndMm).toBe(0);
+        expect(swap?r.broadSideMm:r.broadEndMm).toBe(width===100?1400:0);
+        const parts=r.examples.filter(e=>e.axis===(swap?"y":"x")&&e.cartonId==="a");
+        expect(parts).toHaveLength(2);
+        for(const p of parts)expect(p.faceFraction).toBe((1000-width)/1000);
+        expect(scanTransportGaps(boxes,{...c,loadingAccess:"open"},0)).toMatchObject({broadEndMm:0,broadSideMm:0});
+      }
+    }
+  });
+  it("does not pool opposite faces or count an overlapping shadow twice",()=>{
+    const raw=[box("a",400,0,0,1000,700,100),box("l",0,0,0,400,700,11),
+      box("r",1400,0,0,200,700,11),box("far",1600,0,0,200,700,11)];
+    expect(scanTransportGaps(raw,container,0).broadEndMm).toBe(0);
+    for(const b of raw.slice(1))b.dz=10;
+    expect(scanTransportGaps(raw,container,0).broadEndMm).toBe(400);
+  });
+  it("sums only equally long uncovered end patches, independent of scan order",()=>{
+    const boxes=[box("a",0,0,0,400,400,100),box("b",0,400,0,400,200,100),
+      box("step",400,0,0,400,120,100)];
+    for(const input of [boxes,[...boxes].reverse()]){
+      expect(scanTransportGaps(input,container,0)).toMatchObject({
+        largestEndMm:1400,longestEndAreaMm2:(400-120+200)*100
+      });
+      expect(scanTransportGaps(input,{...container,loadingAccess:"open"},0).longestEndAreaMm2).toBe(0);
+    }
+  });
   it("finds the lower gap even when another height has a continuous row", () => {
     const boxes = [
       box("near", 0, 0, 0, 500, 700, 400),
@@ -51,6 +85,22 @@ describe("transport gap screen", () => {
       .toMatchObject({ largestInternalMm: 200, largestSideMm: 0, largestEndMm: 0 });
   });
 
+  it("separates physical floor-face clearance from a longer narrow strip and upper voids",()=>{
+    const boxes=[box("wide",0,0,0,800,660,200),box("short",800,0,0,980,600,200),
+      box("top",0,0,200,350,200,100)];
+    const report=scanTransportGaps(boxes,container,10);
+    expect(report).toMatchObject({floorSideMm:90,floorEndMm:10,largestSideMm:490,largestEndMm:1440,largestInternalMm:0});
+    expect(report.examples).toContainEqual(expect.objectContaining({distanceMm:90,sku:"short",kind:"side-wall"}));
+    expect(scanTransportGaps(boxes,{...container,loadingAccess:"open"},10))
+      .toMatchObject({closedWalls:false,floorSideMm:0,floorEndMm:0,examples:[]});
+  });
+
+  it("preserves small first-contact distances and both box identifiers",()=>{
+    const result=scanTransportGaps([box("a",0,0,0,800,700,100),box("b",840,0,0,960,700,100)],container,0);
+    expect(result).toMatchObject({largestInternalMm:40,largestClearTravelMm:40});
+    expect(result.examples[0]).toMatchObject({cartonId:"a",neighborId:"b",distanceMm:40});
+  });
+
   it("chooses a tighter practical mixed plan while retaining every order line and the independent dense plan", () => {
     const specs = [[1400, 750, 350, 22], [1500, 550, 150, 34], [1500, 550, 350, 26]];
     const products = SAMPLE_PRODUCTS.map((p, index) => {
@@ -68,4 +118,34 @@ describe("transport gap screen", () => {
     const dense = pack({ ...request, strategy: "maximum" });
     expect(result.strategyPlans?.maximum?.placements).toEqual(dense.placements);
   });
+});
+
+it("sums each uncovered side patch once, including 150 mm but excluding exactly 1 m from the wide subset",()=>{
+  const c={width:1350,length:400};
+  const a=box("A",0,150,0,400,200,100);
+  const b=box("B",0,350,0,100,100,100);
+  expect(scanTransportGaps([a],c,0)).toMatchObject({reviewSideAreaMm2:80000,wideSideAreaMm2:0});
+  expect(scanTransportGaps([a,b],{...c,width:1351},0)).toMatchObject({reviewSideAreaMm2:80000,wideSideAreaMm2:30000});
+  expect(scanTransportGaps([a,b],{...c,loadingAccess:"open"},0)).toMatchObject({reviewSideAreaMm2:0,wideSideAreaMm2:0});
+});
+
+it("an upper slit never stands in for the entire carton face, in either direction",()=>{
+  const boxes=[box("tall",0,0,0,500,700,400),box("step",500,0,0,600,700,370),
+    box("cap",500,0,370,200,300,30)];
+  for(const mirror of [false,true]){
+    const rows=mirror?boxes.map(b=>({...b,x:container.length-b.x-b.dx})).reverse():boxes;
+    const report=scanTransportGaps(rows,container,0);
+    expect(report).toMatchObject({complete:true,largestEndMm:1300,wholeEndMm:1100,floorEndMm:700});
+    expect(report.examples).toContainEqual(expect.objectContaining({sku:"cap",kind:"container-end",wholeFace:true,distanceMm:1100}));
+    expect(report.examples).toContainEqual(expect.objectContaining({sku:"tall",dz:30,wholeFace:false,distanceMm:1300}));
+    expect(scanTransportGaps(rows,{...container,loadingAccess:"open"},0)).toMatchObject({wholeEndMm:0,wholeSideMm:0});
+  }
+});
+it("keeps a selectable full face when many local strips exceed the sample budget",()=>{
+  const boxes=Array.from({length:26},(_,i)=>box("b"+i,0,0,100*i,500,700,100));
+  boxes.push(box("shield",500,0,0,1200,699,2600));
+  const g=scanTransportGaps(boxes,container,0);
+  expect(g.examples).toHaveLength(16);
+  expect(g).toMatchObject({wholeEndMm:100,largestEndMm:1300});
+  expect(g.examples.some(e=>e.wholeFace&&e.distanceMm===100&&e.sku==="shield")).toBe(true);
 });

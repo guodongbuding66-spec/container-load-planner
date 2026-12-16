@@ -21,7 +21,9 @@ import { parseAccessConfig } from "./maneuver";
 import { arrangeFloorPallets, parseFloorPalletConfig, palletAnchors, palletSupportProducts, assignPalletReferences, palletCargoCeiling, supportingPalletIds } from "./floor-pallets";
 import { parseLoadingRules, parseOrientations, CARGO_TYPES, requiredSupport, applyTypeSupport } from "./loading-rules";
 import { executionAudit } from "./execution";
-import { scanTransportGaps } from "./transport-gaps";
+import {improveFreshRows} from "./row-shifts";
+import { compactOrderCandidates } from "./compact-order";
+import { scanTransportGaps, TRANSPORT_GAP_REVIEW_MM } from "./transport-gaps";
 import { bearingErrors, bearingLimit, bearingLoads, hasBearingRules, bearingStatus, contactArea } from "./bearing";
 import { nestedDeltaHeight, isPermittedNestedPair, findDirectNestedParent, parseNestingDeltaHeight } from "./nesting";
 import { solveOptimal2DLayer, solveOptimal3DMixedOrientation } from "./layer-2d-optimal";
@@ -1843,7 +1845,30 @@ function propagateBearingDelta(
   return false;
 }
 
-function packMixedWithStrategy(request: PackingRequest, container: EffectiveContainer, sort: SortStrategy, anchors: PlacedBox[] = [], candidateCheck?: RigidCandidateCheck) {
+// Independent edges may delimit a free rectangle even though none of the
+// original anchors owns its lower corner. Preserve the usual candidate pool.
+function fixedIntersections(anchors: PlacedBox[], space: EffectiveContainer): Point[] {
+  const result: Point[] = [];
+  const keys = new Set<string>();
+  for (const a of anchors) {
+    const x = a.x + a.dx;
+    if (x >= space.length) continue;
+    for (const b of anchors) {
+      const y = b.y + b.dy;
+      if (y >= space.width || x > b.x+b.dx || y > a.y+a.dy) continue;
+      const z = Math.max(a.z,b.z);
+      if (z >= Math.min(a.z+a.dz,b.z+b.dz)) continue;
+      const key = [x,y,z].join("/");
+      if (keys.has(key)) continue;
+      keys.add(key);
+      result.push({x,y,z});
+      if (result.length >= 96) return result;
+    }
+  }
+  return result;
+}
+
+function packMixedWithStrategy(request: PackingRequest, container: EffectiveContainer, sort: SortStrategy, anchors: PlacedBox[] = [], candidateCheck?: RigidCandidateCheck, alignDoor = false) {
   const already = new Map<string, number>();
   anchors.forEach(b => already.set(b.productId, (already.get(b.productId) ?? 0) + 1));
   const batches = buildItemBatches({...request, products:request.products.map(p=>({...p,quantity:Math.max(0,p.quantity-(already.get(p.id)??0))}))}, sort);
@@ -1922,6 +1947,9 @@ function packMixedWithStrategy(request: PackingRequest, container: EffectiveCont
     const unique=new Map(points.map(p=>[pointKey(p),p]));
     points=selectPoints([...unique.values()],strategy==='maximum'?3200:1600);
   }
+  const corners = anchors.length > 1 && anchors.length <= 256 && !request.floorPallets &&
+    !request.palletBuildStage && anchors.some(a => a.locked && !a.supportOnly)
+    ? fixedIntersections(anchors, container) : [];
   const placeProduct = (product: ProductInput) => {
     if (totalWeight + product.weight > request.container.maxWeight + EPS) return false;
     let orientations = orientationCache.get(product.id);
@@ -1936,6 +1964,17 @@ function packMixedWithStrategy(request: PackingRequest, container: EffectiveCont
     const candidateBudget = (strategy === "maximum" ? 2600 : 1200) * depthMultiplier;
     const retainedPointBudget = (strategy === "maximum" ? 3200 : 1600) * depthMultiplier;
     const candidatePoints = selectPoints(points,candidateBudget);
+    // Every extra point goes through collision, support, kit, payload and bearing checks.
+    if (corners.length) candidatePoints.push(...corners);
+    // Straight floor insertion needs jamb-aligned points, even when no
+    // existing carton edge happens to lie on the clear door opening.
+    if (alignDoor && container.width > container.doorWidth + EPS) {
+      const inset = (container.width - container.doorWidth) / 2;
+      const xs = new Set(candidatePoints.filter(p => p.z === 0).map(p => p.x));
+      const ys = new Set([inset,...orientations.map(o=>container.width-inset-o.dy)]);
+      for (const x of xs) for (const y of ys)
+        if (y >= inset-EPS) candidatePoints.push({x,y,z:0});
+    }
     for (const point of candidatePoints) {
       for (const orientation of orientations) {
         const candidate = makePlacement(product, placementIndex, point, orientation);
@@ -2141,7 +2180,7 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
   const hasExplicitOrder = Boolean(request.loadingRules?.cargoOrder && request.loadingRules.cargoOrder !== "auto");
   const hasExclusions = siteExclusionBoxes(request.container, request.clearance).length > 0;
   const hasAccessories = accessorySupportGeometry(request.container, request.clearance).boxes.length > 0;
-  // Explore tighter blocks for ordinary mixed loose-carton orders. Keep the
+  // Explore tighter blocks for mixed loose-carton orders. Keep the
   // stated volume target and the practical solver's original hard constraints.
   if (strategy === "practical" && request.mode === "mixed" && requested >= 2 && requested <= 650
     && activeProducts.length >= 2 && !anchors.length && !candidateCheck && !request.floorPallets
@@ -2149,19 +2188,37 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
     && (!request.loadingRules?.layout || request.loadingRules.layout === "auto")
     && !hasExclusions && !hasAccessories && !engineering
     && activeProducts.every(p => cargoShapeOf(p) === "box" && !p.solidModel && !p.protectionGap
-      && !setCode(p) && (!p.cargoType || p.cargoType === "carton"))) {
+      && (!p.cargoType || p.cargoType === "carton"))) {
     let bestGaps = scanTransportGaps(best, request.container, request.clearance, { internalOnly: true });
     const propose = (boxes: PlacedBox[] | null) => {
       if (!boxes?.length || !retainsLoadedRows(boxes, best)) return;
       const candidateGaps = scanTransportGaps(boxes, request.container, request.clearance, { internalOnly: true });
-      if (!bestGaps.complete || !candidateGaps.complete || candidateGaps.largestInternalMm > bestGaps.largestInternalMm + EPS) return;
+      if (!bestGaps.complete || !candidateGaps.complete) return;
+      const addedWithSmallGaps=boxes.length>best.length && candidateGaps.largestInternalMm<TRANSPORT_GAP_REVIEW_MM-EPS;
+      if(!addedWithSmallGaps && candidateGaps.largestInternalMm>bestGaps.largestInternalMm+EPS)return;
       if (boxes.length === best.length && candidateGaps.internalExposedAreaMm2 >= bestGaps.internalExposedAreaMm2 - EPS) return;
       const ordered = orderForLoading(rebuildPlacementLayers(boxes, [], request.products, request.loadingRules), request.products);
       if (!validatePacking(ordered, request.container, request.clearance, request.products, strategy, request.mode).valid) return;
       best = ordered;
       bestGaps = candidateGaps;
     };
-    if (best.length < requested || bestGaps.largestInternalMm > 0) {
+    const kits = collectSetGroups(request.products);
+    if (kits.size && (best.length < requested || bestGaps.largestInternalMm > 0)
+      && activeProducts.reduce((total,p)=>total+p.quantity*p.length*p.width*p.height,0)
+        <= availablePackingVolume(request.container,request.clearance)*practicalTarget(request)+EPS
+      && activeProducts.reduce((total,p)=>total+p.quantity*p.weight,0)<=request.container.maxWeight+EPS) {
+      for (const candidate of compactOrderCandidates({
+        space: container, products: activeProducts, make: makePlacement,
+        doorInset: request.container.loadingAccess==="open"?0:Math.max(0,(request.container.width-request.container.doorWidth)/2),
+        faces: p => orientationsForStrategy(p, container, strategy),
+        layers: maxAllowedLayersForOrientation,
+      })) {
+        for (const group of kits.values()) assignSetTrace(candidate, group);
+        propose(candidate);
+        if (best.length === requested && bestGaps.largestInternalMm <= EPS) break;
+      }
+    }
+    if (!kits.size && (best.length < requested || bestGaps.largestInternalMm > 0)) {
       const compactRequest: PackingRequest = {
         ...request,
         loadingRules: { search: "smart", cargoOrder: "auto", ...request.loadingRules, layout: "compact-stacks" },
@@ -2180,6 +2237,21 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
         volumeCapMm3: availablePackingVolume(request.container, request.clearance) * practicalTarget(request),
         timeBudgetMs: 95,
       }));
+    }
+    if(bestGaps.complete && (bestGaps.largestInternalMm>=TRANSPORT_GAP_REVIEW_MM ||
+      (best.length===requested && request.container.length>3000 && bestGaps.largestInternalMm<=EPS)) &&
+      request.container.loadingAccess!=="open" && !request.accessConfig?.maneuver &&
+      (!request.workflow||request.workflow==="direct") && !request.delivery &&
+      !activeProducts.some(p=>p.orderLine||p.longSupport||p.nestingDeltaHeightMm||p.palletBaseHeight||p.dimensionAllowance) &&
+      !best.some(b=>b.locked||b.nestedDepth||b.supportOnly||b.palletIds?.length)){
+      const shifted=improveFreshRows({placements:best,container:request.container,clearance:request.clearance});
+      if(shifted){
+        const ordered=orderForLoading(shifted,request.products);
+        const blocked=ordered.some((b,i)=>b.z+b.dz>container.doorHeight+EPS||ordered.some((a,j)=>j<i&&
+          a.x>=b.x+b.dx-EPS && a.y<b.y+b.dy-EPS && b.y<a.y+a.dy-EPS && a.z<b.z+b.dz-EPS && b.z<a.z+a.dz-EPS));
+        if(!blocked&&validatePacking(ordered,request.container,request.clearance,request.products,strategy,request.mode).valid)
+          best=ordered;
+      }
     }
   }
   if (
@@ -3248,7 +3320,7 @@ export function restorePackingSnapshot(request: PackingRequest, snapshot: unknow
       weight:b.weight as number,layer:b.layer as number,orientation:b.orientation as string,orientationSigns:b.orientationSigns as PlacedBox["orientationSigns"],locked:b.locked as boolean|undefined,
       setCode:b.setCode as string|undefined,setNumber:b.setNumber as number|undefined,setItemNumber:b.setItemNumber as number|undefined};
   });
-  if (!palletization && request.mode === "mixed" && products.some(p => p.autoQuantity)) {
+  if (!palletization?.only && request.mode === "mixed" && products.some(p => p.autoQuantity)) {
     products = resolvePlacedQuantities(products, placedQuantities(placements));
   }
   const referenced=assignPalletReferences(orderForLoading([...palletAnchors(pallets),...placements],[...products,...palletSupportProducts(pallets)]).filter(b=>!b.supportOnly),pallets,products);
@@ -3301,12 +3373,12 @@ export function searchPalletContents(request:PackingRequest,base:PlacedPallet,fi
 }
 
 /** Internal gap search. The caller validates its immutable source and the complete returned plan. */
-export function searchFixedCargo(request:PackingRequest,fixed:PlacedBox[],pass:number,check:RigidCandidateCheck):PlacedBox[]{
+export function searchFixedCargo(request:PackingRequest,fixed:PlacedBox[],pass:number,check:RigidCandidateCheck,alignDoor=false):PlacedBox[]{
   assertValidRequest(request);
   if(request.mode!=="mixed"||request.palletBuild||request.floorPallets||!Number.isInteger(pass)||pass<0||pass>3||fixed.length>MAX_VISIBLE_PLACEMENTS)throw Error("Invalid fixed-cargo search");
   const normalized={...request,products:applyTypeSupport(request.products,request.loadingRules)};
   const sorts:SortStrategy[]=[(a,b)=>compareRequired(a,b)||b.priority-a.priority||b.length*b.width*b.height-a.length*a.width*a.height,(a,b)=>compareRequired(a,b)||b.weight-a.weight,(a,b)=>compareRequired(a,b)||a.height-b.height,(a,b)=>compareRequired(a,b)||a.length*a.width-b.length*b.width];
-  return packMixedWithStrategy(normalized,effectiveContainer(request.container,request.clearance),sorts[pass],fixed,check);
+  return packMixedWithStrategy(normalized,effectiveContainer(request.container,request.clearance),sorts[pass],fixed,check,alignDoor);
 }
 
 /** Retain locked boxes, their support closure and complete kits; only rebuild the free remainder. */
@@ -3315,7 +3387,8 @@ export function improvePacking(original: PackingResult, products: ProductInput[]
   products = applyTypeSupport(products, original.loadingRules);
   const request: PackingRequest = {floorPallets:original.floorPallets,loadingRules:original.loadingRules,mode:original.mode,strategy:original.strategy,container:original.container,clearance:original.clearance,practicalTargetUtilization:original.practicalTargetUtilization,products};
   const baseline=restorePackingSnapshot(request,{strategy:original.strategy,placements:original.placements,pallets:original.pallets});
-  const fixed=new Set(original.placements.filter(b=>b.locked).map(b=>b.id));
+  const lockedBases = new Set(original.pallets?.filter(p => p.locked).map(p => p.id));
+  const fixed=new Set(original.placements.filter(b=>b.locked || b.palletIds?.some(id=>lockedBases.has(id))).map(b=>b.id));
   let changed=true;
   while(changed){changed=false;for(const b of original.placements){if(!fixed.has(b.id))continue;for(const a of original.placements){if(fixed.has(a.id))continue;const sameSet=Boolean(b.setCode&&a.setCode===b.setCode&&a.setNumber===b.setNumber);const support=bodyContactArea(b,a,products.find(p=>p.id===b.productId),products.find(p=>p.id===a.productId))>EPS;if(sameSet||support){fixed.add(a.id);changed=true;}}}}
   const effective=effectiveContainer(request.container,request.clearance);

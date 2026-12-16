@@ -91,7 +91,7 @@ export function DimensionScenarios({request,result,disabled,unit,onProducts}:{re
       w.postMessage({request,nominal:result});
     }catch(e){worker.current?.terminate();worker.current=null;setBusy(false);setMessage(e instanceof Error?e.message:String(e));}
   };
-  return <details className="upgrade-panel dimension-scenarios"><ToolSummary kind="diagnosis" title={tr("标称尺寸与保守尺寸对比","Nominal and conservative dimensions")} description={tr("按批次实测、鼓包、公差和随箱附件评估原箱位及重新排布。","Review existing positions and repack for batch measurements, bulge, tolerance and accessories.")}/><div className="upgrade-body">
+  return <><details className="upgrade-panel dimension-scenarios"><ToolSummary kind="diagnosis" title={tr("标称尺寸与保守尺寸对比","Nominal and conservative dimensions")} description={tr("按批次实测、鼓包、公差和随箱附件评估原箱位及重新排布。","Review existing positions and repack for batch measurements, bulge, tolerance and accessories.")}/><div className="upgrade-body">
     <p>{tr("标称主方案始终使用货物清单的尺寸；保守方案在此独立计算与查看，不覆盖主方案。保存规则后，请先重新计算标称方案，再运行对比。","The main nominal plan uses the cargo-list dimensions. Conservative plans are computed and viewed independently here. After saving rules, recalculate the nominal plan before comparing.")}</p>
     <fieldset disabled={disabled||busy}><legend>{tr("尺寸来源与附件","Dimension sources and accessories")}</legend><label>SKU<select aria-label={tr("尺寸偏差 SKU","Dimension allowance SKU")} value={product.id} disabled={invalid.size>0} onChange={e=>setSelectedId(e.target.value)}>{request.products.map(p=><option key={p.id} value={p.id}>{p.sku}</option>)}</select></label>
       <DimensionAllowanceFields key={`${product.id}-${editorReset}`} measuredDefault={{length:product.length,width:product.width,height:product.height}} value={value} onChange={edit} unit={unit} invalid={invalid.size>0} onValidity={(key,valid)=>{setComparison(null);setInvalid(current=>{const next=new Set(current);if(valid)next.delete(key);else next.add(key);return next;});}}/>
@@ -102,6 +102,7 @@ export function DimensionScenarios({request,result,disabled,unit,onProducts}:{re
     <div className="upgrade-actions"><button className="button primary" disabled={disabled||busy||changed||invalid.size>0||!result?.validation.valid} onClick={run}>{tr("计算保守方案并对比","Compute conservative comparison")}</button>{busy&&<button className="button" onClick={()=>{worker.current?.terminate();worker.current=null;setBusy(false);setMessage(tr("已停止对比计算。","Comparison stopped."));}}>{tr("停止计算","Stop calculation")}</button>}</div>
     <label>{tr("恢复双方案报告（独立查看）","Restore comparison report (independent view)")}<input type="file" accept=".json,application/json" disabled={busy||disabled||changed||invalid.size>0} onChange={async e=>{const file=e.target.files?.[0];e.target.value="";if(!file)return;try{if(file.size>50*1024*1024)throw new Error(tr("对比报告超过 50 MB","Comparison report exceeds 50 MB"));setComparison(parseDimensionComparisonReport(await file.text()));setMessage(tr("已按各自输入重新校验历史双方案；当前订单未改变。","Historical scenarios were revalidated against their own inputs; the current order is unchanged."));}catch(error){setComparison(null);setMessage(error instanceof Error?error.message:String(error));}}}/></label>
     <p role="status">{busy?tr("正在独立重排保守方案…","Repacking the conservative plan…"):trText(message)}</p>
+  </div></details>
     {comparison&&<DimensionComparisonResults comparison={comparison} disabled={disabled}/>}
-  </div></details>;
+  </>;
 }

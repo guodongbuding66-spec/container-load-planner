@@ -1,4 +1,7 @@
 "use client";
+import {RatingLibrary} from "./rating-library";
+import {bearingLoads,bearingLimit} from "../lib/packing/bearing";
+import {applyRatingDraft,parseRatingBatch,ratingColumns,validRating,type BearingDraft} from "../lib/packing/bearing-entry";
 import {FleetPackagingPrices,FleetInventoryReport,FleetFiles} from "./fleet-packaging";
 import {FleetTailPreview} from "./fleet-tail-preview";
 import {FleetOptimization} from "./fleet-optimization";
@@ -54,14 +57,101 @@ export function ArchiveLibrary({backup,disabled,onRestore,onProducts}:{backup:st
   </div></details>;
 }
 
-export function BearingRules({products,disabled,onChange}:{products:ProductInput[];disabled:boolean;onChange:(products:ProductInput[])=>void}) {
+export function BearingRules({products,disabled,onChange,plan}:{plan?:PackingResult;products:ProductInput[];disabled:boolean;onChange:(products:ProductInput[])=>void}) {
   useLanguage();
-  const [draft,setDraft]=useState<Record<string,Record<string,string>>>({});
-  const [message,setMessage]=useState("");
-  const change=(id:string,key:string,value:string)=>setDraft(d=>({...d,[id]:{...d[id],[key]:value}}));
-  const apply=()=>{try{const parse=(s:string)=>{if(!s.trim())return undefined;const n=Number(s);if(!Number.isFinite(n)||n<0)throw new Error(tr("承重必须为非负数字"));return n;};const next=products.map(p=>{const d=draft[p.id];if(!d)return p;const n={...p,topLoadByVerticalAxis:{...p.topLoadByVerticalAxis}};if(d.total!==undefined)n.maxTopLoadKg=parse(d.total);for(const axis of ["length","width","height"] as const)if(d[axis]!==undefined){const v=parse(d[axis]);if(v===undefined)delete n.topLoadByVerticalAxis[axis];else n.topLoadByVerticalAxis[axis]=v;}if(d.allowed!==undefined)n.allowedAboveSkus=d.allowed.trim()?d.allowed.split(/[,，]/).map(x=>x.trim()).filter(Boolean):undefined;return n;});onChange(next);setDraft({});setMessage(tr("承重规则已提交，将重新计算。"));}catch(e){setMessage(errorMessage(e));}};
-  return <details className="upgrade-panel"><ToolSummary kind="bearing" title={tr("包装承重规则")} description={tr("按箱型设置上压重量、摆放朝向和叠放要求。")}/><div className="upgrade-body"><p>{tr("累计上压重量包含所有上层箱。留空为承重未核验；0 禁止上压。朝向以哪条原始尺寸成为竖直方向确定，累计和朝向限制取较小值。白名单留空不限制，填写 SKU 后只允许这些箱型直接叠放。")}</p><div className="upgrade-rule-grid">{products.map(p=><fieldset key={p.id}><legend>{p.sku}</legend>{[["total",tr("累计上压"),p.maxTopLoadKg],["height",tr("平放（高朝上）"),p.topLoadByVerticalAxis?.height],["width",tr("侧放（宽朝上）"),p.topLoadByVerticalAxis?.width],["length",tr("立放（长朝上）"),p.topLoadByVerticalAxis?.length]].map(([key,label,value])=><label key={key}>{label} kg<input aria-label={`${p.sku} ${label} kg`} inputMode="decimal" value={draft[p.id]?.[key as string]??(value===undefined?"":String(value))} placeholder={tr("未核验")} onChange={e=>change(p.id,key as string,e.target.value)}/></label>)}<label>{tr("允许上方 SKU（逗号分隔）")}<input value={draft[p.id]?.allowed??p.allowedAboveSkus?.join(",")??""} onChange={e=>change(p.id,"allowed",e.target.value)}/></label></fieldset>)}</div><button className="button" onClick={apply} disabled={disabled||!Object.keys(draft).length}>{tr("应用承重规则并重算")}</button><p role="status">{trText(message)}</p></div></details>;
+  const [draft,setDraft]=useState<BearingDraft>({});
+  const [text,setText]=useState("");
+  const [count,setCount]=useState(0);
+  const change=(id:string,key:string,value:string)=>{
+    setCount(0);
+    setDraft(d=>({...d,[id]:{...d[id],[key]:value}}));
+  };
+  const batch=useMemo(()=>parseRatingBatch(text,products),[text,products]);
+  const invalid=Object.values(draft).some(d=>ratingColumns.some(k=>!validRating(d[k]??"")));
+  const staticLoads=useMemo(()=>{
+    if(!plan)return;
+    const loads=bearingLoads(plan.placements,products);
+    const groups=new Map<string,{box:PackingResult["placements"][number];kg:number;num:number}[]>();
+    plan.placements.forEach((box,i)=>{
+      const kg=loads.get(box.id)??0;
+      if(!kg)return;
+      const group=groups.get(box.productId)??[];
+      group.push({box,kg,num:i+1});groups.set(box.productId,group);
+    });
+    return groups;
+  },[plan,products]);
+  const staged=invalid?products:applyRatingDraft(products,draft);
+  const stage=()=>{
+    if(!batch.ok)return;
+    setDraft(old=>{
+      const fields=Object.entries(batch.values).map(([id,row])=>[id,{...old[id],...row}]);
+      return {...old,...Object.fromEntries(fields)};
+    });
+    setText("");setCount(batch.count);
+  };
+  const errors={
+    columns:tr("每行请粘贴 2 列或 5 列，用制表符分隔。","Paste 2 or 5 tab-separated columns per row."),
+    sku:tr("SKU 为空、查无此项或对应多个货物，请核对。","SKU missing, unknown or matched to multiple lines."),
+    duplicate:tr("表格内 SKU 重复，请合并后重试。","Duplicate SKU. Combine its entries first."),
+    empty:tr("至少填写一项承重。","Enter at least one rating."),
+    number:tr("请输入非负十进制数，小数点用英文句点。","Use non-negative decimal numbers with a decimal point.")
+  };
+  const labels={total:tr("累计上压"),height:tr("平放（高朝上）"),width:tr("侧放（宽朝上）"),length:tr("立放（长朝上）")};
+  return <details className="upgrade-panel" data-testid="bearing-editor">
+    <ToolSummary kind="bearing" title={tr("包装承重规则")} description={tr("按箱型设置上压重量、摆放朝向和叠放要求。")}/>
+    <div className="upgrade-body">
+      <p>{tr("累计上压重量包含所有上层箱。留空为承重未核验；0 禁止上压。朝向以哪条原始尺寸成为竖直方向确定，累计和朝向限制取较小值。白名单留空不限制，填写 SKU 后只允许这些箱型直接叠放。")}</p>
+      <div className="rating-paste" id="rating-entry">
+        <label>{tr("从 Excel 批量粘贴额定上压（kg）","Paste top load ratings from Excel (kg)")}
+          <textarea rows={3} disabled={disabled} value={text} aria-invalid={!!text.trim()&&!batch.ok}
+            aria-describedby="rating-columns" placeholder={tr("在此粘贴表格数据","Paste rows here")}
+            onChange={e=>{setText(e.target.value);setCount(0);}}/>
+        </label>
+        <p id="rating-columns">{tr("列顺序为 SKU、累计上压、平放、侧放、立放。","Column order is SKU, total, upright, side, end.")}</p>
+        <p>{tr("不含表头，复制前两列或全部五列。粘贴中的空格子保留原值。需要清除时，在下方单独删掉该数值。","Copy the first two columns or all five without headers. Blank cells keep current values. Clear a rating in its individual field below.")}</p>
+        <button type="button" className="button small" disabled={disabled||!batch.ok} onClick={stage}>
+          {tr("填入下方待核对","Fill fields for review")}{batch.ok?" · "+batch.count:""}
+        </button>
+        {text.trim()&&!batch.ok&&<p role="alert">{tr("第 "+batch.row+" 行","Row "+batch.row)} · {errors[batch.issue]}</p>}
+        {count>0&&<p role="status">{tr("已填入 "+count+" 行，核对后请应用。","Filled "+count+" rows. Review and apply below.")}</p>}
+      </div>
+      <RatingLibrary products={products} draft={draft} disabled={disabled||invalid||!!text.trim()} stage={next=>{setDraft(next);setCount(0);}}/>
+      {staticLoads?.size?<p>{tr("下列估算沿用当前箱位。额定值修改后先对照，重算时箱位和上压可能变化。","Estimates use the current positions. Compare edits here. Recalculation may change loads and positions.")}</p>:null}
+      <div className="upgrade-rule-grid">{products.map((p,i)=>{
+        const loads=staticLoads?.get(p.id);
+        const peak=loads?.reduce((a,b)=>a.kg>b.kg?a:b);
+        const peaks=peak?loads!.filter(r=>Math.abs(r.kg-peak.kg)<1e-5).map(r=>"#"+r.num):[];
+        let missing=0,over=0;
+        if(!invalid)for(const {box,kg} of loads??[]){
+          const limit=bearingLimit(box,staged[i]);
+          if(limit===undefined)missing++;
+          else if(kg>limit+.00001)over++;
+        }
+        return <fieldset key={p.id} disabled={disabled}>
+        <legend>{p.sku}</legend>
+        {peak&&<div className="rating-estimate">
+          {tr("估算峰值","Estimated peak")} <b>{Number(peak.kg.toFixed(2))} kg</b> · {peaks.join(" / ")}
+          {!invalid&&<div>{tr("缺额定值","Missing ratings")} {missing} · <b className={over?"rating-over":""}>{tr("超限","Over limit")} {over}</b></div>}
+        </div>}
+        {ratingColumns.map(key=>{
+          const original=key==="total"?p.maxTopLoadKg:p.topLoadByVerticalAxis?.[key];
+          const cell=draft[p.id]?.[key];
+          return <label key={key}>{labels[key]} kg
+            <input aria-label={p.sku+" "+labels[key]+" kg"} inputMode="decimal" value={cell??String(original??"")}
+              aria-invalid={cell!==undefined&&!validRating(cell)} placeholder={tr("未核验")} onChange={e=>change(p.id,key,e.target.value)}/>
+          </label>;
+        })}
+        <label>{tr("允许上方 SKU（逗号分隔）")}<input value={draft[p.id]?.allowed??p.allowedAboveSkus?.join(",")??""} onChange={e=>change(p.id,"allowed",e.target.value)}/></label>
+      </fieldset>;})}</div>
+      {invalid&&<p role="alert">{errors.number}</p>}
+      <button type="button" className="button" disabled={disabled||!!text.trim()||invalid||!Object.keys(draft).length}
+        onClick={()=>{onChange(applyRatingDraft(products,draft));setDraft({});setCount(0);}}>
+        {tr("应用承重规则并重算")}
+      </button>
+    </div>
+  </details>;
 }
+
 
 export function UnloadedReasons({result,products,onFocus}:{result:PackingResult;products:ProductInput[];onFocus?:(id:string)=>void}) {
   useLanguage();
@@ -151,7 +241,7 @@ export function FleetPlanner({request,disabled,customContainers=[],initialFleet,
   const backupValue=useMemo(()=>state&&runSettings?{request,options:runSettings.options,limit:runSettings.limit,objective:runSettings.objective,pricing:runSettings.pricing,result:state}:null,[request,runSettings,state]);
   const liveSettings={options:options.filter((_,i)=>enabled[i]),limit,objective,pricing};
   const tailEnabled=!disabled&&!running&&!invalidOptions&&!!runSettings&&fleetCanonical(liveSettings)===fleetCanonical({options:runSettings.options,limit:runSettings.limit,objective:runSettings.objective,pricing:runSettings.pricing});
-  return <details className="upgrade-panel fleet-workspace" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>{viewer && state && <PlanViewer plans={state.loads.map(l=>l.plan)} onClose={()=>setViewer(false)}/>}<ToolSummary kind="fleet" title={tr("整单多柜分配与费用比较")} description={tr("设置可用柜型和运费，比较整单分配与尾柜方案。")}/><div className="upgrade-body">{state?.loads.length?<button className="button" onClick={()=>setViewer(true)}>{tr("多柜三维查看器")}</button>:null}<p>{tr("比较完整分配与尾柜方案，优先保留必装、高优先级货量及完整套装。预打托规格库存、总托数和指定散装数量跨柜共用；只有选中方案才扣减。费用含已配置运费、包装及附加报价，有限启发式不保证全局最少柜数或费用；修改设置在下次计算生效。","Compare complete schedules and tails, preserving required and high-priority cargo and whole kits. Packaging stock, the total unit limit and loose reservations are shared across containers and debited only after selection. Costs include configured freight, packaging and additional quotes. This bounded heuristic does not guarantee global minimum containers or cost; changes apply on the next run.")}</p><FleetPackagingPrices request={request} value={pricing} onChange={setPricing} onCurrencyChange={currency=>{setPricing({...pricing,currency,packaging:{},exchangeRates:undefined});setOptions(a=>a.map(o=>({...o,cost:0})));setValidity(a=>Object.fromEntries(Object.entries(a).filter(([k])=>!k.startsWith("pricing:fx:"))));setMessage(tr("本位币已修改，请重新录入运费、包装单价和外币汇率。","Base currency changed; re-enter freight, packaging prices and foreign rates."));}} onValidity={(key,valid)=>setValidity(a=>({...a,[key]:valid}))} disabled={running}/>
+  return <><details className="upgrade-panel fleet-workspace" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>{viewer && state && <PlanViewer plans={state.loads.map(l=>l.plan)} onClose={()=>setViewer(false)}/>}<ToolSummary kind="fleet" title={tr("整单多柜分配与费用比较")} description={tr("设置可用柜型和运费，比较整单分配与尾柜方案。")}/><div className="upgrade-body">{state?.loads.length?<button className="button" onClick={()=>setViewer(true)}>{tr("多柜三维查看器")}</button>:null}<p>{tr("比较完整分配与尾柜方案，优先保留必装、高优先级货量及完整套装。预打托规格库存、总托数和指定散装数量跨柜共用；只有选中方案才扣减。费用含已配置运费、包装及附加报价，有限启发式不保证全局最少柜数或费用；修改设置在下次计算生效。","Compare complete schedules and tails, preserving required and high-priority cargo and whole kits. Packaging stock, the total unit limit and loose reservations are shared across containers and debited only after selection. Costs include configured freight, packaging and additional quotes. This bounded heuristic does not guarantee global minimum containers or cost; changes apply on the next run.")}</p><FleetPackagingPrices request={request} value={pricing} onChange={setPricing} onCurrencyChange={currency=>{setPricing({...pricing,currency,packaging:{},exchangeRates:undefined});setOptions(a=>a.map(o=>({...o,cost:0})));setValidity(a=>Object.fromEntries(Object.entries(a).filter(([k])=>!k.startsWith("pricing:fx:"))));setMessage(tr("本位币已修改，请重新录入运费、包装单价和外币汇率。","Base currency changed; re-enter freight, packaging prices and foreign rates."));}} onValidity={(key,valid)=>setValidity(a=>({...a,[key]:valid}))} disabled={running}/>
     {committedFleet&&<p role="status">{tr("已装柜已保留；全单重新分配已停用，请使用下方自动优化保留前缀处理余货。","Committed containers are retained. Whole-order regeneration is disabled; use prefix-preserving automatic optimization below.")}</p>}
     {invalidPricing&&<p role="status">{tr("费用资料未完整有效：请检查名称、币种、来源和汇率日期。","Incomplete or invalid pricing: check names, currencies, sources and rate dates.")}</p>}
     <section className="fleet-container-section" aria-label={tr("可用柜型与运费","Available containers and freight")}><h3>{tr("可用柜型与运费","Available containers and freight")}</h3><div className="upgrade-rule-grid fleet-container-options">{options.map((o,i)=><div key={o.container.id}><label><input disabled={running} type="checkbox" checked={enabled[i]} onChange={e=>setEnabled(a=>a.map((v,j)=>i===j?e.target.checked:v))}/>{tr(o.container.name)}</label><label>{tr("每柜费用")}<NumericInput ariaLabel={tt`${tr(o.container.name)} 每柜费用`} value={o.cost} onValueChange={cost=>setOptions(a=>a.map((v,j)=>i===j?{...v,cost}:v))} onValidityChange={valid=>setValidity(a=>({...a,[`cost${i}`]:valid}))}/></label><label>{tr("可用柜数")}<NumericInput ariaLabel={tt`${tr(o.container.name)} 可用柜数`} integer min={1} max={50} value={o.available} onValueChange={available=>setOptions(a=>a.map((v,j)=>i===j?{...v,available}:v))} onValidityChange={valid=>setValidity(a=>({...a,[`count${i}`]:valid}))}/></label></div>)}</div></section>
@@ -159,9 +249,10 @@ export function FleetPlanner({request,disabled,customContainers=[],initialFleet,
     {comparisons.length?<div className="upgrade-table-wrap"><table><thead><tr><th>{tr("组合")}</th><th>{tr("柜数")}</th><th>{tr("完整套／散箱单位")}</th><th>{tr("余货箱")}</th><th>{tr("总费／每单位")}</th><th>{tr("装卸／配重复核","Access / balance review")}</th><th>{tr("约束因素","Constraints")}</th><th>{tr("查看")}</th></tr></thead><tbody>{comparisons.map((c,i)=><tr key={i}><td>{fleetLabel(c.label)}</td><td>{c.result.loads.length}</td><td>{c.allocatedSets}</td><td>{c.result.remaining.reduce((n,p)=>n+p.quantity,0)}</td><td>{c.costPerSet===null?tr("费用未填写"):`${c.result.costs!.total!.toFixed(2)} / ${c.costPerSet.toFixed(2)}`}</td><td>{c.review.pathIssues} / {c.review.balanceWarnings}<small> · {c.review.unassigned} {tr("站次未填","unassigned stops")}</small></td><td>{c.review.constraints.map(k=>({payload:tr("载重","Payload"),space:tr("空间","Space"),door:tr("门洞","Door"),sequence:tr("装卸顺序","Sequence"),support:tr("承托","Support"),"stock / dimensions / orientation / kit / support":tr("柜型库存／尺寸／朝向／整套／承托限制","Stock / size / orientation / kit / support"),"access-budget":tr("路径超出检查预算，未核验","Access budget exceeded; unverified"),"unassigned stops":tr("缺少站次","Unassigned stops")} as Record<string,string>)[k]??k).join(" · ")||"—"}</td><td><button className="button small" disabled={running} onClick={()=>{setState(c.result);setSelected(0);}}>{tr("查看组合 ")}{i+1}</button></td></tr>)}</tbody></table></div>:null}
     {proposal?<p>{tr("不增加柜数和总费用的加货建议：")}{proposal.additions.filter(a=>a.quantity>0).map(a=>tt`${a.sku} +${a.quantity} 箱`).join("；")}。<button className="button" onClick={()=>download(tr("加货建议.json"),JSON.stringify(proposal,null,2))}>{tr("导出建议与校验箱位")}</button></p>:comparisons.length&&!running&&runSettings?.topUp?<p>{tr("未找到在允许范围内、不增加费用且保留原订单全部数量的加货方案。")}</p>:null}
     {state?<><p>{tr("直线路径待复核","Straight-path review")}: {reviewFleet(state).pathIssues} · {tr("配重提示","Balance notices")}: {reviewFleet(state).balanceWarnings} · {tr("缺少卸货站次","Unassigned unload stops")}: {reviewFleet(state).unassigned}</p><p className="feature-note">{tr("路径列仅检查货物门洞和保守直线通道；站次缺失时不评定卸货便利性，未知费用不作最低费用结论。具体叉车操作由现场安排。","Path columns check cargo door clearance and conservative straight corridors. Missing stops leave unload convenience ungraded; unknown costs cannot establish minimum cost. Forklift operations remain a field decision.")}</p><p><strong>{state.loads.length}{tr(" 柜 · ")}{!state.costs?.complete?tr("费用未完整填写"):tt`费用合计 ${state.costs.total!.toFixed(2)}`}{tr(" · 剩余 ")}{state.remaining.reduce((n,p)=>n+p.quantity,0)}{tr(" 箱")}</strong></p><p>{tr("运费按货物体积分摊，包装费仅分摊到托内货物，附加费用按全单货物体积分摊：","Freight is shared by cargo volume; packaging is charged only to its contents; additional costs use order cargo volume: ")}{fleetEconomics(state).map(a=>tt`${a.code} ${a.sets} 单位，${a.costPerSet===null?tr("费用未完整填写"):tt`${a.costPerSet.toFixed(2)} /单位`}`).join("；")}</p>{reviewFleet(state).pathUnverified>0&&<p>{tr("部分柜超过路径检查预算；该柜路径和站次计数未核验。","Some containers exceed the access-review budget; their path and stop counts remain unverified.")}</p>}<FleetInventoryReport result={state}/><div className="upgrade-table-wrap"><table><thead><tr><th>{tr("柜号")}</th><th>{tr("柜型")}</th><th>{tr("箱数")}</th><th>{tr("利用率")}</th><th>{tr("费用")}</th><th>{tr("方案")}</th></tr></thead><tbody>{state.loads.map((l,i)=><tr key={i}><td>{i+1}</td><td>{tr(l.plan.container.name)}</td><td>{l.plan.metrics.loadedCount}</td><td>{(l.plan.metrics.volumeUtilization*100).toFixed(1)}%</td><td>{l.cost===0?tr("未填写"):l.cost.toFixed(2)}</td><td><button className="button small" onClick={()=>setSelected(i)}>{tr("查看第 ")}{i+1}{tr(" 柜")}</button></td></tr>)}</tbody></table></div>{state.remaining.some(p=>p.quantity>0)?<p>{tr("未分配：")}{state.remaining.filter(p=>p.quantity>0).map(p=>tt`${p.sku} ${p.quantity} 箱`).join("；")}</p>:null}</>:null}
-    {backupValue&&request.workflow==="palletized"?<><FleetOptimization value={backupValue} sourceKey={JSON.stringify([liveSettings,validity])} enabled={tailEnabled} canApply={canApplyTail} onApply={onApplyTail?applyFleet:undefined}/><details className="fleet-manual-tail"><summary>{tr("手动单组与 2–4 组尾数比较","Manual single-group and 2–4-group tail comparison")}</summary><FleetTailPreview value={backupValue} sourceKey={JSON.stringify([liveSettings,validity])} enabled={tailEnabled&&!committedFleet} canApply={canApplyTail} onApply={onApplyTail?applyFleet:undefined}/></details></>:null}
-    <FleetFieldPanel value={backupValue} request={request} disabled={disabled||running} onApply={showFleet}/>
+    {backupValue&&request.workflow==="palletized"?<><FleetOptimization value={backupValue} sourceKey={JSON.stringify([liveSettings,validity])} enabled={tailEnabled} canApply={canApplyTail} onApply={onApplyTail?applyFleet:undefined}/><section data-flat-group="" className="fleet-manual-tail"><h4>{tr("手动单组与 2–4 组尾数比较","Manual single-group and 2–4-group tail comparison")}</h4><FleetTailPreview value={backupValue} sourceKey={JSON.stringify([liveSettings,validity])} enabled={tailEnabled&&!committedFleet} canApply={canApplyTail} onApply={onApplyTail?applyFleet:undefined}/></section></>:null}
     <FleetFiles value={backupValue} request={request} disabled={disabled||running} onError={setMessage} onRestore={v=>showFleet(v,tr("多柜备份已重新校验并恢复；没有修改主订单输入。","Fleet backup revalidated and restored; main order inputs are unchanged."))}/>
+  </div></details>
+    <FleetFieldPanel value={backupValue} request={request} disabled={disabled||running} onApply={showFleet}/>
     {selectedPlan&&open?<section aria-label={tr("多柜选中方案")}><h3>{tr("第 ")}{selected+1}{tr(" 柜 · ")}{tr(selectedPlan.container.name)}</h3><RemainingCapacity result={selectedPlan}/><SceneErrorBoundary resetKey={selectedPlan.id}><Scene result={selectedPlan} visibleProducts={new Set(selectedPlan.summaries.map(s=>s.productId))} visibleCount={selectedPlan.placements.length} cameraView={view} projectionMode={projection} onCameraViewChange={v=>setView(v as typeof view)} onProjectionModeChange={setProjection}/></SceneErrorBoundary><FieldGuide key={selectedPlan.id} result={selectedPlan}/></section>:null}
-  </div></details>;
+  </>;
 }
