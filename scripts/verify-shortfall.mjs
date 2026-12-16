@@ -116,4 +116,18 @@ export async function verifyShortfall(page,capture) {
   await refill.locator("select").nth(2).selectOption("1");
   assert.equal(await refill.getByRole("status").count(),0);
   assert.equal(await refill.locator("svg").count(),0);
+  const viewport=page.viewportSize();
+  if(viewport&&viewport.width<=390){
+    try{
+      await page.setViewportSize({...viewport,width:320});
+      await page.evaluate(()=>document.fonts.ready);
+      const box=await page.locator(".workspace-version").evaluate(el=>{
+        const rect=el.getBoundingClientRect();
+        return {left:rect.left,right:rect.right,extra:el.scrollWidth-el.clientWidth};
+      });
+      assert.ok(box.left>=0&&box.right<=320&&box.extra<=1,JSON.stringify(box));
+    }finally{
+      await page.setViewportSize(viewport);
+    }
+  }
 }

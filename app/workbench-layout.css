@@ -739,3 +739,10 @@
 .transport-gap-metrics button[data-gap-focus][aria-pressed=true] {
   color:#fff; background:#a52222; border-color:#a52222;
 }
+/* Production stamps carry the full 40-character Git reference. */
+.cargo-workbench .app-footer,
+.cargo-workbench .app-footer > span {
+  min-width:0;
+  max-width:100%;
+  overflow-wrap:anywhere;
+}
