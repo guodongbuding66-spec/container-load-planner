@@ -27,6 +27,8 @@ export async function verifySavedPallet(page,capture) {
   const trial=page.getByTestId('saved-pallet-trial');
   const quantity=trial.locator('input');
   assert.equal(await quantity.inputValue(),"");
+  const gross=trial.getByTestId("template-gross");
+  assert.match(await gross.innerText(),/300 kg.*(原托已锁定|Original locked)/);
   await trial.getByRole('button',{name:/试算补托|Try adding pallets/}).click();
   await trial.locator('[role=status],[role=alert]').first().waitFor({timeout:60000});
   assert.match(await trial.innerText(),/(新增托数|Pallets added) 2/);
@@ -82,6 +84,8 @@ export async function verifySavedPallet(page,capture) {
   assert.match(await trial.getByTestId("mixed-counts").innerText(),/#1 × 1.*#2 × 1/);
   assert.match(await trial.innerText(),/(合计托数|Total pallets) 4/);
   assert.deepEqual(await bounds.locator("b").allTextContents(),["2","2"]);
+  assert.match(await gross.innerText(),/200 kg/);
+  assert.equal(await gross.locator("p").count(),2);
   await capture("mixed-pallet-fill",trial);
   await secondary.selectOption("");
   assert.equal(await trial.getByRole("status").count(),0);
@@ -95,6 +99,8 @@ export async function verifySavedPallet(page,capture) {
   await trial.getByRole("button",{name:/试算补托|Try adding pallets/}).click();
   await trial.getByRole("status").waitFor({timeout:60000});
   assert.match(await trial.getByTestId("mixed-counts").innerText(),/#1 × 1.*#2 × 1.*#3 × 1/);
+  assert.equal(await gross.locator("p").count(),3);
+  assert.match(await gross.innerText(),/150 kg/);
   await capture("three-pallet-fill",trial);
   const tripleDownload=page.waitForEvent("download");
   await trial.getByRole("button",{name:/下载补托工作区副本|Download trial workspace/}).click();

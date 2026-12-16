@@ -20,9 +20,12 @@ export function SavedPalletTrial({plan,backup,download}:{
     task.current?.terminate();task.current=null;setPending(false);
   }
   const counts=new Map<string,number>();
+  const mass=new Map<string,number>();
   for (const box of plan.placements) {
-    const owner=box.palletIds?.[0];
-    if (owner) counts.set(owner,(counts.get(owner)??0)+1);
+    for(const owner of box.palletIds??[]){
+      counts.set(owner,(counts.get(owner)??0)+1);
+      mass.set(owner,(mass.get(owner)??0)+box.weight);
+    }
   }
   const decks=plan.pallets??[];
   const options=decks.filter(p=>!p.measuredEnvelope);
@@ -30,7 +33,7 @@ export function SavedPalletTrial({plan,backup,download}:{
   const second=options.find(p=>p.id===secondId&&p.id!==selected?.id);
   const third=second&&options.find(p=>p.id===thirdId&&p.id!==selected?.id&&p.id!==second.id);
   const option=(p:typeof options[number])=><option key={p.id} value={p.id}>
-    #{decks.indexOf(p)+1} · {p.name} · {p.dx}×{p.dy} mm · {counts.get(p.id)??0} {tr("箱",counts.get(p.id)===1?"carton":"cartons")}{p.locked?tr(" · 已锁定"," · Locked"):""}
+    #{decks.indexOf(p)+1} · {p.dx}×{p.dy} mm · {p.name}
   </option>;
   const result=outcome?.source===backup?outcome.result:undefined;
   const error=outcome?.source===backup?outcome.error:undefined;
@@ -82,6 +85,13 @@ export function SavedPalletTrial({plan,backup,download}:{
         <button type="button" className="button" disabled={invalid} onClick={pending?cancel:run}>
           {pending?tr("取消补托试算","Cancel pallet trial"):tr("试算补托","Try adding pallets")}
         </button>
+      </div>
+      <div className="saved-pallet-totals" data-testid="template-gross" aria-live="polite">
+        {[selected,second,third].map(p=>p&&<p key={p.id} style={{overflowWrap:"anywhere"}}>
+          <b>#{decks.indexOf(p)+1} {p.name}</b> · {counts.get(p.id)??0} {tr("箱",counts.get(p.id)===1?"carton":"cartons")}
+          {" · "}{tr("含托毛重","Gross with pallet")} {Number((p.weight+(mass.get(p.id)??0)).toFixed(3))} kg
+          {p.locked&&tr(" · 原托已锁定"," · Original locked")}
+        </p>)}
       </div>
       {second&&<p>{tr("比较所选样板单独和组合补装的结果。优先多装托数，同托数时优先多装箱数，允许某种新增为 0。","Compare single and mixed trials. Prefer more pallets, then more cartons. A template may add zero.")}</p>}
       {invalid&&<p role="alert">{tr("请输入 0 到 200 的整数，或留空。","Enter a whole number from 0 to 200 or leave blank.")}</p>}
