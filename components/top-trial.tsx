@@ -19,13 +19,14 @@ function Comparison({report,option}:{report:TopTrial;option:Variant}){
     [tr("重心高度","Centre of gravity height"),report.z,option.z,"mm"],
     [tr("空隙涉及箱数","Cartons exposed to gaps"),a.affectedCartons,b.affectedCartons,""],
     [tr("全柜估算上压峰值","Overall peak top load"),report.peak,option.peak,"kg"],
+    [tr("跨箱承托","Multi-base cartons"),report.bridges,option.bridges,""],
     [tr("缺额定值的受载箱","Loaded cartons without ratings"),report.unknown,option.unknown,""],
     ...option.increases.map(v=>[v.sku+" "+tr("估算上压峰值","peak top load"),v.was,v.now,"kg"] as const)
   ] as const;
   return <div className="row-metrics">
     {rows.map(([title,from,to,unit],i)=><div key={i}>
       <span>{title}</span>
-      <b className={to>from?"trial-increase":undefined}>{fmt(from)} → {fmt(to)} {unit}</b>
+      <b className={(i===5?to<from:to>from)?"trial-increase":undefined}>{fmt(from)} → {fmt(to)} {unit}</b>
     </div>)}
   </div>;
 }
@@ -43,7 +44,7 @@ export function TopTrialPanel({backup,download}:{backup:string;download:(count:n
   function stop(){
     task.current?.terminate();task.current=null;setBusy(false);
   }
-  function run(strict=false){
+  function run(strict=false,layers=false){
     if(task.current)return;
     setState(undefined);select(0);setShowLoads(false);
     const fail=()=>{stop();setState({source:backup});};
@@ -55,7 +56,7 @@ export function TopTrialPanel({backup,download}:{backup:string;download:(count:n
         stop();setState({source:backup,report:data.result});
       };
       worker.onerror=worker.onmessageerror=()=>{if(task.current===worker)fail();};
-      worker.postMessage({backup,strict});
+      worker.postMessage({backup,strict,layers});
     }catch{fail();}
   }
   return <div className="row-trial top-trial" data-testid="top-trial">
@@ -65,28 +66,37 @@ export function TopTrialPanel({backup,download}:{backup:string;download:(count:n
     <button type="button" className="button small" disabled={busy} onClick={()=>run(true)}>
       {tr("严格试算","Strict search")}
     </button>
-    <span>{tr("比较单列和双列换位，只生成副本。严格试算限制重心高度、空隙涉及箱数和各 SKU 上压峰值上升，且不允许缺额定值的箱子增加上压。","Compare one or two stacks in separate drafts. Strict search disallows increases in centre height, exposed carton count, each SKU’s peak load and loads on unrated cartons.")}</span>
+    <button type="button" className="button small" disabled={busy} onClick={()=>run(false,true)} data-testid="layer-search">
+      {tr("多列多层试算","Multi-layer search")}
+    </button>
+    <span>{tr("仅生成副本。多层试算会在换位后再平移顶部两箱，允许新增一处跨箱承托及一只缺额定值的受载箱。严格试算限制重心高度、空隙涉及箱数和各 SKU 上压峰值上升，且不允许缺额定值的箱子增加上压。","Drafts only. Multi-layer search also shifts a pair of cartons and allows one additional multi-base carton and one more unrated load-bearing carton. Strict search disallows increases in centre height, exposed carton count, each SKU’s peak load and loads on unrated cartons.")}</span>
     {state?.source===backup&&!report&&<p role="alert">{tr("无法完成试算，请核对箱重、坐标及原方案装卸路径。","Check carton weights, positions and access in the original plan.")}</p>}
     {report&&<div className="top-results">
       <div role="status">{tr("已比较","Trials")} {report.attempts}
         {" · "}{tr("双列","Two stacks")} {report.jointAttempts}
+        {report.layers&&<> · {tr("多层组合","Layer combinations")} {report.layerAttempts}</>}
         {report.strict&&<> · {tr("严格试算","Strict search")}{report.restricted>0&&<> · {tr("额外排除","Additional exclusions")} {report.restricted}</>}</>}
         {!option&&tr(" · 本轮未找到通过复核的改善方案。原单保持不变。"," · No verified improvement in this search. Original unchanged.")}</div>
       {option&&<>
         <div className="top-picks">
           {report.options.map((v,i)=><button type="button" key={i} className="button small" aria-pressed={index===i}
-            onClick={()=>select(i)}>{v.joint?tr("双列移 2 箱","Two stacks · 2 cartons"):v.moves.length===1?tr("移动 1 箱","Move 1 carton"):tr("单列移 2 箱","One stack · 2 cartons")}</button>)}
+            onClick={()=>select(i)}>{
+              report.layers?(v.moves.length===3?tr("移动 3 箱","Move 3 cartons"):
+                v.joint?tr("双列＋两层 · 4 箱","Two stacks + pair · 4"):tr("单列＋两层 · 4 箱","One stack + pair · 4")):
+              v.joint?tr("双列移 2 箱","Two stacks · 2 cartons"):v.moves.length===1?tr("移动 1 箱","Move 1 carton"):tr("单列移 2 箱","One stack · 2 cartons")}</button>)}
           <span>{tr("原方案 → 候选方案","Original → candidate")}</span>
         </div>
         <Comparison report={report} option={option}/>
         <div className="top-warning">
           {option.unverified>0&&<strong>{tr("上压增加且缺少额定值的箱数","Higher loads without ratings")} {option.unverified} · </strong>}
+          {option.unassigned&&<strong>{tr("卸货站次未填全。","Unload stops incomplete. ")}</strong>}
+          {report.layers&&<strong>{tr("仅供比较，未按严格条件筛选。","Comparison only. Strict filters are off. ")}</strong>}
           {tr("上压是静态估算。请复核箱体额定值、重心、装卸及运输固定。","Static estimates only. Check ratings, balance, handling and restraints.")}</div>
         <TopSlices report={report} option={option} key={index}/>
         {option.moves.map(v=><div key={v.number} className="top-position">
           <b>{v.sku} {v.set!=null&&<>{tr("套号","Set")} {v.set}</>} · #{v.number} → #{v.newNumber}</b>
           <span>XYZ (mm) <span className="top-vector">{v.from.join(" / ")}</span> <span className="top-vector">→ {v.to.join(" / ")}</span></span>
-          <span>{tr("新底箱","New base")} #{v.base}</span>
+          <span>{tr("新底箱","New base")} {v.bases.map(b=>"#"+b.number+" ("+fmt(b.percent)+"%)").join(" + ") }</span>
         </div>)}
         {option.changes.length>0&&<button type="button" className="button small" aria-expanded={showLoads}
           onClick={()=>setShowLoads(v=>!v)}>

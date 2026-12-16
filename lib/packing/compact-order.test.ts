@@ -98,6 +98,28 @@ describe("complete kit compaction and remaining pallet space",()=>{
       expect(result.geometry[m.number-1].slice(0,3)).toEqual(m.from);
       expect(joint.geometry[m.newNumber-1].slice(0,3)).toEqual(m.to);
     }
+    const layers=topTrial(raw,false,true);
+    expect(layers.layerAttempts).toBeGreaterThan(0);
+    expect(layers.options.map(o=>o.unverified)).toEqual([30,30,24]);
+    const best=layers.options[0];
+    expect(best).toMatchObject({joint:true,peak:406,bridges:15,unknown:300,unassigned:true,
+      after:{largestSideMm:1175,largestEndMm:6371,largestInternalMm:0,longEndAreaMm2:1018900,affectedCartons:169}});
+    expect(best.z).toBeCloseTo(956.60,2);
+    expect(best.moves.filter(m=>m.bases.length===2)).toHaveLength(1);
+    for(const o of layers.options){
+      const next=restoreWorkspacePlans(o.copy,parseWorkspaceBackup(o.copy))!;
+      expect(next.validation.valid).toBe(true);
+      expect(next.metrics).toMatchObject({requestedCount:330,loadedCount:330,grossWeight:10070});
+      expect(auditAccess(next).valid).toBe(true);
+      expect(JSON.parse(o.copy).coordinatePlan.placements.map((b:{id:string})=>b.id)).toEqual(next.placements.map(b=>b.id));
+      for(const m of o.moves){
+        expect(m.bases.reduce((n,b)=>n+b.percent,0)).toBeCloseTo(100);
+        expect(next.placements[m.newNumber-1].id).toBe(plan.placements[m.number-1].id);
+      }
+    }
+    const lockedPair=JSON.parse(raw);
+    lockedPair.coordinatePlan.placements.find((b:{id:string})=>b.id===plan.placements[best.moves[2].number-1].id).locked=true;
+    expect(topTrial(JSON.stringify(lockedPair),false,true).options).toEqual([]);
     const strict=topTrial(raw,true);
     expect(strict.options).toHaveLength(0);
     expect(strict.restricted).toBeGreaterThan(0);
@@ -115,6 +137,7 @@ describe("complete kit compaction and remaining pallet space",()=>{
     const capped=JSON.parse(raw);
     capped.inputs.products[1].maxTopLoadKg=200;
     expect(topTrial(JSON.stringify(capped)).options).toHaveLength(0);
+    expect(topTrial(JSON.stringify(capped),false,true).options).toHaveLength(0);
     capped.inputs.products[1].maxTopLoadKg=210;
     expect(topTrial(JSON.stringify(capped)).options.map(o=>o.unverified)).toEqual([0,0,0]);
     expect(scanTransportGaps(plan.placements,plan.container,plan.clearance).largestSideMm).toBe(1615);

@@ -34,7 +34,7 @@ export function ReviewFocusStrip({focus,select}:{focus:ReviewFocus;select:(next:
             <b>#{focus.bridge.number} {focus.bridge.box.sku}　{tr("底箱","Base")} #{focus.patch.number} {focus.patch.box.sku}</b>
             <span>{fmt(m.dx)} × {fmt(m.dy)} mm　·　{footprintLabel(focus.patch.percent)}</span>
           </>:<>
-            <b>{focus.gap.sku} {focus.gap.neighborSku&&" / "+focus.gap.neighborSku}　{m.caption}</b>
+            <b>{focus.maximum&&tr("当前方案 · 同类最大值 · ","Current plan · Maximum in category · ")}{focus.gap.sku} {focus.gap.neighborSku&&" / "+focus.gap.neighborSku}　{m.caption}</b>
             <span>{tr("截面","Section")} {fmt(focus.gap.axis==="x"?m.dy:m.dx)} × {fmt(m.dz)} mm</span>
           </>}
           <span>{fmt(area/100)} cm²</span><span>XYZ (mm)　{[m.x,m.y,m.z].map(fmt).join(" / ")}</span>
@@ -44,6 +44,7 @@ export function ReviewFocusStrip({focus,select}:{focus:ReviewFocus;select:(next:
             #{p.number} · {footprintLabel(p.percent)}
           </button>)}</div>}
         <p>{bridge?tr("圆圈定位所选重叠面，橙色显示实际范围，占比按上箱完整底面积计算。承重需另行核实。","The ring locates the orange overlap as a share of the full upper base. Check load ratings separately."):
+          focus.maximum?tr("红色标出当前方案中这一类空隙的最大值。请核对整箱尺寸、承托和进柜路径。","Red marks a maximum gap in this category. Check carton size, support and entry."):
           tr("橙色为这一处局部净空。可否补货仍需核对整箱尺寸、支撑和进柜路径。","Orange marks one local gap. Check dimensions, support and entry before adding cargo.")}</p>
       </div>
     </div>

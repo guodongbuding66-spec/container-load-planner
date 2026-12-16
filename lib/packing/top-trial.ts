@@ -1,3 +1,5 @@
+import {cartonFootprints} from "./carton-footprints";
+import {adjacentPairs,relocate,type Transfer} from "./layer-pairs";
 import {usableCargoLength} from "./site-exclusions";
 import {auditAccess} from "./access";
 import {bearingLimit,bearingLoads,contactArea} from "./bearing";
@@ -34,7 +36,9 @@ function pressures(boxes:PlacedBox[],products:ProductInput[]){
   }
   return {peaks,loads,peak,unknown};
 }
-type Transfer={box:PlacedBox;base:PlacedBox};
+function on(box:PlacedBox,base:PlacedBox):Transfer{
+  return {box,to:{x:base.x,y:base.y,z:top(base)}};
+}
 type Gap=ReturnType<typeof scan>;
 function better(a:Gap,b:Gap){
   return a.complete&&b.complete&&a.closedWalls&&b.closedWalls&&b.largestInternalMm<=a.largestInternalMm&&b.maxCumulativeMm<=a.maxCumulativeMm&&
@@ -47,12 +51,14 @@ function better(a:Gap,b:Gap){
 
 // Only lift a free cap or the top two cartons of a single uninterrupted column.
 // Destinations are distinct, fully exposed, matching top faces. No bridging.
-export function topTrial(backup:string,strict=false){
+export function topTrial(backup:string,strict=false,layers=false){
   const input=parseWorkspaceBackup(backup);
   const plan=restoreWorkspacePlans(backup,input);
   if(!plan||!supportsRowTrial(plan)||!through(plan)||input.products.some(p=>p.nestingDeltaHeightMm||p.palletBaseHeight))
     throw Error("Unsupported trial");
   const boxes=plan.placements;
+  if(strict&&layers)throw Error("Conflicting modes");
+  const bridges=cartonFootprints(boxes).bridges.length;
   const before=scan(plan,boxes);
   if(!before.complete)throw Error("Incomplete scan");
   const old=pressures(boxes,input.products);
@@ -62,7 +68,7 @@ export function topTrial(backup:string,strict=false){
   const donors=free.filter(b=>b.z>0).sort((a,b)=>b.x-a.x||top(b)-top(a));
   const proposals:{steps:Transfer[];after:Gap}[][]=[[],[],[]];
   const counts=[0,0,0],budgets=[96,96,160];
-  const pairs:Transfer[]=[];
+  const pairs:{box:PlacedBox;base:PlacedBox}[]=[];
   let restricted=0;
   const weight=plan.metrics.grossWeight;
   if(!weight||boxes.some(b=>b.weight<=0))throw Error("Missing carton weights");
@@ -72,26 +78,20 @@ export function topTrial(backup:string,strict=false){
     if(counts[i]>=budgets[i])return;
     // Pre-filter obvious losses before a full face scan.
     let x=center.x,y=center.y;
-    for(const {base,box} of steps){
+    for(const {to:base,box} of steps){
       x+=(base.x-box.x)*box.weight/weight;
       y+=(base.y-box.y)*box.weight/weight;
     }
     if(Math.abs(x-halfX)>Math.abs(center.x-halfX)+eps||Math.abs(y-halfY)>Math.abs(center.y-halfY)+eps)return;
     counts[i]++;
-    const after=scan(plan!,move(steps));
+    const after=scan(plan!,relocate(boxes,steps));
     if(!better(before,after))return;
     if(strict&&(after.affectedCartons>before.affectedCartons||
-      steps.reduce((sum,{box,base})=>sum+(top(base)-box.z)*box.weight,0)>eps)){
+      steps.reduce((sum,{box,to})=>sum+(to.z-box.z)*box.weight,0)>eps)){
       restricted++;
       return;
     }
     proposals[i].push({steps,after});
-  }
-  function move(steps:Transfer[]){
-    return boxes.map(b=>{
-      const target=steps.find(t=>t.box===b)?.base;
-      return target?{...b,x:target.x,y:target.y,z:top(target)}:b;
-    });
   }
   for(const box of donors){
     if(counts[0]>=budgets[0]&&counts[1]>=budgets[1]&&pairs.length>=256)break;
@@ -99,12 +99,12 @@ export function topTrial(backup:string,strict=false){
       .sort((a,b)=>Math.abs(a.x-box.x)-Math.abs(b.x-box.x)).slice(0,16);
     for(const base of bases){
       if(pairs.length<256)pairs.push({box,base});
-      consider([{box,base}]);
+      consider([on(box,base)]);
     }
     const lower=boxes.find(a=>a.z>0&&!a.locked&&top(a)===box.z&&same(a,box)&&a.x===box.x&&a.y===box.y);
     if(!lower||!exposed(lower,box))continue;
     for(const [i,base] of bases.entries())for(const next of bases.slice(i+1))
-      consider([{box,base},{box:lower,base:next}]);
+      consider([on(box,base),on(lower,next)]);
   }
   // Try top cartons from two different columns together. Either move alone
   // may fail the balance test. Prioritize the sources at the largest gaps.
@@ -117,22 +117,54 @@ export function topTrial(backup:string,strict=false){
       if(counts[2]>=budgets[2])break outer;
       const b=pairs[j];
       if(a.box===b.box||a.base===b.base||a.box===b.base||a.base===b.box)continue;
-      consider([a,b],2);
+      consider([on(a.box,a.base),on(b.box,b.base)],2);
     }
   }
+  let layerAttempts=0;
   const options=proposals.flatMap((group,kind)=>{
     group.sort((a,b)=>a.after.largestInternalMm-b.after.largestInternalMm||a.after.largestEndMm-b.after.largestEndMm||
       a.after.largestSideMm-b.after.largestSideMm||a.after.longEndAreaMm2-b.after.longEndAreaMm2||
       a.after.longestEndAreaMm2-b.after.longestEndAreaMm2||a.after.affectedCartons-b.after.affectedCartons);
-    for(const {steps} of group.slice(0,12)){
-      const trial=move(steps);
+    const seeds=group.slice(0,12);
+    const expanded:typeof group=[];
+    if(layers){
+      const seen=new Set<string>();
+      for(const seed of seeds){
+        const rows=relocate(boxes,seed.steps);
+        const gap=seed.after.examples.find(e=>e.kind==="side-wall"&&e.distanceMm===seed.after.largestSideMm);
+        if(!gap)continue;
+        const used=new Set(seed.steps.map(s=>s.box.id));
+        for(const pair of adjacentPairs(rows,gap.cartonId,used,ceiling,2*halfY)){
+          const steps=[...seed.steps,...pair];
+          const next=relocate(boxes,steps);
+          const key=JSON.stringify(next.map(position));
+          if(seen.has(key))continue;
+          seen.add(key);
+          layerAttempts++;
+          const after=scan(plan,next);
+          if(!better(seed.after,after)||!better(before,after))continue;
+          expanded.push({steps,after});
+        }
+      }
+      expanded.sort((a,b)=>a.after.largestSideMm-b.after.largestSideMm||
+        a.after.longEndAreaMm2-b.after.longEndAreaMm2||a.after.affectedCartons-b.after.affectedCartons);
+    }
+    for(const {steps} of (layers?expanded.slice(0,12):seeds)){
+      const trial=relocate(boxes,steps);
       let draft:PackingResult;
       try{draft=revisePackingResult(plan,trial,input.products);}catch{continue;}
       if(!draft.validation.valid||!through(draft)||margin(draft)<door-eps)continue;
-      const copy=serializeWorkspaceBackup({...input,strategy:plan.strategy},plan.engineVersion,draft,{});
+      let copy=serializeWorkspaceBackup({...input,strategy:plan.strategy},plan.engineVersion,draft,{});
       let checked;
       try{checked=restoreWorkspacePlans(copy,parseWorkspaceBackup(copy));}catch{continue;}
       if(!checked||!checked.validation.valid||!through(checked)||auditPackingResult(checked,input.products).hasErrors)continue;
+      // Persist the actual loading order used for the displayed carton IDs.
+      copy=serializeWorkspaceBackup({...input,strategy:plan.strategy},checked.engineVersion,checked,{});
+      const saved=restoreWorkspacePlans(copy,parseWorkspaceBackup(copy));
+      const order=checked.placements.map(t=>t.id);
+      if(!saved||!saved.validation.valid||saved.placements.length!==order.length||
+        saved.placements.some((t,i)=>t.id!==order[i])||!through(saved))continue;
+      checked=saved;
       const next=checked.placements,byId=new Map(next.map((b,i)=>[b.id,{b,num:i+1}]));
       if(byId.size!==trial.length||trial.some(b=>{
         const r=byId.get(b.id)?.b;
@@ -143,7 +175,11 @@ export function topTrial(backup:string,strict=false){
       if(!better(before,after)||Math.abs(c.x-halfX)>Math.abs(center.x-halfX)+eps||
         Math.abs(c.y-halfY)>Math.abs(center.y-halfY)+eps||(center.balanced&&!c.balanced))continue;
       const updated=pressures(next,input.products);
-      if(updated.peak>old.peak+eps||updated.unknown>old.unknown)continue;
+      const links=cartonFootprints(next);
+      if(updated.peak>old.peak+eps||updated.unknown>old.unknown+(layers?1:0)||
+        links.bridges.length>bridges+(layers?1:0))continue;
+      if(steps.some(({box})=>Math.abs(100-links.contacts[byId.get(box.id)!.num-1]
+        .reduce((s,v)=>s+v.percent,0))>eps))continue;
       const increases=input.products.flatMap(p=>{
         const was=old.peaks.get(p.id)??0,now=updated.peaks.get(p.id)??0;
         return now>was+eps?[{sku:p.sku,was,now}]:[];
@@ -159,18 +195,25 @@ export function topTrial(backup:string,strict=false){
         restricted++;
         continue;
       }
-      const moves=steps.map(({box,base})=>{
+      const moves=steps.map(({box})=>{
         const r=byId.get(box.id)!;
         return {sku:box.sku,set:box.setNumber,number:boxes.indexOf(box)+1,newNumber:r.num,
-          from:position(box),to:position(r.b),base:byId.get(base.id)!.num};
+          from:position(box),to:position(r.b),bases:links.contacts[r.num-1].map(t=>({number:t.index+1,percent:t.percent})),
+          base:links.contacts[r.num-1][0].index+1};
       });
-      return [{moves,after,copy,joint:kind===2,geometry:geometry(next),increases,changes,unverified,unknown:updated.unknown,z:c.z,peak:updated.peak,margin:margin(checked)}];
+      return [{moves,after,copy,bridges:links.bridges.length,unassigned:!auditAccess(checked).complete,joint:kind===2,geometry:geometry(next),increases,changes,unverified,unknown:updated.unknown,z:c.z,peak:updated.peak,margin:margin(checked)}];
     }
     return [];
   });
-  return {before,options,strict,restricted,geometry:geometry(boxes),length:plan.container.length,
+  // Compare geometry first. For equivalent gains prefer fewer unrated
+  // increases, a lower centre of gravity and fewer exposed cartons.
+  if(layers)options.sort((a,b)=>a.after.largestInternalMm-b.after.largestInternalMm||
+    a.after.largestEndMm-b.after.largestEndMm||a.after.largestSideMm-b.after.largestSideMm||
+    a.after.longEndAreaMm2-b.after.longEndAreaMm2||a.unverified-b.unverified||
+    a.bridges-b.bridges||a.z-b.z||a.after.affectedCartons-b.after.affectedCartons);
+  return {before,options,strict,restricted,layers,layerAttempts,bridges,geometry:geometry(boxes),length:plan.container.length,
     width:plan.container.width,clearance:plan.clearance,usableLength:2*halfX,
     minEdge:Math.min(...boxes.map(b=>Math.min(b.dx,b.dy,b.dz))),
-    jointAttempts:counts[2],attempts:counts[0]+counts[1]+counts[2],z:center.z,peak:old.peak,unknown:old.unknown,margin:door};
+    jointAttempts:counts[2],attempts:layerAttempts+counts[0]+counts[1]+counts[2],z:center.z,peak:old.peak,unknown:old.unknown,margin:door};
 }
 export type TopTrial=ReturnType<typeof topTrial>;

@@ -25,6 +25,14 @@ export function TransportGapReview({ report, selected, onSelect, bridges, disabl
   useLanguage();
   if (!report) return null;
   const support=report.supportReview;
+  function metric(kind:TransportGap["kind"],label:string,value:number){
+    const target=report?.examples.find(g=>g.kind===kind&&g.distanceMm===value);
+    if(!target||!report?.complete)return <span>{label} <b>{mm(value)}</b></span>;
+    return <button type="button" className="button small ghost" disabled={disabled} data-gap-focus={kind}
+      aria-pressed={selected===target.id} onClick={()=>onSelect(selected===target.id?null:{kind:"gap",id:target.id})}>
+      <Focus size={14} aria-hidden="true"/>{label} <b>{mm(value)}</b>
+    </button>;
+  }
   return <details className="transport-gap-review" data-testid="transport-gap-review">
     <summary>
       <AlertTriangle size={16} aria-hidden="true"/>
@@ -54,10 +62,10 @@ export function TransportGapReview({ report, selected, onSelect, bridges, disabl
     {!report.complete && <p>{tr("当前为部分扫描。异形、附件和超出扫描预算的货物需要另行复核。", "Partial scan. Review non-rectangular shapes, accessories and cargo beyond the scan budget separately.")}</p>}
     {report.examples.length > 0 && <>
       <div className="transport-gap-metrics">
-        <span>{tr("箱间", "Between cartons")} <b>{mm(report.largestInternalMm)}</b></span>
+        {metric("between-cargo",tr("箱间", "Between cartons"),report.largestInternalMm)}
         <span>{tr("至邻箱的最大整面净空", "Maximum travel to a neighbor")} <b>{mm(report.largestClearTravelMm)}</b></span>
-        {report.closedWalls&&<><span>{tr("局部至侧壁", "Local strip to side wall")} <b>{mm(report.largestSideMm)}</b></span>
-        <span>{tr("局部至柜端", "Local strip to end")} <b>{mm(report.largestEndMm)}</b></span></>}
+        {report.closedWalls&&<>{metric("side-wall",tr("局部至侧壁", "Local strip to side wall"),report.largestSideMm)}
+        {metric("container-end",tr("局部至柜端", "Local strip to end"),report.largestEndMm)}</>}
       </div>
       {report.complete && report.closedWalls && report.longestEndAreaMm2>0 &&
         <p data-testid="longest-end-area">

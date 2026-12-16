@@ -33,3 +33,10 @@ it("frames negative reserves and tall end gaps together with the source carton",
   expect(resolveReviewFocus(report,bridges,{kind:"gap",id:"gone"})).toBeUndefined();
   expect(focusBounds(source,{x:-10,y:0,z:250,dx:3000,dy:30,dz:120})).toEqual({x:-10,y:0,z:190,dx:3000,dy:530,dz:180});
 });
+it("only highlights category maxima in red when the scan is complete",()=>{
+  const {report,bridges}=fixture();
+  const end=report.examples.find(g=>g.kind==="container-end"&&g.distanceMm===report.largestEndMm)!;
+  const pick={kind:"gap" as const,id:end.id};
+  expect(resolveReviewFocus(report,bridges,pick)!.mark.color).toBe("#dc2626");
+  expect(resolveReviewFocus({...report,complete:false},bridges,pick)!.mark.color).toBe("#db670f");
+});

@@ -41,6 +41,11 @@ export async function verifyShortfall(page,capture) {
   const gap=page.getByTestId("transport-gap-review");
   await gap.waitFor({state:"visible"});
   if(!await gap.evaluate(e=>e.open))await gap.locator("summary").click();
+  await gap.locator('[data-gap-focus="between-cargo"]').click();
+  const mark=page.getByTestId("review-focus");
+  await mark.waitFor();
+  assert.match(await mark.innerText(),/同类最大值|Maximum in category/);
+  await mark.getByRole("button",{name:/清除标注|Clear marker/}).click();
   const test=gap.getByTestId("row-trial");
   await test.locator("button").first().click();
   await test.getByRole("status").waitFor({timeout:10000});
@@ -65,6 +70,10 @@ export async function verifyShortfall(page,capture) {
   await top.locator("button[aria-expanded]").click();
   assert.equal(await top.locator(".top-load-changes b").count(),2);
   await capture("top-shift",top);
+  await top.getByTestId("layer-search").click();
+  await top.getByRole("status").waitFor({timeout:20000});
+  assert.match(await top.innerText(),/多层组合|Layer combinations/);
+  assert.equal(await picks.count(),0);
   await top.locator("button").nth(1).click();
   await top.getByRole("status").waitFor({timeout:20000});
   assert.equal(await picks.count(),0);

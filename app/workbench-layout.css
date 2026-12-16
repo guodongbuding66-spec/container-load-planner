@@ -732,3 +732,10 @@
 .refill-controls select:focus-visible { outline:2px solid var(--border-focus); outline-offset:2px; }
 .continuous-refill .refill-controls .button { margin:0; justify-self:start; min-height:40px; }
 .continuous-refill .top-warning { margin-bottom:10px; }
+.transport-gap-metrics { align-items:center; }
+.transport-gap-metrics button[data-gap-focus] {
+  min-height:36px; height:auto; white-space:normal; flex-wrap:wrap; max-width:100%;
+}
+.transport-gap-metrics button[data-gap-focus][aria-pressed=true] {
+  color:#fff; background:#a52222; border-color:#a52222;
+}
