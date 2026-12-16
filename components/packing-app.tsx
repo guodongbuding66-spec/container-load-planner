@@ -147,6 +147,7 @@ import { CrateStackPreflight } from "./crate-stack-preflight";
 import { DimensionScenarios } from "./dimension-scenarios";
 import { WorkflowTools, type WorkflowToolGroup } from "./workflow-tools";
 import type { GuideTarget } from "../lib/help/topics";
+import {TopTrialPanel} from "./top-trial";
 import {RowTrial} from "./row-trial";
 import {supportsRowTrial} from "../lib/packing/row-trial";
 import { ArchiveLibrary, BearingRules, UnloadedReasons, ManualPlan, FieldGuide, FleetPlanner } from "./planning-upgrades";
@@ -3076,8 +3077,11 @@ export function PackingApp() {
           {result&&status!=="working"&&!hasPendingDimensionChanges&&!resultAudit?.hasErrors&&<LoadingShortfall plan={result} products={activeProducts} onDetails={openLoadDiagnosis} onGuide={setGuide}/>}
           {result && <TransportGapReview report={gapReport} bridges={bridges} disabled={markerDisabled}
             trial={!markerDisabled&&gapReport?.complete&&supportsRowTrial(result)&&!resultAudit?.hasErrors?
+              <>
+              <TopTrialPanel key={"top"+JSON.stringify([currentPlanFingerprint,result.id])} backup={workspaceBackup}
+                download={(n,data)=>downloadFile("CargoFit-top-"+n+"-draft.json",data,"application/json")}/>
               <RowTrial key={JSON.stringify([currentPlanFingerprint,result.id])} backup={workspaceBackup}
-                download={data=>downloadFile("CargoFit-row-trial.json",data,"application/json")}/>:null}
+                download={data=>downloadFile("CargoFit-row-trial.json",data,"application/json")}/></>:null}
             onRatings={result.deliveryIdentity?undefined:()=>{
               setToolGroup("loading");setToolsOpen(true);setToolsVisited(true);setMobileMenuOpen(false);
               scrollTo("rating-entry",true);

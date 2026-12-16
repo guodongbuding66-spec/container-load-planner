@@ -1,4 +1,4 @@
-import {rowFixture} from "./row-trial-fixture.mjs";
+import {rowFixture,topFixture} from "./row-trial-fixture.mjs";
 import assert from "node:assert/strict";
 
 export async function verifyShortfall(page,capture) {
@@ -47,4 +47,22 @@ export async function verifyShortfall(page,capture) {
   assert.match(await test.innerText(),/1,?000 → 0 mm/);
   assert.match(await test.innerText(),/Y \+300 mm/);
   await capture("row-shift-comparison",test);
+
+  await page.locator('input[type=file][accept=".json,application/json"]').first().setInputFiles({
+    name:"top.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(topFixture()))});
+  await page.getByRole('dialog').locator('button.primary').click();
+  await gap.waitFor({state:"visible"});
+  if(!await gap.evaluate(e=>e.open))await gap.locator("summary").click();
+  const top=gap.getByTestId("top-trial");
+  await top.locator("button").first().click();
+  await top.getByRole("status").waitFor({timeout:20000});
+  const picks=top.locator(".top-picks button");
+  assert.equal(await picks.count(),2);
+  await picks.nth(1).click();
+  assert.equal(await picks.nth(1).getAttribute("aria-pressed"),"true");
+  assert.equal(await top.locator(".top-position").count(),2);
+  assert.match(await top.innerText(),/60 → 30 kg/);
+  await top.locator("button[aria-expanded]").click();
+  assert.equal(await top.locator(".top-load-changes b").count(),2);
+  await capture("top-shift",top);
 }

@@ -701,3 +701,18 @@
 .rating-ref { flex:1 0 100%; min-width:0; color:var(--text-secondary); overflow-wrap:anywhere; }
 .transport-gap-review .row-trial b { white-space:normal; overflow-wrap:anywhere; }
 .row-shift-summary { display:flex; flex-wrap:wrap; gap:2px 12px; margin-block:4px; }
+.transport-gap-review .top-trial { border-bottom:none; padding-bottom:0; }
+.top-picks,.top-position { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; }
+.top-trial .top-picks button { margin:4px 0; }
+.top-picks button[aria-pressed=true] { background:#115e59; color:#fff; border-color:#115e59; }
+.top-position { padding:8px 0; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+.top-position span { min-width:0; overflow-wrap:anywhere; }
+.top-warning { background:var(--status-warn-bg); color:var(--status-warn-fg); padding:8px 12px; }
+.trial-increase { color:var(--status-warn-fg); }
+@media(max-width:600px){
+ .top-position { display:grid; grid-template-columns:minmax(0,1fr); }
+ .top-trial .top-picks button { min-height:40px; }
+}
+.top-position .top-vector { display:inline-block; max-width:100%; }
+.top-trial button[aria-expanded] { margin:6px 10px 6px 0; }
+.top-load-changes { margin-block:8px; }

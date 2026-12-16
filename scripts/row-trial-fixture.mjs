@@ -12,3 +12,12 @@ export function rowFixture(lock=false){
       clearance:0,lengthUnit:"mm",weightUnit:"kg",targetVolumePercent:100,targetWeightPercent:100},
     coordinatePlan:{...settings,placements}};
 }
+
+export function topFixture(){
+  const f=rowFixture();
+  Object.assign(f.inputs.container,{height:1500,doorHeight:1500});
+  f.inputs.products[0].quantity=5;
+  f.coordinatePlan.placements=[[0,0],[0,1],[0,2],[1,0],[2,0]].map(([x,z],i)=>({
+    ...f.coordinatePlan.placements[i],x:x*1000,y:300,z:z*400,layer:z+1,locked:false}));
+  return f;
+}

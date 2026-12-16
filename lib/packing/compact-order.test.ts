@@ -1,3 +1,4 @@
+import {topTrial} from "./top-trial";
 import {auditAccess} from "./access";
 import {simulateSavedUnits} from "./saved-unit-trial";
 import {trySavedPallet} from "./fleet-gap-units";
@@ -53,6 +54,31 @@ describe("complete kit compaction and remaining pallet space",()=>{
     expect(review.checks.find(c=>c.id==="bearing")?.state).toBe("unverified");
     expect(review.transportGaps!.maxCumulativeMm).toBeLessThanOrEqual(80);
     expect(review.checks.find(c=>c.id==="securing")?.state).toBe("unverified");
+    const input={workflow:"direct",mode:"mixed",strategy:"practical",container:plan.container,products,
+      clearance:10,customContainers:[],practicalTargetPercent:93.5,lengthUnit:"mm",weightUnit:"kg",
+      targetVolumePercent:100,targetWeightPercent:100} as const;
+    const raw=serializeWorkspaceBackup({...input,customContainers:[]},plan.engineVersion,plan);
+    const result=topTrial(raw);
+    expect(result.options.map(o=>o.moves.length)).toEqual([1,2]);
+    expect(result.options.map(o=>o.after.longEndAreaMm2)).toEqual([1192500,1018900]);
+    expect(result.options.map(o=>o.unverified)).toEqual([6,12]);
+    for(const o of result.options){
+      expect(o).toMatchObject({margin:5,peak:406,unknown:299,increases:[{sku:"item1",was:175,now:210}],
+        after:{largestInternalMm:0,largestSideMm:1315,largestEndMm:6371,floorSideMm:75,floorEndMm:101}});
+      const restored=restoreWorkspacePlans(o.copy,parseWorkspaceBackup(o.copy))!;
+      expect(restored.validation.valid).toBe(true);
+      expect(restored.metrics).toMatchObject({requestedCount:330,loadedCount:330,grossWeight:10070});
+      expect(auditAccess(restored).issues.every(i=>i.reason==="unassigned")).toBe(true);
+    }
+    const locked=JSON.parse(raw);
+    for(const box of locked.coordinatePlan.placements)box.locked=true;
+    expect(topTrial(JSON.stringify(locked)).options).toHaveLength(0);
+    const capped=JSON.parse(raw);
+    capped.inputs.products[1].maxTopLoadKg=200;
+    expect(topTrial(JSON.stringify(capped)).options).toHaveLength(0);
+    capped.inputs.products[1].maxTopLoadKg=210;
+    expect(topTrial(JSON.stringify(capped)).options.map(o=>o.unverified)).toEqual([0,0]);
+    expect(scanTransportGaps(plan.placements,plan.container,plan.clearance).largestSideMm).toBe(1615);
   },30000);
   it("finds a corner between locked cartons without moving the order or accepting overload",()=>{
     const products = [
