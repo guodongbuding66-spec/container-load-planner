@@ -5,13 +5,14 @@ import {usableCargoLength} from "./site-exclusions";
 import type {PackingResult,ProductInput} from "./types";
 
 type Strip = {width:number; need:number; length:number};
+export type ClearRun = {x:number;y:number;z:number;span:number;band:number;dx:number;dy:number;dz:number;orientation:string};
 type Cell = {x0:number;x1:number;y0:number;y1:number;z:number;top:number};
 const sorted = (values:number[]) => [...new Set(values)].sort((a,b)=>a-b);
 
 /** Full-footprint geometry only. Every possible bottom lies on the floor or
  * a top plane. Within one plane, the clear/support mask changes only at box
  * edges. Any successful footprint slides to an edge of its clear rectangle. */
-export function inspectSupportedStrip(plan:PackingResult, products:ProductInput[], missing:ProductInput) {
+export function inspectSupportedStrip(plan:PackingResult, products:ProductInput[], missing:ProductInput, visit?:(r:ClearRun)=>void) {
   const {container,clearance,placements}=plan;
   if (!plan.validation.valid || plan.workflow!=="direct" || plan.palletization || plan.floorPallets ||
       plan.pallets?.length || plan.dimensionScenario || container.exclusions?.length ||
@@ -48,16 +49,24 @@ export function inspectSupportedStrip(plan:PackingResult, products:ProductInput[
     mask.fill(z===0?1:0);
     for(const b of boxes)if(b.top===z)paint(b,1);
     for(const b of boxes)if(b.top>z && b.z<z+dz)paint(b,0);
-    for(const strip of strips){
+    for(const [index,strip] of strips.entries()){
       for(let lo=0;lo<ny && ys[lo]+strip.width<=width;lo++){
         let hi=lo+1;
         while(ys[hi]-ys[lo]<strip.width)hi++;
         budget-=nx*(hi-lo);
         if(budget<0)return;
         let start=0;
-        for(let x=0;x<nx;x++){
-          for(let y=lo;y<hi;y++)if(!mask[y*nx+x]){start=x+1;break;}
-          strip.length=Math.max(strip.length,xs[x+1]-xs[start]);
+        // A clear run may cross any number of box edges. End it at the
+        // first obstruction or unsupported cell, including a 1 mm slit.
+        for(let x=0;x<=nx;x++){
+          let blocked=x===nx;
+          if(!blocked)for(let y=lo;y<hi;y++)if(!mask[y*nx+x]){blocked=true;break;}
+          if(!blocked)continue;
+          const span=xs[x]-xs[start];
+          strip.length=Math.max(strip.length,span);
+          if(visit&&span>=strip.need)visit({x:xs[start],y:ys[lo],z,span,band:ys[hi]-ys[lo],
+            dx:strip.need,dy:strip.width,dz,orientation:faces[index].label});
+          start=x+1;
         }
       }
     }

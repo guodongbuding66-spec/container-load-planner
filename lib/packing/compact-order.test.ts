@@ -1,3 +1,4 @@
+import {continuousRefill} from "./continuous-refill";
 import {usablePatch} from "./usable-patch";
 import {topTrial} from "./top-trial";
 import {auditAccess} from "./access";
@@ -65,6 +66,24 @@ describe("complete kit compaction and remaining pallet space",()=>{
     expect(result.options.map(o=>o.unverified)).toEqual([6,12,12]);
     expect(result.minEdge).toBe(110);
     const end=result.before.examples.find(e=>e.kind==="container-end")!;
+    const whole=continuousRefill({backup:raw,productId:products[5].id,gapId:"",limit:2});
+    expect(whole.after).toMatchObject({count:332,weight:10112,internal:0,area:13661,bridges:15});
+    expect(whole.unverified.length).toBe(21);
+    expect(whole.increases[0].now).toBeCloseTo(267.59,2);
+    const patch=continuousRefill({backup:raw,productId:products[5].id,gapId:end.id,limit:2});
+    expect(patch.after).toMatchObject({count:332,internal:0,area:14321,bridges:16,longest:412.5});
+    expect(patch.unverified.length).toBe(32);
+    expect(patch.moves.map(m=>m.site.x)).toEqual([5651,6921]);
+    expect(patch.moves[0].site.span).toBe(2540);
+    const extra=parseWorkspaceBackup(patch.copy);
+    expect(extra.products[5].quantity).toBe(52);
+    const readBack=restoreWorkspacePlans(patch.copy,extra)!;
+    expect(readBack.metrics.loadedCount).toBe(332);
+    expect(JSON.parse(patch.copy).coordinatePlan.placements.map((b:{id:string})=>b.id))
+      .toEqual(readBack.placements.map(b=>b.id));
+    expect(readBack.placements.filter(b=>b.productId===products[5].id).map(b=>b.setNumber).sort((a,b)=>a!-b!))
+      .toEqual(Array.from({length:52},(_,i)=>i+1));
+    expect(products[5].quantity).toBe(50);
     expect(usablePatch(result,end)).toEqual([6361,495,60]);
     expect(usablePatch(result,{x:-10,y:40,dx:100,dy:100,dz:50})).toEqual([90,100,50]);
     expect(usablePatch({...result,usableLength:11912},end)).toEqual([6261,495,60]);

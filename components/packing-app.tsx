@@ -147,6 +147,7 @@ import { CrateStackPreflight } from "./crate-stack-preflight";
 import { DimensionScenarios } from "./dimension-scenarios";
 import { WorkflowTools, type WorkflowToolGroup } from "./workflow-tools";
 import type { GuideTarget } from "../lib/help/topics";
+import {ContinuousRefill} from "./continuous-refill";
 import {TopTrialPanel} from "./top-trial";
 import {RowTrial} from "./row-trial";
 import {supportsRowTrial} from "../lib/packing/row-trial";
@@ -3078,6 +3079,9 @@ export function PackingApp() {
           {result && <TransportGapReview report={gapReport} bridges={bridges} disabled={markerDisabled}
             trial={!markerDisabled&&gapReport?.complete&&supportsRowTrial(result)&&!resultAudit?.hasErrors?
               <>
+              {!hasAutoQuantities&&gapReport&&<ContinuousRefill key={"refill"+JSON.stringify([currentPlanFingerprint,result.id])}
+                backup={workspaceBackup} plan={result} products={activeProducts} gaps={gapReport.examples}
+                download={data=>downloadFile("CargoFit-refill-draft.json",data,"application/json")}/>}
               <TopTrialPanel key={"top"+JSON.stringify([currentPlanFingerprint,result.id])} backup={workspaceBackup}
                 download={(n,data,joint)=>downloadFile("CargoFit-top-"+n+(joint?"-joint":"")+"-draft.json",data,"application/json")}/>
               <RowTrial key={JSON.stringify([currentPlanFingerprint,result.id])} backup={workspaceBackup}

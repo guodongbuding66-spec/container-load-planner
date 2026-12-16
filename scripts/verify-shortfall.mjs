@@ -1,4 +1,4 @@
-import {rowFixture,topFixture,jointFixture} from "./row-trial-fixture.mjs";
+import {rowFixture,topFixture,jointFixture,refillFixture} from "./row-trial-fixture.mjs";
 import assert from "node:assert/strict";
 
 export async function verifyShortfall(page,capture) {
@@ -88,4 +88,22 @@ export async function verifyShortfall(page,capture) {
   assert.equal(await top.locator("rect[data-gap=container-end]").count(),1);
   assert.equal(await top.locator(".patch-fit").count(),1);
   await capture("joint-end-comparison",top);
+
+  await page.locator('input[type=file][accept=".json,application/json"]').first().setInputFiles({
+    name:"refill.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(refillFixture()))});
+  await page.getByRole("dialog").locator("button.primary").click();
+  await gap.waitFor({state:"visible"});
+  if(!await gap.evaluate(e=>e.open))await gap.locator("summary").click();
+  const refill=gap.getByTestId("continuous-refill");
+  await refill.locator("select").nth(1).selectOption({index:1});
+  await refill.locator("button").first().click();
+  await refill.getByRole("status").waitFor({timeout:20000});
+  assert.match(await refill.innerText(),/3 → 4/);
+  assert.match(await refill.innerText(),/2,?000 × 1,?000 × 100 mm/);
+  assert.match(await refill.innerText(),/#2 \/ #3/);
+  assert.equal(await refill.locator("svg").count(),2);
+  await capture("continuous-refill",refill);
+  await refill.locator("select").nth(2).selectOption("1");
+  assert.equal(await refill.getByRole("status").count(),0);
+  assert.equal(await refill.locator("svg").count(),0);
 }

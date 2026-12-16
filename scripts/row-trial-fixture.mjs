@@ -33,3 +33,18 @@ export function jointFixture(){
     ...first,id:"sample-"+x+"-"+z,x:x*1000,z:z*400,layer:z+1})));
   return f;
 }
+
+// A 100 mm-high reported gap lies inside a 700 mm-high opening over two
+// adjoining supports. A 200 mm carton must extend above the reported patch.
+export function refillFixture(){
+  const f=rowFixture(true);
+  Object.assign(f.inputs.container,{width:1000,doorWidth:1000});
+  const base=f.inputs.products[0];
+  f.inputs.products=[["A",1000,500,1],["B",1000,400,2],["C",2000,200,1]].map(([sku,length,height,quantity])=>({
+    ...base,id:sku,sku,length,height,width:1000,quantity,maxTopLoadKg:30}));
+  f.coordinatePlan.placements=[0,1,1].map((line,i)=>{
+    const p=f.inputs.products[line];
+    return {...f.coordinatePlan.placements[i],x:i*1000,y:0,z:0,layer:1,sku:p.sku,productId:p.id,dy:1000,dz:p.height};
+  });
+  return f;
+}

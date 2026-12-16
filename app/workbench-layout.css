@@ -726,3 +726,9 @@
 .top-trial .slice-choices button[aria-pressed=true] { background:#115e59; color:#fff; border-color:#115e59; }
 .patch-fit { margin-top:4px; }
 .patch-fit :is(b,span) { display:block; }
+.continuous-refill .refill-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); align-items:end; gap:8px 14px; margin-block:8px; }
+.refill-controls label { display:grid; gap:4px; min-width:0; }
+.cargo-workbench .refill-controls select { min-width:0; width:100%; max-width:100%; box-sizing:border-box; min-height:40px; border:1px solid #758c9c; border-radius:5px; color:var(--text-primary); background:var(--bg-surface); padding:6px 9px; }
+.refill-controls select:focus-visible { outline:2px solid var(--border-focus); outline-offset:2px; }
+.continuous-refill .refill-controls .button { margin:0; justify-self:start; min-height:40px; }
+.continuous-refill .top-warning { margin-bottom:10px; }
