@@ -79,7 +79,11 @@ export async function verifyShortfall(page,capture) {
   await top.getByTestId("layer-search").click();
   await top.getByRole("status").waitFor({timeout:20000});
   assert.match(await top.innerText(),/多层组合|Layer combinations/);
-  assert.equal(await picks.count(),0);
+  assert.equal(await picks.count(),1);
+  assert.match(await picks.first().innerText(),/柜端对照|End comparison/);
+  assert.equal(await top.locator(".top-position").count(),2);
+  await top.locator(".slice-choices button").filter({hasText:/整面至柜端|Full face to end/}).first().click();
+  assert.match(await top.locator(".slice-pair").innerText(),/1000/);
   await top.locator("button").nth(1).click();
   await top.getByRole("status").waitFor({timeout:20000});
   assert.equal(await picks.count(),0);

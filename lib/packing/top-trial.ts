@@ -87,6 +87,7 @@ export function topTrial(backup:string,strict=false,layers=false){
     const after=scan(plan!,relocate(boxes,steps));
     if(!better(before,after))return;
     if(strict&&(after.wholeEndMm>before.wholeEndMm+eps||after.wholeSideMm>before.wholeSideMm+eps||
+      after.broadEndMm>before.broadEndMm+eps||after.broadSideMm>before.broadSideMm+eps||
       after.reviewSideAreaMm2>before.reviewSideAreaMm2+eps||
       after.wideSideAreaMm2>before.wideSideAreaMm2+eps||after.affectedCartons>before.affectedCartons||
       steps.reduce((sum,{box,to})=>sum+(to.z-box.z)*box.weight,0)>eps)){
@@ -123,13 +124,19 @@ export function topTrial(backup:string,strict=false,layers=false){
     }
   }
   let layerAttempts=0;
+  // Keep a two-carton end-focused comparison separate from the expanded
+  // moves. It goes through the same round-trip, access and bearing checks.
+  if(layers)proposals.push(proposals.flat().filter(({steps,after})=>steps.length===2&&
+    after.wholeEndMm<before.wholeEndMm-eps&&after.broadEndMm<=before.broadEndMm+eps&&
+    after.wholeSideMm<=before.wholeSideMm+eps&&after.broadSideMm<=before.broadSideMm+eps));
   const options=proposals.flatMap((group,kind)=>{
-    group.sort((a,b)=>a.after.largestInternalMm-b.after.largestInternalMm||a.after.largestEndMm-b.after.largestEndMm||
+    const endComparison=kind===3;
+    group.sort((a,b)=>(endComparison?a.after.wholeEndMm-b.after.wholeEndMm:0)||a.after.largestInternalMm-b.after.largestInternalMm||a.after.largestEndMm-b.after.largestEndMm||
       a.after.largestSideMm-b.after.largestSideMm||a.after.longEndAreaMm2-b.after.longEndAreaMm2||
       a.after.longestEndAreaMm2-b.after.longestEndAreaMm2||a.after.affectedCartons-b.after.affectedCartons);
     const seeds=group.slice(0,12);
     const expanded:typeof group=[];
-    if(layers){
+    if(layers&&!endComparison){
       const seen=new Set<string>();
       for(const seed of seeds){
         const rows=relocate(boxes,seed.steps);
@@ -151,7 +158,7 @@ export function topTrial(backup:string,strict=false,layers=false){
       expanded.sort((a,b)=>a.after.largestSideMm-b.after.largestSideMm||
         a.after.longEndAreaMm2-b.after.longEndAreaMm2||a.after.affectedCartons-b.after.affectedCartons);
     }
-    for(const {steps} of (layers?expanded.slice(0,12):seeds)){
+    for(const {steps} of (layers&&!endComparison?expanded.slice(0,12):seeds)){
       const trial=relocate(boxes,steps);
       let draft:PackingResult;
       try{draft=revisePackingResult(plan,trial,input.products);}catch{continue;}
@@ -203,13 +210,15 @@ export function topTrial(backup:string,strict=false,layers=false){
           from:position(box),to:position(r.b),bases:links.contacts[r.num-1].map(t=>({number:t.index+1,percent:t.percent})),
           base:links.contacts[r.num-1][0].index+1};
       });
-      return [{moves,after,copy,bridges:links.bridges.length,unassigned:!auditAccess(checked).complete,joint:kind===2,geometry:geometry(next),increases,changes,unverified,unknown:updated.unknown,z:c.z,peak:updated.peak,margin:margin(checked)}];
+      return [{moves,after,copy,endComparison,bridges:links.bridges.length,unassigned:!auditAccess(checked).complete,joint:kind===2,geometry:geometry(next),increases,changes,unverified,unknown:updated.unknown,z:c.z,peak:updated.peak,margin:margin(checked)}];
     }
     return [];
   });
+  const last=options.at(-1);
+  if(last?.endComparison&&options.some(o=>!o.endComparison&&o.after.wholeEndMm<=last.after.wholeEndMm+eps))options.pop();
   // Compare geometry first. For equivalent gains prefer fewer unrated
   // increases, a lower centre of gravity and fewer exposed cartons.
-  if(layers)options.sort((a,b)=>a.after.largestInternalMm-b.after.largestInternalMm||
+  if(layers)options.sort((a,b)=>Number(a.endComparison)-Number(b.endComparison)||a.after.largestInternalMm-b.after.largestInternalMm||
     a.after.largestEndMm-b.after.largestEndMm||a.after.largestSideMm-b.after.largestSideMm||
     a.after.longEndAreaMm2-b.after.longEndAreaMm2||a.unverified-b.unverified||
     a.after.wholeEndMm-b.after.wholeEndMm||a.after.wholeSideMm-b.after.wholeSideMm||

@@ -100,10 +100,16 @@ describe("complete kit compaction and remaining pallet space",()=>{
     }
     const layers=topTrial(raw,false,true);
     expect(layers.before).toMatchObject({wholeEndMm:3831,wholeSideMm:1315,reviewSideAreaMm2:9088400,wideSideAreaMm2:2217400});
-    expect(layers.options.map(o=>o.after.reviewSideAreaMm2)).toEqual([8742500,9123800,9123800]);
-    expect(layers.options.every(o=>o.after.wideSideAreaMm2===1957600)).toBe(true);
+    expect(layers.options.map(o=>o.after.reviewSideAreaMm2)).toEqual([8742500,9123800,9123800,10441400]);
+    expect(layers.options.map(o=>o.after.wideSideAreaMm2)).toEqual([1957600,1957600,1957600,2893900]);
+    expect(layers.options.map(o=>o.after.broadEndMm)).toEqual([2601,2601,3831,3831]);
+    const endOption=layers.options[3];
+    expect(endOption).toMatchObject({endComparison:true,unknown:299,bridges:14,after:{wholeEndMm:2001,broadSideMm:1315}});
+    expect(endOption.moves.map(m=>m.number)).toEqual([313,309]);
+    const broadPatch=endOption.after.examples.find(e=>e.kind==="container-end"&&e.distanceMm===3831);
+    expect(broadPatch?.faceFraction).toBeCloseTo(615/660,6);
     expect(layers.layerAttempts).toBeGreaterThan(0);
-    expect(layers.options.map(o=>o.unverified)).toEqual([30,30,24]);
+    expect(layers.options.map(o=>o.unverified)).toEqual([30,30,24,12]);
     const best=layers.options[0];
     expect(layers.options[1]).toMatchObject({joint:true,after:{affectedCartons:169}});
     expect(layers.options[1].z).toBeCloseTo(956.60,2);
@@ -124,7 +130,10 @@ describe("complete kit compaction and remaining pallet space",()=>{
     }
     const lockedPair=JSON.parse(raw);
     lockedPair.coordinatePlan.placements.find((b:{id:string})=>b.id===plan.placements[best.moves[2].number-1].id).locked=true;
-    expect(topTrial(JSON.stringify(lockedPair),false,true).options).toEqual([]);
+    const remaining=topTrial(JSON.stringify(lockedPair),false,true).options;
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].endComparison).toBe(true);
+    expect(remaining[0].moves.map(m=>m.number)).toEqual([313,309]);
     const strict=topTrial(raw,true);
     expect(strict.options).toHaveLength(0);
     expect(strict.restricted).toBeGreaterThan(0);

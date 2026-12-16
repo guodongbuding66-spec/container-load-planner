@@ -21,7 +21,7 @@ function bands(boxes:PlacedBox[]){
 }
 
 const measures=["largestInternalMm","maxCumulativeMm","largestClearTravelMm","internalExposedAreaMm2",
-  "floorSideMm","floorEndMm","wholeSideMm","wholeEndMm","largestSideMm","largestEndMm","longestEndAreaMm2","longEndAreaMm2","affectedCartons"] as const;
+  "floorSideMm","floorEndMm","wholeSideMm","wholeEndMm","broadSideMm","broadEndMm","largestSideMm","largestEndMm","longestEndAreaMm2","longEndAreaMm2","affectedCartons"] as const;
 export function improvesGapReport(a:TransportGapReport,b:TransportGapReport){
   return a.complete&&b.complete&&a.closedWalls&&b.closedWalls&&measures.every(k=>b[k]<=a[k]+1e-5)&&
     measures.slice(0,-1).some(k=>b[k]<a[k]-1e-5);

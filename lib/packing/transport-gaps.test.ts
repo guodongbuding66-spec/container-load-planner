@@ -10,6 +10,30 @@ const box = (sku: string, x: number, y: number, z: number, dx: number, dy: numbe
 const container = { length: 1800, width: 700 };
 
 describe("transport gap screen", () => {
+  it("combines only visible pieces of one face at the inclusive 90% cutoff",()=>{
+    for(const width of [100,110]){
+      const raw=[box("a",0,0,0,400,1000,100),box("block",400,450,0,1400,width,100)];
+      for(const mirror of [false,true])for(const swap of [false,true]){
+        const boxes=raw.map(b=>({...b,x:mirror?1800-b.x-b.dx:b.x})).map(b=>swap?
+          {...b,x:b.y,y:b.x,dx:b.dy,dy:b.dx}:b);
+        const c=swap?{length:1000,width:1800}:{length:1800,width:1000};
+        const r=scanTransportGaps(boxes,c,0);
+        expect(swap?r.wholeSideMm:r.wholeEndMm).toBe(0);
+        expect(swap?r.broadSideMm:r.broadEndMm).toBe(width===100?1400:0);
+        const parts=r.examples.filter(e=>e.axis===(swap?"y":"x")&&e.cartonId==="a");
+        expect(parts).toHaveLength(2);
+        for(const p of parts)expect(p.faceFraction).toBe((1000-width)/1000);
+        expect(scanTransportGaps(boxes,{...c,loadingAccess:"open"},0)).toMatchObject({broadEndMm:0,broadSideMm:0});
+      }
+    }
+  });
+  it("does not pool opposite faces or count an overlapping shadow twice",()=>{
+    const raw=[box("a",400,0,0,1000,700,100),box("l",0,0,0,400,700,11),
+      box("r",1400,0,0,200,700,11),box("far",1600,0,0,200,700,11)];
+    expect(scanTransportGaps(raw,container,0).broadEndMm).toBe(0);
+    for(const b of raw.slice(1))b.dz=10;
+    expect(scanTransportGaps(raw,container,0).broadEndMm).toBe(400);
+  });
   it("sums only equally long uncovered end patches, independent of scan order",()=>{
     const boxes=[box("a",0,0,0,400,400,100),box("b",0,400,0,400,200,100),
       box("step",400,0,0,400,120,100)];

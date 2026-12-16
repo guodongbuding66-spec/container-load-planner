@@ -3083,7 +3083,7 @@ export function PackingApp() {
                 backup={workspaceBackup} plan={result} products={activeProducts} gaps={gapReport.examples}
                 download={data=>downloadFile("CargoFit-refill-draft.json",data,"application/json")}/>}
               <TopTrialPanel key={"top"+JSON.stringify([currentPlanFingerprint,result.id])} backup={workspaceBackup}
-                download={(n,data,joint)=>downloadFile("CargoFit-top-"+n+(joint?"-joint":"")+"-draft.json",data,"application/json")}/>
+                download={(n,data,joint,endComparison)=>downloadFile("CargoFit-top-"+n+(endComparison?"-end":joint?"-joint":"")+"-draft.json",data,"application/json")}/>
               <RowTrial key={JSON.stringify([currentPlanFingerprint,result.id])} backup={workspaceBackup}
                 download={data=>downloadFile("CargoFit-row-trial.json",data,"application/json")}/></>:null}
             onRatings={result.deliveryIdentity?undefined:()=>{

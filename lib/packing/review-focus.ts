@@ -1,7 +1,7 @@
 import {cartonFootprints,footprintLabel} from "./carton-footprints";
 import type {BoundsBox} from "./inspection";
 import type {PlacedBox} from "./types";
-import type {TransportGapReport} from "./transport-gaps";
+import {BROAD_FACE_RATIO,type TransportGapReport} from "./transport-gaps";
 
 export type ReviewPick={kind:"gap"|"support";id:string;lowerId?:string};
 export type ReviewMark=BoundsBox & {id:string;color:string;caption:string;surface?:boolean};
@@ -35,9 +35,11 @@ export function resolveReviewFocus(report:TransportGapReport|undefined,bridges:B
       gap.kind==="side-wall"?report.largestSideMm:report.largestEndMm;
     const wholeMaximum=!!(report.complete&&gap.wholeFace&&
       gap.distanceMm===(gap.kind==="side-wall"?report.wholeSideMm:report.wholeEndMm));
-    const maximum=report.complete&&(gap.distanceMm===max||wholeMaximum);
+    const broadMaximum=report.complete&&(gap.faceFraction??0)>=BROAD_FACE_RATIO&&
+      gap.distanceMm===(gap.kind==="side-wall"?report.broadSideMm:report.broadEndMm);
+    const maximum=report.complete&&(gap.distanceMm===max||wholeMaximum||broadMaximum);
     const mark:ReviewMark={...gap,color:maximum?"#dc2626":"#db670f",caption:gap.axis.toUpperCase()+" · "+Number(gap.distanceMm.toFixed(2))+" mm"};
-    return {kind:"gap" as const,mark,gap,maximum,wholeMaximum,index,ids:report.examples.map(g=>g.id)};
+    return {kind:"gap" as const,mark,gap,complete:report.complete,maximum,wholeMaximum,broadMaximum,index,ids:report.examples.map(g=>g.id)};
   }
   if(!report.complete||!report.supportReview)return;
   const index=bridges.findIndex(b=>b.box.id===pick.id);

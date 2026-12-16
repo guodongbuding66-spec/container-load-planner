@@ -18,6 +18,8 @@ function Comparison({report,option}:{report:TopTrial;option:Variant}){
     [tr("门侧余量（已扣预留）","Door margin after reserves"),report.margin,option.margin,"mm"],
     [tr("全层整面至侧壁","Full face to side"),a.wholeSideMm,b.wholeSideMm,"mm"],
     [tr("全层整面至柜端","Full face to end"),a.wholeEndMm,b.wholeEndMm,"mm"],
+    [tr("箱面无遮挡 ≥90% 至柜端","≥90% clear to end"),a.broadEndMm,b.broadEndMm,"mm"],
+    [tr("箱面无遮挡 ≥90% 至侧壁","≥90% clear to side"),a.broadSideMm,b.broadSideMm,"mm"],
     [tr("侧隙 ≥ 150 mm 截面合计","Side sections ≥ 150 mm"),a.reviewSideAreaMm2/100,b.reviewSideAreaMm2/100,"cm²"],
     [tr("侧隙 > 1 m 截面合计","Side sections > 1 m"),a.wideSideAreaMm2/100,b.wideSideAreaMm2/100,"cm²"],
     [tr("重心高度","Centre of gravity height"),report.z,option.z,"mm"],
@@ -35,7 +37,7 @@ function Comparison({report,option}:{report:TopTrial;option:Variant}){
   </div>;
 }
 
-export function TopTrialPanel({backup,download}:{backup:string;download:(count:number,data:string,joint:boolean)=>void}){
+export function TopTrialPanel({backup,download}:{backup:string;download:(count:number,data:string,joint:boolean,endComparison:boolean)=>void}){
   useLanguage();
   const task=useRef<Worker|null>(null);
   const [busy,setBusy]=useState(false);
@@ -73,7 +75,7 @@ export function TopTrialPanel({backup,download}:{backup:string;download:(count:n
     <button type="button" className="button small" disabled={busy} onClick={()=>run(false,true)} data-testid="layer-search">
       {tr("多列多层试算","Multi-layer search")}
     </button>
-    <span>{tr("仅生成副本。多层试算会在换位后再平移顶部两箱，允许新增一处跨箱承托及一只缺额定值的受载箱。严格试算限制重心高度、空隙涉及箱数和各 SKU 上压峰值上升，且不允许缺额定值的箱子增加上压。","Drafts only. Multi-layer search also shifts a pair of cartons and allows one additional multi-base carton and one more unrated load-bearing carton. Strict search disallows increases in centre height, exposed carton count, each SKU’s peak load and loads on unrated cartons.")}</span>
+    <span>{tr("仅生成副本。多层试算比较联动调位和可进一步缩短整面端隙的两箱方案，允许新增一处跨箱承托及一只缺额定值的受载箱。严格试算限制重心高度、空隙涉及箱数和各 SKU 上压峰值上升，且不允许缺额定值的箱子增加上压。","Drafts only. Multi-layer search compares combined moves with two-carton alternatives that further reduce full-face end clearance. It allows one additional multi-base carton and one more unrated load-bearing carton. Strict search disallows increases in centre height, exposed carton count, each SKU’s peak load and loads on unrated cartons.")}</span>
     {state?.source===backup&&!report&&<p role="alert">{tr("无法完成试算，请核对箱重、坐标及原方案装卸路径。","Check carton weights, positions and access in the original plan.")}</p>}
     {report&&<div className="top-results">
       <div role="status">{tr("已比较","Trials")} {report.attempts}
@@ -85,13 +87,17 @@ export function TopTrialPanel({backup,download}:{backup:string;download:(count:n
         <div className="top-picks">
           {report.options.map((v,i)=><button type="button" key={i} className="button small" aria-pressed={index===i}
             onClick={()=>{select(i);setShowLoads(false);}}>{
-              report.layers?(v.moves.length===3?tr("移动 3 箱","Move 3 cartons"):
+              v.endComparison?tr("柜端对照 · 2 箱","End comparison · 2 cartons"):report.layers?(v.moves.length===3?tr("移动 3 箱","Move 3 cartons"):
                 v.joint?tr("双列＋两层 · 4 箱","Two stacks + pair · 4"):tr("单列＋两层 · 4 箱","One stack + pair · 4")):
               v.joint?tr("双列移 2 箱","Two stacks · 2 cartons"):v.moves.length===1?tr("移动 1 箱","Move 1 carton"):tr("单列移 2 箱","One stack · 2 cartons")}</button>)}
           <span>{tr("原方案 → 候选方案","Original → candidate")}</span>
         </div>
         <Comparison report={report} option={option}/>
         <div className="top-warning">
+          {option.after.broadEndMm>option.after.wholeEndMm&&
+            <strong>{tr("部分箱面仍有至少 90% 直通柜端，最长 ","Some faces remain ≥90% clear to the end, up to ")}{fmt(option.after.broadEndMm)} mm{tr("。",". ")}</strong>}
+          {option.after.broadSideMm>option.after.wholeSideMm&&
+            <strong>{tr("部分箱面仍有至少 90% 直通侧壁，最长 ","Some faces remain ≥90% clear to the side, up to ")}{fmt(option.after.broadSideMm)} mm{tr("。",". ")}</strong>}
           {(option.after.wholeEndMm>report.before.wholeEndMm||option.after.wholeSideMm>report.before.wholeSideMm)&&
             <strong>{tr("整面无遮挡的最大距离增加。","Maximum full-face clearance increases. ")}</strong>}
           {option.after.reviewSideAreaMm2>report.before.reviewSideAreaMm2&&
@@ -120,7 +126,7 @@ export function TopTrialPanel({backup,download}:{backup:string;download:(count:n
             </div>)}
           </div>
         </div>}
-        <button type="button" className="button small" onClick={()=>download(option.moves.length,option.copy,option.joint)}>
+        <button type="button" className="button small" onClick={()=>download(option.moves.length,option.copy,option.joint,option.endComparison)}>
           {tr("下载顶层换位副本","Download top-move draft")}</button>
       </>}
     </div>}

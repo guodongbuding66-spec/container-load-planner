@@ -2,6 +2,7 @@
 
 import {useState} from "react";
 import type {TopTrial} from "../lib/packing/top-trial";
+import {BROAD_FACE_RATIO,facePercent} from "../lib/packing/transport-gaps";
 import {usablePatch} from "../lib/packing/usable-patch";
 import {tr} from "./language";
 
@@ -29,6 +30,7 @@ function Slice({report,boxes,caption,index,gap}:{report:TopTrial;boxes:TopTrial[
     </svg>
     {dimensions?<span>{tr("长 × 宽 × 高","L × W × H")}　{dimensions.join(" × ")} mm<br/>
       XYZ　{origin?.join(" / ")} mm</span>:tr("没有对应空隙","No matching gap")}
+    {gap?.faceFraction!==undefined&&<span>#{gap.cartonNumber} · {gap.sku} · {tr("箱面无遮挡","Unobstructed face")} {facePercent(gap.faceFraction)}</span>}
     {usable&&<div className="patch-fit">
       {tr("扣除预留","After reserves")}　{usable.map(n=>Number(n.toFixed(3))).join(" × ")} mm
       {Math.min(...usable)<report.minEdge-1e-5?
@@ -47,12 +49,15 @@ export function TopSlices({report,option}:{report:TopTrial;option:Variant}){
   const cuts=[
     {kind:"side-wall",whole:true,label:tr("整面至侧壁","Full face to side")},
     {kind:"container-end",whole:true,label:tr("整面至柜端","Full face to end")},
+    {kind:"side-wall",whole:false,broad:true,label:tr("≥90% 至侧壁","≥90% clear to side")},
+    {kind:"container-end",whole:false,broad:true,label:tr("≥90% 至柜端","≥90% clear to end")},
     {kind:"side-wall",whole:false,label:tr("最大侧隙","Largest side gap")},
     {kind:"container-end",whole:false,label:tr("最长端隙","Longest end gap")},
     {kind:"between-cargo",whole:false,label:tr("最大箱间隙","Largest internal gap")},
-  ].filter(c=>[report.before,option.after].some(r=>r.examples.some(e=>e.kind===c.kind&&(!c.whole||e.wholeFace))));
+  ].filter(c=>[report.before,option.after].some(r=>c.broad?
+    (c.kind==="side-wall"?r.broadSideMm>r.wholeSideMm:r.broadEndMm>r.wholeEndMm):r.examples.some(e=>e.kind===c.kind&&(!c.whole||e.wholeFace))));
   const move=option.moves[choice],cut=cuts[choice-option.moves.length];
-  const largest=(list:Gap[])=>cut?list.filter(e=>e.kind===cut.kind&&(!cut.whole||e.wholeFace))
+  const largest=(list:Gap[])=>cut?list.filter(e=>e.kind===cut.kind&&(!cut.whole||e.wholeFace)&&(!cut.broad||(e.faceFraction??0)>=BROAD_FACE_RATIO))
     .sort((a,b)=>b.distanceMm-a.distanceMm)[0]:undefined;
   const labels=[...option.moves.map(m=>tr("原箱 #","Carton #")+m.number),...cuts.map(c=>c.label)];
   return <div className="top-slices">
@@ -68,6 +73,7 @@ export function TopSlices({report,option}:{report:TopTrial;option:Variant}){
     </div>
     <span>{tr("俯视，右侧为柜门。","Top view, doors on the right. ")}
       {move?tr("深绿标出同一箱。两图各取箱体中间高度。","Teal marks the same carton at its mid-height in each plan."):
+        cut.broad?tr("两图分别定位无遮挡比例至少 90% 的最远箱面。橙色只画出其中一段。","Each view locates the farthest face with ≥90% clear. Orange shows one patch only."):
         cut.whole?tr("橙色标出各方案整张箱面无遮挡的最大净空，距离含预留。","Orange marks the largest clearance across a full carton face, including reserves."):
         tr("橙色标出各方案最长的一处局部空隙，位置和高度可能不同。尺寸只对应这一处。","Orange marks one maximum gap per plan. Positions and heights can differ. Dimensions refer to that patch only.")}</span>
   </div>;

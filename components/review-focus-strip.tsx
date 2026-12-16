@@ -1,4 +1,5 @@
 "use client";
+import {facePercent} from "../lib/packing/transport-gaps";
 import {tr,useLanguage} from "./language";
 import {footprintLabel} from "../lib/packing/carton-footprints";
 import type {ReviewFocus,ReviewPick} from "../lib/packing/review-focus";
@@ -34,7 +35,8 @@ export function ReviewFocusStrip({focus,select}:{focus:ReviewFocus;select:(next:
             <b>#{focus.bridge.number} {focus.bridge.box.sku}　{tr("底箱","Base")} #{focus.patch.number} {focus.patch.box.sku}</b>
             <span>{fmt(m.dx)} × {fmt(m.dy)} mm　·　{footprintLabel(focus.patch.percent)}</span>
           </>:<>
-            <b>{focus.wholeMaximum?tr("全层整面最大值 · ","Full-face maximum across tiers · "):focus.maximum&&tr("当前方案 · 同类最大值 · ","Current plan · Maximum in category · ")}{focus.gap.sku} {focus.gap.neighborSku&&" / "+focus.gap.neighborSku}　{m.caption}</b>
+            <b>{focus.wholeMaximum?tr("全层整面最大值 · ","Full-face maximum across tiers · "):focus.broadMaximum?tr("箱面无遮挡 ≥90% 最大值 · ","Maximum with ≥90% clear · "):focus.maximum&&tr("当前方案 · 同类最大值 · ","Current plan · Maximum in category · ")}{focus.gap.cartonNumber&&"#"+focus.gap.cartonNumber+" "}{focus.gap.sku} {focus.gap.neighborSku&&" / "+focus.gap.neighborSku}　{m.caption}</b>
+            {focus.complete&&focus.gap.faceFraction!==undefined&&<span>{tr("此箱面无遮挡","Unobstructed face")} {facePercent(focus.gap.faceFraction)}</span>}
             <span>{tr("截面","Section")} {fmt(focus.gap.axis==="x"?m.dy:m.dx)} × {fmt(m.dz)} mm</span>
           </>}
           <span>{fmt(area/100)} cm²</span><span>XYZ (mm)　{[m.x,m.y,m.z].map(fmt).join(" / ")}</span>
@@ -45,6 +47,7 @@ export function ReviewFocusStrip({focus,select}:{focus:ReviewFocus;select:(next:
           </button>)}</div>}
         <p>{bridge?tr("圆圈定位所选重叠面，橙色显示实际范围，占比按上箱完整底面积计算。承重需另行核实。","The ring locates the orange overlap as a share of the full upper base. Check load ratings separately."):
           focus.wholeMaximum?tr("此箱整面至柜壁无遮挡，距离包含预留。请核对该层承托与固定。","This entire face is clear to the wall, including reserves. Review support and securing at this tier."):
+          focus.broadMaximum?tr("红色只标出该面的一段净空。占比合计同一箱面朝该壁无遮挡的区域，分离区域不能拼成箱位。","Red shows one patch. The share sums visible areas on this face toward this wall. Separate patches cannot be joined into a slot."):
           focus.maximum?tr("红色标出当前方案中这一类空隙的最大值。请核对整箱尺寸、承托和进柜路径。","Red marks a maximum gap in this category. Check carton size, support and entry."):
           tr("橙色为这一处局部净空。可否补货仍需核对整箱尺寸、支撑和进柜路径。","Orange marks one local gap. Check dimensions, support and entry before adding cargo.")}</p>
       </div>

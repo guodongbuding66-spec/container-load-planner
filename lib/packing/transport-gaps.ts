@@ -1,6 +1,12 @@
 import type { ContainerSpec, PackingResult, PlacedBox } from "./types";
 
 export const TRANSPORT_GAP_REVIEW_MM = 150;
+export const BROAD_FACE_RATIO = 0.9;
+export function facePercent(fraction:number){
+  if(fraction===1)return "100%";
+  const cap=fraction<BROAD_FACE_RATIO?89.99:99.99;
+  return Math.min(cap,Number((fraction*100).toFixed(2)))+"%";
+}
 const EPS = 0.0001;
 const MAX_SCAN_BOXES = 1600;
 const MAX_SCAN_OPERATIONS = 1_200_000;
@@ -17,7 +23,10 @@ export type TransportGap = {
   clearTravelMm?: number;
   /** Wall/end sight line spans this carton's complete face. */
   wholeFace?: boolean;
+  /** Union of visible patches on this face toward this one wall. */
+  faceFraction?: number;
   cartonId: string;
+  cartonNumber?: number;
   sku: string;
   neighborSku?: string;
   neighborId?: string;
@@ -32,9 +41,11 @@ export type TransportGapReport = {
   maxCumulativeMm: number;
   largestClearTravelMm: number;
   internalExposedAreaMm2: number;
-  /** Floor intercepts use physical wall coordinates, including the reserve. */
+  broadSideMm: number;
+  broadEndMm: number;
   wholeSideMm: number;
   wholeEndMm: number;
+  /** Floor intercepts use physical wall coordinates, including the reserve. */
   floorSideMm: number;
   floorEndMm: number;
   closedWalls: boolean;
@@ -95,13 +106,15 @@ export function scanTransportGaps(
 ): TransportGapReport {
   const report: TransportGapReport = {
     complete: true, largestInternalMm: 0, maxCumulativeMm: 0, largestClearTravelMm: 0, internalExposedAreaMm2: 0, largestSideMm: 0, reviewSideAreaMm2: 0, wideSideAreaMm2: 0,
-    wholeSideMm: 0, wholeEndMm: 0, floorSideMm: 0, floorEndMm: 0, closedWalls: container.loadingAccess !== "open", largestEndMm: 0, longestEndAreaMm2: 0, longEndAreaMm2: 0, affectedCartons: 0, examples: [],
+    broadEndMm: 0, broadSideMm: 0, wholeSideMm: 0, wholeEndMm: 0, floorSideMm: 0, floorEndMm: 0, closedWalls: container.loadingAccess !== "open", largestEndMm: 0, longestEndAreaMm2: 0, longEndAreaMm2: 0, affectedCartons: 0, examples: [],
   };
   if (boxes.length > MAX_SCAN_BOXES) return { ...report, complete: false };
   if (!boxes.length) return report;
   const closedWalls = container.loadingAccess !== "open";
+  const numbers=new Map(boxes.map((b,i)=>[b.id,i+1]));
   const affected = new Set<string>();
   const largestByKind=new Map<string,TransportGap>();
+  const broadMaxima=new Map<string,TransportGap>();
   let operations = 0;
   let serial = 0;
   // Each gap covers a rectangle on the perpendicular plane. Sweep that plane,
@@ -126,7 +139,7 @@ export function scanTransportGaps(
   }
   const record = (
     axis: TransportGap["axis"], kind: TransportGap["kind"],
-    face: PlacedFace, from: number, to: number, patch: Patch, neighbor?: Box, clearTravelMm?: number,
+    face: PlacedFace, from: number, to: number, patch: Patch, neighbor?: Box, clearTravelMm?: number, faceFraction?: number,
   ) => {
     const distanceMm = to - from;
     if(distanceMm<=EPS)return;
@@ -173,11 +186,20 @@ export function scanTransportGaps(
     }
     if (internalOnly) return;
     const gap: TransportGap = {
-      id: `transport-gap-${++serial}`, axis, kind, distanceMm, clearTravelMm, wholeFace,
-      cartonId: face.box.id, sku: face.box.sku, neighborSku: neighbor?.sku, neighborId:neighbor?.id,
+      id: `transport-gap-${++serial}`, axis, kind, distanceMm, clearTravelMm, wholeFace, faceFraction,
+      cartonId: face.box.id, cartonNumber:numbers.get(face.box.id), sku: face.box.sku, neighborSku: neighbor?.sku, neighborId:neighbor?.id,
       x: axis === "x" ? from : patch.u0, y: axis === "y" ? from : patch.u0, z: patch.z0,
       dx: axis === "x" ? distanceMm : uSize, dy: axis === "y" ? distanceMm : uSize, dz: patch.z1 - patch.z0,
     };
+    if(faceFraction!==undefined&&faceFraction>=BROAD_FACE_RATIO){
+      const key=axis==="x"?"broadEndMm":"broadSideMm";
+      const prior=broadMaxima.get(kind);
+      if(!prior||distanceMm>prior.distanceMm||(distanceMm===prior.distanceMm&&
+        gap.dx*gap.dy*gap.dz>prior.dx*prior.dy*prior.dz)){
+        report[key]=distanceMm;
+        broadMaxima.set(kind,gap);
+      }
+    }
     if(distanceMm>(largestByKind.get(kind)?.distanceMm??0))largestByKind.set(kind,gap);
     if(wholeFace&&distanceMm>(largestByKind.get("whole-"+kind)?.distanceMm??0))largestByKind.set("whole-"+kind,gap);
     if(floor&&distanceMm>(largestByKind.get("floor-"+kind)?.distanceMm??0))largestByKind.set("floor-"+kind,gap);
@@ -225,9 +247,14 @@ export function scanTransportGaps(
           operations += remaining.length;
         }
         if (!internalOnly && closedWalls) {
+          // Subtraction leaves disjoint rectangles. Sum only within this
+          // face and direction. Retain individual markers, never a fictitious slot.
+          const area=(p:Patch)=>(p.u1-p.u0)*(p.z1-p.z0);
+          const total=area(face.patch);
+          const fraction=total>0?Math.min(1,remaining.reduce((s,p)=>s+area(p),0)/total):0;
           for (const patch of remaining) {
-            if (direction === 1) record(axis, wallKind, face, face.to, wallEnd, patch);
-            else record(axis, wallKind, face, -clearance, face.from, patch);
+            const [from,to]=direction===1?[face.to,wallEnd]:[-clearance,face.from];
+            record(axis,wallKind,face,from,to,patch,undefined,undefined,fraction);
           }
         }
       }
@@ -237,7 +264,7 @@ export function scanTransportGaps(
   }
   // Preserve a selectable example for each maximum even in a dense load.
   const maxima=[...largestByKind.values()].sort((a,b)=>Number(b.kind==="between-cargo")-Number(a.kind==="between-cargo"));
-  report.examples=[...new Set([...maxima,...report.examples])].slice(0,MAX_EXAMPLES);
+  report.examples=[...new Set([...maxima,...broadMaxima.values(),...report.examples])].slice(0,MAX_EXAMPLES);
   report.affectedCartons = affected.size;
   return report;
 }
