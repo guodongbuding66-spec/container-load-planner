@@ -56,6 +56,8 @@ export interface DielineGeometry {
   segments: DielineSegment[];
   topology: DielineTopologyReport;
   manufacturingNote: string;
+  /** Centered bottom-panel geometry used by the 0427 folding preview. */
+  mailerLockSlots?: { uMm: number; vMm: number; widthMm: number; heightMm: number }[];
 }
 
 const VALID_STYLES: ReadonlySet<FefcoStyle> = new Set(["0201", "0203", "0427"]);
@@ -566,6 +568,14 @@ function buildFefco0427Topology(
   const topology = analyzeDielineTopology(segments);
 
   return {
+    mailerLockSlots: [slotXLeft, slotXRight].flatMap((x) =>
+      [slotOffY1, slotOffY2].map((y) => ({
+        uMm: x + slotSw / 2 - (xBaseL + baseL / 2),
+        vMm: y + slotLen / 2 - (yBaseTop + baseW / 2),
+        widthMm: slotSw,
+        heightMm: slotLen,
+      })),
+    ),
     style: "0427",
     innerL,
     innerW,

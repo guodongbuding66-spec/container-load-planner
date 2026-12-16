@@ -392,7 +392,7 @@ test("CF-224: Unified parametric carton topology preserves exact 2D-to-3D 0% par
 
     if (boxType === "0427") {
       const base = topo.panels.find((p) => p.id === "base");
-      assert.ok(base?.slots && base.slots.length === 2, "0427 must declare lock slots on base panel");
+      assert.ok(base?.slots && base.slots.length === 4, "0427 must declare four lock slots on base panel");
       assert.ok(topo.panels.some((p) => p.role === "tuck"), "0427 must include tuck tab");
     }
 
@@ -446,7 +446,7 @@ test("CF-224: Unified parametric carton topology preserves exact 2D-to-3D 0% par
 });
 
 test("CF-225: Build provenance covers public/scripts/configs and separates source hash from post-build artifact manifest", () => {
-  assert.equal(RELEASE_STAGE, "V14");
+  assert.equal(RELEASE_STAGE, "V15");
   assert.match(SOURCE_TREE_SHA256, /^[0-9a-f]{64}$/);
   assert.equal(BUILD_METADATA.artifactManifestPath, "/artifact-manifest.json");
 
