@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { tr, useLanguage } from "./language";
 import { NumericInput } from "./numeric-input";
 import type { ContainerSpec } from "../lib/packing/types";
@@ -18,6 +19,12 @@ type Props = {
 export function TransportProfileNote({space, onChange, onValid, resetToken}: Props) {
   useLanguage();
   const uld = uldProfile(space), top = topProfile(space), rack = rackProfile(space);
+  const extra=space.exclusions?.filter(z=>!z.id.startsWith(ULD_PREFIX)) ?? [];
+  const noRoom=extra.length+6*(uld?.sides??0)>MAX_SITE_EXCLUSIONS;
+  const canMeasure=!!uld?.sides && !!onChange && !noRoom;
+  useEffect(()=>{
+    if (!canMeasure) onValid?.(true);
+  },[canMeasure,onValid]);
   const current = TRANSPORT_PRESETS.find(p=>p.id===space.id);
   if (current && !uld && !top && !rack && /^(air-|20ot|40ot|20fr|40fr|45hq)/.test(space.id)
       && (space.length!==current.length || space.width!==current.width || space.height!==current.height)) {
@@ -40,8 +47,6 @@ export function TransportProfileNote({space, onChange, onValid, resetToken}: Pro
   </p>;
   if (!uld) return null;
   const rise=measuredShoulder(space);
-  const extra=space.exclusions?.filter(z=>!z.id.startsWith(ULD_PREFIX)) ?? [];
-  const noRoom=extra.length+6*uld.sides>MAX_SITE_EXCLUSIONS;
   const update=(value?:number)=>{
     if(!value || !noRoom) onChange?.({...space,exclusions:[...contourZones(uld,value),...extra]});
   };

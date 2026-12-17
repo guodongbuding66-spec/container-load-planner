@@ -140,6 +140,7 @@ export function validateContainerInput(container: ContainerSpec, clearance: numb
     return "安全间隙过大，已占满柜内空间或门洞。";
   }
   const uld = uldProfile(container);
+  if (uld && container.doorWidth > uld.base) return "航空柜门宽不能超过底板净宽 / Door exceeds the clear ULD base";
   try {
     if (uld && !validContour(container, uld)) return "请重新选择航空柜或输入切角高度 / Restore the ULD contour";
   } catch { return "航空柜切角高度无效 / Invalid ULD shoulder height"; }

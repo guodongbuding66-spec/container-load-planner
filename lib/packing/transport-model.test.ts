@@ -109,6 +109,15 @@ describe("air and sea equipment profiles",()=>{
     expect(validateContainerInput({...c,exclusions:undefined},0)).toBeTruthy();
     expect(uldProfile({...c,length:2007,width:1534,height:1626})).toBeUndefined();
   });
+  it("keeps the rendered door and access path aligned after a custom door edit",()=>{
+    const c={...ULD_PRESETS[0],id:"custom-draft",doorWidth:1000,doorHeight:1200};
+    const parts=createTransportParts(c);
+    expect(doorLeft(c)).toBe(210);
+    expect(parts.find(p=>p.name==="uld-door")?.size).toEqual([12,1200,1000]);
+    expect(parts.find(p=>p.name==="uld-header")?.position[1]).toBe(1210);
+    expect(parts.filter(p=>p.name==="uld-strap").map(p=>p.size[1])).toEqual([1200,1200]);
+    expect(validateContainerInput({...c,doorWidth:1421},0)).toBeTruthy();
+  });
   for(const c of ULD_PRESETS) it(c.id+" uses the same contour for panels, wire and reserved zones",()=>{
     const p=uldProfile(c)!;
     expect(transportWire(c)).toHaveLength(3*(4+p.sides));

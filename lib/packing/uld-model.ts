@@ -78,11 +78,14 @@ export function uldParts(c: ContainerSpec, p: UldProfile): TransportPart[] {
       plate("uld-bevel","body",0,p.outerLength,[[foot,0],[sign*w,rise],[sign*p.width/2,rise],[inside,0]]);
     }
   }
-  box("uld-door","body",[half-20,p.doorHeight/2,doorCenter],[12,p.doorHeight,p.doorWidth]);
+  const doorWidth = Math.max(1,Math.min(c.doorWidth,p.base));
+  const doorHeight = Math.max(1,Math.min(c.doorHeight,h));
+  box("uld-door","body",[half-20,doorHeight/2,doorCenter],[12,doorHeight,doorWidth]);
   for (const side of [-1,1]) {
-    box("uld-jamb","frame",[half-7,p.doorHeight/2,doorCenter+side*(p.doorWidth/2+10)],[14,p.doorHeight,20]);
-    box("uld-strap","frame",[half-8,p.doorHeight/2,doorCenter+side*p.doorWidth*.29],[10,p.doorHeight,21]);
+    box("uld-jamb","frame",[half-7,doorHeight/2,doorCenter+side*(doorWidth/2+10)],[14,doorHeight,20]);
+    box("uld-strap","frame",[half-8,doorHeight/2,doorCenter+side*doorWidth*.29],[10,doorHeight,21]);
   }
-  box("uld-header","frame",[half-7,p.doorHeight+10,doorCenter],[14,20,p.doorWidth+40]);
+  const header = Math.min(20,h+lip-doorHeight);
+  box("uld-header","frame",[half-7,doorHeight+header/2,doorCenter],[14,header,doorWidth+40]);
   return parts;
 }

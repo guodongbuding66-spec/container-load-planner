@@ -818,6 +818,10 @@ export function PackingApp() {
     if (!valid) markDirty();
   }, [markDirty]);
 
+  const setShoulderValidity = useCallback((valid: boolean) => {
+    setNumericFieldValidity("container:shoulder",valid);
+  },[setNumericFieldValidity]);
+
   const clearNumericDraftErrors = useCallback(() => {
     setInvalidNumericFields(new Set());
     setNumericResetVersion((current) => current + 1);
@@ -2576,7 +2580,7 @@ export function PackingApp() {
                 <ChevronDown size={16} />
               </label>
               <TransportProfileNote space={container} resetToken={numericResetVersion}
-                onValid={valid=>setNumericFieldValidity("container:shoulder",valid)}
+                onValid={setShoulderValidity}
                 onChange={next=>{setContainer(next);markDirty();}}/>
               <details className="stage-options">
                 <summary>{tr("柜内尺寸、门洞与净载重","Interior, door and payload")}</summary>
