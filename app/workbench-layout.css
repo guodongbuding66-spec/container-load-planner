@@ -746,3 +746,127 @@
   max-width:100%;
   overflow-wrap:anywhere;
 }
+
+/* Step 4: keep the recipe beside its inspection scene. */
+.cargo-workbench .pallet-design {
+  padding: clamp(12px, 1.2vw, 20px);
+  font-variant-numeric: tabular-nums;
+}
+.pallet-design .packaging-specifications {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0 0 10px;
+}
+.pallet-design .package-spec-head,
+.pallet-design .package-spec-head > div,
+.pallet-design .package-spec-head label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+.pallet-design .package-spec-head h2 { font-size: 14px; font-weight: 650; }
+.pallet-design .package-spec-head p { margin: 0; overflow-wrap: anywhere; }
+.pallet-design .package-spec-head, .pallet-design .package-spec-head label { width: 100%; }
+.pallet-design .package-spec-head label { flex-direction: row; align-items: center; }
+.pallet-design .package-spec-head select { flex: 1 1 190px; min-height: 36px; }
+.cargo-workbench .pallet-design .kit-pallet-rule { background: transparent; border: 0; padding: 0; }
+.pallet-design .kit-pallet-rule span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.pallet-design .packaging-recipe-controls .pallet-recipe {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.pallet-design .pallet-recipe h3,
+.pallet-design .packaging-fields .saved-dimensions-title,
+.pallet-design .live-preview-heading h3,
+.pallet-design .pallet-trial-preview h3 { font-size: 16px; font-weight: 650; margin: 0 0 10px; }
+.pallet-design .packaging-fields .saved-dimensions-title { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
+.pallet-design .pallet-recipe-layout { gap: 4px; padding: 0; }
+.pallet-design .pallet-recipe .recipe-size-line { margin: 4px 0; overflow-wrap: anywhere; }
+.pallet-design .pallet-recipe .pallet-recipe-metrics {
+  display: flex;
+  gap: 6px 24px;
+  background: var(--bg-subtle);
+  padding: 10px 12px;
+  margin: 6px 0;
+  border-inline-start: 3px solid var(--teal);
+}
+.pallet-design .pallet-recipe .pallet-recipe-actions { margin: 6px 0; padding: 0; border: 0; }
+.pallet-design .pallet-recipe .pallet-recipe-actions button { min-height: 36px; }
+.pallet-design .pallet-recipe-inputs .pallet-build-grid { grid-template-columns: minmax(0,1.6fr) minmax(116px,1fr); }
+.pallet-design .pallet-recipe-inputs :is(input,select) { min-height: 38px; }
+.pallet-design .recipe-trial-options { display: grid; gap: 4px; margin-top: 10px; font-size: 13px; }
+.pallet-design .recipe-trial-options .pallet-recipe-quantity { display: flex; gap: 6px; align-items: center; }
+.pallet-design .recipe-trial-options .pallet-recipe-quantity input { width: 16px; height: 16px; flex: none; }
+.pallet-design .recipe-trial-options .unit-stacking-grid { margin: 2px 0 6px; }
+.cargo-workbench .pallet-design .packaging-policy-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,250px),1fr)); gap: 10px; }
+.cargo-workbench .pallet-design .packaging-fields > :is(.package-options,.packaging-structure-options),
+.cargo-workbench .pallet-design .packaging-engineering > details {
+  margin: 0; padding: 0; border: 0; border-radius: 0;
+  border-bottom: 1px solid var(--line); background: transparent;
+}
+.cargo-workbench .pallet-design .packaging-engineering[data-flat-group] { gap: 0; margin-block: 10px; }
+.cargo-workbench .pallet-design .packaging-fields summary { padding: 10px 4px; font-size: 13px; min-height: 40px; }
+.cargo-workbench .pallet-design .packaging-fields .crate-exterior-height {
+  padding: 10px 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+.pallet-design .packaging-fields .crate-exterior-height p { margin: 3px 0; }
+.pallet-design .packaging-fields .packaging-dimensions { margin-bottom: 10px; }
+.pallet-design .live-preview-heading { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; }
+.pallet-design .live-preview-heading strong { color: var(--teal); font-size: 14px; }
+.pallet-design .live-pallet-preview .helper-text { margin: 0; }
+.pallet-design .live-preview-heading h3 { margin: 0; }
+.pallet-design .packaging-preview-column .pallet-preview-selection { justify-content: flex-start; }
+.pallet-design .packaging-preview-column .pallet-preview-sample { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.pallet-design .packaging-preview-column .pallet-preview-sample select { width: min(270px,100%); }
+.pallet-design .pallet-preview-scene .scene-workspace { display: flex; flex-direction: column; }
+.pallet-design .pallet-preview-scene .scene-view-toolbar { order: 1; border-top: 1px solid var(--line); }
+.pallet-design .pallet-preview-scene .scene-toolbar-row { padding-block: 4px; }
+.pallet-design .recipe-trial-options .unit-stacking-grid { font-size: 13px; }
+.pallet-design .pallet-recipe .pallet-recipe-metrics strong { font-size: 15px; }
+.pallet-design .recipe-example { margin-block: 8px; overflow-wrap: anywhere; }
+.pallet-design .recipe-example strong { color: var(--text-primary); }
+.pallet-design .packaging-preview-column .space-model-section .fitted-model-preview { height: clamp(300px,43dvh,540px); }
+.cargo-workbench .pallet-design .packaging-preview-column {
+  border: 0; padding: 0; background: transparent; min-width: 0;
+}
+@media(min-width:1025px) {
+  .cargo-workbench .pallet-design .packaging-editor-with-preview {
+    grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
+    gap: 20px;
+  }
+  .cargo-workbench .pallet-design .packaging-preview-column {
+    padding-inline-start: 20px; border-inline-start: 1px solid var(--line); border-radius: 0;
+  }
+  .pallet-design .packaging-fields .pallet-build-grid.packaging-dimensions {
+    grid-template-columns: repeat(auto-fit,minmax(min(100%,156px),1fr));
+  }
+}
+@media(max-width:1024px) {
+  .cargo-workbench .pallet-design .packaging-editor-with-preview { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; }
+  .pallet-design .packaging-fields { display: contents; }
+  .pallet-design .packaging-fix { order: -3; }
+  .pallet-design .packaging-recipe-controls { order: -2; }
+  .pallet-design .packaging-editor .packaging-preview-column { order: -1; margin-top: 10px; }
+  .pallet-design .packaging-preview-column .space-model-section .fitted-model-preview { height: 300px; }
+}
+@media(max-width:360px) {
+  .pallet-design .pallet-recipe-inputs .pallet-build-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media(max-width:520px) {
+  .pallet-design .pallet-recipe .pallet-recipe-metrics { gap: 6px 14px; }
+  .pallet-design .pallet-recipe .pallet-recipe-metrics > div:first-child { flex-basis: 100%; }
+  .pallet-design .pallet-recipe-actions button { white-space: normal; height: auto; }
+}

@@ -242,7 +242,11 @@ function buildPalletCandidate(request: PackingRequest, input: FloorPalletConfig,
   let autoSpec: string | undefined;
   if(autoGroup){
     const key=groupKey(autoGroup[0]);
-    const spec=specifications.find(s=>eligible.get(s.id)!.has(key)&&used.get(s.id)!<s.maxPallets);
+    // An applied per-product recipe takes precedence over a shared package
+    // for automatic fill. Respect availability and list order within each tier.
+    const available = specifications.filter(s => eligible.get(s.id)!.has(key) && used.get(s.id)! < s.maxPallets);
+    const spec = available.find(s => s.cartonLimit && s.productIds?.length === autoGroup.length
+      && autoGroup.every(product => s.productIds!.includes(product.id))) ?? available[0];
     if(!spec&&!specifications.some(s=>eligible.get(s.id)!.has(key)))
       throw Error("请为自动补托的货物选择适用规格 / Assign a packaging specification to the blank cargo");
     if(spec && prepared.length<options.maxPallets && !remaining.some(p=>p.quantity>0)){

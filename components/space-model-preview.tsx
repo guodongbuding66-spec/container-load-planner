@@ -62,7 +62,7 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
   const reduced = ready && detectRuntimePolicy().reducedRendering;
   const [wireframe,setWireframe]=useState(false);
   const [view, setView] = useState<CameraView>("perspective");
-  const [inspection, setInspection] = useState<"model"|"base"|"interior">("model");
+  const [inspection, setInspection] = useState<"model"|"base"|"interior">(trial?"interior":"model");
   const [touchActive, setTouchActive] = useState(false);
   const [fitVersion,setFitVersion] = useState(0);
   const [controller, setController] = useState(() => new SceneCameraController());
@@ -75,7 +75,10 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
     if (isInside) return {...pallet, packaging:{...pallet.packaging,lid:false}};
     return pallet;
   }, [pallet, crate, isBase, isInside]);
-  const shownTrial=isBase?undefined:trial;
+  // The saved height includes the lid. Use the inspected geometry for both renderers.
+  const shownTrial=useMemo(()=>isBase?undefined:
+    isInside && model && trial ? {...trial,height:packagingHeight(model)} : trial,
+    [isBase,isInside,model,trial]);
   const length=model?.length??space?.length??1200,width=model?.width??space?.width??800,height=shownTrial?.height??(model?(packagingInterior(model).crate?packagingHeight(model):model.height+deckSupportHeight(model)):space?.height??144);
   const scale=3/Math.max(length,width,height),offset=useMemo(()=>new THREE.Vector3(-length*scale/2,0,-width*scale/2),[length,width,scale]);
   const base=useMemo<PlacedPallet[]>(()=>[{id:"preview",presetId:model?.presetId??"preview",name:model?.name??"",x:0,y:0,z:0,dx:length,dy:width,dz:model?.height??height,packaging:model?.packaging,enclosureHeight:model&&packagingInterior(model).crate?height:undefined,weight:model?completePackagingTare(model):0,maxLoad:model?.maxLoad??0,orientation:"LWH"}],[model,length,width,height]);
@@ -96,7 +99,7 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
         {pallet.packaging?.lid&&<button type="button" className="button small" aria-pressed={isInside} onClick={()=>setInspection("interior")}><PackageOpen size={14}/>{tr("开盖","Lid off")}</button>}
         <button type="button" className="button small" aria-pressed={isBase} onClick={()=>setInspection("base")}><Layers3 size={14}/>{tr("底座","Base")}</button>
       </div>}
-      {!appearanceOnly&&<DimensionControls/>}
+      {!appearanceOnly&&<DimensionControls compact={!!trial}/>}
     </div>}
     {pallet&&onPalletChange&&<div className="packaging-appearance-controls">
       <label>{tr("材质","Material")}<select aria-label={tr("预览包装材质","Preview packaging material")} value={pallet.packaging?.material??"wood"} onChange={e=>updateFinish({material:e.target.value as "wood"|"plywood"|"plastic"|"steel"})}>
