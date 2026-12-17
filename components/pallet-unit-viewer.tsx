@@ -35,7 +35,10 @@ function palletMessage(value:string) {
   if(parts.length===2&&/[\u3400-\u9fff]/u.test(parts[0])&&!/[\u3400-\u9fff]/u.test(parts[1])) return tr(parts[0],parts[1]);
   return trText(value);
 }
-const Scene=dynamic(()=>import("./container-scene").then(m=>m.ContainerScene),{ssr:false});
+const Scene=dynamic(()=>import("./container-scene").then(m=>m.ContainerScene),{
+  ssr:false,
+  loading:()=> <p role="status" className="helper-text">{tr("正在加载托盘和货物模型…","Loading the pallet and cartons…")}</p>,
+});
 function PalletUnitScene({plan,products,editor,actions,compact=false}:{plan:PackingResult;products?:ProductInput[];editor?:PlanEditor;actions?:React.ReactNode;compact?:boolean}){
   const [view,setView]=useState<CameraView>("perspective"),[projection,setProjection]=useState<CameraProjection>("orthographic");
   const visible=useMemo(()=>new Set(plan.summaries.map(s=>s.productId)),[plan]);

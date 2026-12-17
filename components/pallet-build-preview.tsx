@@ -142,11 +142,11 @@ export function PalletBuildPreview({request,value,specId,disabled,active=true,re
           {!automatic && onPreparedLayoutChange && (!plan.palletization?.oneKitPerPallet||plan.placements.some(box=>!box.setCode)) && <PalletOrderConsolidationButton plan={plan} products={stagedProducts} disabled={!fresh} preparation onAdopt={adopt}/>}
         </div>
       </div>
-    </> : active && example ? <div className="recipe-example">
+    </> : active ? <>{appearance}{example ? <div className="recipe-example">
       <strong>{tr("单托示意 · 不计入全单","Sample only · excluded from totals")}</strong>
       <p>{[...new Set(example.placements.map(b=>b.sku))].join(" · ")} · {example.placements.length} {tr("箱","cartons")}</p>
       <SpaceModelPreview pallet={example.config} trial={example}/>
-    </div> : active ? <>{appearance}{empty}</> : null}
+    </div> : empty}</> : null}
     {automatic&&<p className="helper-text">{tr("先装固定订单，余位按专用方案补整托。","Fixed orders load first. Auto-fill uses complete pallets and prefers dedicated recipes.")}</p>}
     {!sample&&plan&&loadedUnits.size>0&&<button type="button" className="button small" onClick={()=>setShowManifest(true)}>{tr("查看全单打托清单","View full pallet manifest")}</button>}
     {preparedLayout && onPreparedLayoutChange && <button type="button" className="button ghost small" onClick={()=>onPreparedLayoutChange(undefined)}>{tr("恢复自动打托","Return to automatic palletizing")}</button>}
