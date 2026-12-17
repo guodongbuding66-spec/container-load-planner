@@ -46,7 +46,7 @@ export function PalletBuildSettings({value,only,products=NO_PRODUCTS,request,pre
   useEffect(()=>{onValidityChange("pallet-build:specifications",chooseOnly||!error);return()=>onValidityChange("pallet-build:specifications",true);},[chooseOnly,error,onValidityChange]);
   useEffect(()=>{if(only||crate){onValidityChange("pallet-build:layers",true);onValidityChange("pallet-build:top",true);}},[only,crate,onValidityChange]);
   useEffect(()=>{
-    if (recipePending || only) fieldValidity("pallet-build:unit-stacking",true);
+    if (!recipePending && !only) return ()=>fieldValidity("pallet-build:unit-stacking",true);
   },[recipePending,only,fieldValidity]);
   const update=(patch:Partial<PalletBuildSpecification>)=>{
     const next={...current,...patch};
