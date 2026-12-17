@@ -15,7 +15,8 @@ const gapKind = (kind: TransportGap["kind"]) => {
   return tr("货物与柜端", "Carton to container end");
 };
 
-export function TransportGapReview({ plan, report, selected, onSelect, bridges, disabled, onRatings, trial }: {
+export function TransportGapReview({ auditError, plan, report, selected, onSelect, bridges, disabled, onRatings, trial }: {
+  auditError: boolean;
   plan: PackingResult;
   report?: TransportGapReport;
   selected?: string;
@@ -52,7 +53,7 @@ export function TransportGapReview({ plan, report, selected, onSelect, bridges, 
       {!!support?.spanning&&<span>{tr("跨箱承托","Multi-box support")} {support.spanning}</span>}
       <span>{tr("运输固定需单独核验","Check restraints separately")}</span>
     </summary>
-    {report.complete && <button type="button" className="button small ghost" disabled={disabled} onClick={() => {
+    {report.complete && <button type="button" className="button small ghost" disabled={disabled || auditError} onClick={() => {
       const csv = gapCsv(plan);
       if (!csv) return window.alert(tr("扫描未完成，未导出","Scan incomplete. No file exported."));
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
