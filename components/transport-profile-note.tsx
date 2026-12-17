@@ -59,7 +59,7 @@ export function TransportProfileNote({space, onChange, onValid, resetToken}: Pro
         : tr("切角为示意，默认仅装底板上方。实测后可利用斜面上方空间。","Illustrative slope. Only the base footprint is used until measured.")}</p>
       {onChange && <label className="select-wrap">
         <span>{tr("底板到斜面上沿的垂直高度（可选，mm）","Floor to top of slope (optional, mm)")}</span>
-        <NumericInput key={uld.id} ariaLabel={tr("切角实测高度","Measured shoulder height")}
+        <NumericInput key={uld.id + (noRoom ? "-disabled" : "-active")} ariaLabel={tr("切角实测高度","Measured shoulder height")}
           empty={!rise} value={rise??0} min={1} max={space.height-1} integer showError
           placeholder={tr("未实测，留空","Leave blank if unknown")} resetToken={resetToken}
           disabled={noRoom} onValidityChange={onValid} onValueChange={update} onEmpty={()=>update()}/>
