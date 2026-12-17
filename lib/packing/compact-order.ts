@@ -10,6 +10,7 @@ type Options = {
   space:{length:number;width:number;height:number};
   products:ProductInput[];
   doorInset:number;
+  rightInset?:number;
   faces:(p:ProductInput)=>Face[];
   layers:(p:ProductInput,f:Face,n:number)=>number;
   make:(p:ProductInput,index:number,point:{x:number;y:number;z:number},face:Face,layer:number)=>PlacedBox;
@@ -186,7 +187,7 @@ export function compactOrderCandidates(options:Options):PlacedBox[][] {
     if (refined) candidates.unshift(refined);
     const exchanged = exchangeTops(candidates[0], space, options.products);
     if (exchanged) candidates.unshift(exchanged);
-    const aligned = alignUpperRows(candidates[0], space, options.products, upperProfile, options.doorInset);
+    const aligned = alignUpperRows(candidates[0], space, options.products, upperProfile, options.doorInset, options.rightInset);
     if (aligned) candidates.unshift(aligned);
   }
   return candidates;

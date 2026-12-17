@@ -203,7 +203,8 @@ import { LearningHub } from "./learning-hub";
 import { CloudAccount } from "./cloud-account";
 import { PlanViewer } from "./plan-viewer";
 import { DEFAULT_LOADING_RULES, parseLoadingRules } from "../lib/packing/loading-rules";
-import { TRANSPORT_PRESETS } from "../lib/packing/transport-library";
+import { TransportProfileNote } from "./transport-profile-note";
+import { previewCapacity, TRANSPORT_PRESETS } from "../lib/packing/transport-library";
 import { importSpreadsheet } from "../lib/packing/spreadsheet-client";
 import { FloorPalletSettings } from "./floor-pallet-settings";
 import { parseFloorPalletConfig } from "../lib/packing/floor-pallets";
@@ -816,6 +817,10 @@ export function PackingApp() {
     });
     if (!valid) markDirty();
   }, [markDirty]);
+
+  const setShoulderValidity = useCallback((valid: boolean) => {
+    setNumericFieldValidity("container:shoulder",valid);
+  },[setNumericFieldValidity]);
 
   const clearNumericDraftErrors = useCallback(() => {
     setInvalidNumericFields(new Set());
@@ -2557,9 +2562,14 @@ export function PackingApp() {
               <label className="select-wrap">
                 <span>{tr("柜型预设")}</span>
                 <select value={hasKnownContainer ? container.id : "custom-draft"} onChange={(event) => selectPreset(event.target.value)}>
-                  <optgroup label={tr("常用海运柜型")}>
-                    {TRANSPORT_PRESETS.filter(item=>item.category!=="pallet").map((item) => <option key={item.id} value={item.id}>{tr(item.name)}</option>)}
-                  </optgroup>
+                  {([
+                    [tr("常用海运柜型"), /^(20|40|45)/],
+                    [tr("航空集装器","Air cargo ULDs"), /^air-/],
+                    [tr("公路车辆","Road vehicles"), /^(truck-|us-|eu-)/],
+                    [tr("铁路与船舱","Rail and ship holds"), /^(rail-|bulk-)/],
+                  ] as const).map(([label,pattern])=><optgroup key={label} label={label}>
+                    {TRANSPORT_PRESETS.filter(item=>item.category!=="pallet" && pattern.test(item.id)).map((item) => <option key={item.id} value={item.id}>{tr(item.name)}</option>)}
+                  </optgroup>)}
                   {customContainers.length ? (
                     <optgroup label={tr("我的自定义柜型")}>
                       {customContainers.map((item) => <option key={item.id} value={item.id}>{tr(item.name)}</option>)}
@@ -2569,6 +2579,9 @@ export function PackingApp() {
                 </select>
                 <ChevronDown size={16} />
               </label>
+              <TransportProfileNote space={container} resetToken={numericResetVersion}
+                onValid={setShoulderValidity}
+                onChange={next=>{setContainer(next);markDirty();}}/>
               <details className="stage-options">
                 <summary>{tr("柜内尺寸、门洞与净载重","Interior, door and payload")}</summary>
               <div className="field-grid three">
@@ -2714,7 +2727,9 @@ export function PackingApp() {
             const totalCartons = specifiedProducts.reduce((s, p) => s + Math.max(0, p.quantity), 0);
             const totalCbm = specifiedProducts.reduce((s, p) => s + (p.length * p.width * p.height * Math.max(0, p.quantity)) / 1e9, 0);
             const totalKg = specifiedProducts.reduce((s, p) => s + p.weight * Math.max(0, p.quantity), 0);
-            const capCbm = Math.max(0.1, (container.length * container.width * container.height) / 1e9);
+            const capacity = previewCapacity(container);
+            if (capacity===null) return <p role="alert">{tr("请在选柜步骤核对尺寸和预留区。","Check dimensions and reserved zones in the first step.")}</p>;
+            const capCbm = Math.max(0.1, capacity);
             const capKg = Math.max(1, container.maxWeight);
             const volPct = (totalCbm / capCbm) * 100;
             const wtPct = (totalKg / capKg) * 100;

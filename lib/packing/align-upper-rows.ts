@@ -69,7 +69,7 @@ function peaks(boxes:PlacedBox[],products:ProductInput[]){
 const apply=(boxes:PlacedBox[],move:Move)=>boxes.map((b,i)=>({...b,y:move.get(i)??b.y}));
 
 export function alignUpperRows(source:PlacedBox[],space:Space,products:ProductInput[],
-  profile:(boxes:PlacedBox[],s:Space)=>TransportGapReport|undefined,doorInset=0){
+  profile:(boxes:PlacedBox[],s:Space)=>TransportGapReport|undefined,doorInset=0,rightInset=doorInset){
   if(source.length<4||source.length>650||source.some(b=>b.locked||b.nestedDepth||b.supportOnly||
     ![b.x,b.y,b.z,b.dx,b.dy,b.dz].every(Number.isInteger))||
     products.some(p=>p.longSupport||p.nestingDeltaHeightMm||p.protectionGap||p.solidModel))return;
@@ -85,7 +85,7 @@ export function alignUpperRows(source:PlacedBox[],space:Space,products:ProductIn
   const original=Math.abs(offset(source));
   let best=initial,answer:PlacedBox[]|undefined,budget=96;
   const admissible=(a:PlacedBox[])=>{
-    if(a.some((b,i)=>b.y!==source[i].y&&(b.y<doorInset||b.y+b.dy>space.width-doorInset)))return false;
+    if(a.some((b,i)=>b.y!==source[i].y&&(b.y<doorInset||b.y+b.dy>space.width-rightInset)))return false;
     if(supports(a).some((v,i)=>v>before[i]))return false;
     for(const [id,value] of peaks(a,products))if(value>limits.get(id)!+epsilon)return false;
     return true;

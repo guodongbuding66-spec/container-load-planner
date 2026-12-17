@@ -1,4 +1,5 @@
 "use client";
+import { ULD_PREFIX, uldProfile } from "../lib/packing/uld-profile";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DimensionControls } from "./dimension-controls";
 import { useTransportAppearance } from "./transport-appearance";
@@ -67,6 +68,10 @@ export function SiteExclusionSettings({
   const appearance = useTransportAppearance();
   const webglSupported = useWebGLSupport();
   const allExclusions = useMemo(() => container.exclusions ?? [], [container.exclusions]);
+  // Built-in ULD limits are already explained beside the preset selector.
+  // Keep the advanced editor closed until there are user regions or errors.
+  const hasRegions = !uldProfile(container) ? allExclusions.length>0 :
+    allExclusions.some(z=>!z.id.startsWith(ULD_PREFIX));
   const zones = useMemo(() => allExclusions.filter((z) => !z.accessory), [allExclusions]);
   const accessories = useMemo(() => allExclusions.filter((z) => !!z.accessory), [allExclusions]);
   const accessoryWeightKg = useMemo(
@@ -325,7 +330,7 @@ export function SiteExclusionSettings({
   const selectedZone = allExclusions.find(z => z.id === activeAccessoryId || (!activeAccessoryId && z.id === selectedId)) ?? zones[0] ?? accessories[0] ?? null;
 
   return (
-    <details className="stage-options space-advanced site-exclusion-panel" open={allExclusions.length > 0 || invalid || Boolean(error)} data-testid="site-exclusion-panel">
+    <details className="stage-options space-advanced site-exclusion-panel" open={hasRegions || invalid || Boolean(error)} data-testid="site-exclusion-panel">
       <summary>
         {tr("柜内障碍与禁占区", "Obstacles and keep-clear regions")} {zones.length} · {tr("附件", "Accessories")} {accessories.length}
       </summary>

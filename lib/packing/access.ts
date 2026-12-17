@@ -1,3 +1,4 @@
+import { doorLeft } from "./uld-profile";
 import {palletLoadEnvelope} from "./unit-envelope";
 import {siteExclusionBoxes} from "./site-exclusions";
 import {findManeuverRoute,DEFAULT_ACCESS,type ManeuverRoute,type AccessConfig} from "./maneuver";
@@ -9,8 +10,8 @@ export type DeliveryMap=Record<string,Delivery>;
 export type PathIssue={id:string;phase:"load"|"unload";reason:"door"|"blocked"|"support"|"unassigned"|"mixed-stop"|"search";obstacles:string[]};
 const EPS=.0001;
 function corridor(a:PlacedBox,b:PlacedBox){return a.x>=b.x+b.dx-EPS&&a.y<b.y+b.dy-EPS&&b.y<a.y+a.dy-EPS&&a.z<b.z+b.dz-EPS&&b.z<a.z+a.dz-EPS;}
-/** Door centered on cabinet width. At the final Y/Z, straight motion is the ONLY tested path. */
-function throughDoor(b:PlacedBox,plan:PackingResult){const lo=(plan.container.width-plan.container.doorWidth)/2,hi=lo+plan.container.doorWidth-2*plan.clearance;return b.y>=lo-EPS&&b.y+b.dy<=hi+EPS&&b.z+b.dz<=plan.container.doorHeight-plan.clearance+EPS;}
+/** Door centered over the usable base. At the final Y/Z, straight motion is the ONLY tested path. */
+function throughDoor(b:PlacedBox,plan:PackingResult){const lo=doorLeft(plan.container),hi=lo+plan.container.doorWidth-2*plan.clearance;return b.y>=lo-EPS&&b.y+b.dy<=hi+EPS&&b.z+b.dz<=plan.container.doorHeight-plan.clearance+EPS;}
 // Limit the expanded automatic review to ordinary direct carton loads.
 // Equipment routes, exclusion regions and non-planar shapes retain their existing budget.
 function plainCartons(plan:PackingResult){

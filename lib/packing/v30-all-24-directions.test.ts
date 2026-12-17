@@ -167,7 +167,7 @@ describe("v3.0.0 Deep 24-Direction Upgrade Verification", () => {
   it("D13: Complete 3x3 transport library including AKE chamfer cutouts, rail boxcar & breakbulk hold", () => {
     const ake = TRANSPORT_PRESETS.find((t) => t.id === "air-ld3-ake");
     expect(ake).toBeDefined();
-    expect(ake?.exclusions?.length).toBe(2);
+    expect(ake?.exclusions).toMatchObject([{ y: 1420, dy: 530, dx: 1390, dz: 1570, locked: true }]);
 
     const rail = TRANSPORT_PRESETS.find((t) => t.id === "rail-boxcar-60");
     expect(rail).toBeDefined();

@@ -1,3 +1,4 @@
+import { doorLeft, uldProfile, validContour } from "./uld-profile";
 import {restoreDeliveryIdentity} from "./delivery-identity";
 import {assertOrderLineIds,orderDelivery} from "./order-lines";
 import {parseLooseQuantities} from "./loose-cargo";
@@ -138,6 +139,11 @@ export function validateContainerInput(container: ContainerSpec, clearance: numb
   ) {
     return "安全间隙过大，已占满柜内空间或门洞。";
   }
+  const uld = uldProfile(container);
+  if (uld && container.doorWidth > uld.base) return "航空柜门宽不能超过底板净宽 / Door exceeds the clear ULD base";
+  try {
+    if (uld && !validContour(container, uld)) return "请重新选择航空柜或输入切角高度 / Restore the ULD contour";
+  } catch { return "航空柜切角高度无效 / Invalid ULD shoulder height"; }
   try{parseVehicleEngineering(container.engineering,container);parseSiteExclusions(container.exclusions,container);if(containerAccessoryWeight(container)>container.maxWeight+EPS)return "Accessory planned mass exceeds payload / 附件计划重量超过装载上限";if(container.exclusions?.length&&availablePackingVolume(container,clearance)<=EPS)return "柜内区域已占满有效装载空间 / Site regions occupy the entire usable space";}catch(e){return e instanceof Error?e.message:"Invalid container engineering";}
   return null;
 }
@@ -1969,9 +1975,9 @@ function packMixedWithStrategy(request: PackingRequest, container: EffectiveCont
     // Straight floor insertion needs jamb-aligned points, even when no
     // existing carton edge happens to lie on the clear door opening.
     if (alignDoor && container.width > container.doorWidth + EPS) {
-      const inset = (container.width - container.doorWidth) / 2;
+      const inset = doorLeft(request.container);
       const xs = new Set(candidatePoints.filter(p => p.z === 0).map(p => p.x));
-      const ys = new Set([inset,...orientations.map(o=>container.width-inset-o.dy)]);
+      const ys = new Set([inset,...orientations.map(o=>inset+container.doorWidth-o.dy)]);
       for (const x of xs) for (const y of ys)
         if (y >= inset-EPS) candidatePoints.push({x,y,z:0});
     }
@@ -2209,7 +2215,8 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
       && activeProducts.reduce((total,p)=>total+p.quantity*p.weight,0)<=request.container.maxWeight+EPS) {
       for (const candidate of compactOrderCandidates({
         space: container, products: activeProducts, make: makePlacement,
-        doorInset: request.container.loadingAccess==="open"?0:Math.max(0,(request.container.width-request.container.doorWidth)/2),
+        doorInset: request.container.loadingAccess==="open"?0:doorLeft(request.container),
+        rightInset: request.container.loadingAccess==="open"?0:request.container.width-request.container.doorWidth-doorLeft(request.container),
         faces: p => orientationsForStrategy(p, container, strategy),
         layers: maxAllowedLayersForOrientation,
       })) {

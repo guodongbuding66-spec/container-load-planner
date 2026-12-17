@@ -1,3 +1,4 @@
+import { doorLeft } from "./uld-profile";
 import {cartonFootprints} from "./carton-footprints";
 import {adjacentPairs,relocate,type Transfer} from "./layer-pairs";
 import {usableCargoLength} from "./site-exclusions";
@@ -18,7 +19,8 @@ const position=(b:PlacedBox)=>[b.x,b.y,b.z];
 const eps=1e-5;
 function margin(p:PackingResult){
   const end=p.container.width-2*p.clearance;
-  return Math.min(...p.placements.map(b=>Math.min(b.y,end-b.y-b.dy)))-(p.container.width-p.container.doorWidth)/2;
+  const left=doorLeft(p.container),right=p.container.width-p.container.doorWidth-left;
+  return Math.min(...p.placements.map(b=>Math.min(b.y-left,end-right-b.y-b.dy)));
 }
 const geometry=(boxes:PlacedBox[])=>boxes.map(b=>[b.x,b.y,b.z,b.dx,b.dy,b.dz] as const);
 
