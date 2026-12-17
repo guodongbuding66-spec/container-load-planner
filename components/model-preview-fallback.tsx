@@ -5,6 +5,8 @@ import { useModelViewport } from "./use-model-viewport";
 import { RotateCcw } from "lucide-react";
 import { packagingParts, packagingHeight, packagingInterior, DEFAULT_PACKAGING } from "../lib/packing/packaging";
 import { createTransportParts, transportOpacity, transportSceneBounds, type TransportDisplayMode, type TransportPart } from "../lib/packing/transport-model";
+import { uldProfile } from "../lib/packing/uld-profile";
+import { transportWire } from "../lib/packing/uld-model";
 import { projectModelPreview } from "../lib/packing/model-preview";
 import { projectDimensions } from "../lib/packing/scene-dimensions";
 import { DimensionSvg } from "./dimension-svg";
@@ -41,7 +43,8 @@ export function ModelPreviewFallback({ space, pallet, trial, mode, transparency,
   const dimensionsEnabled=showDimensions??appearance.dimensions;
   const id=useId().replace(/[^a-zA-Z0-9_-]/g,"");
   const material=pallet?(pallet.packaging??DEFAULT_PACKAGING).material:undefined;
-  const [orbit,setOrbit]=useState({yaw:.72,pitch:.42}),[zoom,setZoom]=useState(1);
+  const home=space && uldProfile(space)?{yaw:1.17,pitch:.22}:{yaw:.72,pitch:.42};
+  const [orbit,setOrbit]=useState(home),[zoom,setZoom]=useState(1);
   const {host,viewport}=useModelViewport();
   const pointer=useRef<{x:number;y:number}|null>(null);
   const length=pallet?.length??space?.length??1200,width=pallet?.width??space?.width??800,height=trial?.height??(pallet?(packagingInterior(pallet).crate?packagingHeight(pallet):pallet.height+deckSupportHeight(pallet)):space?.height??144);
@@ -61,7 +64,6 @@ export function ModelPreviewFallback({ space, pallet, trial, mode, transparency,
   },[pallet,target,length,width,mode,trial]);
   const bounds=useMemo(()=>pallet?{size:[length,height,width] as SceneSize,origin:[0,0,0] as SceneSize}:transportSceneBounds(target,1,mode,0),[pallet,target,length,width,height,mode]);
   const {faces,project}=useMemo(()=>projectModelPreview(parts,{...bounds,size:bounds.size.map(n=>n/zoom) as SceneSize,origin:[bounds.origin[0],bounds.origin[1]+bounds.size[1]*(1-1/zoom)/2,bounds.origin[2]]},[Math.sin(orbit.yaw)*Math.cos(orbit.pitch),Math.sin(orbit.pitch),Math.cos(orbit.yaw)*Math.cos(orbit.pitch)],viewport.width,viewport.height,material,dimensionsEnabled?30:0),[parts,bounds,orbit,zoom,viewport,material,dimensionsEnabled]);
-  const corners:SceneSize[]=[[-length/2,0,-width/2],[length/2,0,-width/2],[length/2,height,-width/2],[-length/2,height,-width/2],[-length/2,0,width/2],[length/2,0,width/2],[length/2,height,width/2],[-length/2,height,width/2]];
   // The note and reset button share the top strip; labels must avoid both.
   const dimensions=dimensionsEnabled?projectDimensions({min:[-length/2,0,-width/2],max:[length/2,height,width/2]},{L:length,W:width,H:height},project,viewport,{unit:appearance.dimensionUnit,fontSize:appearance.dimensionFontSize,style:appearance.dimensionStyle,rulerStep:appearance.dimensionRulerStep,precision:appearance.dimensionPrecision,bottomInset:25,occupied:[{x:0,y:0,width:viewport.width,height:40}]}):[];
   const footprint=pallet?[[-length/2,0,-width/2],[length/2,0,-width/2],[length/2,0,width/2],[-length/2,0,width/2]].map(p=>{const point=project(p as SceneSize);return `${point.x},${point.y}`;}).join(" "):"";
@@ -83,10 +85,10 @@ export function ModelPreviewFallback({ space, pallet, trial, mode, transparency,
         <polygon data-part={f.name} points={f.points} fill={mode==="wireframe"?"none":f.color} stroke={material?"#3b3024":f.color} strokeOpacity={material ? .20 : 1} strokeWidth={material ? .62 : .35}/>
         {mode!=="wireframe"&&f.texture&&<polygon points={f.points} fill={`url(#${id}${f.id})`}/>}
       </g>)}</g>
-      {!pallet&&<g fill="none" stroke="#608995" strokeWidth={mode==="wireframe"?1.5:.7} opacity={mode==="wireframe"?1:.45}>{[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]].map(([a,b])=>{const start=project(corners[a]),end=project(corners[b]);return <line key={`${a}-${b}`} x1={start.x} y1={start.y} x2={end.x} y2={end.y}/>;})}</g>}
+      {!pallet&&<g fill="none" stroke="#608995" strokeWidth={mode==="wireframe"?1.5:.7} opacity={mode==="wireframe"?1:.45}>{transportWire(target).map(([a,b],index)=>{const start=project(a),end=project(b);return <line key={index} x1={start.x} y1={start.y} x2={end.x} y2={end.y}/>;})}</g>}
       {dimensionsEnabled&&<DimensionSvg dimensions={dimensions} fontSize={appearance.dimensionFontSize} lineColor={appearance.dimensionLineColor} textColor={appearance.dimensionTextColor}/>}
     </svg>
-    <button className="model-preview-reset" type="button" aria-label={tr("重置模型视角", "Reset model view")} onClick={()=>{setOrbit({yaw:.72,pitch:.42});setZoom(1);}}><RotateCcw size={14}/></button>
+    <button className="model-preview-reset" type="button" aria-label={tr("重置模型视角", "Reset model view")} onClick={()=>{setOrbit(home);setZoom(1);}}><RotateCcw size={14}/></button>
     <span className="model-fallback-note">{tr("WebGL 未启用 · 简化模型预览", "WebGL unavailable · simplified model preview")}</span>
   </div>;
 }

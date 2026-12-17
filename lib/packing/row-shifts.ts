@@ -1,3 +1,4 @@
+import { doorLeft } from "./uld-profile";
 import type {PackingResult,PlacedBox} from "./types";
 import {scanTransportGaps,type TransportGapReport} from "./transport-gaps";
 type Geometry=Pick<PackingResult,"placements"|"container"|"clearance">;
@@ -37,8 +38,8 @@ export function compareRows(plan:Geometry,budget=48,fresh=false){
   const boxes=plan.placements,rows=bands(boxes),before=scan(plan,boxes);
 
   const width=plan.container.width-2*plan.clearance;
-  const inset=Math.max(0,(plan.container.width-plan.container.doorWidth)/2);
-  const doorMargin=(items:PlacedBox[])=>Math.min(...items.map(b=>Math.min(b.y,width-b.y-b.dy)-inset));
+  const inset=doorLeft(plan.container), right=plan.container.width-plan.container.doorWidth-inset;
+  const doorMargin=(items:PlacedBox[])=>Math.min(...items.map(b=>Math.min(b.y-inset,width-b.y-b.dy-right)));
   const moment=boxes.reduce((sum,b)=>sum+b.weight*(b.y+b.dy/2-width/2),0);
   const mass=boxes.reduce((sum,b)=>sum+b.weight,0);
   const offset=(m:number)=>mass?Math.abs(m/mass):0;
@@ -52,7 +53,7 @@ export function compareRows(plan:Geometry,budget=48,fresh=false){
     const start=group[0].start,end=group.at(-1)!.end;
     const lo=Math.min(...group.map(r=>r.lo)),hi=Math.max(...group.map(r=>r.hi));
     const m=group.reduce((sum,r)=>sum+r.mass,0);
-    const min=Math.ceil(inset-lo),max=Math.floor(width-inset-hi);
+    const min=Math.ceil(inset-lo),max=Math.floor(width-right-hi);
     const steps=new Set([m?Math.round(-moment/m):0,min,max,Math.round((width-lo-hi)/2)]);
     for(const r of [rows[i-1],rows[i+span]])if(r)for(const v of [r.lo-lo,r.hi-hi])steps.add(Math.round(v));
     for(const dy of steps){

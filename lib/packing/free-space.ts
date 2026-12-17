@@ -1,3 +1,4 @@
+import { doorLeft } from "./uld-profile";
 import {siteExclusionBoxes} from "./site-exclusions";
 import {palletLoadEnvelope} from "./unit-envelope";
 import { certifiedModelGaps,modelClearanceBounds } from "./solid-space";
@@ -50,7 +51,7 @@ export function analyzeEmptySpaces(plan:PackingResult,limit=600){
 type ProbeRoute={axis:"rear"|"top";state:"clear"|"unverified";blockers:string[];envelopeExitMm:number};
 export type SpaceProbe={candidate:PlacedBox|null;status:"fits"|"kit"|"weight"|"door"|"size"|"not-found"|"invalid";errors:string[];tested:number;route?:ProbeRoute};
 function inspectProbeRoute(plan:PackingResult,candidate:PlacedBox,product:ProductInput):ProbeRoute{
- const open=plan.container.loadingAccess==="open",axis=open?"top":"rear",left=(plan.container.width-plan.container.doorWidth)/2;
+ const open=plan.container.loadingAccess==="open",axis=open?"top":"rear",left=doorLeft(plan.container);
  const {clearance,container}=plan;
  const blockers:string[]=[];
  if(!open&&(candidate.y<left-EPS||candidate.y+candidate.dy>left+container.doorWidth-2*clearance+EPS||candidate.z+candidate.dz>container.doorHeight-clearance+EPS))blockers.push("door");

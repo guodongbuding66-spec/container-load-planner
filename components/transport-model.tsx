@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { Edges } from "@react-three/drei";
+import { prismData, transportWire } from "../lib/packing/uld-model";
 import * as THREE from "three";
 import { createTransportParts, TRANSPORT_COLORS, transportOpacity, type TransportDisplayMode, type TransportPart } from "../lib/packing/transport-model";
 import type { ContainerSpec } from "../lib/packing/types";
@@ -31,8 +31,39 @@ function PartInstances({ parts, scale, transparency, finish, reduced }: { parts:
   </instancedMesh>;
 }
 
+function ProfilePanel({ part, scale, transparency }: { part:TransportPart; scale:number; transparency:number }) {
+  const geometry = useMemo(()=>{
+    const { vertices, faces } = prismData(part.profile!, part.size[0]);
+    const positions: number[] = [];
+    for (const face of faces) for (let i=1;i<face.length-1;i++) {
+      positions.push(...vertices[face[0]],...vertices[face[i]],...vertices[face[i+1]]);
+    }
+    const shape = new THREE.BufferGeometry();
+    shape.setAttribute("position", new THREE.Float32BufferAttribute(positions,3));
+    shape.computeVertexNormals();
+    return shape;
+  },[part]);
+  useEffect(()=>()=>geometry.dispose(),[geometry]);
+  const opacity=transportOpacity(transparency);
+  return <mesh geometry={geometry} position={part.position} scale={1} visible={scale>0 && opacity>0} raycast={()=>{}} renderOrder={10}>
+    <meshStandardMaterial color={TRANSPORT_COLORS[part.role]} transparent={opacity<1} opacity={opacity}
+      depthWrite={opacity===1} metalness={.28} roughness={.72}/>
+  </mesh>;
+}
+
 /** Shared by setup, the space library, the main loading view and fullscreen. */
 export function TransportModel({ space, scale, mode, transparency, reduced=false }: { space: ContainerSpec; scale: number; mode: TransportDisplayMode; transparency: number; reduced?:boolean }) {
+  const wire = useMemo(()=>{
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position",new THREE.Float32BufferAttribute(transportWire(space).flat(2),3));
+    const material = new THREE.LineBasicMaterial({
+      color:mode==="wireframe"?"#4e7380":"#7193a0", transparent:true, opacity:mode==="wireframe"?1:.35,
+    });
+    const line = new THREE.LineSegments(geometry,material);
+    line.raycast=()=>{};
+    return line;
+  },[space,mode]);
+  useEffect(()=>()=>{wire.geometry.dispose();wire.material.dispose();},[wire]);
   const groups = useMemo(() => {
     const map = new Map<string, TransportPart[]>();
     if(mode==="model")for (const part of createTransportParts(space,reduced)) {
@@ -46,13 +77,13 @@ export function TransportModel({ space, scale, mode, transparency, reduced=false
   useEffect(()=>()=>{finishes?.metal.dispose();finishes?.floor.dispose();},[finishes]);
   return <group>
     {groups.map(([key, parts]) => {
+      if (parts[0].profile) return <group scale={scale} key={key}>{parts.map((part,i)=>
+        <ProfilePanel key={i} part={part} scale={scale} transparency={transparency}/>
+      )}</group>;
       const role=parts[0].role;
       const finish=role==="floor"?finishes?.floor:role==="body"||role==="frame"||role==="cab"?finishes?.metal:undefined;
       return <PartInstances key={key} parts={parts} scale={scale} transparency={transparency} finish={finish?.materials[0]} reduced={reduced}/>;
     })}
-    <mesh position={[0, space.height * scale / 2, 0]} raycast={() => {}}>
-      <boxGeometry args={[space.length * scale, space.height * scale, space.width * scale]}/><meshBasicMaterial visible={false}/>
-      <Edges color={mode === "wireframe" ? "#4e7380" : "#7193a0"} transparent opacity={mode === "wireframe" ? 1 : .35}/>
-    </mesh>
+    <primitive object={wire} scale={scale}/>
   </group>;
 }

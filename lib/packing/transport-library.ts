@@ -1,3 +1,6 @@
+import { availablePackingVolume } from "./site-exclusions";
+import { ULD_PRESETS } from "./uld-profile";
+import { SPECIAL_SEA_PRESETS } from "./sea-profiles";
 import type { ContainerSpec } from "./types";
 import { CONTAINER_PRESETS } from "./presets";
 
@@ -32,7 +35,7 @@ const spec = (
 
 export const TRANSPORT_PRESETS: ContainerSpec[] = [
   ...CONTAINER_PRESETS.map((v) => ({ ...v, category: "container" as const })),
-  spec("45hq", "45HQ 高柜", "container", 13510, 2350, 2690, 27500),
+  { ...spec("45hq", "45HQ 高柜", "container", 13556, 2352, 2700, 27700), doorWidth: 2340, doorHeight: 2597 },
   // Refrigerated containers with genuine front evaporator bulkhead & top red-load-line airflow exclusions
   spec(
     "20rf",
@@ -82,10 +85,7 @@ export const TRANSPORT_PRESETS: ContainerSpec[] = [
     ],
     "已内置前壁 150mm 冷机回风通道与顶部 130mm 通风红线障碍区；请按实测铭牌复核。",
   ),
-  spec("20ot", "20OT 开顶柜（顶部吊装）", "container", 5900, 2350, 4000, 28000, "open", undefined, undefined, "支持顶部吊装与超高评估；超过 2350mm 高度需按 OOG 核价。"),
-  spec("40ot", "40OT 开顶柜（顶部吊装）", "container", 12030, 2350, 4000, 28000, "open", undefined, undefined, "支持顶部吊装与超高评估；超过 2350mm 高度需按 OOG 核价。"),
-  spec("20fr", "20FR 框架柜（无侧壁/端墙）", "container", 5720, 2210, 4000, 28000, "open", undefined, undefined, "无侧壁与顶盖，适用于超宽/超高重件；须单独核算捆扎与端墙承受力。"),
-  spec("40fr", "40FR 框架柜（无侧壁/端墙）", "container", 11890, 2370, 4000, 40000, "open", undefined, undefined, "无侧壁与顶盖，适用于超宽/超高重件；须单独核算捆扎与端墙承受力。"),
+  ...SPECIAL_SEA_PRESETS,
   spec("truck-van", "小型厢式货车", "truck", 2500, 1300, 1200, 1000),
   spec("truck-3", "3 米货车", "truck", 3000, 1500, 1500, 1500),
   spec("truck-4.2", "4.2 米货车", "truck", 4200, 2300, 2300, 5000),
@@ -113,23 +113,7 @@ export const TRANSPORT_PRESETS: ContainerSpec[] = [
   spec("eu-13.6-mega", "欧洲 13.6 米高容挂车 (EU Mega Trailer)", "truck", 13600, 2480, 3000, 24000),
   // Warehouse Roll Cage
   spec("roll-cage-std", "标准仓储物流笼车 (Roll Cage 800×700)", "pallet", 800, 700, 1650, 500, "open", 150, undefined, "仓库内周转及商超配送笼车；请核对网框承重与脚轮限载。"),
-  // Air ULD LD3 (AKE) with genuine stepped 45° lower-side chamfer cutout exclusions (matching AKE 66696 LH geometry)
-  spec(
-    "air-ld3-ake",
-    "航空集装器 LD3 (AKE 含下切角包络)",
-    "container",
-    2007,
-    1534,
-    1626,
-    1588,
-    "rear",
-    undefined,
-    [
-      { id: "ake-chamfer-low", name: "AKE 底部机身切角阶梯1 (473×260mm)", kind: "obstacle", x: 1534, y: 0, z: 0, dx: 473, dy: 1534, dz: 260 },
-      { id: "ake-chamfer-mid", name: "AKE 中部机身切角阶梯2 (240×248mm)", kind: "obstacle", x: 1767, y: 0, z: 260, dx: 240, dy: 1534, dz: 248 },
-    ],
-    "专业航空模块参考：已内置 LD3 (AKE) 右下 45° 机身弧面双阶梯切角禁区（底宽 1534mm / 顶宽 2007mm）；正式装机须按航司 ULD 轮廓校验。",
-  ),
+  ...ULD_PRESETS,
   // Rail Freight Boxcar (Specialized Rail Module)
   spec(
     "rail-boxcar-60",
@@ -183,3 +167,9 @@ export const TRANSPORT_PRESETS: ContainerSpec[] = [
     ["47-60", "ULD 47 × 60.4", 1534, 1194],
   ] as const).map(([id, name, l, w]) => spec(`pallet-${id}`, name, "pallet", l, w, 1600, 3000, "open", 25)),
 ];
+
+// Draft dimensions may temporarily put an existing zone outside the space.
+// Leave the estimate unavailable while the editor reports the validation error.
+export function previewCapacity(space:ContainerSpec) {
+  try { return availablePackingVolume(space,0)/1e9; } catch { return null; }
+}

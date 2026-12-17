@@ -31,6 +31,7 @@ import { DimensionControls } from "./dimension-controls";
 import type { DimensionBounds } from "../lib/packing/scene-dimensions";
 import {ViewportRenderer} from "./viewport-renderer";
 import { SceneCameraRig } from "./scene-camera-rig";
+import { uldProfile } from "../lib/packing/uld-profile";
 import { TransportModel } from "./transport-model";
 import { TransportModelControls, useTransportAppearance } from "./transport-appearance";
 import { ModelPreviewFallback } from "./model-preview-fallback";
@@ -86,7 +87,8 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
   const containerSize=useMemo<SceneSize>(()=>[length*scale,height*scale,width*scale],[length,height,width,scale]);
   const sceneBounds=useMemo(()=>space?transportSceneBounds(space,scale,appearance.mode,0):undefined,[space,scale,appearance.mode]);
   const isDarkTheme = useIsDarkTheme();
-  const overviewDirection = useMemo<SceneSize>(()=>model ? [.69,.66,1] : [.57,.45,1],[model]);
+  const air = !!space && !!uldProfile(space);
+  const overviewDirection = useMemo<SceneSize>(()=>model ? [.69,.66,1] : air ? [1,.24,.43] : [.57,.45,1],[model,air]);
   const showDimensions = appearance.dimensions && !appearanceOnly;
   const updateFinish=(patch:Partial<NonNullable<FloorPalletConfig["packaging"]>>)=>{if(pallet)onPalletChange?.({...pallet,packaging:{...DEFAULT_PACKAGING,...pallet.packaging,...patch}});};
   if (![length,width,height].every(v=>Number.isFinite(v)&&v>0)) return <div className="space-model-preview model-invalid"><p>{tr("填写有效的长、宽、高后显示尺寸模型。")}</p></div>;
@@ -109,7 +111,7 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
       <label>{tr("不透明度","Opacity")}<input type="range" aria-label={tr("包装不透明度","Packaging opacity")} min={0} max={100} step={5} value={Math.round((pallet.packaging?.opacity??1)*100)} onChange={e=>updateFinish({opacity:Number(e.target.value)/100})}/><output>{Math.round((pallet.packaging?.opacity??1)*100)}%</output></label>
       <button type="button" className="button small" aria-pressed={wireframe} onClick={()=>setWireframe(v=>!v)}>{tr("线框","Wireframe")}</button>
     </div>}
-    <div className={`space-model-preview fitted-model-preview${touchActive?" touch-active":""}`}>
+    <div style={air?{minHeight:"clamp(280px, 45dvh, 480px)"}:undefined} className={`space-model-preview fitted-model-preview${touchActive?" touch-active":""}`}>
       <ViewportRenderer key={fitVersion} resetKey={`${length}-${width}-${height}`} fallback={fallback}>
         <Canvas dpr={reduced?1:[1,1.5]} gl={{antialias:!reduced,powerPreference:reduced?"low-power":"high-performance"}} shadows={!!model&&!reduced}>
           <color attach="background" args={[isDarkTheme ? "#131b24" : "#f2f5f6"]}/>

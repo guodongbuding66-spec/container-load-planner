@@ -1,3 +1,4 @@
+import { doorLeft } from "./uld-profile";
 import {placedQuantities,resolvePlacedQuantities} from "./automatic-quantities";
 import {quarterTurnOrientation} from "./cargo-body";
 import {palletQuarterTurns,rotateDeckRect} from "./deck-support";
@@ -31,7 +32,7 @@ function occupied(plan:PackingResult,products:readonly ProductInput[]):Occupant[
 function insertionFits(container:PackingResult["container"],clearance:number,body:GapBody,blockers:readonly GapBody[]){
  if(Math.abs(body.z)>EPS)return false;
  if(container.loadingAccess==="open")return blockers.every(b=>!intersects({...body,dz:container.height-clearance-body.z},b));
- const left=(container.width-container.doorWidth)/2;
+ const left=doorLeft(container);
  if(body.y<left-EPS||body.y+body.dy>left+container.doorWidth-2*clearance+EPS||body.dz>container.doorHeight-clearance+EPS)return false;
  return blockers.every(b=>!intersects({...body,dx:container.length-2*clearance-body.x},b));
 }

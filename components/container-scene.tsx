@@ -1,6 +1,7 @@
 "use client";
 import {palletLoadEnvelope} from "../lib/packing/unit-envelope";
 import type {MeasurementOverlay} from "../lib/packing/saved-measurements";
+import { ULD_PREFIX, uldProfile } from "../lib/packing/uld-profile";
 import {siteExclusionBoxes} from "../lib/packing/site-exclusions";
 import {inspectReeferAirflow} from "../lib/packing/trade-compliance";
 
@@ -269,7 +270,7 @@ export function ContainerModel({ result, visibleProducts, visibleCount, reducedR
       <SectionGeometry result={result} section={section} scale={scale} offset={offset}>
       {!isolated&&result.workflow !== "pallet-only" && <group position={[0,baseHeight*scale,0]}><TransportModel space={result.container} scale={scale} mode={modelMode} transparency={transparency} reduced={reducedRendering}/></group>}
       {!isolated&&baseHeight > 0 && (result.container.category !== "pallet" || modelMode === "wireframe") && <PalletStructures pallets={[{id:"space-base",presetId:result.container.id,name:result.container.name,x:0,y:0,z:-baseHeight,dx:effective.length,dy:effective.width,dz:baseHeight,weight:0,maxLoad:result.container.maxWeight,orientation:"LWH"}]} scale={scale} offset={offset}/>}
-      {!isolated&&<SceneAnalysisOverlay regions={siteExclusionBoxes(result.container,result.clearance).flatMap(b=>{const clipped=sectionBox(b,result,section);return clipped?[clipped]:[];})} scale={scale} offset={offset}/>}
+      {!isolated&&<SceneAnalysisOverlay regions={siteExclusionBoxes(result.container,result.clearance).filter(b=>!uldProfile(result.container)||!b.siteExclusionRegionId?.startsWith(ULD_PREFIX)).flatMap(b=>{const clipped=sectionBox(b,result,section);return clipped?[clipped]:[];})} scale={scale} offset={offset}/>}
       {!isolated && result.workflow !== "pallet-only" && (() => {
         const rf = inspectReeferAirflow(result);
         if (!rf.isReefer) return null;
@@ -330,7 +331,7 @@ export function ContainerModel({ result, visibleProducts, visibleCount, reducedR
       {editor?.enabled&&editor.selected.filter(b=>b.id!==selected?.id&&cartons.some(box=>box.id===b.id)).map(b=><SelectionOutline key={b.id} box={sourceById.get(b.id)??b} scale={scale} offset={offset}/>)}
       {selectedEnvelope && sectionBox(selectedEnvelope,result,section) && <SelectionOutline box={sectionBox(selectedEnvelope,result,section)!} scale={scale} offset={offset}/>}
       </SectionGeometry>
-      {!isolated&&siteExclusionBoxes(result.container,result.clearance).flatMap(b=>{const clipped=sectionBox(b,result,section);return clipped?[<ExclusionSurfaceLabel key={b.id} text={b.name} width={clipped.dx*scale} depth={clipped.dy*scale} position={[(clipped.x+clipped.dx/2)*scale+offset.x,(clipped.z+clipped.dz)*scale+offset.y,(clipped.y+clipped.dy/2)*scale+offset.z]}/>]:[];})}
+      {!isolated&&siteExclusionBoxes(result.container,result.clearance).filter(b=>!uldProfile(result.container)||!b.siteExclusionRegionId?.startsWith(ULD_PREFIX)).flatMap(b=>{const clipped=sectionBox(b,result,section);return clipped?[<ExclusionSurfaceLabel key={b.id} text={b.name} width={clipped.dx*scale} depth={clipped.dy*scale} position={[(clipped.x+clipped.dx/2)*scale+offset.x,(clipped.z+clipped.dz)*scale+offset.y,(clipped.y+clipped.dy/2)*scale+offset.z]}/>]:[];})}
       {appearance.dimensions&&(!isolated||dimensionTarget)&&<SceneDimensions {...measurement} container={containerMeasurement} unit={appearance.dimensionUnit} fontSize={appearance.dimensionFontSize} style={appearance.dimensionStyle} rulerStep={appearance.dimensionRulerStep} precision={appearance.dimensionPrecision} lineColor={appearance.dimensionLineColor} textColor={appearance.dimensionTextColor}/>}
       {appearance.dimensions&&[...(manualMeasurement?[manualMeasurement]:[]),...manualMeasurements].map((m,i)=><SceneMeasurement key={i} measurement={m} scale={scale} offset={offset}/>)}
       {appearance.skuSummaries && !editor?.previewDelta && annotations.slice(0, 8).map(([id,a])=><MetricLabel key={id} text={a.sku} size={.12} position={[(a.minX+a.maxX)/2*scale+offset.x,a.maxY*scale+offset.y+.15,(a.minZ+a.maxZ)/2*scale+offset.z]}/>)}

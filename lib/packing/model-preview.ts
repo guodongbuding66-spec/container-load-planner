@@ -1,3 +1,4 @@
+import { prismData } from "./uld-model";
 import * as THREE from "three";
 import { annotationFitScale, calculateCameraDirectionFit, type SceneSize } from "./camera-fit";
 import { TRANSPORT_COLORS, type TransportPart } from "./transport-model";
@@ -20,7 +21,11 @@ export function projectModelPreview(parts: TransportPart[], bounds: { size: Scen
   const boxFaces = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 4, 7, 3], [1, 2, 6, 5], [0, 1, 5, 4], [3, 7, 6, 2]];
   parts.forEach((part, index) => {
     let vertices: THREE.Vector3[], polygons: number[][];
-    if (part.shape === "wheel") {
+    if (part.profile) {
+      const data=prismData(part.profile,part.size[0]);
+      vertices=data.vertices.map(v=>new THREE.Vector3(...v));
+      polygons=data.faces;
+    } else if (part.shape === "wheel") {
       vertices = [-1, 1].flatMap(side => Array.from({length:12},(_,i)=>new THREE.Vector3(Math.cos(i*Math.PI/6)*part.size[0]/2,Math.sin(i*Math.PI/6)*part.size[1]/2,side*part.size[2]/2)));
       polygons = [Array.from({length:12},(_,i)=>11-i),Array.from({length:12},(_,i)=>i+12),...Array.from({length:12},(_,i)=>[i,(i+1)%12,(i+1)%12+12,i+12])];
     } else {

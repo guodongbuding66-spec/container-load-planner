@@ -1,3 +1,4 @@
+import { doorLeft } from "./uld-profile";
 import type { PackingResult,PlacedBox } from './types';
 export type AccessConfig={maneuver:boolean;maxLift:number;clearance:number;turn:boolean;budget:number};
 export const DEFAULT_ACCESS:AccessConfig={maneuver:false,maxLift:500,clearance:0,turn:true,budget:1500};
@@ -8,7 +9,7 @@ const EPS=1e-5;
 const overlap=(a:RouteStep,b:Pick<PlacedBox,'x'|'y'|'z'|'dx'|'dy'|'dz'>,m:number)=>a.x+a.dx+m>b.x+EPS&&b.x+b.dx+m>a.x+EPS&&a.y+a.dy+m>b.y+EPS&&b.y+b.dy+m>a.y+EPS&&a.z+a.dz+m>b.z+EPS&&b.z+b.dz+m>a.z+EPS;
 /** Every accepted edge reserves its entire bounding sweep. A route is a clearance witness, not an equipment simulation. */
 export function findManeuverRoute(b:PlacedBox,obstacles:PlacedBox[],plan:PackingResult,config:AccessConfig):ManeuverRoute{
- const c=plan.container,L=c.length-2*plan.clearance,W=c.width-2*plan.clearance,H=c.height-plan.clearance,m=config.clearance,doorLo=(c.width-c.doorWidth)/2,doorHi=doorLo+c.doorWidth-2*plan.clearance,doorH=c.doorHeight-plan.clearance,outside=L+Math.max(b.dx,b.dy)+m+1,maxZ=Math.min(H-b.dz,b.z+config.maxLift),minZ=Math.max(0,b.z-config.maxLift);
+ const c=plan.container,L=c.length-2*plan.clearance,W=c.width-2*plan.clearance,H=c.height-plan.clearance,m=config.clearance,doorLo=doorLeft(c),doorHi=doorLo+c.doorWidth-2*plan.clearance,doorH=c.doorHeight-plan.clearance,outside=L+Math.max(b.dx,b.dy)+m+1,maxZ=Math.min(H-b.dz,b.z+config.maxLift),minZ=Math.max(0,b.z-config.maxLift);
  const initial:RouteStep={x:b.x,y:b.y,z:b.z,dx:b.dx,dy:b.dy,dz:b.dz,turned:false};
  const inside=(s:RouteStep)=>s.x>=-EPS&&s.y>=-EPS&&s.z>=minZ-EPS&&s.y+s.dy<=W+EPS&&s.z+s.dz<=H+EPS&&s.z<=maxZ+EPS;
  const admissible=(s:RouteStep)=>inside(s)&&(s.x+s.dx<=L+EPS||s.y>=doorLo+m-EPS&&s.y+s.dy<=doorHi-m+EPS&&s.z+s.dz<=doorH-m+EPS)&&!obstacles.some(o=>overlap(s,o,m));

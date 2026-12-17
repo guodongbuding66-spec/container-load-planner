@@ -43,7 +43,7 @@ function xyOverlap(a: { x: number; y: number; dx: number; dy: number }, b: { x: 
   );
 }
 
-describe("All 37 Containers, Trucks, Trailers & Pallets/ULDs (Full Catalog Sweep)", () => {
+describe("All 52 Containers, Trucks, Trailers & Pallets/ULDs (Full Catalog Sweep)", () => {
   const containers = TRANSPORT_PRESETS.filter((p) => p.category === "container");
   const trucks = TRANSPORT_PRESETS.filter((p) => p.category === "truck");
   const pallets = TRANSPORT_PRESETS.filter((p) => p.category === "pallet");
@@ -138,7 +138,7 @@ describe("All 37 Containers, Trucks, Trailers & Pallets/ULDs (Full Catalog Sweep
 describe("Special Placement & Loading Constraint Verification", () => {
   const truck42: ContainerSpec = TRANSPORT_PRESETS.find((t) => t.id === "truck-4.2")!;
   const c20gp: ContainerSpec = TRANSPORT_PRESETS.find((c) => c.id === "20gp")!;
-  const c40ot: ContainerSpec = TRANSPORT_PRESETS.find((c) => c.id === "40ot")!;
+  const c40ot: ContainerSpec = TRANSPORT_PRESETS.find((c) => c.id === "40ot-oog")!;
 
   it("Rule 1–4: enforces rotationPolicy (fixed / upright / any) and explicit allowedOrientations whitelist", () => {
     // 1. fixed: only LWH
