@@ -45,6 +45,9 @@ export function PalletBuildSettings({value,only,products=NO_PRODUCTS,request,pre
   const error=issue==="loose"?tr("散装预留不能超过订单数量；套装各 SKU 须预留相同完整套数。只打托请清除散装预留。","Loose reservations cannot exceed ordered cartons. Reserve equal whole-set quantities for every kit component. Clear reservations for pallet-only mode."):issue==="unknown"?tr("某个包装规格引用了已删除的 SKU，请重新选择适用货物。","A packaging specification refers to a deleted SKU. Update its eligible products."):issue==="height"?tr("只打托时，请给每种启用规格填写货物限高。","For pallet-only mode, set a cargo height limit for every available specification."):issue?tr("请检查各包装规格的名称、尺寸、库存、承重和适用 SKU。","Check each packaging name, dimensions, availability, load rating and SKU selection."):"";
   useEffect(()=>{onValidityChange("pallet-build:specifications",chooseOnly||!error);return()=>onValidityChange("pallet-build:specifications",true);},[chooseOnly,error,onValidityChange]);
   useEffect(()=>{if(only||crate){onValidityChange("pallet-build:layers",true);onValidityChange("pallet-build:top",true);}},[only,crate,onValidityChange]);
+  useEffect(()=>{
+    if (recipePending || only) fieldValidity("pallet-build:unit-stacking",true);
+  },[recipePending,only,fieldValidity]);
   const update=(patch:Partial<PalletBuildSpecification>)=>{
     const next={...current,...patch};
     if(patch.config?.packaging?.deckSupports?.length){next.stackLayers=1;next.maxTopLoadKg=0;fieldValidity("pallet-build:layers",true);fieldValidity("pallet-build:top",true);}

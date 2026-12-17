@@ -75,7 +75,10 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
     if (isInside) return {...pallet, packaging:{...pallet.packaging,lid:false}};
     return pallet;
   }, [pallet, crate, isBase, isInside]);
-  const shownTrial=isBase?undefined:trial;
+  // The saved height includes the lid. Use the inspected geometry for both renderers.
+  const shownTrial=useMemo(()=>isBase?undefined:
+    isInside && model && trial ? {...trial,height:packagingHeight(model)} : trial,
+    [isBase,isInside,model,trial]);
   const length=model?.length??space?.length??1200,width=model?.width??space?.width??800,height=shownTrial?.height??(model?(packagingInterior(model).crate?packagingHeight(model):model.height+deckSupportHeight(model)):space?.height??144);
   const scale=3/Math.max(length,width,height),offset=useMemo(()=>new THREE.Vector3(-length*scale/2,0,-width*scale/2),[length,width,scale]);
   const base=useMemo<PlacedPallet[]>(()=>[{id:"preview",presetId:model?.presetId??"preview",name:model?.name??"",x:0,y:0,z:0,dx:length,dy:width,dz:model?.height??height,packaging:model?.packaging,enclosureHeight:model&&packagingInterior(model).crate?height:undefined,weight:model?completePackagingTare(model):0,maxLoad:model?.maxLoad??0,orientation:"LWH"}],[model,length,width,height]);

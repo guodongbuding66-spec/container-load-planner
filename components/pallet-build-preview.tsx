@@ -85,7 +85,8 @@ export function PalletBuildPreview({request,value,specId,disabled,active=true,re
   const loadedUnits = useMemo(() => new Set(plan?.placements.flatMap(b => b.palletIds ?? [])),[plan]);
   const units = plan?.pallets?.filter(p => (p.specificationId ?? "primary") === specId && loadedUnits.has(p.id)) ?? [];
   const sample = units.find(p => p.id === sampleId) ?? units[0];
-  const example = plan && !sample && plan.validation.valid && !preparedLayout ? reference : undefined;
+  const example = !disabled && !preparedLayout && !sample && (plan?.validation.valid || issue==="stock")
+    ? reference : undefined;
   const sampleCartons=new Map<string,number>();
   if(sample&&plan)for(const carton of plan.placements){
     if(carton.palletIds?.[0]===sample.id)sampleCartons.set(carton.sku,(sampleCartons.get(carton.sku)??0)+1);
