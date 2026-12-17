@@ -1,5 +1,7 @@
 "use client";
 
+import { gapCsv } from "../lib/packing/gap-csv";
+import type { PackingResult } from "../lib/packing/types";
 import {footprintLabel} from "../lib/packing/carton-footprints";
 import type {Bridge,ReviewPick} from "../lib/packing/review-focus";
 import { AlertTriangle, Focus } from "lucide-react";
@@ -13,7 +15,9 @@ const gapKind = (kind: TransportGap["kind"]) => {
   return tr("货物与柜端", "Carton to container end");
 };
 
-export function TransportGapReview({ report, selected, onSelect, bridges, disabled, onRatings, trial }: {
+export function TransportGapReview({ auditError, plan, report, selected, onSelect, bridges, disabled, onRatings, trial }: {
+  auditError: boolean;
+  plan: PackingResult;
   report?: TransportGapReport;
   selected?: string;
   bridges:Bridge[];
@@ -49,6 +53,18 @@ export function TransportGapReview({ report, selected, onSelect, bridges, disabl
       {!!support?.spanning&&<span>{tr("跨箱承托","Multi-box support")} {support.spanning}</span>}
       <span>{tr("运输固定需单独核验","Check restraints separately")}</span>
     </summary>
+    {report.complete && <button type="button" className="button small ghost" disabled={disabled || auditError} onClick={() => {
+      const csv = gapCsv(plan);
+      if (!csv) return window.alert(tr("扫描未完成，未导出","Scan incomplete. No file exported."));
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "transport-gaps-" + Date.now() + ".csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+    }}>{tr("导出全部空隙截面 CSV","Export all gap sections (CSV)")}</button>}
     <p>{tr(
       `箱间距离按同一水平线计算。全层整面统计各高度整张箱面至柜壁无遮挡的最大距离，包含预留。底层只计落地箱。局部截面可能很窄，不能代表整箱能移动的距离。XYZ 以有效区为原点，负值表示空隙延伸到柜壁预留区。列出各项最大值及部分 ≥ ${TRANSPORT_GAP_REVIEW_MM} mm 的壁端截面。`,
       `Internal gaps use one horizontal line. Full-face maxima use unobstructed faces across all tiers, including reserves. Floor values use floor cartons only. A narrow strip does not imply room to move a carton. XYZ marks the gap start relative to the usable origin. Negative coordinates are in the wall reserve. Maxima and selected wall or end sections ≥ ${TRANSPORT_GAP_REVIEW_MM} mm are shown.`,
