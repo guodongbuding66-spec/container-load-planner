@@ -19,7 +19,7 @@ type Template={name:string;config:FloorPalletConfig};
 function readTemplates(){try{return localStorage.getItem(STORAGE)??"[]";}catch{return "[]";}}
 function subscribeTemplates(callback:()=>void){window.addEventListener("storage",callback);return()=>window.removeEventListener("storage",callback);}
 
-export function PackagingEditor({value,onChange,onValidityChange,resetToken=0,onReset,invalid=false,children,recipe,preview,trialConfig}:{trialConfig?:FloorPalletConfig;value:FloorPalletConfig;onChange:(v:FloorPalletConfig)=>void;onValidityChange:(key:string,valid:boolean)=>void;resetToken?:number;onReset?:()=>void;invalid?:boolean;children?:ReactNode;recipe?:ReactNode;preview?:(appearance:ReactNode,empty:ReactNode)=>ReactNode}) {
+export function PackagingEditor({value,onChange,onValidityChange,resetToken=0,onReset,invalid=false,children,recipe,rules,preview,trialConfig}:{rules?:ReactNode;trialConfig?:FloorPalletConfig;value:FloorPalletConfig;onChange:(v:FloorPalletConfig)=>void;onValidityChange:(key:string,valid:boolean)=>void;resetToken?:number;onReset?:()=>void;invalid?:boolean;children?:ReactNode;recipe?:ReactNode;preview?:(appearance:ReactNode,empty:ReactNode)=>ReactNode}) {
   useLanguage();
   const spec=value.packaging??{...DEFAULT_PACKAGING,opacity:1},inner=packagingInterior(value);
   const previewConfig=trialConfig??value,previewInterior=trialConfig?packagingInterior(trialConfig):inner;
@@ -57,8 +57,10 @@ export function PackagingEditor({value,onChange,onValidityChange,resetToken=0,on
       }}>{tr("打开托内支承件","Open deck supports")}</button>}
     </div>}
     <section className="packaging-fields">
-    {children}
     {recipe&&<div className="packaging-recipe-controls">{recipe}</div>}
+    {children}
+    {inner.crate&&<CrateExteriorHeight value={value} onChange={onChange} onValidityChange={onValidityChange} resetToken={resetToken}/>}
+    {rules}
     <details className="packaging-structure-options">
     <summary>{tr("包装结构、材质与模板","Packaging structure, materials and templates")}</summary>
     <div className="pallet-build-grid">
@@ -84,7 +86,6 @@ export function PackagingEditor({value,onChange,onValidityChange,resetToken=0,on
     <div className="packaging-template-row"><input aria-label={tr("包装模板名称","Packaging template name")} value={name} maxLength={80} placeholder={tr("自定义模板名称","Custom template name")} onChange={e=>setName(e.target.value)}/><button type="button" className="button small" disabled={invalid||!name.trim()||!!error} onClick={save}>{tr("保存模板","Save template")}</button>{templates.length>0&&<select aria-label={tr("已保存包装模板","Saved packaging templates")} value="" onChange={e=>{const t=e.target.value===""?undefined:templates[Number(e.target.value)];if(t){onReset?.();onChange(structuredClone(t.config));}}}><option value="">{tr("载入模板","Load template")}</option>{templates.map((t,i)=><option key={t.name} value={i}>{t.name}</option>)}</select>}</div>
     <BottomDeckSettings value={value} onChange={onChange} disabled={invalid}/>
     </details>
-    {inner.crate&&<CrateExteriorHeight value={value} onChange={onChange} onValidityChange={onValidityChange} resetToken={resetToken}/>}
     <section ref={engineering} className="packaging-engineering" data-flat-group="">
       <h4>{tr("承重与实测资料","Load ratings and measurements")}</h4>
       <DeckSupportSettings value={value} onChange={onChange} onValidityChange={onValidityChange} resetToken={resetToken} invalid={invalid}/>

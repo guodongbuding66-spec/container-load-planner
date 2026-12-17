@@ -2910,11 +2910,11 @@ export function PackingApp() {
           ) : null}
         </section>
 
-        {workflow==="palletized"&&<CargoLoadingAllocation products={activeProducts} value={palletBuild.looseQuantities} resetToken={numericResetVersion} onValidityChange={setNumericFieldValidity} onChange={looseQuantities=>changePalletBuild({...palletBuild,looseQuantities})}/>}
+        {workflow==="palletized"&&<CargoLoadingAllocation products={specifiedProducts} value={palletBuild.looseQuantities} resetToken={numericResetVersion} onValidityChange={setNumericFieldValidity} onChange={looseQuantities=>changePalletBuild({...palletBuild,looseQuantities})}/>}
         </section>}
         {workflowStep===4&&<section className="wizard-page" aria-label={tr("第四步：布置预览","Step 4: Layout preview")}>
           <div className="wizard-page-heading"><div><h2>{isPalletWorkflow?tr("核对托内布置","Review pallet layout"):tr("确认散箱布置","Review loose loading setup")}</h2>
-            <p>{isPalletWorkflow?tr("核对当前包装与托内货物，必要时调整尺寸或摆放。","Review the packaging and pallet contents. Adjust dimensions or placement as needed."):tr("确认散箱如何落位，再核对装载规则。","Confirm where loose cartons may be placed before reviewing loading rules.")}</p></div></div>
+            <p>{isPalletWorkflow?tr("选择货物，填写每托箱数，确认预览后采用方案。","Select cargo, enter cartons per pallet, then review and apply the design."):tr("确认散箱如何落位，再核对装载规则。","Confirm where loose cartons may be placed before reviewing loading rules.")}</p></div></div>
           {isPalletWorkflow?<PalletBuildSettings previewActive={!toolsOpen} onPreviewReady={setPalletPreviewReady} products={activeProducts} request={palletPreviewRequest} preparedLayout={preparedPalletLayout} onPreparedLayoutChange={changePreparedLayout} layerTemplates={palletLayerTemplates} onLayerTemplatesChange={setPalletLayerTemplates} initialSpecId={palletSetupSpec} onSelectSpec={setPalletSetupSpec} onRecipePending={setPalletRecipePending} resetToken={numericResetVersion} onReset={clearNumericDraftErrors} invalid={invalidNumericFields.size>0||hasPendingDimensionChanges} value={palletBuild} only={workflow === "pallet-only"} onChange={changePalletBuild} onValidityChange={setNumericFieldValidity}/>:
             <article className="panel layout-method-review"><h3>{floorPallets?tr("使用底层托盘","Floor pallets"):tr("散箱直接装柜","Loose cartons")}</h3><p>{floorPallets
               ? `${floorPallets.name} · ${floorPallets.length} × ${floorPallets.width} × ${floorPallets.height} mm`

@@ -23,6 +23,6 @@ export function CrateExteriorHeight({ value, onChange, onValidityChange, resetTo
         ariaLabel={tr("木箱外部总高", "Crate exterior height")} onValueChange={n => onChange(withCrateExteriorHeight(value, n))} onValidityChange={valid => onValidityChange(KEY, valid)}/><span>mm</span></div>
     </label>
     <p className="helper-text">{tr("底座", "Base")} {fmt(height.base)} + {tr("内部净高", "Interior")} {fmt(height.interior)} + {tr("箱盖", "Lid")} {fmt(height.lid)} = {tr("外部总高", "Exterior")} {fmt(height.exterior)} mm</p>
-    <p className="helper-text">{tr("直接输入实物木箱总高，自动换算内部净高；总高必须大于底座和箱盖之和。之后修改底座、内部净高或箱盖，总高会同步更新。", "Enter the actual complete crate height to calculate the interior height. It must exceed the base plus lid. Later changes to the base, interior or lid update the exterior height.")}</p>
+    <p className="helper-text">{tr("输入总高可反算净高，总高须大于底座与箱盖高度之和。", "Enter the total height to calculate clearance. It must exceed the deck and lid combined.")}</p>
   </section>;
 }

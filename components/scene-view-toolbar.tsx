@@ -77,7 +77,7 @@ export function SceneViewToolbar({
     </div>}
     <div className="scene-toolbar-row" role="group" aria-label={tr("标尺", "Annotations")}>
       <span className="scene-toolbar-label" aria-hidden="true">{tr("标尺", "Annotations")}</span>
-      <div className="scene-toolbar-content"><DimensionControls/></div>
+      <div className="scene-toolbar-content"><DimensionControls compact={compact}/></div>
     </div>
   </section>;
 }
