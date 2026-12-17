@@ -1,5 +1,6 @@
 "use client";
 
+import { recipeDeadline } from "../lib/packing/recipe-deadline";
 import { PalletLoadViews } from "./pallet-load-views";
 import {UnitStackingSettings} from "./unit-stacking-settings";
 import type {UnitStacking} from "../lib/packing/unit-stacking";
@@ -84,25 +85,34 @@ export function usePalletRecipe({request, spec, disabled, onApply, onPendingChan
     if (!key) return;
     let active = true;
     let worker: Worker | undefined;
-    let timeout: number | undefined;
+    let deadline: ReturnType<typeof recipeDeadline> | undefined;
     const finish = (result: {preview?:PalletRecipePreview; error?:string; retryable?:boolean}) => {
       if (!active) return;
       active = false;
       worker?.terminate();
       worker = undefined;
-      window.clearTimeout(timeout);
+      deadline?.cancel();
       setResponse({key, attempt, ...result});
     };
     const timer = window.setTimeout(() => {
       try {
         worker = new Worker(new URL("../lib/packing/palletize.worker.ts", import.meta.url), {type:"module"});
-        worker.onmessage = e => e.data.ok ? finish({preview:e.data.result}) : finish({error:e.data.error});
+        worker.onmessage = e => {
+          if (e.data?.recipeStarted) { deadline?.started(); return; }
+          if (e.data.ok) finish({preview:e.data.result});
+          else finish({error:e.data.error});
+        };
         worker.onerror = worker.onmessageerror = () => finish({
           error:"打托预览运行中断，请重试 / The pallet preview worker was interrupted. Retry the preview.",
           retryable:true,
         });
-        timeout = window.setTimeout(() => finish({error:"打托预览超时，可以重试或减少每托箱数 / Pallet preview timed out. Retry or reduce the carton count.",retryable:true}), 12000);
-        worker.postMessage({recipe:JSON.parse(key)});
+        deadline = recipeDeadline(phase => finish({
+          error: phase === "startup"
+            ? "预览组件加载超时，请检查网络后重试 / Preview download timed out. Check the connection and retry."
+            : "打托预览超时，可以重试或减少每托箱数 / Pallet preview timed out. Retry or reduce the carton count.",
+          retryable:true,
+        }));
+        worker.postMessage({recipe:JSON.parse(key), notifyStart:true});
       } catch {
         finish({error:"无法启动打托预览，可以重试 / Could not start the pallet preview. You can retry.",retryable:true});
       }
@@ -110,7 +120,7 @@ export function usePalletRecipe({request, spec, disabled, onApply, onPendingChan
     return () => {
       active = false;
       window.clearTimeout(timer);
-      window.clearTimeout(timeout);
+      deadline?.cancel();
       worker?.terminate();
     };
   }, [key,attempt]);
