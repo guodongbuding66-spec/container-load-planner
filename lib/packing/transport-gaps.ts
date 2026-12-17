@@ -102,7 +102,7 @@ export function scanTransportGaps(
   boxes: readonly Box[],
   container: Pick<ContainerSpec, "length" | "width" | "loadingAccess">,
   clearance: number,
-  { internalOnly = false }: { internalOnly?: boolean } = {},
+  { internalOnly = false, onGap }: { internalOnly?: boolean; onGap?: (gap: TransportGap) => void } = {},
 ): TransportGapReport {
   const report: TransportGapReport = {
     complete: true, largestInternalMm: 0, maxCumulativeMm: 0, largestClearTravelMm: 0, internalExposedAreaMm2: 0, largestSideMm: 0, reviewSideAreaMm2: 0, wideSideAreaMm2: 0,
@@ -191,6 +191,7 @@ export function scanTransportGaps(
       x: axis === "x" ? from : patch.u0, y: axis === "y" ? from : patch.u0, z: patch.z0,
       dx: axis === "x" ? distanceMm : uSize, dy: axis === "y" ? distanceMm : uSize, dz: patch.z1 - patch.z0,
     };
+    onGap?.(gap);
     if(faceFraction!==undefined&&faceFraction>=BROAD_FACE_RATIO){
       const key=axis==="x"?"broadEndMm":"broadSideMm";
       const prior=broadMaxima.get(kind);

@@ -3076,7 +3076,7 @@ export function PackingApp() {
           ]}/>}
           <div className="workbench-pane result-view-pane" hidden={!!result&&resultPane!=="view"}>
           {result&&status!=="working"&&!hasPendingDimensionChanges&&!resultAudit?.hasErrors&&<LoadingShortfall plan={result} products={activeProducts} onDetails={openLoadDiagnosis} onGuide={setGuide}/>}
-          {result && <TransportGapReview report={gapReport} bridges={bridges} disabled={markerDisabled}
+          {result && <TransportGapReview plan={result} report={gapReport} bridges={bridges} disabled={markerDisabled}
             trial={!markerDisabled&&gapReport?.complete&&supportsRowTrial(result)&&!resultAudit?.hasErrors?
               <>
               {!hasAutoQuantities&&gapReport&&<ContinuousRefill key={"refill"+JSON.stringify([currentPlanFingerprint,result.id])}
