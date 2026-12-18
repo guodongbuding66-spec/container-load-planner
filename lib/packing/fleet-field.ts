@@ -7,6 +7,7 @@ import { parseFleetBackup, serializeFleetBackup } from "./fleet-file";
 import { fleetCanonical, validateFleet } from "./fleet-validation";
 import { palletSpecifications } from "./pallet-specifications";
 import { parsePalletBuild } from "./loading-workflow";
+import { hasBlockingInternalCargoGap, hasBlockingWallVoid, reviewTransportGaps } from "./transport-gaps";
 import type { FleetSnapshot } from "./fleet-tail";
 
 export function retainedFleetPrefix(result: FleetResult) {
@@ -23,6 +24,13 @@ export function issueFleetVehicle(value: FleetSnapshot, index: number): FleetSna
   const load = loads[index];
   if (!Number.isInteger(index) || !load) throw Error("选择有效柜号 / Select a valid vehicle");
   if (load.plan.deliveryIdentity) throw Error("该柜已有交付版本 / This vehicle already has a delivery revision");
+  // A new field handoff must honor the same modeled void veto as the single-vehicle workbench.
+  // Do not change issued IDs, or treat an out-of-scope carton model as physically approved.
+  const gaps = reviewTransportGaps(load.plan);
+  if (gaps?.incompleteReason)
+    throw Error("装柜空隙筛查未完成，只能保留草稿，不能登记交付。 / Gap screening is incomplete. Keep this vehicle as a draft; no field delivery revision can be issued.");
+  if (hasBlockingInternalCargoGap(gaps) || hasBlockingWallVoid(gaps))
+    throw Error("箱间、侧壁或柜端存在不可放行的大空隙，请重新排布后再登记交付。 / A blocking cargo or wall void remains. Repack before issuing a field delivery revision.");
   loads[index] = { ...load, plan: issueDeliveryIdentity(load.plan) };
   const next = { ...value, result: { ...value.result, loads } };
   serializeFleetBackup(next);

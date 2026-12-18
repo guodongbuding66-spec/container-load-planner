@@ -151,7 +151,7 @@ test("CF-216: Compound non-rectangular site exclusions (L/U/cylinder/wedge) are 
 });
 
 test("CF-217 & CF-218: evaluateReleasePolicy rejects empty audit, incomplete coordinates, all-NA review, unknown states, duplicate IDs, contradictory counts, and stale fingerprints", () => {
-  const plan = pack({ mode: "mixed", strategy: "maximum", clearance: 0, container: QA_CONTAINER, products: [QA_PRODUCT] });
+  const plan = pack({ mode: "mixed", strategy: "maximum", clearance: 0, container: { ...QA_CONTAINER, length: 250, width: 250, doorWidth: 250 }, products: [QA_PRODUCT] });
   const audit = auditPackingResult(plan, [QA_PRODUCT]);
   const fp = computePlanFingerprint(plan);
 
@@ -273,7 +273,7 @@ test("CF-217 & CF-218: evaluateReleasePolicy rejects empty audit, incomplete coo
 });
 
 test("CF-219: Securing confirmation requires complete fields + fingerprint match and cannot bypass physical path block", () => {
-  const plan = pack({ mode: "mixed", strategy: "maximum", clearance: 0, container: QA_CONTAINER, products: [QA_PRODUCT] });
+  const plan = pack({ mode: "mixed", strategy: "maximum", clearance: 0, container: { ...QA_CONTAINER, length: 250, width: 250, doorWidth: 250 }, products: [QA_PRODUCT] });
   const audit = auditPackingResult(plan, [QA_PRODUCT]);
   const fp = computePlanFingerprint(plan);
 

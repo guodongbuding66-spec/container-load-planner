@@ -46,7 +46,7 @@ const qaProduct = {
 };
 
 test("CF-226 & CF-227: Missing review/audit planFingerprint and securing=NA on ordinary container block formal release", () => {
-  const plan = pack({ mode: "mixed", strategy: "maximum", clearance: 0, container: qaContainer, products: [qaProduct] });
+  const plan = pack({ mode: "mixed", strategy: "maximum", clearance: 0, container: { ...qaContainer, length: 840, width: 640, height: 320, doorWidth: 640, doorHeight: 320 }, products: [qaProduct] });
   const fp = computePlanFingerprint(plan);
   const audit = auditPackingResult(plan, [qaProduct]);
   assert.equal(audit.planFingerprint, fp, "auditPackingResult must bind current planFingerprint");
@@ -108,7 +108,7 @@ test("CF-226 & CF-227: Missing review/audit planFingerprint and securing=NA on o
 });
 
 test("CF-228 & CF-229: Full engineering snapshot enters planFingerprint and sign-off records distinguish local self-declaration", () => {
-  const plan = pack({ mode: "mixed", strategy: "maximum", clearance: 0, container: qaContainer, products: [qaProduct] });
+  const plan = pack({ mode: "mixed", strategy: "maximum", clearance: 0, container: { ...qaContainer, length: 840, width: 640, height: 320, doorWidth: 640, doorHeight: 320 }, products: [qaProduct] });
   const fpBase = computePlanFingerprint(plan);
   const fpAccess = computePlanFingerprint({ ...plan, container: { ...plan.container, loadingAccess: "open" } });
   const fpPalletMem = computePlanFingerprint({

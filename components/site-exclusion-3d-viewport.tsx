@@ -6,6 +6,7 @@ import * as THREE from "three";
 import type { ContainerSpec } from "../lib/packing/types";
 import { snapSiteRegionAxis, type SiteExclusion } from "../lib/packing/site-exclusions";
 import { tr } from "./language";
+import { useDisplayMeasures } from "./workbench-units";
 import { SceneDimensions } from "./scene-dimensions";
 import { useTransportAppearance } from "./transport-appearance";
 import { calculateCameraDirectionFit } from "../lib/packing/camera-fit";
@@ -493,6 +494,7 @@ export function SiteExclusion3DViewport({
   onMoveZone: (id: string, patch: Partial<Pick<SiteExclusion, "x" | "y" | "z" | "dx" | "dy" | "dz">>, cancel?: boolean) => boolean;
   onCommitDrag?: (original: SiteExclusion) => void;
 }) {
+  const units=useDisplayMeasures();
   const [dragging, setDragging] = useState(false);
   const activeDragRef = useRef<ActiveDrag | null>(null);
 
@@ -531,7 +533,7 @@ export function SiteExclusion3DViewport({
           fontVariantNumeric: "tabular-nums",
         }}
       >
-        <strong>{container.name}</strong> · {container.length} × {container.width} × {container.height} mm ·{" "}
+        <strong>{container.name}</strong> · {units.dimensions(container.length,container.width,container.height)} ·{" "}
         {tr(
           "拖动实体水平平移 / 红绿蓝三轴箭头沿单轴移动 / 末端方块拉伸 LWH / Esc 取消",
           "Drag body for XY · RGB arrows for X/Y/Z axis move · Cubes to resize L/W/H · Esc cancels",
@@ -539,8 +541,8 @@ export function SiteExclusion3DViewport({
       </div>
 
       {selected && <div className="site-exclusion-selection-label">
-        <strong>{selected.name}</strong> · {Math.round(selected.dx)} × {Math.round(selected.dy)} × {Math.round(selected.dz)} mm
-        <div>XYZ ({Math.round(selected.x)}, {Math.round(selected.y)}, {Math.round(selected.z)})</div>
+        <strong>{selected.name}</strong> · {units.dimensions(selected.dx,selected.dy,selected.dz)}
+        <div>XYZ ({units.length(selected.x)} / {units.length(selected.y)} / {units.length(selected.z)}) {units.lengthUnit}</div>
       </div>}
       <Canvas
         orthographic

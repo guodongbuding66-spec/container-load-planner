@@ -3,7 +3,8 @@ import { labelsOverlap, layoutSceneLabel, type LabelRect } from "./scene-labels"
 import type { SceneSize } from "./camera-fit";
 import type { ContainerSpec, PlacedBox } from "./types";
 
-export type DimensionUnit = "mm" | "cm" | "m";
+import {fromMillimeters,type LengthUnit} from "./units";
+export type DimensionUnit = LengthUnit;
 export type DimensionStyle = "dimensions" | "ruler";
 export type RulerSettings = { rulerStep?: number; precision?: number };
 export type DimensionColors = { lineColor?: string; textColor?: string };
@@ -61,8 +62,7 @@ export function sceneMeasurement(space: ContainerSpec, clearance: number, select
   return {bounds,values:selected?{L:selected.dx,W:selected.dy,H:selected.dz}:{L:space.length,W:space.width,H:space.height}};
 }
 export function formatDimension(value: number, unit: DimensionUnit, precision?: number) {
-  const divisor = unit === "mm" ? 1 : unit === "cm" ? 10 : 1000;
-  return `${(value / divisor).toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: precision ?? (unit === "m" ? 3 : 2) })} ${unit}`;
+  return `${fromMillimeters(value,unit).toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: precision ?? (unit === "m" || unit === "ft" || unit === "in" ? 3 : 2) })} ${unit}`;
 }
 
 /** Graduations remain exact multiples of the requested physical interval, at any zoom. */

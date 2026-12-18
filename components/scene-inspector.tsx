@@ -1,4 +1,5 @@
 "use client";
+import {useDisplayMeasures} from "./workbench-units";
 import {regularSurfaceSpec,regularSurfaceFeatures} from "../lib/packing/surface-inspection";
 import { useState } from "react";
 import { LockKeyhole, Ruler, Scissors, UnlockKeyhole, X } from "lucide-react";
@@ -20,7 +21,7 @@ function isolationOptions(result:PackingResult,type:Section["isolation"]){
   return keys.map(value=>({value,label:type==="layer"?`${tr("层","Layer")} ${value}`:(JSON.parse(value) as [string,number]).join(" · #")}));
 }
 export function SceneInspector({result,selected,inspection,onClearSelection,onFocus}:{result:PackingResult;selected:PlacedBox|null;inspection:SceneInspection;onClearSelection:()=>void;onFocus?:()=>void}){
-  useLanguage();const a=useTransportAppearance(),{value,measurement,update}=inspection;
+  useLanguage();const measures=useDisplayMeasures();const a=useTransportAppearance(),{value,measurement,update}=inspection;
   const [feature,setFeature]=useState(0);
   const display=inspection.displayBoxes.find(b=>b.id===selected?.id)??selected;
   const spec=selected?regularSurfaceSpec(selected,result.cargoDetails?.[selected.productId]??{}):null;
@@ -33,7 +34,7 @@ export function SceneInspector({result,selected,inspection,onClearSelection,onFo
   const pallet=selected?.supportOnly?result.pallets?.find(p=>p.id===selected.id):undefined;
   return <>
     <section className="scene-inspector-section"><div className="scene-dock-title"><strong>{tr("选中属性","Selection")}</strong>{selected&&<button aria-label={tr("关闭箱体详情","Close box details")} onClick={onClearSelection}><X size={16}/></button>}</div>
-      {selected?<><strong className="scene-inspector-sku">{selected.sku}</strong><small>{selected.id}</small>{pallet?<PalletBaseDetails result={result} pallet={pallet} unit={a.dimensionUnit} precision={a.measurePrecision}/>:<dl className="scene-properties"><dt>{tr("尺寸","Size")}</dt><dd>{[selected.dx,selected.dy,selected.dz].map(fmt).join(" × ")}</dd><dt>XYZ</dt><dd>{[selected.x,selected.y,selected.z].map(fmt).join(" / ")}</dd><dt>{tr("重量","Weight")}</dt><dd>{selected.weight} kg</dd>{selected.setCode&&<><dt>{tr("套号","Set")}</dt><dd>{selected.setCode} · #{selected.setNumber}</dd></>}{!!selected.palletIds?.length&&<><dt>{tr("托盘","Pallet")}</dt><dd>{selected.palletIds.map(p=>p.replace("floor-pallet-","P")).join(" / ")}</dd></>}</dl>}{onFocus&&<button className="scene-inspector-action" onClick={onFocus}>{tr("放大查看","Focus on selection")}</button>}</>:<p>{tr("点击模型或货物列表查看属性。","Select a model or cargo-list item to inspect it.")}</p>}
+      {selected?<><strong className="scene-inspector-sku">{selected.sku}</strong><small>{selected.id}</small>{pallet?<PalletBaseDetails result={result} pallet={pallet} unit={a.dimensionUnit} precision={a.measurePrecision}/>:<dl className="scene-properties"><dt>{tr("尺寸","Size")}</dt><dd>{[selected.dx,selected.dy,selected.dz].map(fmt).join(" × ")}</dd><dt>XYZ</dt><dd>{[selected.x,selected.y,selected.z].map(fmt).join(" / ")}</dd><dt>{tr("重量","Weight")}</dt><dd>{measures.weight(selected.weight)} {measures.weightUnit}</dd>{selected.setCode&&<><dt>{tr("套号","Set")}</dt><dd>{selected.setCode} · #{selected.setNumber}</dd></>}{!!selected.palletIds?.length&&<><dt>{tr("托盘","Pallet")}</dt><dd>{selected.palletIds.map(p=>p.replace("floor-pallet-","P")).join(" / ")}</dd></>}</dl>}{onFocus&&<button className="scene-inspector-action" onClick={onFocus}>{tr("放大查看","Focus on selection")}</button>}</>:<p>{tr("点击模型或货物列表查看属性。","Select a model or cargo-list item to inspect it.")}</p>}
       {selected&&shape!=="box"&&<p>{tr(...SHAPE_LABELS[shape])} · {isRectilinearShape(result.cargoDetails?.[selected.productId]??{})&&tr("实际组成块已用于碰撞与水平承托校验。","Solid blocks are used for collision and horizontal support checks.")} {tr("尺寸与柜壁距离使用外包络。两点及两箱间距可选择规则实体表面。实体模型重心按体积及已填写部件重量估算。","Dimensions and wall clearances use the envelope. Point and carton-gap measurements can use supported solid surfaces. Solid-model gravity centres use volume and entered component masses.")}</p>}
     </section>
     <section className="scene-inspector-section"><h3><Ruler size={16}/>{tr("测量工具","Measurement")}</h3>

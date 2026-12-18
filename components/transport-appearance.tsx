@@ -1,5 +1,6 @@
 "use client";
 import { createContext, useContext, useId, useMemo, type ReactNode } from "react";
+import { useWorkbenchUnits } from "./workbench-units";
 import { Box, Ruler, ScanLine } from "lucide-react";
 import { type TransportDisplayMode } from "../lib/packing/transport-model";
 import { tr, useLanguage } from "./language";
@@ -26,8 +27,10 @@ export function TransportAppearanceProvider({ children }: { children: ReactNode 
 }
 export function useTransportAppearance() {
   const appearance = useContext(Context);
-  if (!appearance) throw new Error("Transport appearance provider is missing");
-  return appearance;
+  const workspaceUnit=useWorkbenchUnits()?.lengthUnit;
+  const view=useMemo(()=>appearance&&workspaceUnit?{...appearance,dimensionUnit:workspaceUnit}:appearance,[appearance,workspaceUnit]);
+  if (!view) throw new Error("Transport appearance provider is missing");
+  return view;
 }
 export function TransportModelControls({showDimensions=false}:{showDimensions?:boolean}) {
   useLanguage();

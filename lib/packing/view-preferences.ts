@@ -6,7 +6,7 @@ export const DEFAULT_VIEW_PREFERENCES:ViewPreferences={collisionProxy:false,mode
 export function parseViewPreferences(value:unknown):ViewPreferences {
   const next={...DEFAULT_VIEW_PREFERENCES};if(!value||typeof value!=="object"||Array.isArray(value))return next;
   const v=value as Record<string,unknown>;
-  const choices={mode:["model","wireframe"],dimensionUnit:["mm","cm","m"],dimensionStyle:["ruler","dimensions"],measureSnap:["vertex","edge","face"]};
+  const choices={mode:["model","wireframe"],dimensionUnit:["mm","cm","m","in","ft"],dimensionStyle:["ruler","dimensions"],measureSnap:["vertex","edge","face"]};
   for(const [key,values] of Object.entries(choices))if(values.includes(v[key] as string))Object.assign(next,{[key]:v[key]});
   for(const key of ["collisionProxy","dimensions","labels","skuSummaries","leftOpen","rightOpen"] as const)if(typeof v[key]==="boolean")next[key]=v[key];
   for(const key of ["dimensionLineColor","dimensionTextColor"] as const)if(typeof v[key]==="string"&&/^#[\da-f]{6}$/i.test(v[key]))next[key]=v[key];

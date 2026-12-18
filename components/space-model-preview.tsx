@@ -19,7 +19,8 @@ import { Environment, Lightformer } from "@react-three/drei";
 import { Layers3, PackageOpen, Box } from "lucide-react";
 import { deckSupportHeight, completePackagingTare } from "../lib/packing/deck-support";
 import { DEFAULT_PACKAGING, packagingHeight, packagingInterior } from "../lib/packing/packaging";
-import { tr, tt, useLanguage } from "./language";
+import { tr, useLanguage } from "./language";
+import { useDisplayMeasures } from "./workbench-units";
 import type { ContainerSpec, FloorPalletConfig, PlacedPallet } from "../lib/packing/types";
 import type { CameraView, SceneSize } from "../lib/packing/camera-fit";
 import { transportSceneBounds } from "../lib/packing/transport-model";
@@ -59,6 +60,7 @@ const subscribe = () => () => {};
 export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false, onPalletChange }: { onPalletChange?:(value:FloorPalletConfig)=>void;pallet?: FloorPalletConfig; space?: ContainerSpec; trial?:PalletRecipePreview; appearanceOnly?: boolean }) {
   useLanguage();
   const appearance = useTransportAppearance();
+  const units = useDisplayMeasures();
   const ready = useSyncExternalStore(subscribe, () => true, () => false);
   const reduced = ready && detectRuntimePolicy().reducedRendering;
   const [wireframe,setWireframe]=useState(false);
@@ -93,7 +95,7 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
   const updateFinish=(patch:Partial<NonNullable<FloorPalletConfig["packaging"]>>)=>{if(pallet)onPalletChange?.({...pallet,packaging:{...DEFAULT_PACKAGING,...pallet.packaging,...patch}});};
   if (![length,width,height].every(v=>Number.isFinite(v)&&v>0)) return <div className="space-model-preview model-invalid"><p>{tr("填写有效的长、宽、高后显示尺寸模型。")}</p></div>;
   const fallback = <ModelPreviewFallback space={space} pallet={model} trial={shownTrial} mode={pallet&&wireframe?"wireframe":appearance.mode} transparency={appearance.transparency} showDimensions={showDimensions}/>;
-  return <section className="space-model-section" aria-label={tt`${model ? tr("托盘") : tr("装载空间")}三维模型，${length} × ${width} × ${height} mm`}>
+  return <section className="space-model-section" aria-label={`${model ? tr("托盘三维模型","Pallet 3D model") : tr("装载空间三维模型","Load space 3D model")} · ${units.dimensions(length,width,height)}`}>
     {!model&&<TransportModelControls showDimensions={false}/>}
     {(crate||!appearanceOnly)&&<div className="model-preview-controls">
       {crate&&<div className="model-inspection" role="group" aria-label={tr("查看包装部位","Inspect packaging")}>

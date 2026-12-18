@@ -143,7 +143,8 @@ export function alignUpperRows(source:PlacedBox[],space:Space,products:ProductIn
     if(!next||!admissible(next))return;
     const full=scanTransportGaps(next,space,0);
     if(!full.complete||full.largestInternalMm||full.floorEndMm>floor.floorEndMm||
-       full.floorSideMm>floor.floorSideMm||full.affectedCartons>floor.affectedCartons)return;
+       full.floorSideMm>floor.floorSideMm||full.affectedCartons>floor.affectedCartons||
+       full.openPatchSideMm>floor.openPatchSideMm+epsilon||full.openPatchEndMm>floor.openPatchEndMm+epsilon)return;
     best=full;
     answer=next;
   }

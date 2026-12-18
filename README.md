@@ -598,3 +598,19 @@ Cloudflare Pages 连接 GitHub 时使用：
 - 全屏与主工作台共用逐托播放步进；剖切拾取、临时测量及截图回调生命周期加固；实测包络成员索引；动态紧凑侧栏。
 - 本轮专项 13/13，既有专项 86/86，静态源码检查 22/22；完整生产构建、真实浏览器及 GPU 性能未验证。
 - 详见 [v4.1.5 升级说明](docs/upgrade-v4.1.5.md) 和 `docs/qa/v4.1.5/`。
+
+### CargoFit homepage synthetic studio cutaways (local preview)
+
+The public illustration is a static, original studio render. It uses the same solved public placements as first-run SVG and opt-in WebGL; the roof/near wall are omitted for depiction, plus sub-centimetre bevels and tape solely for presentation. Source dimensions/order constraints and the actual workbench do not use the display shell.
+
+Regenerate offline (Node 22+, Blender 4.x Cycles CPU, Python 3/Pillow/NumPy; no network assets):
+
+```sh
+python scripts/generate-landing-materials.py /tmp/cargofit-studio/maps-original
+python scripts/compress-landing-materials.py /tmp/cargofit-studio/maps-original public/landing-studio/maps
+node --experimental-transform-types --import ./scripts/register-benchmark-test-loader.mjs scripts/export-landing-cutaway.mjs /tmp/cargofit-studio/model.json
+blender --background -t 4 --python scripts/render-landing-cutaway.py -- /tmp/cargofit-studio/model.json public/landing-studio/maps /tmp/cargofit-studio/rgb
+python scripts/compress-landing-posters.py /tmp/cargofit-studio/rgb public/landing-studio
+```
+
+All art and textures are synthetic CargoFit assets, not user/order images or third-party templates. First view downloads only the selected poster; live physically based texture maps load on deliberate WebGL2 opt-in. Coordinate projection remains available and preserves controls if either renderer fails. This view is not packaging strength, securing or transport sign-off evidence.

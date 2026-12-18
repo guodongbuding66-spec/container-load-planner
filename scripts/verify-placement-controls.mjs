@@ -28,10 +28,17 @@ export async function verifyPlacementControls(page,capture){
  await x.fill(String(original+2.5));await x.press('Enter');
  await page.waitForFunction(({target})=>Number(document.querySelector('[aria-label="X 绝对坐标"],[aria-label="X absolute coordinate"]')?.value)===target,{target:original+2.5});
  assert.equal(await scene.getByTestId('reset-placement').isEnabled(),true);
- const units=panel.getByRole('combobox',{name:/^(坐标单位|Coordinate unit)$/});
- await units.selectOption('cm');
+ const units=page.getByRole('combobox',{name:/^(全局单位制|Global unit system)$/});
+ // On phones the global selector lives in the collapsed topbar, not the CAD drawer.
+ const mobileTopbar=page.getByRole('button',{name:/^(展开或收起顶部菜单|Toggle topbar menu)$/});
+ const openedTopbar=await mobileTopbar.isVisible()&&await mobileTopbar.getAttribute('aria-expanded')==='false';
+ if(openedTopbar)await mobileTopbar.click();
+ await units.waitFor({state:'visible'});
+ await units.selectOption('cm_kg');
  assert.equal(await panel.getByTestId('cad-nudge-x-p100').textContent(),'+10','A 100 mm nudge displays as 10 cm');
- await units.selectOption('mm');
+ await units.selectOption('mm_kg');
+ assert.equal(await panel.getByTestId('cad-nudge-x-p100').textContent(),'+100','Restoring mm returns the original nudge display');
+ if(openedTopbar)await mobileTopbar.click();
  await panel.getByRole('button',{name:/^(锁定|Lock)$/}).click();
  assert.equal(await x.isEnabled(),false);
  await panel.getByRole('button',{name:/^(解锁|Unlock)$/}).click();

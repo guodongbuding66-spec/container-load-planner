@@ -10,6 +10,14 @@ const upright = { allowedOrientations: ["LWH", "WLH"] as ProductInput["allowedOr
 const case40hq = CONTAINER_PRESETS.find(preset => preset.id === "40hq")!;
 const case20gp = CONTAINER_PRESETS.find(preset => preset.id === "20gp")!;
 export const PUBLIC_WORKBENCH_CASES: Record<string, Pick<IndustryCase, "container" | "products">> = {
+  // Synthetic, reproducible grid: 5 lengthwise × 4 crosswise × 4 layers.
+  // Not a customer manifest, measured packaging rating, or securing sign-off.
+  "compact-grid": {
+    container: case20gp,
+    products: [row("GRID-01","Synthetic standard carton",1170,580,480,18,80,{
+      allowedOrientations:["LWH"],maxStackLayers:4,minimumSupportRatio:1,color:"#ba7948",
+    })],
+  },
   "shed-kit": {
     container: case40hq,
     products: [

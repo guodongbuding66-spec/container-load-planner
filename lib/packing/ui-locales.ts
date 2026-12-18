@@ -1,3 +1,5 @@
+import {UNIT_TRANSLATIONS} from "./ui-unit-locales.ts";
+
 export type UiLanguage =
   | "zh"
   | "zh-TW"
@@ -797,6 +799,8 @@ const WORKFLOW_TRANSLATIONS: Record<string, Record<LegacySixLanguage | ExtendedS
 
 export function translateLocaleFromEnglish(englishText: string, language: UiLanguage): string | undefined {
   if (language === "zh" || language === "en") return undefined;
+  const unitKey = englishText === "Finish editing numbers before changing the units." ? "Complete numeric inputs before switching units." : englishText;
+  if (Object.hasOwn(UNIT_TRANSLATIONS, unitKey)) return UNIT_TRANSLATIONS[unitKey][language];
   if (Object.hasOwn(WORKFLOW_TRANSLATIONS, englishText)) return WORKFLOW_TRANSLATIONS[englishText][language];
   if (language === "es" || language === "de" || language === "fr" || language === "ja" || language === "ko" || language === "pt") {
     const entry = Object.hasOwn(TRANSLATIONS, englishText) ? TRANSLATIONS[englishText] : undefined;

@@ -1,3 +1,4 @@
+import { reportMeasures, type ReportUnitSelection } from "./report-units";
 import type { UiLanguage } from "./ui-locales";
 import {reviewVehicleEngineering} from "./vehicle-engineering";
 import {bottomDeckText} from "./packaging";
@@ -22,7 +23,8 @@ import {buildRasterPdf,type RasterPage} from "./pdf-raster";
 import {auditPackingResult} from "./result-audit";
 import {evaluateReleasePolicy,formatReleaseStampLabel,type ReleaseExportStamp} from "./release-policy";
 export {buildRasterPdf} from "./pdf-raster";
-export async function downloadPdfGuide(result: PackingResult, language: UiLanguage = "zh", products?:readonly ProductInput[], release?: ReleaseExportStamp) {
+export async function downloadPdfGuide(result: PackingResult, language: UiLanguage = "zh", products?:readonly ProductInput[], release?: ReleaseExportStamp, units?: Partial<ReportUnitSelection> | null) {
+  const u = reportMeasures(units);
   if (!result.validation.valid) throw new Error("方案未通过校验，不能导出指导书。");
   if(result.dimensionScenario?.proxyProductIds.length)throw new Error("Irregular tolerance proxy is not a field instruction / 异型公差包络不能作为现场指导书");
   await document.fonts.ready;
@@ -37,10 +39,10 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
   const stampFill = resolvedStamp === "FORMAL_VALIDATED" ? "#ecfdf5" : resolvedStamp === "DRAFT_REVIEW_FAILED" ? "#fef2f2" : "#fffbeb";
   const stampColor = resolvedStamp === "FORMAL_VALIDATED" ? "#065f46" : resolvedStamp === "DRAFT_REVIEW_FAILED" ? "#991b1b" : "#92400e";
   const start = (title: string) => { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, width, height); text("CARGOFIT · LOADING GUIDE", 100, 95, 26, true, "#2c8390"); ctx.fillStyle = stampFill; ctx.fillRect(1180, 52, 520, 56); ctx.strokeStyle = stampColor; ctx.strokeRect(1180, 52, 520, 56); text(resolvedStamp, 1205, 89, 24, true, stampColor); text(title, 100, 164, 46, true); text(ellipsis(`${result.dimensionScenario?`${result.dimensionScenario.kind==="nominal"?t("标称方案","Nominal plan"):t("保守方案","Conservative plan")} ${result.dimensionScenario.id} · `:""}${result.container.name} · ${result.engineVersion} · ${new Date(result.createdAt).toLocaleDateString()}`,1600), 100, 216, 25); ctx.strokeStyle = "#d9e7ea"; ctx.beginPath(); ctx.moveTo(100, 247); ctx.lineTo(1700, 247); ctx.stroke(); if (resolvedStamp !== "FORMAL_VALIDATED") { ctx.fillStyle = stampFill; ctx.fillRect(100, 252, 1600, 34); text(ellipsis(`${resolvedStamp} · ${stampLabel}${stampReason ? ` · ${stampReason}` : ""}`, 1570), 114, 276, 20, true, stampColor); } };
-  const finish = async () => { text(`${t("页", "Page")} ${pages.length + 1} · X/Y/Z: mm · kg · ${resolvedStamp}`, 100, height - 60, 24); const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error("PDF 图像生成失败。")), "image/jpeg", 0.95)); pages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width, height }); };
+  const finish = async () => { text(`${t("页", "Page")} ${pages.length + 1} · X/Y/Z: ${u.lengthUnit} · ${u.weightUnit} · ${resolvedStamp}`, 100, height - 60, 24); const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error("PDF 图像生成失败。")), "image/jpeg", 0.95)); pages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width, height }); };
   start(t("装柜方案与执行概览", "Load plan and execution overview"));
   const m = result.metrics; const remaining = Math.max(0, m.effectiveVolume - m.loadedVolume) / 1e9;
-  [[t("装入数量", "Loaded items"), String(m.loadedCount)], [t("体积利用率", "Volume utilization"), `${(m.volumeUtilization * 100).toFixed(1)}%`], [t("剩余容积", "Remaining volume"), `${remaining.toFixed(2)} m³`], [t("已装重量", "Loaded weight"), `${m.grossWeight.toLocaleString()} kg`]].forEach(([label, value], i) => { const x = 100 + i * 410; ctx.fillStyle = "#f0f7f8"; ctx.fillRect(x, 295, 380, 165); text(label, x + 24, 343, 26); text(value, x + 24, 410, 40, true); });
+  [[t("装入数量", "Loaded items"), String(m.loadedCount)], [t("体积利用率", "Volume utilization"), `${(m.volumeUtilization * 100).toFixed(1)}%`], [t("剩余容积", "Remaining volume"), `${remaining.toFixed(2)} m³`], [t("已装重量", "Loaded weight"), `${u.w(m.grossWeight)} ${u.weightUnit}`]].forEach(([label, value], i) => { const x = 100 + i * 410; ctx.fillStyle = "#f0f7f8"; ctx.fillRect(x, 295, 380, 165); text(label, x + 24, 343, 26); text(value, x + 24, 410, 40, true); });
   const projections = [ ["top", t("俯视图", "Top view")], ["side", t("侧视图", "Side view")], ["door", t("箱门图", "Door view")] ] as const;
   projections.forEach(([view, label], i) => { const y = 535 + i * 520; text(label, 100, y, 32, true); const l = result.container.length - result.clearance * 2, w = result.container.width - result.clearance * 2, h = result.container.height - result.clearance; const extentX = view === "door" ? w : l, extentY = view === "top" ? w : h; const scale = Math.min(1580 / extentX, 405 / extentY); const x0 = 100, y0 = y + 35; ctx.strokeStyle = "#6a919b"; ctx.strokeRect(x0, y0, extentX * scale, extentY * scale);
     for(const {box,polygons} of planProjection(result,view).shapes){
@@ -57,23 +59,23 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
   const review=reviewPlan(result,products);
   text(`${review.passed} ${t("项通过","passed")} · ${review.failed} ${t("项不通过","failed")} · ${review.unverified} ${t("项未核验","unverified")}`,100,315,32,true);
   review.checks.forEach((c,i)=>{const y=420+i*345;text(`${t(...REVIEW_TITLES[c.id])} · ${t(...REVIEW_STATES[c.state])}`,100,y,32,true);let line="";const lines:string[]=[];ctx.font="25px Arial,sans-serif";for(const char of t(...c.scope)){if(ctx.measureText(line+char).width>1500){lines.push(line);line="";}line+=char;}lines.push(line);lines.slice(0,5).forEach((value,row)=>text(row===4?ellipsis(lines.slice(4).join(""),1500):value,100,y+55+row*40,25));if(c.items.length)text(ellipsis(c.items.slice(0,3).join(" · "),1500),100,y+245,24);});
-  text(t("本页长文本可能省略；完整核验范围见客户报告或工作区。","Long scope text may be shortened here; full review scope is in the customer report or workspace."),100,2260,23);
+  text(t("复核原文保留其标注单位。长文本可能省略，完整内容见客户报告。","Review evidence keeps its stated units. For full text, see the customer report."),100,2260,23);
   await finish();
   const longSupport=inspectLongSupport(result,products);
   for(let from=0;from<longSupport.length;from+=5){
     start(t("长条箱承托预检（独立几何）","Long-carton support preflight (independent geometry)"));
-    text(t("尺寸 mm；完整适用资料参与求解和箱位校验；材料强度未核验。完整资料见工作区或客户报告。","Sizes in mm; complete applicable data constrains packing and placement acceptance. Material strength is unverified. Full data: workspace or customer report."),100,305,24);
+    text(u.label(t("尺寸 mm；完整适用资料参与求解和箱位校验；材料强度未核验。完整资料见工作区或客户报告。","Sizes in mm; complete applicable data constrains packing and placement acceptance. Material strength is unverified. Full data: workspace or customer report.")),100,305,24);
     longSupport.slice(from,from+5).forEach((r,i)=>{const y=410+i*375;
       text(ellipsis(`${r.sku} / ${r.id}`,1500),100,y,28,true);
       text(r.state==="pass"?t("符合输入几何限制","Meets entered geometric limits"):r.state==="fail"?t("不符合输入几何限制","Exceeds entered geometric limits"):t("未核验","Unverified"),100,y+45,26,true);
       text(`${t("每带接触 %","Band contact %")}: ${r.bandRatios.map(n=>(Math.min(1,n)*100).toFixed(1)).join(" / ")||"—"}`,100,y+95,24);
-      text(`${t("悬跨 / 上限","Span / limit")}: ${r.spanMm?.toFixed(1)??"—"} / ${r.profile?.maxSpanMm??"—"}; ${t("首尾悬挑 / 每端上限","End overhangs / each-end limit")}: ${r.overhangMm?.map(n=>n.toFixed(1)).join(" / ")??"—"} / ${r.profile?.maxOverhangMm??"—"}`,100,y+140,24);
+      text(`${t("悬跨 / 上限","Span / limit")}: ${u.l(r.spanMm,1)} / ${u.l(r.profile?.maxSpanMm)}; ${t("首尾悬挑 / 每端上限","End overhangs / each-end limit")}: ${r.overhangMm?.map(n=>u.l(n,1)).join(" / ")??"—"} / ${u.l(r.profile?.maxOverhangMm)}`,100,y+140,24);
       text(ellipsis(`${t("来源 / 版本","Source / revision")}: ${r.profile?.source||"—"} / ${r.profile?.revision||"—"}`,1500),100,y+185,24);
       text(ellipsis(r.issues.map(i=>SUPPORT_ISSUES[i][en?1:0]).join("; "),1500),100,y+230,24);
       text(ellipsis(`${t("接触来源","Contact sources")}: ${r.supporterIds.join(" / ")||"—"}`,1500),100,y+275,23);
     });await finish();
   }
-  for (let startAt = 0; startAt < result.summaries.length; startAt += 28) { start(t("货物清单", "Cargo manifest")); const columns = [100, 630, 990, 1260]; ["SKU", t("需求 / 已装", "Requested / loaded"), t("重量 kg", "Weight kg"), t("体积 m³", "Volume m³")].forEach((v, i) => text(v, columns[i], 310, 27, true)); result.summaries.slice(startAt, startAt + 28).forEach((s, i) => { const y = 375 + i * 64; text(ellipsis(s.sku, 495), columns[0], y, 26); text(`${s.requested} / ${s.loaded}`, columns[1], y, 26); text(s.loadedWeight.toFixed(1), columns[2], y, 26); text((s.loadedVolume / 1e9).toFixed(3), columns[3], y, 26); }); await finish(); }
+  for (let startAt = 0; startAt < result.summaries.length; startAt += 28) { start(t("货物清单", "Cargo manifest")); const columns = [100, 630, 990, 1260]; ["SKU", t("需求 / 已装", "Requested / loaded"), u.label(t("重量 kg", "Weight kg")), t("体积 m³", "Volume m³")].forEach((v, i) => text(v, columns[i], 310, 27, true)); result.summaries.slice(startAt, startAt + 28).forEach((s, i) => { const y = 375 + i * 64; text(ellipsis(s.sku, 495), columns[0], y, 26); text(`${s.requested} / ${s.loaded}`, columns[1], y, 26); text(u.w(s.loadedWeight,1), columns[2], y, 26); text((s.loadedVolume / 1e9).toFixed(3), columns[3], y, 26); }); await finish(); }
   if(result.deliveryIdentity){
     const id=result.deliveryIdentity,title=t("交付版本与箱托编号","Delivery version and unit IDs");let y=315;start(title);
     const wrap=(value:string)=>{ctx.font="24px 'Noto Sans SC','Microsoft YaHei',Arial,sans-serif";const lines:string[]=[];let line="";for(const ch of value){if(line&&ctx.measureText(line+ch).width>1570){lines.push(line);line="";}line+=ch;}lines.push(line);return lines;};
@@ -92,17 +94,17 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
   for(let from=0;from<looseRows.length;from+=25){
     start(t("整托与散箱混装清单","Complete units and loose cargo manifest"));
     text(t("指定预留；不自动拆托，散箱不占用整托内部，不与整托互相承托。","Explicit reservations; no automatic dismantling, use of unit voids or cross-support."),100,305,24);
-    ["SKU",t("预留散装","Reserved loose"),t("已散装","Loaded loose"),t("已打托入柜","On units"),t("未装","Unloaded"),t("散箱 kg","Loose kg")].forEach((v,i)=>text(v,[100,540,790,1040,1260,1460][i],380,26,true));
-    looseRows.slice(from,from+25).forEach((r,i)=>{const y=460+i*70;text(ellipsis(r.sku,410),100,y,25);[r.reserved,r.loose,r.palletized,r.unloaded,r.weightKg.toFixed(1)].forEach((v,j)=>text(String(v),[540,790,1040,1260,1460][j],y,25));});await finish();
+    ["SKU",t("预留散装","Reserved loose"),t("已散装","Loaded loose"),t("已打托入柜","On units"),t("未装","Unloaded"),u.label(t("散箱 kg","Loose kg"))].forEach((v,i)=>text(v,[100,540,790,1040,1260,1460][i],380,26,true));
+    looseRows.slice(from,from+25).forEach((r,i)=>{const y=460+i*70;text(ellipsis(r.sku,410),100,y,25);[r.reserved,r.loose,r.palletized,r.unloaded,u.w(r.weightKg,1)].forEach((v,j)=>text(String(v),[540,790,1040,1260,1460][j],y,25));});await finish();
   }
-  for(let startAt=0;startAt<(result.pallets?.length??0);startAt+=28){start(result.workflow==="pallet-only"?t("独立托盘清单与自重","Independent pallet manifest and tare"):result.palletization?t("整托入柜与自重","Complete pallet placement and tare"):t("底层托盘铺设与自重","Floor pallet layout and tare"));text(result.workflow==="pallet-only"?t("按关联清单独立打托，货物限高不含底座，总重含托盘自重。","Build each listed pallet independently. Cargo height excludes decks; gross weight includes tare."):result.palletization?t("按托盘关联清单在柜外打托，再整托入柜；货物 Z 已包含底座。","Build associated cargo on each pallet outside, then load complete pallets; Z includes decks."):t("先铺设托盘；货物 Z 已包含底座高度，勿再次加高。","Place pallets first. Cargo Z already includes the base height."),100,310,27,true);result.pallets!.slice(startAt,startAt+28).forEach((p,i)=>{const y=390+i*64;text(`${p.id} · ${p.name}`,100,y,25);text(`${p.x} / ${p.y} / ${p.z}`,700,y,25);text(`${p.dx} × ${p.dy} × ${Math.max(p.enclosureHeight??p.dz,p.dz+deckSupportHeight(p))}`,1100,y,25);text(`${p.weight} kg`,1530,y,25);});await finish();}
+  for(let startAt=0;startAt<(result.pallets?.length??0);startAt+=28){start(result.workflow==="pallet-only"?t("独立托盘清单与自重","Independent pallet manifest and tare"):result.palletization?t("整托入柜与自重","Complete pallet placement and tare"):t("底层托盘铺设与自重","Floor pallet layout and tare"));text(result.workflow==="pallet-only"?t("按关联清单独立打托，货物限高不含底座，总重含托盘自重。","Build each listed pallet independently. Cargo height excludes decks; gross weight includes tare."):result.palletization?t("按托盘关联清单在柜外打托，再整托入柜；货物 Z 已包含底座。","Build associated cargo on each pallet outside, then load complete pallets; Z includes decks."):t("先铺设托盘；货物 Z 已包含底座高度，勿再次加高。","Place pallets first. Cargo Z already includes the base height."),100,310,27,true);result.pallets!.slice(startAt,startAt+28).forEach((p,i)=>{const y=390+i*64;text(`${p.id} · ${p.name}`,100,y,25);text(`${u.lengths([p.x,p.y,p.z])}`,700,y,25);text(`${u.lengths([p.dx,p.dy,Math.max(p.enclosureHeight??p.dz,p.dz+deckSupportHeight(p))]," × ")}`,1100,y,25);text(`${u.w(p.weight)} ${u.weightUnit}`,1530,y,25);});await finish();}
   const noBottomUnits=(result.pallets??[]).filter(p=>p.packaging?.bottomDeck==="none");
   for(let from=0;from<noBottomUnits.length;from+=15){
     start(t("无底板托盘结构与自重","No-bottom pallet construction and tare"));
     text(t("支承件直接落地；完整外包络仍预留。自重为输入值，不按删板自动减重。","Supports reach the floor; the full envelope stays reserved. Tare is entered, not reduced by removing boards."),100,310,24);
     noBottomUnits.slice(from,from+15).forEach((p,i)=>{const y=410+i*115;
       text(ellipsis(`${p.id} · ${t(...bottomDeckText(p.packaging,p.dz))}`,1550),100,y,26,true);
-      text(`${p.dx} × ${p.dy} × ${p.dz} mm · ${t("包装自重","Packaging tare")}: ${p.weight} kg`,100,y+43,24);
+      text(`${u.lengths([p.dx,p.dy,p.dz]," × ")} ${u.lengthUnit} · ${t("包装自重","Packaging tare")}: ${u.w(p.weight)} ${u.weightUnit}`,100,y+43,24);
     });
     text(t("单面型不表示可翻面承重、货架适用或运输强度已核验。","Single-deck construction does not establish reversibility, rack suitability or transport strength."),100,2260,23);
     await finish();
@@ -112,7 +114,7 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
     start(t("已采用实测保守装载包络","Adopted measured conservative loading envelopes"));
     text(t("底座与托内货物不变；下列空间参与碰撞、空隙及路径复核。","Bases and local cargo stay unchanged; these envelopes participate in collision, free-space and access checks."),100,310,24);
     measuredUnits.slice(from,from+12).forEach((p,i)=>{const e=palletLoadEnvelope(p,result.placements.filter(b=>b.palletIds?.includes(p.id))),y=410+i*155;
-      text(ellipsis(p.id,1450),100,y,27,true);text(`${e.dx} × ${e.dy} × ${e.dz} mm · XYZ ${e.x} / ${e.y} / ${e.z}`,100,y+42,25);
+      text(ellipsis(p.id,1450),100,y,27,true);text(`${u.lengths([e.dx,e.dy,e.dz]," × ")} ${u.lengthUnit} · XYZ ${u.lengths([e.x,e.y,e.z])}`,100,y+42,25);
       text(ellipsis(`${p.measuredEnvelope!.date} · ${p.measuredEnvelope!.source}`,1560),100,y+82,23);
     });
     await finish();
@@ -122,32 +124,32 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
     start(t("地板载荷与配重复核","Floor load and balance review"));
     text(ellipsis(`${floorReview.profile.source} · ${floorReview.profile.revision}`,1450),100,310,27,true);
     const state=floorReview.state==="pass"?t("录入限值内","Within entered limits"):floorReview.state==="fail"?t("超过录入限值","Entered limits exceeded"):t("资料未核验","Evidence unverified");
-    text(`${state} · ${floorReview.totalKg.toFixed(2)} kg · ${t("待核验项","Unverified items")} ${floorReview.unknown.length}`,100,365,25);
-    if(floorReview.cg)text(`${t("计划重心距柜头／左壁","Planned CG from nose / left wall")} ${floorReview.cg.x.toFixed(1)} / ${floorReview.cg.y.toFixed(1)} mm`,100,420,25);
+    text(`${state} · ${u.w(floorReview.totalKg,2)} ${u.weightUnit} · ${t("待核验项","Unverified items")} ${floorReview.unknown.length}`,100,365,25);
+    if(floorReview.cg)text(`${t("计划重心距柜头／左壁","Planned CG from nose / left wall")} ${u.l(floorReview.cg.x,1)} / ${u.l(floorReview.cg.y,1)} ${u.lengthUnit}`,100,420,25);
     if(floorReview.maxKnownContactKgM2!==null){
       const limit=floorReview.profile.maxContactKgM2;
       text(`${t("已识别接触面的最大载荷上界","Highest identified contact load bound")} ${floorReview.maxKnownContactKgM2.toFixed(1)} kg/m²${limit===null?"":` / ${limit} kg/m²`}`,100,480,25);
     }
-    floorReview.zones.forEach((z,i)=>text(ellipsis(`${z.name} · ${z.loadKg.toFixed(2)} / ${z.maxKg} kg`,1450),100,540+i*90,25));
+    floorReview.zones.forEach((z,i)=>text(ellipsis(`${z.name} · ${u.w(z.loadKg,2)} / ${u.w(z.maxKg)} ${u.weightUnit}`,1450),100,540+i*90,25));
     await finish();
   }
   if(result.container.exclusions?.length){
     start(t("柜内障碍与禁占区","Obstacles and keep-clear regions"));
-    text(hasAccessorySupports(result.container)?t("绿色实心支承件以实际顶面承托；其他区域不承托；附件重量单列。","Green solid supports contact at the real top; other regions do not support. Accessory mass is separate."):t("坐标 mm 从实际柜内柜头、左壁、地板起算；区域不承托、不计货物；附件计划重量单列。","Physical inner nose/left/floor coordinates in mm; regions provide no support or cargo; accessory planned mass is separate."),100,310,25);
+    text(hasAccessorySupports(result.container)?t("绿色实心支承件以实际顶面承托；其他区域不承托；附件重量单列。","Green solid supports contact at the real top; other regions do not support. Accessory mass is separate."):u.label(t("坐标 mm 从实际柜内柜头、左壁、地板起算；区域不承托、不计货物；附件计划重量单列。","Physical inner nose/left/floor coordinates in mm; regions provide no support or cargo; accessory planned mass is separate.")),100,310,25);
     text(`${t("有效区域占用","Excluded usable volume")}: ${(siteExcludedVolume(result.container,result.clearance)/1e9).toFixed(4)} m³`,100,365,27,true);
-    result.container.exclusions.forEach((z,i)=>{const y=450+i*100;text(ellipsis(`${z.id} · ${z.name}`,520),100,y,25,true);text(`${z.x} / ${z.y} / ${z.z}`,660,y,25);text(`${z.dx} × ${z.dy} × ${z.dz}`,1100,y,25);text(z.accessory?.support?t("支承","Support"):z.kind==="obstacle"?t("障碍","Obstacle"):t("预留","Reservation"),1500,y,24);});
+    result.container.exclusions.forEach((z,i)=>{const y=450+i*100;text(ellipsis(`${z.id} · ${z.name}`,520),100,y,25,true);text(`${u.lengths([z.x,z.y,z.z])}`,660,y,25);text(`${u.lengths([z.dx,z.dy,z.dz]," × ")}`,1100,y,25);text(z.accessory?.support?t("支承","Support"):z.kind==="obstacle"?t("障碍","Obstacle"):t("预留","Reservation"),1500,y,24);});
     text(t("重叠容积只扣一次。设备、门槛通过与运输固定强度未核验。","Overlap is deducted once. Equipment, threshold traversal and securing strength remain unverified."),100,2260,25);
     await finish();
   }
   const accessoryRows=accessoryInstallationPlan(result);
   for(let from=0;from<accessoryRows.length;from+=6){
     start(t("整柜附件与安装依赖（计划）","Container accessories and installation dependencies (planned)"));
-    text(`${t("全部附件计划重量","All accessory planned mass")}: ${containerAccessoryWeight(result.container)} kg`,100,310,28,true);
+    text(`${t("全部附件计划重量","All accessory planned mass")}: ${u.w(containerAccessoryWeight(result.container))} ${u.weightUnit}`,100,310,28,true);
     text(ellipsis(t("包络涵盖整行数量；预留无重量。固定强度、安装可达、拆除和实称未核验。","Row envelopes; massless reservations. Strength, reach, removal and weighing unverified."),1500),100,365,23);
     accessoryRows.slice(from,from+6).forEach(({region:z,index,afterCargoStep,missingProductIds,weightKg},i)=>{const a=z.accessory,y=460+i*285;
       text(ellipsis(`${index}. ${z.id} · ${z.name}`,1500),100,y,27,true);
-      text(ellipsis(`${t(...ACCESSORY_TYPE_TEXT[a.type])} · ${z.kind} · ${a.quantity} × ${a.unitWeightKg} kg = ${weightKg} kg · ${a.phase} / ${afterCargoStep}`,1500),100,y+48,24);
-      text(`${z.x} / ${z.y} / ${z.z} mm · ${z.dx} × ${z.dy} × ${z.dz} mm`,100,y+88,24);
+      text(ellipsis(`${t(...ACCESSORY_TYPE_TEXT[a.type])} · ${z.kind} · ${a.quantity} × ${u.w(a.unitWeightKg)} ${u.weightUnit} = ${u.w(weightKg)} ${u.weightUnit} · ${a.phase} / ${afterCargoStep}`,1500),100,y+48,24);
+      text(`${u.lengths([z.x,z.y,z.z])} ${u.lengthUnit} · ${u.lengths([z.dx,z.dy,z.dz]," × ")} ${u.lengthUnit}`,100,y+88,24);
       text(ellipsis(`${t("货物 / 前置附件","Cargo / prior accessories")}: ${a.relatedProductIds.join(" / ")||"—"} / ${a.afterAccessoryIds.join(" / ")||"—"}`,1500),100,y+128,23);
       text(ellipsis(`${a.source||"—"} / ${a.revision||"—"} · ${a.note}`,1500),100,y+168,23);
       if(missingProductIds.length)text(ellipsis(`${t("关联货物未全部装入","Associated cargo not fully loaded")}: ${missingProductIds.join(" / ")}`,1500),100,y+208,23);
@@ -160,7 +162,7 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
     text(t("上方累计包含全部货物层；按实际接触面积分配。上限不含支承件自重。","All upper cargo tiers included; load shared by contact area. Limit excludes support tare."),100,310,24);
     supportRows.slice(from,from+8).forEach((r,i)=>{const y=440+i*205;
       text(ellipsis(`${r.id} · ${r.name}`,1500),100,y,27,true);
-      text(`${t("上方累计 / 输入上限 kg","Cumulative upper / entered limit kg")}: ${(r.loadKg?.toFixed(2)??"—")} / ${r.limitKg??"—"} · ${t(...ACCESSORY_SUPPORT_STATES[r.state])}`,100,y+50,24);
+      text(`${u.label(t("上方累计 / 输入上限 kg","Cumulative upper / entered limit kg"))}: ${u.w(r.loadKg,2)} / ${u.w(r.limitKg)} · ${t(...ACCESSORY_SUPPORT_STATES[r.state])}`,100,y+50,24);
       text(ellipsis(`${t("来源 / 版本","Source / revision")}: ${r.source||"—"} / ${r.revision||"—"}`,1500),100,y+100,24);
     });
     text(t("缺额定值或来源版本保持未核验；不证明抗弯、刚度、地板局压或动态强度。","Missing ratings or evidence remain unverified; bending, stiffness, local floor pressure and dynamics are unverified."),100,2260,23);
@@ -172,8 +174,8 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
     text(t("新增支承自重已计入包装总重及底座载荷，厚度占用托内净高。","Added support tare is included in packaging mass and deck payload; thickness consumes cargo height."),100,310,24);
     deckRows.slice(from,from+7).forEach((r,i)=>{const y=430+i*250,b=deckGeometry.get(r.id)!;ctx.font="700 27px Arial,sans-serif";
       text(ellipsis(`${r.palletId} / ${r.name}`,1500),100,y,27,true);
-      text(`${t("新增自重 / 上方累计 / 上限 kg","Added tare / upper load / limit kg")}: ${r.weightKg} / ${r.loadKg?.toFixed(2)??"—"} / ${r.limitKg??"—"} · ${t(...ACCESSORY_SUPPORT_STATES[r.state])}`,100,y+45,24);
-      text(`XYZ ${b.x}/${b.y}/${b.z} · ${b.dx} × ${b.dy} × ${b.dz} mm`,100,y+90,24);
+      text(`${u.label(t("新增自重 / 上方累计 / 上限 kg","Added tare / upper load / limit kg"))}: ${u.w(r.weightKg)} / ${u.w(r.loadKg,2)} / ${u.w(r.limitKg)} · ${t(...ACCESSORY_SUPPORT_STATES[r.state])}`,100,y+45,24);
+      text(`XYZ ${u.lengths([b.x,b.y,b.z],"/")} · ${u.lengths([b.dx,b.dy,b.dz]," × ")} ${u.lengthUnit}`,100,y+90,24);
       text(ellipsis(`${r.source||"—"} / ${r.revision||"—"}`,1500),100,y+135,24);
     });
     text(t("仅按输入资料检查静载；抗弯、刚度、固定及运输动态强度未核验。","Entered static ratings only; bending, stiffness, securing and transport dynamics remain unverified."),100,2260,24);await finish();
@@ -185,12 +187,12 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
     text(`${t("资料状态","Evidence state")}: ${forkEvidenceReady(c)?t("当前版本已核对","Current revision reviewed"):t("未核验","Unverified")} · ${t("局部几何","Local geometry")}: ${check.state}`,100,370,25,true);
     text(ellipsis(`${t("托盘","Units")}: ${group.ids.join(" / ")}`,1500),100,430,24);
     text(ellipsis(`${t("底座来源／版本","Base source / revision")}: ${m?.source||"—"} / ${m?.revision||"—"}`,1500),100,490,24);
-    text(m?`${t("厚度／单板宽／支承长宽 mm（仅适用项）","Thicknesses / board width / support L/W mm (applicable fields)")}: ${[m.deckThickness,m.bottomThickness,m.bearerThickness,m.deckBoardWidth,m.supportLength,m.supportWidth].join(" / ")}`:t("通用比例结构，未记录底座实测。","Generic proportional structure; base measurements are missing."),100,550,24);
+    text(m?`${u.label(t("厚度／单板宽／支承长宽 mm（仅适用项）","Thicknesses / board width / support L/W mm (applicable fields)"))}: ${u.lengths([m.deckThickness,m.bottomThickness,m.bearerThickness,m.deckBoardWidth,m.supportLength,m.supportWidth])}`:t("通用比例结构，未记录底座实测。","Generic proportional structure; base measurements are missing."),100,550,24);
     if(p){
       text(t(...FORK_DIRECTION_TEXT[p.direction]),100,625,26,true);
-      FORK_NUMBERS.forEach((k,i)=>{text(t(...FORK_NUMBER_TEXT[k]),100,700+i*65,25);text(`${p[k]} mm`,1200,700+i*65,25);});
+      FORK_NUMBERS.forEach((k,i)=>{text(t(...FORK_NUMBER_TEXT[k]),100,700+i*65,25);text(`${u.l(p[k])} ${u.lengthUnit}`,1200,700+i*65,25);});
       text(ellipsis(`${t("叉具来源／版本","Fork source / revision")}: ${p.source||"—"} / ${p.revision||"—"}`,1500),100,1400,24);
-      text(`${t("静载／动载／货架载荷 kg（0 为未知）","Static / dynamic / rack payload kg (0 means unknown)")}: ${p.ratings.staticKg} / ${p.ratings.dynamicKg} / ${p.ratings.rackKg}`,100,1470,24);
+      text(`${u.label(t("静载／动载／货架载荷 kg（0 为未知）","Static / dynamic / rack payload kg (0 means unknown)"))}: ${u.w(p.ratings.staticKg)} / ${u.w(p.ratings.dynamicKg)} / ${u.w(p.ratings.rackKg)}`,100,1470,24);
       text(ellipsis(p.ratings.source||"—",1500),100,1540,24);
     }
     text(t("本页仅列局部几何与输入资料；逐托周边阻挡详见独立预检 JSON。","Local geometry and input data only; see unit preflight JSON for surrounding blockers."),100,1790,25);
@@ -204,7 +206,7 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
     text(ellipsis(`${task.unitId} / ${task.revision} · ${t(...HANDLING_STATE_TEXT[check.state])}`,1500),100,310,28,true);
     text(ellipsis(`${t("设备来源／版本","Equipment source / revision")}: ${task.equipment.source} / ${task.equipment.revision}`,1500),100,375,24);
     text(ellipsis(`${t("现场来源／版本","Site source / revision")}: ${task.site.source} / ${task.site.revision}`,1500),100,425,24);
-    check.steps.slice(from,from+7).forEach((row,i)=>{const step=task.steps[from+i],y=540+i*190;text(ellipsis(`${row.id} · ${t(...HANDLING_KIND_TEXT[row.kind])} · ${t(...HANDLING_STATE_TEXT[row.state])}`,1500),100,y,26,true);text(`X/Y/lift mm: ${step.from.x}/${step.from.y}/${step.from.lift} → ${step.to.x}/${step.to.y}/${step.to.lift}`,100,y+50,24);text(ellipsis([...row.issues,...(row.geometry?.issues.map(v=>`${v.component}: ${v.code} ${v.ids.join(" / ")}`)??[])].join("; ")||"—",1500),100,y+95,23);});
+    check.steps.slice(from,from+7).forEach((row,i)=>{const step=task.steps[from+i],y=540+i*190;text(ellipsis(`${row.id} · ${t(...HANDLING_KIND_TEXT[row.kind])} · ${t(...HANDLING_STATE_TEXT[row.state])}`,1500),100,y,26,true);text(`X/Y/lift ${u.lengthUnit}: ${u.lengths([step.from.x,step.from.y,step.from.lift],"/")} → ${u.lengths([step.to.x,step.to.y,step.to.lift],"/")}`,100,y+50,24);text(ellipsis([...row.issues,...(row.geometry?.issues.map(v=>`${v.component}: ${v.code} ${v.ids.join(" / ")}`)??[])].join("; ")||"—",1500),100,y+95,23);});
     text(ellipsis(`${t("任务提示","Task issues")}: ${check.issues.join(" / ")||"—"}`,1500),100,1980,24);
     text(t("转弯未执行；设备能力、动态受力、轮压与现场作业仍未核验。","Turning not executed; capacity, dynamics, wheel pressure and field handling remain unverified."),100,2070,24);
     text(t("本页为独立任务摘要，不改变五项复核，也不构成现场放行。","This independent task summary does not change the five reviews or authorize field handling."),100,2135,24);
@@ -221,9 +223,9 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
     wrap(`${t("来源","Source")}: ${p?.source??"—"}`,510,4);
     wrap(`${t("适用条件","Conditions")}: ${p?.conditions??"—"}`,730,7);
     text(`${t("有效期","Expiry")}: ${p?.validUntil||"—"}`,100,1100,26);
-    text(`${t("额定顶载 kg／总层数","Rated top kg / total layers")}: ${p?.maxTopLoadKg??"—"} / ${p?.maxLayers??"—"}`,100,1170,28,true);
+    text(`${u.label(t("额定顶载 kg／总层数","Rated top kg / total layers"))}: ${u.w(p?.maxTopLoadKg)} / ${p?.maxLayers??"—"}`,100,1170,28,true);
     text(`${t("允许朝向","Rated orientations")}: ${p?.allowedOrientations.join(" / ")||"—"}`,100,1240,26);
-    CRATE_CORNERS.forEach((id,i)=>text(`${id} → ${t("同位置立柱与底脚","coaxial post and foot")}: ${p?.columnCapacityKg[id]??"—"} kg`,100,1350+i*65,27));
+    CRATE_CORNERS.forEach((id,i)=>text(`${id} → ${t("同位置立柱与底脚","coaxial post and foot")}: ${u.w(p?.columnCapacityKg[id])} ${u.weightUnit}`,100,1350+i*65,27));
     if(group.config.unitStacking?.enabled){wrap(t("该页为资料摘要，完整来源与条件见工作区／坐标 JSON。声明可堆叠的整托按尺寸和已填上压预排，结构承重待核对；额定四角传力模式另按有效资料核验。不核验运输动态、地板、材料与连接件强度。","This is an evidence summary; see workspace / coordinate JSON for full sources and conditions. Declared stackable units use geometry and entered top-load limits, with structure unverified; rated four-path mode separately requires valid evidence. Transport dynamics, floors, material and joints are unverified."),1740,6);}else{wrap(t("该页为资料摘要，完整来源与条件见工作区／坐标 JSON。仅显式启用且资料有效的四角传力列可叠放，其他木箱仍底置；不核验运输动态、地板、材料与连接件强度。","This is an evidence summary; see workspace / coordinate JSON for full sources and conditions. Only explicitly enabled crates with valid four-path evidence may stack; all others remain floor-only. Transport dynamics, floors, material and joints are unverified."),1740,6);}
     await finish();
   }
@@ -231,10 +233,10 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
   for(let from=0;from<crateStatic.length;from+=8){
     start(t("木箱实际叠放静载复核","Actual crate stack static review"));
     text(t("累计上压与每条路径上界分开；不把路径上界相加计重。","Cumulative top load and each-path bounds are separate; bounds are not summed as mass."),100,320,25);
-    crateStatic.slice(from,from+8).forEach((c,i)=>{const y=430+i*180;text(ellipsis(`${c.id} · ${t(...CRATE_STACK_STATE_TEXT[c.state])}`,1500),100,y,27,true);text(ellipsis(`${t("支承木箱／层","Supporting crate / tier")}: ${c.supporterId??t("柜底","Floor")} / ${c.level}`,1500),100,y+50,25);text(`${t("累计上压／每路径总载荷上界 kg","Top / EACH-path through-load kg")}: ${c.topLoadKg.toFixed(2)} / ${c.throughLoadBoundKg.toFixed(2)}`,100,y+95,25);});
+    crateStatic.slice(from,from+8).forEach((c,i)=>{const y=430+i*180;text(ellipsis(`${c.id} · ${t(...CRATE_STACK_STATE_TEXT[c.state])}`,1500),100,y,27,true);text(ellipsis(`${t("支承木箱／层","Supporting crate / tier")}: ${c.supporterId??t("柜底","Floor")} / ${c.level}`,1500),100,y+50,25);text(`${u.label(t("累计上压／每路径总载荷上界 kg","Top / EACH-path through-load kg"))}: ${u.w(c.topLoadKg,2)} / ${u.w(c.throughLoadBoundKg,2)}`,100,y+95,25);});
     text(t("材料、连接件、局部地板压力及运输动态强度未核验。","Material, joints, local floor pressure and transport dynamics are unverified."),100,2070,25);await finish();
   }
-  for (let startAt = 0; startAt < result.placements.length; startAt += 32) { start(t("逐箱装载顺序与坐标", "Loading sequence and coordinates")); text("#     SKU                         X / Y / Z                        L × W × H                  ↑    Layer", 100, 310, 25, true); result.placements.slice(startAt, startAt + 32).forEach((b, i) => { const y = 375 + i * 58; text(String(startAt + i + 1), 100, y, 24); text(ellipsis(b.sku, 380), 200, y, 24); if(result.palletization)text(ellipsis(b.palletIds?.join(" / ")??t("散箱","Loose cargo"),380),200,y+22,19); text(`${b.x.toFixed(0)} / ${b.y.toFixed(0)} / ${b.z.toFixed(0)}`, 600, y, 24); text(`${b.dx} × ${b.dy} × ${b.dz}`, 1100, y, 24); text(`${b.orientation}  ${b.layer}`, 1520, y, 24); }); await finish(); }
+  for (let startAt = 0; startAt < result.placements.length; startAt += 32) { start(t("逐箱装载顺序与坐标", "Loading sequence and coordinates")); text("#     SKU                         X / Y / Z                        L × W × H                  ↑    Layer", 100, 310, 25, true); result.placements.slice(startAt, startAt + 32).forEach((b, i) => { const y = 375 + i * 58; text(String(startAt + i + 1), 100, y, 24); text(ellipsis(b.sku, 380), 200, y, 24); if(result.palletization)text(ellipsis(b.palletIds?.join(" / ")??t("散箱","Loose cargo"),380),200,y+22,19); text(`${u.lengths([b.x,b.y,b.z])}`, 600, y, 24); text(`${u.lengths([b.dx,b.dy,b.dz]," × ")}`, 1100, y, 24); text(`${b.orientation}  ${b.layer}`, 1520, y, 24); }); await finish(); }
   if(result.delivery){const rows=Object.entries(result.delivery),pathReview=review.checks.find(c=>c.id==="path")!;for(let startAt=0;startAt<rows.length;startAt+=24){start(t("装卸站次与路径复核","Delivery stops and access review"));text(t("路径模型和未核验范围见方案复核页。","See the plan review page for the access model and unverified scope."),100,305,24);text(`${t("路径复核状态","Access review status")}: ${t(...REVIEW_STATES[pathReview.state])} · ${pathReview.items.length} ${t("项提示","issues")}`,100,350,28,true);rows.slice(startAt,startAt+24).forEach(([id,d],i)=>{const y=430+i*70;text(ellipsis(result.summaries.find(s=>s.productId===id)?.sku??id,350),100,y,25);text(String(d.stop),490,y,25);text(ellipsis(d.customer,480),650,y,25);text(ellipsis(d.destination,480),1180,y,25);});await finish();}}
   if (result.warnings.length) { start(t("装载规则与复核提示", "Rules and review notes")); let y = 320; ctx.font = "28px 'Noto Sans SC','Microsoft YaHei',Arial,sans-serif"; for (const warning of result.warnings) { const chars = [...warning]; let line = ""; for (const char of chars) { if (ctx.measureText(line + char).width > 1520) { text(line, 120, y, 28); y += 45; line = ""; } if (y > 2350) { await finish(); start(t("复核提示（续）", "Review notes (continued)")); y = 320; } line += char; } text(`• ${line}`, 100, y, 28); y += 80; } await finish(); }
   const bytes = buildRasterPdf(pages); const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" })); const a = document.createElement("a"); a.href = url; a.download = resolvedStamp === "FORMAL_VALIDATED" ? `CargoFit_${result.container.id}_guide.pdf` : `CargoFit_${resolvedStamp}_${result.container.id}_guide.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000);

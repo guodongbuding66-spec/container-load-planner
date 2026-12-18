@@ -1,6 +1,6 @@
 "use client";
 
-import {UnitInput} from "./ui/unit-input";
+import {WorkbenchMeasureInput,useDisplayMeasures} from "./workbench-units";
 import {UnitStackingSettings} from "./unit-stacking-settings";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {looseReservationErrors} from "../lib/packing/loose-cargo";
@@ -29,6 +29,7 @@ type Props={value:PalletBuildOptions;only:boolean;products?:readonly ProductInpu
   initialSpecId?:string;onSelectSpec?:(id:string)=>void;chooseOnly?:boolean;previewActive?:boolean;onRecipePending?:(pending:boolean)=>void;onPreviewReady?:(ready:boolean)=>void;onChange:(value:PalletBuildOptions)=>void;onValidityChange:(key:string,valid:boolean)=>void;resetToken?:number;onReset?:()=>void;invalid?:boolean};
 export function PalletBuildSettings({value,only,products=NO_PRODUCTS,request,preparedLayout,onPreparedLayoutChange,layerTemplates,onLayerTemplatesChange,initialSpecId="primary",onSelectSpec,chooseOnly=false,previewActive=true,onRecipePending,onPreviewReady,onChange,onValidityChange,resetToken=0,onReset,invalid=false}:Props){
   useLanguage();
+  const measure=useDisplayMeasures();
   const [recipePending,setRecipePending]=useState(false);
   const [trialPreview,setTrialPreview]=useState<PalletRecipePreview>();
   const [trialStatus,setTrialStatus]=useState("");
@@ -78,7 +79,7 @@ export function PalletBuildSettings({value,only,products=NO_PRODUCTS,request,pre
   const stock=(
       <details className="package-options">
         <summary>{tr("包装规格与库存","Packaging specifications and stock")}</summary>
-      <div className="packaging-specification-tabs" role="group" aria-label={tr("包装规格优先顺序","Packaging specification priority")}>{specifications.map((s,i)=><button type="button" key={s.id} className={current.id===s.id?"selected":""} aria-pressed={current.id===s.id} disabled={draftInvalid||recipePending} onClick={()=>select(s.id)}><strong>{i+1}. {s.config.name||s.id}</strong><small>{s.config.length} × {s.config.width} · {s.maxPallets} {tr("个可用","available")}</small></button>)}<button type="button" className="button small" disabled={draftInvalid||recipePending||specifications.length>=MAX_PACKAGING_SPECIFICATIONS} onClick={add}>{tr("新增包装规格","Add packaging specification")}</button></div>
+      <div className="packaging-specification-tabs" role="group" aria-label={tr("包装规格优先顺序","Packaging specification priority")}>{specifications.map((s,i)=><button type="button" key={s.id} className={current.id===s.id?"selected":""} aria-pressed={current.id===s.id} disabled={draftInvalid||recipePending} onClick={()=>select(s.id)}><strong>{i+1}. {s.config.name||s.id}</strong><small>{measure.dimensions(s.config.length,s.config.width)} · {s.maxPallets} {tr("个可用","available")}</small></button>)}<button type="button" className="button small" disabled={draftInvalid||recipePending||specifications.length>=MAX_PACKAGING_SPECIFICATIONS} onClick={add}>{tr("新增包装规格","Add packaging specification")}</button></div>
       {draftInvalid&&<p role="status">{tr("请先修正当前无效数字，再切换或增删规格。","Correct the current invalid number before switching, adding or removing specifications.")}</p>}
       <div className="packaging-specification-rule">
         <label className="packaging-specification-name">{tr("包装规格名称","Packaging specification name")}<input aria-label={tr("包装规格名称","Packaging specification name")} value={current.config.name} maxLength={120} onChange={e=>update({config:{...current.config,name:e.target.value}})}/></label>
@@ -96,7 +97,7 @@ export function PalletBuildSettings({value,only,products=NO_PRODUCTS,request,pre
     <div className="packaging-specifications">
       <div className="package-spec-head">
         {(chooseOnly||specifications.length===1)&&<div><h2>{chooseOnly?tr("包装类型","Packaging type"):tr("当前包装","Packaging in use")}</h2>
-        <p>{current.config.name.trim() === `${current.config.length} × ${current.config.width}` ? `${current.config.length} × ${current.config.width} mm` : `${current.config.name} · ${current.config.length} × ${current.config.width} mm`}</p></div>}
+        <p>{current.config.name.trim() === `${current.config.length} × ${current.config.width}` ? measure.dimensions(current.config.length,current.config.width) : `${current.config.name} · ${measure.dimensions(current.config.length,current.config.width)}`}</p></div>}
         {specifications.length>1&&<label>{tr("包装规格","Packaging specification")}<select aria-label={tr("当前包装规格","Current packaging specification")} value={current.id} disabled={draftInvalid||recipePending} onChange={e=>select(e.target.value)}>
           {specifications.map(s=><option key={s.id} value={s.id}>{s.config.name} · {s.maxPallets} {tr("个可用","available")}</option>)}
         </select></label>}
@@ -173,10 +174,10 @@ export function PalletBuildSettings({value,only,products=NO_PRODUCTS,request,pre
           preparedLayout={preparedLayout} onPreparedLayoutChange={onPreparedLayoutChange} layerTemplates={layerTemplates} onLayerTemplatesChange={onLayerTemplatesChange} onReadyChange={onPreviewReady}/>:undefined}>
     <h3 className="saved-dimensions-title">{recipePending?tr("原包装尺寸与承重","Original dimensions and payload"):tr("包装尺寸与承重","Dimensions and payload")}</h3>
     {specControls}
-    <div className="pallet-build-grid packaging-dimensions" key={`dimensions-${current.id}`}>{fields.map(([key,label,unit,min])=><label key={key}>{label}<UnitInput unit={unit} showError resetToken={resetToken} ariaLabel={label} value={current.config[key]??0} min={min} max={key==="gap"||key==="weight"?10000:100000} precision={1} onValueChange={v=>update({config:{...current.config,[key]:v}})} onValidityChange={valid=>fieldValidity(`pallet-build:${key}`,valid)}/>
+    <div className="pallet-build-grid packaging-dimensions" key={`dimensions-${current.id}`}>{fields.map(([key,label,unit,min])=><label key={key}>{label}<WorkbenchMeasureInput unit={unit} showError resetToken={resetToken} ariaLabel={label} value={current.config[key]??0} min={min} max={key==="gap"||key==="weight"?10000:100000} onValueChange={v=>update({config:{...current.config,[key]:v}})} onValidityChange={valid=>fieldValidity(`pallet-build:${key}`,valid)}/>
       {key==="maxCargoHeight"&&!only&&!crate&&<small>{tr("0 = 按柜内和柜门净高自动","0 = use vehicle and door clearance")}</small>}</label>)}
       {!only&&<label>{tr("托盘方向","Loaded pallet orientation")}<select aria-label={tr("托盘方向","Loaded pallet orientation")} value={current.config.layout} onChange={e=>update({config:{...current.config,layout:e.target.value as PalletBuildOptions["config"]["layout"]}})}><option value="auto">{tr("自动水平旋转","Auto rotate (horiz.)")}</option><option value="long">{tr("长边沿柜长","Length along vehicle")}</option><option value="cross">{tr("宽边沿柜长","Width along vehicle")}</option><option value="pinwheel">{tr("风车式交错排托 (四面进叉)","Pinwheel interleaved (4-way)")}</option></select></label>}
-      {!only&&!current.config.unitStacking&&!crate&&!current.config.packaging?.deckSupports?.length&&<><label>{tr("整托堆叠层数","Loaded pallet stack layers")}<NumericInput resetToken={resetToken} ariaLabel={tr("整托堆叠层数","Loaded pallet stack layers")} value={current.stackLayers} integer min={1} max={20} onValueChange={stackLayers=>update({stackLayers})} onValidityChange={valid=>fieldValidity("pallet-build:layers",valid)}/></label><label>{tr("整托可承上压","Loaded pallet top load")}<UnitInput unit="kg" resetToken={resetToken} ariaLabel={tr("整托可承上压","Loaded pallet top load")} value={current.maxTopLoadKg} min={0} max={100000} precision={1} onValueChange={maxTopLoadKg=>update({maxTopLoadKg})} onValidityChange={valid=>fieldValidity("pallet-build:top",valid)}/></label></>}
+      {!only&&!current.config.unitStacking&&!crate&&!current.config.packaging?.deckSupports?.length&&<><label>{tr("整托堆叠层数","Loaded pallet stack layers")}<NumericInput resetToken={resetToken} ariaLabel={tr("整托堆叠层数","Loaded pallet stack layers")} value={current.stackLayers} integer min={1} max={20} onValueChange={stackLayers=>update({stackLayers})} onValidityChange={valid=>fieldValidity("pallet-build:layers",valid)}/></label><label>{tr("整托可承上压","Loaded pallet top load")}<WorkbenchMeasureInput unit="kg" resetToken={resetToken} ariaLabel={tr("整托可承上压","Loaded pallet top load")} value={current.maxTopLoadKg} min={0} max={100000} onValueChange={maxTopLoadKg=>update({maxTopLoadKg})} onValidityChange={valid=>fieldValidity("pallet-build:top",valid)}/></label></>}
     </div>
     {!only&&!crate&&!!current.config.maxCargoHeight&&<div className="packaging-preview-actions">
       <button type="button" className="button small" onClick={()=>{fieldValidity("pallet-build:maxCargoHeight",true);update({config:{...current.config,maxCargoHeight:0}});}}>{tr("按柜门净高自动加层","Use door clearance for carton layers")}</button>

@@ -60,6 +60,11 @@ try{
     await page.locator('body').waitFor({state:'visible'});
     await page.waitForFunction(lang=>document.documentElement.lang.toLowerCase().startsWith(lang),language,{timeout:35000});
     if(route==='/landing'&&graphics==='forced-fallback'){
+     const poster=page.getByTestId('landing-pbr-poster');
+     await poster.waitFor({state:'visible'});
+     await poster.evaluate(img=>img.decode());
+     assert.ok(await poster.evaluate(img=>img.complete&&img.naturalWidth>0),'Original cutaway poster must load before GPU opt-in');
+     await page.getByRole('button',{name:/查看坐标投影|Show coordinate projection/}).click();
      const projected=page.getByTestId('landing-projected-load');
      const mark=projected.getByTestId('landing-carton-mark').first();
      await mark.locator('text').waitFor({state:'visible'});

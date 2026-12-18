@@ -24,6 +24,7 @@ import { parseLoadingRules, parseOrientations, CARGO_TYPES, requiredSupport, app
 import { executionAudit } from "./execution";
 import {improveFreshRows} from "./row-shifts";
 import { compactOrderCandidates } from "./compact-order";
+import { closeLongitudinalCargoGaps } from "./compact-gap-priority";
 import { scanTransportGaps, TRANSPORT_GAP_REVIEW_MM } from "./transport-gaps";
 import { bearingErrors, bearingLimit, bearingLoads, hasBearingRules, bearingStatus, contactArea } from "./bearing";
 import { nestedDeltaHeight, isPermittedNestedPair, findDirectNestedParent, parseNestingDeltaHeight } from "./nesting";
@@ -2260,6 +2261,23 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
           best=ordered;
       }
     }
+    // The existing solution is the fallback. New alternatives never drop a
+    // carton or change its rotation, layer or support to improve occupancy.
+    if(request.container.loadingAccess!=="open" && !request.accessConfig?.maneuver &&
+      (!request.workflow||request.workflow==="direct") && !request.delivery &&
+      !activeProducts.some(p=>p.orderLine||p.longSupport||p.nestingDeltaHeightMm||p.palletBaseHeight||p.dimensionAllowance)){
+      const entryPathClear=(ordered:PlacedBox[])=>!ordered.some((b,i)=>b.z+b.dz>container.doorHeight+EPS||ordered.some((a,j)=>j<i&&
+        a.x>=b.x+b.dx-EPS && a.y<b.y+b.dy-EPS && b.y<a.y+a.dy-EPS && a.z<b.z+b.dz-EPS && b.z<a.z+a.dz-EPS));
+      const previousBalance=calculateCenterOfGravity(best,container,request.products);
+      for(const candidate of closeLongitudinalCargoGaps({placements:best,container:request.container,clearance:request.clearance})){
+        const ordered=orderForLoading(candidate,request.products);
+        const nextBalance=calculateCenterOfGravity(ordered,container,request.products);
+        if((previousBalance.balanced&&!nextBalance.balanced)||
+          Math.abs(nextBalance.longitudinalRatio-.5)>Math.abs(previousBalance.longitudinalRatio-.5)+EPS||
+          !entryPathClear(ordered)||!validatePacking(ordered,request.container,request.clearance,request.products,strategy,request.mode).valid)continue;
+        best=ordered;break;
+      }
+    }
   }
   if (
     strategy === "maximum" &&
@@ -3109,7 +3127,7 @@ export function combineStrategyResults(
 ): PackingResult {
   let maximumCapacity = maximum;
   let maximumUsesPracticalLowerBound = maximum.palletSearch?.selected === "practical-lower-bound";
-  if (strategyDisplayQuantity(maximumCapacity) < strategyDisplayQuantity(practical) &&
+  if (practical.validation.valid && strategyDisplayQuantity(maximumCapacity) < strategyDisplayQuantity(practical) &&
       retainsLoadedRows(practical.placements, maximumCapacity.placements)) {
     const attemptedMaximum = maximumCapacity;
     maximumCapacity = {

@@ -57,7 +57,7 @@ export function WorkflowSteps({
       aria-pressed={effectiveSimple} onClick={() => {setMobileOpen(false);onToggleSimpleMode();}}
       aria-label={effectiveSimple ? tr("切换回完整 7 步专家模式", "Switch to full 7-step Expert Mode") : tr("切换至极简 3 步新手模式", "Switch to 3-step Simple Mode")}
       title={effectiveSimple ? tr("切换回完整 7 步专家模式", "Switch to full 7-step Expert Mode") : tr("切换至极简 3 步新手模式", "Switch to 3-step Simple Mode")}>
-      {effectiveSimple ? tr("极简 3 步", "Simple 3-Step") : tr("专家 7 步", "Expert 7-Step")}
+      {effectiveSimple ? tr("7 步专家模式", "Expert Mode") : tr("极简 3 步新手模式", "3-step Simple Mode")}
     </button>
   );
 

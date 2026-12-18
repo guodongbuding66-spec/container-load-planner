@@ -1,0 +1,90 @@
+{
+  "format": "cargo-fit-workspace",
+  "version": 1,
+  "engineVersion": "4.3.0",
+  "createdAt": "2020-01-01T00:00:00.000Z",
+  "inputs": {
+    "mode": "mixed",
+    "workflow": "palletized",
+    "strategy": "practical",
+    "container": {
+      "id": "40hq",
+      "name": "QA 40HQ",
+      "length": 12032,
+      "width": 2350,
+      "height": 2700,
+      "doorWidth": 2340,
+      "doorHeight": 2597,
+      "maxWeight": 28600
+    },
+    "clearance": 10,
+    "palletBuild": {
+      "config": {
+        "packaging": {
+          "base": "block",
+          "enclosure": "panel",
+          "material": "wood",
+          "color": "#d4af7b",
+          "opacity": 0.43,
+          "deckBoards": 5,
+          "runners": 3,
+          "wallThickness": 30,
+          "lid": true,
+          "lidThickness": 30
+        },
+        "presetId": "pallet-88-108",
+        "name": "QA 1060 mm crate",
+        "length": 1060,
+        "width": 1060,
+        "height": 144,
+        "weight": 25,
+        "maxLoad": 1000,
+        "count": 0,
+        "gap": 0,
+        "layout": "auto",
+        "allowFloorCargo": false,
+        "maxCargoHeight": 500,
+        "unitStacking": {
+          "enabled": true,
+          "maxLayers": 0
+        }
+      },
+      "mix": "single",
+      "maxPallets": 200,
+      "stackLayers": 1,
+      "maxTopLoadKg": 0,
+      "primaryRule": {
+        "maxPallets": 200,
+        "cartonLimit": 2,
+        "productIds": [
+          "a"
+        ]
+      }
+    },
+    "practicalTargetUtilization": 0.88,
+    "products": [
+      {
+        "id": "a",
+        "sku": "QA-FIXED",
+        "name": "QA fixed",
+        "length": 1000,
+        "width": 500,
+        "height": 500,
+        "weight": 25,
+        "quantity": 4,
+        "priority": 100,
+        "rotationPolicy": "upright",
+        "stackable": true,
+        "maxStackLayers": 0,
+        "color": "#2f7f89"
+      }
+    ],
+    "lengthUnit": "mm",
+    "weightUnit": "kg",
+    "practicalTargetPercent": 85,
+    "targetVolumePercent": 85,
+    "targetWeightPercent": 90,
+    "customContainers": []
+  },
+  "coordinatePlans": {}
+}

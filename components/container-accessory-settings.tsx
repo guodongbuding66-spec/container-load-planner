@@ -1,5 +1,6 @@
 "use client";
 import {useEffect} from "react";
+import {WorkbenchMeasureInput,useDisplayMeasures} from "./workbench-units";
 import {NumericInput} from "./numeric-input";
 import {tr,useLanguage} from "./language";
 import {ACCESSORY_TYPES,ACCESSORY_TYPE_TEXT,accessoryRegions,accessoryProductErrors,containerAccessoryWeight,type ContainerAccessory} from "../lib/packing/container-accessories";
@@ -8,7 +9,7 @@ import type {ContainerSpec,ProductInput} from "../lib/packing/types";
 const axes=["x","y","z","dx","dy","dz"] as const;
 type Props={container:ContainerSpec;products:readonly ProductInput[];only?:boolean;prebuilt?:boolean;invalid?:boolean;resetToken?:number;activeId?:string|null;onSelect?:(id:string)=>void;onChange:(c:ContainerSpec)=>void;onValidityChange:(key:string,valid:boolean)=>void};
 export function ContainerAccessorySettings({container,products,only=false,prebuilt=false,invalid=false,resetToken,activeId,onSelect,onChange,onValidityChange}:Props){
-  useLanguage();const rows=accessoryRegions(container);let error="";
+  useLanguage();const units=useDisplayMeasures();const rows=accessoryRegions(container);let error="";
   try{parseSiteExclusions(container.exclusions,container);}catch{error=tr("请补齐重量并检查包络、依赖；支承须为装货前单件落地实心体，不能与其他实体相交。","Complete mass, bounds and dependencies. Supports require one solid floor piece installed before cargo, with no physical overlap.");}
   for (const row of rows) {
     const conflict = collidingSiteRegion(row, container.exclusions ?? []);
@@ -38,7 +39,7 @@ export function ContainerAccessorySettings({container,products,only=false,prebui
       </div>
       <div className="accessory-mass">
         <span>{tr("附件计划重量","Accessory planned mass")}</span>
-        <strong>{Number.isFinite(mass)?`${mass.toLocaleString()} kg`:tr("未填写完整","Incomplete")}</strong>
+        <strong>{Number.isFinite(mass)?`${units.weight(mass)} ${units.weightUnit}`:tr("未填写完整","Incomplete")}</strong>
       </div>
     </div>
     <div className="accessory-entry-help">
@@ -54,20 +55,20 @@ export function ContainerAccessorySettings({container,products,only=false,prebui
         <label>{tr("名称","Name")}<input aria-label={`${label} ${tr("名称","name")}`} maxLength={100} value={z.name} onChange={e=>update(z.id,{name:e.target.value})}/></label>
         <label>{tr("材料类型","Material type")}<select aria-label={`${label} ${tr("类型","type")}`} value={a.type} onChange={e=>edit(z,{type:e.target.value as ContainerAccessory["type"]})}>{ACCESSORY_TYPES.map(t=><option key={t} value={t}>{tr(...ACCESSORY_TYPE_TEXT[t])}</option>)}</select></label>
         <label>{tr("数量","Quantity")}<NumericInput ariaLabel={`${label} ${tr("数量","quantity")}`} value={a.quantity} integer min={1} max={10000} resetToken={resetToken} onValidityChange={v=>onValidityChange(`accessory-${z.id}-quantity`,v)} onValueChange={quantity=>edit(z,{quantity})}/></label>
-        {z.kind==="obstacle"&&<label>{tr("单件计划重量 kg","Planned unit mass kg")}<NumericInput ariaLabel={`${label} ${tr("单件计划重量","planned unit mass")}`} value={a.unitWeightKg??0} min={0} max={1000000} resetToken={resetToken} onValidityChange={v=>onValidityChange(`accessory-${z.id}-weight`,v)} onValueChange={unitWeightKg=>edit(z,{unitWeightKg})}/>{a.unitWeightKg===null&&<><small>{tr("尚未填写；输入计划值或明确确认零重量。","Not entered; provide planned mass or explicitly confirm zero.")}</small><button type="button" className="button small" onClick={()=>edit(z,{unitWeightKg:0})}>{tr("确认零重量","Confirm zero mass")}</button></>}</label>}
+        {z.kind==="obstacle"&&<label>{tr("单件计划重量","Planned unit mass")}<WorkbenchMeasureInput unit="kg" canonicalPrecision={3} empty={a.unitWeightKg===null} ariaLabel={`${label} ${tr("单件计划重量","planned unit mass")}`} value={a.unitWeightKg??0} min={0} max={1000000} resetToken={resetToken} onValidityChange={v=>onValidityChange(`accessory-${z.id}-weight`,v)} onValueChange={unitWeightKg=>edit(z,{unitWeightKg})}/>{a.unitWeightKg===null&&<><small>{tr("尚未填写；输入计划值或明确确认零重量。","Not entered; provide planned mass or explicitly confirm zero.")}</small><button type="button" className="button small" onClick={()=>edit(z,{unitWeightKg:0})}>{tr("确认零重量","Confirm zero mass")}</button></>}</label>}
         <label>{tr("安装阶段","Installation phase")}<select aria-label={`${label} ${tr("安装阶段","installation phase")}`} value={a.phase} onChange={e=>edit(z,{phase:e.target.value as ContainerAccessory["phase"]})}><option value="before-cargo">{tr("装货前安装","Before cargo")}</option><option value="after-cargo">{tr("关联货物装完后安装","After associated cargo")}</option></select></label>
       </div>
       <div className="accessory-envelope" role="group" aria-label={tr("安装包络","Installation envelope")}>
-        {axes.map((axis,i)=><label key={axis}>{["X","Y","Z",tr("长","Length"),tr("宽","Width"),tr("高","Height")][i]} mm<NumericInput ariaLabel={`${label} ${axis}`} value={z[axis]} min={i<3?0:.001} max={1000000} resetToken={resetToken} onValidityChange={v=>onValidityChange(`accessory-${z.id}-${axis}`,v)} onValueChange={n=>update(z.id,{[axis]:n})}/></label>)}
+        {axes.map((axis,i)=><label key={axis}>{["X","Y","Z",tr("长","Length"),tr("宽","Width"),tr("高","Height")][i]}<WorkbenchMeasureInput unit="mm" canonicalPrecision={3} ariaLabel={`${label} ${axis}`} value={z[axis]} min={i<3?0:.001} max={1000000} resetToken={resetToken} onValidityChange={v=>onValidityChange(`accessory-${z.id}-${axis}`,v)} onValueChange={n=>update(z.id,{[axis]:n})}/></label>)}
       </div>
       </div>
       {z.kind==="obstacle"&&<div className="accessory-support-settings">
         <label className="accessory-check"><input type="checkbox" aria-label={`${label} ${tr("实心支承声明","solid support declaration")}`} checked={!!a.support} onChange={e=>{onValidityChange(`accessory-${z.id}-support-load`,true);edit(z,{support:e.target.checked?{version:1,surface:"solid-rectangle",maxLoadKg:null}:undefined});}}/>{tr("声明为单件落地、实心平顶支承件","Declare one solid, flat-top floor support")}</label>
         {a.support&&<>
-          {z.z!==0&&<p className="workflow-field-status" role="alert">{tr("落地支承件要求安装包络的 Z = 0 mm。请修正 Z 或取消落地支承声明。","A floor support requires an installation-envelope Z of 0 mm. Correct Z or clear the floor-support declaration.")}</p>}
+          {z.z!==0&&<p className="workflow-field-status" role="alert">{tr(`落地支承件要求安装包络的 Z = 0 ${units.lengthUnit}。请修正 Z 或取消落地支承声明。`,`A floor support requires an installation-envelope Z of 0 ${units.lengthUnit}. Correct Z or clear the floor-support declaration.`)}</p>}
           <div className="accessory-support-rating">
             <label className="accessory-check"><input type="checkbox" aria-label={`${label} ${tr("已知静载上限","known static load limit")}`} checked={a.support.maxLoadKg!==null} onChange={e=>{onValidityChange(`accessory-${z.id}-support-load`,true);edit(z,{support:{...a.support!,maxLoadKg:e.target.checked?0:null}});}}/>{tr("已填写上方静载上限（0 表示禁止承载）","Entered upper static load limit (0 prohibits load)")}</label>
-            {a.support.maxLoadKg!==null&&<label className="accessory-rating-input">{tr("上方静载上限 kg","Upper static load limit kg")}<NumericInput ariaLabel={`${label} ${tr("静载上限","static load limit")}`} value={a.support.maxLoadKg} min={0} max={1000000} resetToken={resetToken} onValidityChange={v=>onValidityChange(`accessory-${z.id}-support-load`,v)} onValueChange={maxLoadKg=>edit(z,{support:{...a.support!,maxLoadKg}})}/></label>}
+            {a.support.maxLoadKg!==null&&<label className="accessory-rating-input">{tr("上方静载上限","Upper static load limit")}<WorkbenchMeasureInput unit="kg" canonicalPrecision={3} ariaLabel={`${label} ${tr("静载上限","static load limit")}`} value={a.support.maxLoadKg} min={0} max={1000000} resetToken={resetToken} onValidityChange={v=>onValidityChange(`accessory-${z.id}-support-load`,v)} onValueChange={maxLoadKg=>edit(z,{support:{...a.support!,maxLoadKg}})}/></label>}
           </div>
           <p>{tr("支承件须为装货前安装的单件实心体，数量填 1，Z 填 0。长宽填写实际接触面，高填写厚度。静载上限按上方货物计，来源或版本缺失时显示待核验。","Use one solid piece installed before cargo, with quantity 1 and Z = 0. Enter the actual contact face and thickness. The limit applies to the load above. Missing source or revision leaves the rating unverified.")}</p>
         </>}

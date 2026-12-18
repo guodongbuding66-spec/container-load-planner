@@ -1,6 +1,7 @@
 "use client";
-import type {ComponentProps} from "react";
+import {useId,type ComponentProps} from "react";
 import {NumericInput} from "../numeric-input";
-export function UnitInput({unit,...props}:ComponentProps<typeof NumericInput>&{unit:string}){
- return <span className="unit-input"><NumericInput {...props}/><span className="unit-input-suffix" aria-hidden="true">{unit}</span></span>;
+export function UnitInput({unit,describedBy,...props}:ComponentProps<typeof NumericInput>&{unit:string}){
+ const id=useId();
+ return <span className="unit-input"><NumericInput {...props} describedBy={[describedBy,id].filter(Boolean).join(" ")}/><span id={id} className="unit-input-suffix" aria-hidden="true">{unit}</span></span>;
 }

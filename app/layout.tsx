@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     type: "website",
     title: "CargoFit | 3D Container Load Planner",
     description:
-      "3-second Excel import, 3D pallet & container optimization, gap-fill upsell calculator, FCL vs LCL break-even, and account-free Crew View.",
+      "Plan mixed cartons, kits and pallets in 3D. Compare layouts, review gaps and share a loading guide with the warehouse.",
     siteName: "CargoFit",
   },
   twitter: {

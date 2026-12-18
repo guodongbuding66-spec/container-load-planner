@@ -227,6 +227,14 @@ describe("CargoFit v4.1.0 Deep Upgrade Verification (All 10 Source Gaps)", () =>
       });
       expect(doc.filename.length).toBeGreaterThan(5);
       expect(doc.content.length).toBeGreaterThan(100);
+      if (doc.id === "weight-cog") {
+        expect(doc.filename).toMatch(/^cargofit-draft-weight-cog/);
+        expect(doc.content).toContain("不是 VGM 申报，不可用于签发");
+        expect(doc.content).toContain("no VGM total is provided");
+        expect(doc.content).toContain(baseResult.metrics.grossWeight.toFixed(1) + " kg");
+        expect(doc.content).not.toContain("3800 kg");
+        expect(doc.content).not.toContain("VGM Method 2 Est.");
+      }
     }
   });
 

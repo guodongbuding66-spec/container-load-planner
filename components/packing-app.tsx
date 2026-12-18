@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import {getLanguageMeta} from "../lib/packing/translate-ui";
 import { BUILD_METADATA } from "../lib/packing/version-meta";
 import { TOOL_TRANSFER_CONSUMED_KEY, TOOL_TRANSFER_KEY, parseToolTransferDetailed } from "../lib/packing/tool-transfer";
 import { computePlanFingerprint, evaluateReleasePolicy } from "../lib/packing/release-policy";
@@ -161,6 +162,7 @@ import {SiteExclusionSettings} from "./site-exclusion-settings";
 import {VehicleEngineeringReview,VehicleEngineeringSettings} from "./vehicle-engineering";
 import {parseVehicleEngineering} from "../lib/packing/vehicle-engineering";
 import { CargoLoadingAllocation } from "./cargo-loading-allocation";
+import { WorkbenchUnits } from "./workbench-units";
 import { PalletBuildSettings } from "./pallet-build-settings";
 import {parsePreparedPalletLayout,type PreparedPalletLayout} from "../lib/packing/prepared-pallet-layout";
 import { DEFAULT_PALLET_BUILD, parseLoadingWorkflow, parsePalletBuild } from "../lib/packing/loading-workflow";
@@ -179,6 +181,7 @@ import { ReviewFocusStrip } from "./review-focus-strip";
 import {SavedPalletTrial} from "./saved-pallet-trial";
 import {AutomaticPalletSummary} from "./automatic-pallet-summary";
 import {ResultOverview} from "./result-overview";
+import {hasBlockingInternalCargoGap, hasBlockingWallVoid, transportWallScreenDepths} from "../lib/packing/transport-gaps";
 import {SkuResultSummary} from "./sku-result-summary";
 import { withSetCode } from "../lib/packing/set-utils";
 import { automaticGroups, placedQuantities, resolveKitQuantities, resolvePlacedQuantities } from "../lib/packing/automatic-quantities";
@@ -202,6 +205,7 @@ import { TransportPicker } from "./transport-picker";
 import { LearningHub } from "./learning-hub";
 import { CloudAccount } from "./cloud-account";
 import { PlanViewer } from "./plan-viewer";
+import {reviewLayoutSwitch, sameResultLayout, samePhysicalSlots, RESULT_LAYOUTS, type ResultLayout, type LayoutSwitchCheck} from "../lib/packing/result-layout-options";
 import { DEFAULT_LOADING_RULES, parseLoadingRules } from "../lib/packing/loading-rules";
 import { TransportProfileNote } from "./transport-profile-note";
 import { previewCapacity, TRANSPORT_PRESETS } from "../lib/packing/transport-library";
@@ -411,7 +415,7 @@ function Field({ label, unit, children }: { label: string; unit?: string; childr
 }
 
 export function PackingApp() {
-  useLanguage();
+  const numberLocale=getLanguageMeta(useLanguage()).htmlLang;
   const [floorPallets, setFloorPallets] = useState<FloorPalletConfig | undefined>();
   const [pendingFleetTail,setPendingFleetTail]=useState<FleetSnapshot|null>(null);
   const consumeFleetTail=useCallback((value:FleetSnapshot)=>setPendingFleetTail(current=>current===value?null:current),[]);
@@ -505,6 +509,9 @@ export function PackingApp() {
   const rulesDraftRef=useRef<{rules:LoadingRules;products:ProductInput[]}|null>(null);
   const [calculationBudget, setCalculationBudget] = useState(0);
   const [resultBundle, setResultBundle] = useState<PackingResult | null>(null);
+  const resultLayoutCache = useRef<{revision:number; plans:Partial<Record<ResultLayout,PackingResult>>}>({revision:-1,plans:{}});
+  const [layoutReviews,setLayoutReviews]=useState<Partial<Record<ResultLayout,LayoutSwitchCheck>>>({});
+  const [layoutTrial,setLayoutTrial]=useState<ResultLayout|null>(null);
   const [status, setStatus] = useState<CalcStatus>("idle");
   const [notice, setNotice] = useState<{text: string; status?: "done" | "error"}>(() => ({text: tr("参数已就绪")}));
   const setMessage = useCallback((text: string, status?: "done" | "error") => setNotice({text, status}), []);
@@ -524,12 +531,10 @@ export function PackingApp() {
   const [targetWeightPercent, setTargetWeightPercent] = useState(90);
   const [lengthUnit, setLengthUnit] = useState<LengthUnit>("mm");
   const [weightUnit, setWeightUnit] = useState<WeightUnit>("kg");
-  const globalUnitPreset = lengthUnit === "in" && weightUnit === "lb" ? "imperial" : lengthUnit === "cm" && weightUnit === "kg" ? "cm_kg" : "mm_kg";
-  const applyGlobalUnitPreset = (preset: string) => {
-    if (preset === "imperial") { setLengthUnit("in"); setWeightUnit("lb"); }
-    else if (preset === "cm_kg") { setLengthUnit("cm"); setWeightUnit("kg"); }
-    else { setLengthUnit("mm"); setWeightUnit("kg"); }
-  };
+  const showLength=(mm:number)=>fromMillimeters(mm,lengthUnit).toLocaleString(numberLocale,{useGrouping:false,maximumFractionDigits:lengthUnitPrecision(lengthUnit)});
+  const showWeight=(kg:number)=>fromKilograms(kg,weightUnit).toLocaleString(numberLocale,{useGrouping:false,maximumFractionDigits:weightUnitPrecision(weightUnit)});
+  const showDims=(...mm:number[])=>mm.map(showLength).join(" × ")+" "+lengthUnit;
+  const globalUnitPreset = ({ "in/lb":"imperial", "ft/lb":"ft_lb", "cm/kg":"cm_kg", "mm/kg":"mm_kg", "m/kg":"m_kg", "m/t":"m_t" } as Record<string,string>)[`${lengthUnit}/${weightUnit}`] ?? "custom";
   const [invalidNumericFields, setInvalidNumericFields] = useState<Set<string>>(new Set());
   const [numericResetVersion, setNumericResetVersion] = useState(0);
   const [isEditingDimensions, setIsEditingDimensions] = useState(false);
@@ -790,6 +795,9 @@ export function PackingApp() {
 
   const markDirty = useCallback(() => {
     inputRevisionRef.current += 1;
+    resultLayoutCache.current={revision:inputRevisionRef.current,plans:{}};
+    setLayoutReviews({});
+    setLayoutTrial(null);
     displayedPlanIdRef.current = null;
     setDirty(true);
     setIsPlaying(false);
@@ -836,7 +844,7 @@ export function PackingApp() {
   }, []);
 
   const switchStrategy = (nextStrategy: PackingStrategy) => {
-    if (strategy === nextStrategy) return;
+    if (layoutTrial || strategy === nextStrategy) return;
     const cachedPlan = !dirty ? resultBundle?.strategyPlans?.[nextStrategy] : undefined;
     strategyRef.current = nextStrategy;
     setStrategy(nextStrategy);
@@ -965,6 +973,14 @@ export function PackingApp() {
     ? maximumPredictionDisplay - practicalPredictionDisplay
     : null;
   const usesPracticalLowerBound = !!cachedMaximumPlan?.strategyComparison?.maximumUsesPracticalLowerBound;
+  const maximumSharesPositions=useMemo(()=>!!cachedPracticalPlan?.placements.length&&!!cachedMaximumPlan&&
+    samePhysicalSlots(cachedPracticalPlan,cachedMaximumPlan),[cachedPracticalPlan,cachedMaximumPlan]);
+  const maximumIsDiagnostic = practicalPredictionDisplay !== null && maximumPredictionDisplay !== null &&
+    maximumPredictionDisplay < practicalPredictionDisplay;
+  const maximumResultTitle = maximumIsDiagnostic ? tr("高密度试算 · 未达标", "High-density trial · underperformed")
+    : usesPracticalLowerBound ? tr("高密度参考 · 沿用现场方案", "High-density reference · practical layout")
+    : maximumSharesPositions ? tr("高密度参考 · 箱位相同", "High-density reference · same positions")
+    : tr("高密度参考");
   const comparisonNeedsSkuReview = !!result?.strategyComparison && result.strategyComparison.maximum.displayQuantity < result.strategyComparison.practical.displayQuantity;
   const resultPlanningDelta = result && result.mode === "single"
     ? resultLoadedDisplay - selectedFeasibleRecommendation.displayQuantity
@@ -1156,6 +1172,16 @@ export function PackingApp() {
     markDirty();
     setMessage(tr("尺寸已一次性提交；完成第二步配置后，再统一计算方案。"));
   }, [markDirty, setMessage]);
+
+  const applyGlobalUnitPreset = useCallback((preset: string) => {
+    if (invalidNumericFields.size) { setMessage(tr("请先完成数字输入，再切换单位。")); return; }
+    commitPendingDimensions();clearNumericDraftErrors();
+    if (preset === "imperial") { setLengthUnit("in"); setWeightUnit("lb"); }
+    else if (preset === "ft_lb") { setLengthUnit("ft"); setWeightUnit("lb"); }
+    else if (preset === "m_kg" || preset === "m_t") { setLengthUnit("m"); setWeightUnit(preset==="m_t"?"t":"kg"); }
+    else if (preset === "cm_kg") { setLengthUnit("cm"); setWeightUnit("kg"); }
+    else { setLengthUnit("mm"); setWeightUnit("kg"); }
+  }, [invalidNumericFields, setMessage, commitPendingDimensions, clearNumericDraftErrors]);
 
   const handleDimensionFocusChange = useCallback((focused: boolean) => {
     if (dimensionBlurTimerRef.current !== null) {
@@ -1469,7 +1495,7 @@ export function PackingApp() {
     return invalid ? tt`${invalid.sku || tr("未命名产品")} 的尺寸、重量或数量不完整。` : null;
   }, [workflow, enteredProducts, canAutoQuantities, hasAutoQuantities, clearance, container, invalidNumericFields, mode]);
 
-  const submitPacking = useCallback((payload: PackingRequest, workingMessage = tr("正在生成可行摆放并执行边界、重叠与载重校验…")) => {
+  const submitPacking = useCallback((payload: PackingRequest, workingMessage = tr("正在生成可行摆放并执行边界、重叠与载重校验…"), layoutPreview?: (next:PackingResult|null)=>void) => {
     if (activeRequestRef.current) clearActiveCalculation();
     requestSequenceRef.current += 1;
     const requestId = `request-${inputRevisionRef.current}-${requestSequenceRef.current}`;
@@ -1488,12 +1514,14 @@ export function PackingApp() {
     const failCalculation = (message: string) => {
       if (requestId !== activeRequestRef.current) return;
       clearActiveCalculation();
+      if(layoutPreview){layoutPreview(null);return;}
       setStatus("error");
       setMessage(message);
     };
 
     const completeWithAvailablePlan = (reason: string) => {
       if (requestId !== activeRequestRef.current) return false;
+      if(layoutPreview){clearActiveCalculation();layoutPreview(null);return true;}
       const plans: NonNullable<PackingResult["strategyPlans"]> = {
         ...(workerResultsRef.current.practical?.validation.valid ? { practical: workerResultsRef.current.practical } : {}),
         ...(workerResultsRef.current.maximum?.validation.valid ? { maximum: workerResultsRef.current.maximum } : {}),
@@ -1568,6 +1596,7 @@ export function PackingApp() {
           return;
         }
         if(response.type === "progress") {
+          if(layoutPreview)return;
           workerResultsRef.current[solverStrategy]=response.payload;
           setResultBundle({...response.payload,strategyPlans:{...workerResultsRef.current}});
           setDirty(false);
@@ -1591,9 +1620,11 @@ export function PackingApp() {
             ...response.payload,
             strategyPlans: { ...workerResultsRef.current },
           };
-          setResultBundle(partialBundle);
-          setDirty(false);
-          if (strategyRef.current === solverStrategy) presentPlan(response.payload);
+          if(!layoutPreview){
+            setResultBundle(partialBundle);
+            setDirty(false);
+            if (strategyRef.current === solverStrategy) presentPlan(response.payload);
+          }
           setStatus("working");
           setMessage(tt`${solverStrategy === "practical" ? tr("现场易执行") : tr("高密度参考")}方案已完成并可查看；另一套算法仍在后台独立计算…`);
           if (runtimePolicy.schedule === "practical-first" && solverStrategy === "practical") {
@@ -1608,6 +1639,12 @@ export function PackingApp() {
           return;
         }
         const combined = combineStrategyResults(practicalResult, maximumResult, strategyRef.current);
+        if(layoutPreview){
+          if(discardObsoleteCalculation())return;
+          finishActiveCalculation();
+          layoutPreview(combined);
+          return;
+        }
         acceptResult(
           combined,
           combined.metrics.loadedCount === 0 ? tr("双算法已完成，但未装入货物，请查看零装载原因。", "Both solvers finished without loading cargo; review the zero-load diagnosis.") : tt`现场与高密度双算法已并行完成，并通过${combined.validation.valid ? tr("独立校验", "independent validation") : tr("异常检查", "exception checks")}`,
@@ -1620,7 +1657,7 @@ export function PackingApp() {
     armCalculationTimeout();
     startStrategyWorker("practical");
     if (runtimePolicy.schedule === "parallel") startStrategyWorker("maximum");
-  }, [acceptResult, calculationBudget, clearActiveCalculation, discardObsoleteCalculation, presentPlan, setMessage]);
+  }, [acceptResult, calculationBudget, clearActiveCalculation, discardObsoleteCalculation, finishActiveCalculation, presentPlan, setMessage]);
 
   const calculate = useCallback(() => {
     if (orderImportActive.current) return;
@@ -1973,6 +2010,13 @@ export function PackingApp() {
     };
   }, []);
   const stopCalculation = () => {
+    if(layoutTrial){
+      clearActiveCalculation();
+      setLayoutTrial(null);
+      setStatus(result?.validation.valid?"done":"idle");
+      setMessage(tr("已停止布局试算，原方案未改变。","Layout trial stopped. The current plan was not changed."));
+      return;
+    }
     const plans = { ...workerResultsRef.current };
     const selected = plans[strategyRef.current] ?? plans.practical ?? plans.maximum;
     const currentRevision = activeRevisionRef.current === inputRevisionRef.current;
@@ -2028,12 +2072,59 @@ export function PackingApp() {
     clearActiveCalculation();setAutoCalculate(false);setResultBundle(next);setDirty(false);presentPlan(next);setStatus("done");
     setMessage(tr("交付版本已登记并发起下载；请确认文件已保存，或显示版本备份文本。修改后重新发布版本。","Delivery version issued and download started. Confirm the file was saved, or show the version backup text. Issue a new revision after edits."));
   };
-  const adoptManualPlan=(next:PackingResult)=>{assertPlanAdoption(next,activeProducts,workflow);const rows=adoptOrderDelivery(products,next.delivery??result?.delivery);setProducts(rows);next={...next,cargoDetails:Object.fromEntries(rows.filter(p=>next.summaries.some(s=>s.productId===p.id)).map(p=>[p.id,shapeDetails(p)])),delivery:orderDelivery(rows.filter(p=>next.summaries.some(s=>s.productId===p.id)),next.delivery??result?.delivery),accessConfig:next.accessConfig??result?.accessConfig,handlingTasks:next.handlingTasks??result?.handlingTasks};clearActiveCalculation();setAutoCalculate(false);setResultBundle(next);setDirty(false);presentPlan(next);setStatus("done");setMessage(tr("已采用手动方案，三维、指标和导出已同步；自动重算已暂停。"));};
+  const adoptManualPlan=(next:PackingResult)=>{assertPlanAdoption(next,activeProducts,workflow);resultLayoutCache.current={revision:inputRevisionRef.current,plans:{}};setLayoutReviews({});const rows=adoptOrderDelivery(products,next.delivery??result?.delivery);setProducts(rows);next={...next,cargoDetails:Object.fromEntries(rows.filter(p=>next.summaries.some(s=>s.productId===p.id)).map(p=>[p.id,shapeDetails(p)])),delivery:orderDelivery(rows.filter(p=>next.summaries.some(s=>s.productId===p.id)),next.delivery??result?.delivery),accessConfig:next.accessConfig??result?.accessConfig,handlingTasks:next.handlingTasks??result?.handlingTasks};clearActiveCalculation();setAutoCalculate(false);setResultBundle(next);setDirty(false);presentPlan(next);setStatus("done");setMessage(tr("已采用手动方案，三维、指标和导出已同步；自动重算已暂停。"));};
   const adoptLoadedLocks=(records:FieldRecords)=>{if(!result)return;const id=result.deliveryIdentity!,prior=id.previousRevisionId?(fieldRecordsRef.current.get(`${id.planId}/${id.previousRevisionId}`)??readRevisionFieldRecords({planId:id.planId,revisionId:id.previousRevisionId},localStorage)):null;requireKnownFieldHandover(result,records,prior);const next=lockLoadedFieldPositions(result,records,activeProducts);clearActiveCalculation();setAutoCalculate(false);setResultBundle(next);setDirty(false);presentPlan(next);setStatus("done");setMessage(tr("已锁定已装箱位；可调整其余货物，登记下一版后明确迁移现场记录。","Loaded positions locked. Edit the remaining cargo, issue the next revision, then explicitly carry over field records."));};
 
   const adoptSceneEdit=(next:PackingResult)=>adoptManualPlan(result ? retainOtherStrategy(result,next) : next);
   const planEditor=usePlanEditor(result,activeProducts,upgradesDisabled||!result?.validation.valid||result.metrics.loadedCount!==result.placements.length,adoptSceneEdit);
   const gapReport=planReview?.transportGaps;
+  const blockingCargoGap=hasBlockingInternalCargoGap(gapReport);
+  const blockingWallVoid=hasBlockingWallVoid(gapReport);
+  const wallScreenDepths=gapReport?transportWallScreenDepths(gapReport):null;
+  const resultLayoutAvailable=workflow==="direct" && mode==="mixed" && !hasAutoQuantities && !floorPallets &&
+    !result?.deliveryIdentity && !result?.placements.some(p=>p.locked) && !result?.delivery &&
+    !result?.accessConfig?.maneuver && !result?.handlingTasks?.length;
+  const chooseResultLayout=(layout:ResultLayout)=>{
+    if(layout===loadingRules.layout || !resultLayoutAvailable || upgradesDisabled || dirty || !resultBundle || (layoutReviews[layout]?.ok===false && !layoutReviews[layout]?.issues.includes("incomplete")))return;
+    const revision=inputRevisionRef.current;
+    if(resultLayoutCache.current.revision!==revision)resultLayoutCache.current={revision,plans:{}};
+    const plans=resultLayoutCache.current.plans;
+    const next={...loadingRules,layout};
+    const sourceLayout=loadingRules.layout;
+    const sourceCheck=layoutReviews[sourceLayout]??reviewLayoutSwitch(resultBundle,sourceLayout,enteredProducts);
+    if(sourceCheck.ok)plans[sourceLayout]=resultBundle;
+    setLayoutReviews(old=>({...old,[sourceLayout]:sourceCheck}));
+    const accept=(bundle:PackingResult)=>{
+      const selected=selectStrategyResult(bundle,strategyRef.current);
+      if(!selected)return;
+      setLoadingRules(next);
+      persistDraft({loadingRules:next});
+      setResultPane("view");
+      setResultBundle(bundle);
+      presentPlan(selected);
+      setStatus("done");
+      setMessage(tr("已切换到装齐且通过排布筛查的布局；运输放行仍以方案复核为准。","Switched to a complete layout that passed layout screening. Transport approval still depends on plan review."));
+    };
+    const cached=plans[layout];
+    if(cached){accept(cached);return;}
+    setLayoutTrial(layout);
+    submitPacking({...capacityRequest,products:enteredProducts,loadingRules:next},
+      tr("正在试算布局，原方案和导出坐标保持不变。","Testing this layout. The current view and export coordinates are unchanged."),(bundle)=>{
+        setLayoutTrial(null);
+        const screened=reviewLayoutSwitch(bundle,layout,enteredProducts);
+        const duplicate=!!bundle&&screened.ok&&[resultBundle,...Object.values(plans)].some(p=>p&&sameResultLayout(p,bundle));
+        const check:LayoutSwitchCheck=duplicate?{...screened,ok:false,issues:["duplicate"]}:screened;
+        setLayoutReviews(old=>({...old,[layout]:check}));
+        if(bundle&&check.ok){
+          plans[layout]=bundle;accept(bundle);return;
+        }
+        setStatus(resultBundle.validation.valid?"done":"error");
+        setMessage(duplicate
+          ? tr("试算得到相同箱位，不当作新布局。原方案已保留。","The trial produced the same carton positions, so it is not a new layout.")
+          : tr("未找到装齐且通过筛查的备选布局；已保留原方案。","No complete alternative passed screening; the original plan was retained."));
+      });
+  };
+
   const bridges=useMemo(()=>result && gapReport?.complete && gapReport.supportReview?.spanning
     ?sharedSupports(result.placements):[],[result,gapReport]);
   const markerDisabled=planEditor.enabled||upgradesDisabled||dirty;
@@ -2081,10 +2172,19 @@ export function PackingApp() {
       setMessage(e instanceof Error ? e.message : tr("装箱单导出失败。", "Packing List export failed."), "error");
     }
   };
-  const downloadPdf = async () => { if(!canExport||!result)return;setExportingPdf(true);try{const {downloadPdfGuide}=await import("../lib/packing/pdf-guide");await downloadPdfGuide(result,getAppLanguage(),activeProducts,{draftStamp:releasePolicy.draftStamp,reasonZh:releasePolicy.formalBlockReasonZh,reasonEn:releasePolicy.formalBlockReasonEn});}catch(e){setMessage(e instanceof Error?e.message:tr("PDF 导出失败。","The PDF could not be exported."), "error");}finally{setExportingPdf(false);} };
+  const downloadPdf = async () => { if(!canExport||!result)return;setExportingPdf(true);try{const {downloadPdfGuide}=await import("../lib/packing/pdf-guide");await downloadPdfGuide(result,getAppLanguage(),activeProducts,{draftStamp:releasePolicy.draftStamp,reasonZh:releasePolicy.formalBlockReasonZh,reasonEn:releasePolicy.formalBlockReasonEn},{lengthUnit,weightUnit});}catch(e){setMessage(e instanceof Error?e.message:tr("PDF 导出失败。","The PDF could not be exported."), "error");}finally{setExportingPdf(false);} };
   const loadIndustryCase = (example: Pick<IndustryCase, "container" | "products">, step: WorkflowStep = 1) => {
     setRestoredLocalDraft(false);setToolsOpen(false);setPreparedPalletLayout(undefined);setWorkflowStep(step);modePackagingDrafts.current={};setPalletSetupSpec("primary");palletDraftRef.current=null;rulesDraftRef.current=null;clearNumericDraftErrors();setMode("mixed");setLoadingWorkflow("direct");setContainer({...example.container});setProducts(example.products.map(p=>({...p})));setFloorPallets(undefined);setLoadingRules({...DEFAULT_LOADING_RULES});setClearance(10);setProductPage(0);setAutoCalculate(false);setPracticalTargetPercent(recommendedPracticalTarget(example.container)*100);markDirty();scrollTo("workspace");
   };
+
+  // Both the public demo link and the in-app case library replace a persisted draft.
+  const confirmIndustryCase = useCallback((input: Pick<IndustryCase, "container" | "products">) => {
+    setWorkspaceConfirmation({
+      kind: "case",
+      input,
+      description: tr("载入案例将替换本机当前草稿；取消可继续原工作。", "Loading this case replaces the current draft. Cancel to continue your current work."),
+    });
+  }, []);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -2101,11 +2201,7 @@ export function PackingApp() {
       window.history.replaceState(window.history.state, "", url);
       if (example) {
         if (Object.hasOwn(PUBLIC_WORKBENCH_CASES, example)) {
-          setWorkspaceConfirmation({
-            kind: "case",
-            input: PUBLIC_WORKBENCH_CASES[example],
-            description: tr("载入案例将替换本机当前草稿；取消可继续原工作。", "Loading this case replaces the current draft. Cancel to continue your current work."),
-          });
+          confirmIndustryCase(PUBLIC_WORKBENCH_CASES[example]);
         } else {
           setMessage(tr(`未找到对应案例「${example}」，已保留当前草稿。`, `Unknown case preset "${example}"; current draft preserved.`), "error");
         }
@@ -2155,7 +2251,7 @@ export function PackingApp() {
       }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [hydrated, setMessage]);
+  }, [hydrated, setMessage, confirmIndustryCase]);
 
   const receivePalletDraft=useCallback((value:FloorPalletConfig|undefined,invalid:boolean)=>{
     const previous=palletDraftRef.current;
@@ -2363,6 +2459,10 @@ export function PackingApp() {
   });
   const canExport = releasePolicy.canExportDraft;
   const canFormalRelease = releasePolicy.canFormalRelease;
+  const printDraftStamp = result && canExport && !canFormalRelease && releasePolicy.tier === "draft-only"
+    && (releasePolicy.draftStamp === "DRAFT_REVIEW_FAILED" || releasePolicy.draftStamp === "DRAFT_UNVERIFIED")
+    ? releasePolicy.draftStamp
+    : undefined;
   const planDownloadBlock = canExport ? undefined
     : importingOrder ? tr("订单正在导入，完成后可重新计算。","Wait for the order to finish importing before calculating again.")
     : status==="working" ? tr("方案正在计算，完成后可打印或导出。", "The plan is calculating. Print and export become available when it is ready.")
@@ -2402,7 +2502,8 @@ export function PackingApp() {
   };
 
   return (
-    <main className="app-shell compact-workspace cargo-workbench" data-workflow-step={workflowStep} data-loading-workflow={workflow} aria-busy={!hydrated}>
+    <WorkbenchUnits.Provider value={{lengthUnit,weightUnit}}>
+    <main className="app-shell compact-workspace cargo-workbench" data-workflow-step={workflowStep} data-loading-workflow={workflow} data-print-draft-stamp={printDraftStamp} aria-busy={!hydrated}>
       {workspaceConfirmation && <FeatureDialog
         title={workspaceConfirmation.kind==="restore" ? tr("确认恢复工作区") : workspaceConfirmation.kind==="tool" ? tr("导入计算器参数？", "Import calculator parameters?") : workspaceConfirmation.kind==="case" ? tr("载入行业案例？", "Load industry case?") : tr("载入示例？", "Load the example?")}
         onClose={()=>setWorkspaceConfirmation(null)}
@@ -2461,8 +2562,45 @@ export function PackingApp() {
         <select className="topbar-unit-select" aria-label={tr("全局单位制","Global unit system")} title={tr("全局单位制","Global unit system")} value={globalUnitPreset} onChange={e=>applyGlobalUnitPreset(e.target.value)}>
               <option value="mm_kg">mm/kg</option>
               <option value="cm_kg">cm/kg</option>
+              <option value="m_kg">m/kg</option>
+              <option value="m_t">m/t</option>
               <option value="imperial">in/lb</option>
+              <option value="ft_lb">ft/lb</option>
+              {globalUnitPreset==="custom"&&<option value="custom" disabled>{lengthUnit}/{weightUnit}</option>}
             </select>
+            <details className="workspace-other-menu workspace-units-menu" name="workspace-menus">
+              <summary className="button ghost">{tr("更多单位","More units")}<ChevronDown size={14} aria-hidden="true"/></summary>
+              <div className="workspace-file-panel workspace-compact-menu">
+                <div className="unit-toolbar" role="group" aria-label={tr("自定义全局单位","Custom global units")}>
+            <div>
+              <strong>{tr("长度与重量","Length and weight")}</strong>
+              <small>{tr("包装和标尺可输入当地小数格式；不要输入千位分隔符。","Packaging and ruler inputs accept local decimals. Enter numbers without thousands separators.")}</small>
+            </div>
+            <label>
+              <span>{tr("长度")}</span>
+              <select aria-label={tr("长度单位")} value={lengthUnit} onChange={(event) => {
+                if (!isLengthUnit(event.target.value)) return;
+                if(invalidNumericFields.size){setMessage(tr("请先完成数字输入，再切换单位。"));return;}
+                commitPendingDimensions();clearNumericDraftErrors();
+                setLengthUnit(event.target.value);
+              }}>
+                {LENGTH_UNIT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{tr(option.label)}</option>)}
+              </select>
+            </label>
+            <label>
+              <span>{tr("重量")}</span>
+              <select aria-label={tr("重量单位")} value={weightUnit} onChange={(event) => {
+                if (!isWeightUnit(event.target.value)) return;
+                if(invalidNumericFields.size){setMessage(tr("请先完成数字输入，再切换单位。"));return;}
+                commitPendingDimensions();clearNumericDraftErrors();
+                setWeightUnit(event.target.value);
+              }}>
+                {WEIGHT_UNIT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{tr(option.label)}</option>)}
+              </select>
+            </label>
+          </div>
+              </div>
+            </details>
             <button type="button" className="button ghost topbar-theme-btn" onClick={toggleTheme} aria-label={tr("切换深浅色主题","Toggle light/dark theme")} title={theme === "dark" ? tr("切换浅色模式","Switch to light mode") : tr("切换深色模式","Switch to dark mode")}>{theme === "dark" ? <Sun size={15}/> : <Moon size={15}/>}</button>
             <details className="workspace-other-menu workspace-role-menu" name="workspace-menus">
               <summary className="button ghost"><Layers3 size={16} aria-hidden="true"/>{tr("工作台","Workbench")}<ChevronDown size={14} aria-hidden="true"/></summary>
@@ -2490,7 +2628,7 @@ export function PackingApp() {
               </nav>
             </details>
         <div className="workspace-other-entry"/>
-        <LearningHub guide={guide} onGuideChange={setGuide} onCase={loadIndustryCase} onStep={tutorialAction} integration={JSON.stringify({schema:"cargo-fit-integration-v1",units:{length:"mm",weight:"kg",volume:"mm3"},runtime:"local-web-worker",request:fleetRequest,result:result?{...result,strategyPlans:undefined}:null},null,2)}/>
+        <LearningHub guide={guide} onGuideChange={setGuide} onCase={confirmIndustryCase} onStep={tutorialAction} integration={JSON.stringify({schema:"cargo-fit-integration-v1",units:{length:"mm",weight:"kg",volume:"mm3"},runtime:"local-web-worker",request:fleetRequest,result:result?{...result,strategyPlans:undefined}:null},null,2)}/>
           </div>
         </header>
 
@@ -2585,27 +2723,27 @@ export function PackingApp() {
               <details className="stage-options">
                 <summary>{tr("柜内尺寸、门洞与净载重","Interior, door and payload")}</summary>
               <div className="field-grid three">
-                <Field label={tr("内长")} unit={lengthUnit}><NumericInput key={`c-len-${lengthUnit}`} showError min={0.01} resetToken={numericResetVersion} ariaLabel={tr("柜体内长")} value={Number(fromMillimeters(container.length, lengthUnit).toFixed(lengthUnitPrecision(lengthUnit)))} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => updateContainer("length", Math.round(toMillimeters(value, lengthUnit) * 10) / 10)} onValidityChange={(valid) => setNumericFieldValidity("container:length", valid)} /></Field>
-                <Field label={tr("内宽")} unit={lengthUnit}><NumericInput key={`c-wid-${lengthUnit}`} showError min={0.01} resetToken={numericResetVersion} ariaLabel={tr("柜体内宽")} value={Number(fromMillimeters(container.width, lengthUnit).toFixed(lengthUnitPrecision(lengthUnit)))} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => updateContainer("width", Math.round(toMillimeters(value, lengthUnit) * 10) / 10)} onValidityChange={(valid) => setNumericFieldValidity("container:width", valid)} /></Field>
-                <Field label={tr("内高")} unit={lengthUnit}><NumericInput key={`c-hei-${lengthUnit}`} showError min={0.01} resetToken={numericResetVersion} ariaLabel={tr("柜体内高")} value={Number(fromMillimeters(container.height, lengthUnit).toFixed(lengthUnitPrecision(lengthUnit)))} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => updateContainer("height", Math.round(toMillimeters(value, lengthUnit) * 10) / 10)} onValidityChange={(valid) => setNumericFieldValidity("container:height", valid)} /></Field>
-                <Field label={tr("门宽")} unit={lengthUnit}><NumericInput key={`c-dw-${lengthUnit}`} showError min={0.01} resetToken={numericResetVersion} ariaLabel={tr("柜门宽度")} value={Number(fromMillimeters(container.doorWidth, lengthUnit).toFixed(lengthUnitPrecision(lengthUnit)))} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => updateContainer("doorWidth", Math.round(toMillimeters(value, lengthUnit) * 10) / 10)} onValidityChange={(valid) => setNumericFieldValidity("container:doorWidth", valid)} /></Field>
-                <Field label={tr("门高")} unit={lengthUnit}><NumericInput key={`c-dh-${lengthUnit}`} showError min={0.01} resetToken={numericResetVersion} ariaLabel={tr("柜门高度")} value={Number(fromMillimeters(container.doorHeight, lengthUnit).toFixed(lengthUnitPrecision(lengthUnit)))} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => updateContainer("doorHeight", Math.round(toMillimeters(value, lengthUnit) * 10) / 10)} onValidityChange={(valid) => setNumericFieldValidity("container:doorHeight", valid)} /></Field>
-                <Field label={tr("最大净载重","Maximum payload")} unit={weightUnit}><NumericInput key={`c-mw-${weightUnit}`} showError min={0.1} resetToken={numericResetVersion} ariaLabel={tr("柜体最大载重")} value={Number(fromKilograms(container.maxWeight, weightUnit).toFixed(weightUnit === "lb" ? 1 : 2))} precision={weightUnit === "lb" ? 1 : 2} onValueChange={(value) => updateContainer("maxWeight", Math.round(toKilograms(value, weightUnit) * 100) / 100)} onValidityChange={(valid) => setNumericFieldValidity("container:maxWeight", valid)} /></Field>
+                <Field label={tr("内长")} unit={lengthUnit}><NumericInput numberLocale={numberLocale} key={`c-len-${lengthUnit}`} showError min={fromMillimeters(1,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜体内长")} value={Number(fromMillimeters(container.length, lengthUnit).toFixed(lengthUnitPrecision(lengthUnit)))} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => updateContainer("length", Math.round(toMillimeters(value, lengthUnit) * 10) / 10)} onValidityChange={(valid) => setNumericFieldValidity("container:length", valid)} /></Field>
+                <Field label={tr("内宽")} unit={lengthUnit}><NumericInput numberLocale={numberLocale} key={`c-wid-${lengthUnit}`} showError min={fromMillimeters(1,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜体内宽")} value={Number(fromMillimeters(container.width, lengthUnit).toFixed(lengthUnitPrecision(lengthUnit)))} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => updateContainer("width", Math.round(toMillimeters(value, lengthUnit) * 10) / 10)} onValidityChange={(valid) => setNumericFieldValidity("container:width", valid)} /></Field>
+                <Field label={tr("内高")} unit={lengthUnit}><NumericInput numberLocale={numberLocale} key={`c-hei-${lengthUnit}`} showError min={fromMillimeters(1,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜体内高")} value={Number(fromMillimeters(container.height, lengthUnit).toFixed(lengthUnitPrecision(lengthUnit)))} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => updateContainer("height", Math.round(toMillimeters(value, lengthUnit) * 10) / 10)} onValidityChange={(valid) => setNumericFieldValidity("container:height", valid)} /></Field>
+                <Field label={tr("门宽")} unit={lengthUnit}><NumericInput numberLocale={numberLocale} key={`c-dw-${lengthUnit}`} showError min={fromMillimeters(1,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜门宽度")} value={Number(fromMillimeters(container.doorWidth, lengthUnit).toFixed(lengthUnitPrecision(lengthUnit)))} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => updateContainer("doorWidth", Math.round(toMillimeters(value, lengthUnit) * 10) / 10)} onValidityChange={(valid) => setNumericFieldValidity("container:doorWidth", valid)} /></Field>
+                <Field label={tr("门高")} unit={lengthUnit}><NumericInput numberLocale={numberLocale} key={`c-dh-${lengthUnit}`} showError min={fromMillimeters(1,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜门高度")} value={Number(fromMillimeters(container.doorHeight, lengthUnit).toFixed(lengthUnitPrecision(lengthUnit)))} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => updateContainer("doorHeight", Math.round(toMillimeters(value, lengthUnit) * 10) / 10)} onValidityChange={(valid) => setNumericFieldValidity("container:doorHeight", valid)} /></Field>
+                <Field label={tr("最大净载重","Maximum payload")} unit={weightUnit}><NumericInput numberLocale={numberLocale} key={`c-mw-${weightUnit}`} showError min={fromKilograms(.1,weightUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜体最大载重")} value={Number(fromKilograms(container.maxWeight, weightUnit).toFixed(weightUnitPrecision(weightUnit)))} precision={weightUnitPrecision(weightUnit)} onValueChange={(value) => updateContainer("maxWeight", Math.round(toKilograms(value, weightUnit) * 100) / 100)} onValidityChange={(valid) => setNumericFieldValidity("container:maxWeight", valid)} /></Field>
               </div>
               <p className="payload-note">{tr("净载重为柜内货物、包装与附件合计。预设为参考值，装运时按实际铭牌与线路限重核对。","Payload covers cargo, packaging and accessories in the container. Verify the equipment plate and route limits for the shipment.")}</p>
               <div className="clearance-row">
                 <div><strong>{tr("安全间隙")}</strong><span>{tr("自动从有效柜内空间扣除")}</span></div>
-                <div className="range-control"><input aria-label={tr("安全间隙")} type="range" min="0" max="50" step="5" value={clearance} onChange={(event) => { setClearance(numberValue(event.target.value)); markDirty(); }} /><output>{formatNumber(fromMillimeters(clearance, lengthUnit), lengthUnit === "mm" ? 0 : 2)} {lengthUnit}</output></div>
+                <div className="range-control"><input aria-label={tr("安全间隙")} type="range" min="0" max="50" step="5" value={clearance} onChange={(event) => { setClearance(numberValue(event.target.value)); markDirty(); }} /><output>{showLength(clearance)} {lengthUnit}</output></div>
               </div>
               <div className="clearance-row">
                 <div><strong>{tr("尾门预留净空","Rear door clearance")}</strong><span>{tr("用于绑带与顺利关门","Buffer for lashing & doors")}</span></div>
-                <div className="range-control"><input aria-label={tr("尾门预留净空","Rear door clearance")} type="range" min="0" max="300" step="25" value={container.rearDoorClearanceMm ?? 0} onChange={(event) => { setContainer(c => ({ ...c, rearDoorClearanceMm: numberValue(event.target.value) })); markDirty(); }} /><output>{formatNumber(fromMillimeters(container.rearDoorClearanceMm ?? 0, lengthUnit), lengthUnit === "mm" ? 0 : 2)} {lengthUnit}</output></div>
+                <div className="range-control"><input aria-label={tr("尾门预留净空","Rear door clearance")} type="range" min="0" max="300" step="25" value={container.rearDoorClearanceMm ?? 0} onChange={(event) => { setContainer(c => ({ ...c, rearDoorClearanceMm: numberValue(event.target.value) })); markDirty(); }} /><output>{showLength(container.rearDoorClearanceMm ?? 0)} {lengthUnit}</output></div>
               </div>
               <div className="clearance-row">
                 <div><strong>{tr("目的地公路限重一键套用","Destination road payload preset")}</strong><span>{tr("美国 IPI / 欧盟 40T 合规限重","US IPI / EU 40T compliance")}</span></div>
                 <select aria-label={tr("目的地公路限重预设","Road payload preset")} defaultValue="" onChange={(e) => { if (!e.target.value) return; const limit = recommendedPayloadLimitKg(container, e.target.value as RoadWeightPreset["id"]); updateContainer("maxWeight", limit); e.target.value = ""; }}>
                   <option value="">{tr("选择限重标准…","Select road limit…")}</option>
-                  {ROAD_WEIGHT_PRESETS.map((pr) => <option key={pr.id} value={pr.id}>{tr(pr.labelZh, pr.labelEn)} ({recommendedPayloadLimitKg(container, pr.id)} kg)</option>)}
+                  {ROAD_WEIGHT_PRESETS.map((pr) => <option key={pr.id} value={pr.id}>{tr(pr.labelZh, pr.labelEn)} ({showWeight(recommendedPayloadLimitKg(container, pr.id))} {weightUnit})</option>)}
                 </select>
               </div>
               <div className="container-save-actions">
@@ -2635,7 +2773,7 @@ export function PackingApp() {
           </article>
             </div>
             <div className="panel space-stage-preview" hidden={workflow==="pallet-only"}>
-              <div className="space-overview"><strong>{tr(container.name)}</strong><span>{formatNumber(fromMillimeters(container.length, lengthUnit), lengthUnit === "mm" ? 0 : 1)} × {formatNumber(fromMillimeters(container.width, lengthUnit), lengthUnit === "mm" ? 0 : 1)} × {formatNumber(fromMillimeters(container.height, lengthUnit), lengthUnit === "mm" ? 0 : 1)} {lengthUnit}</span><span>{formatNumber(fromKilograms(container.maxWeight, weightUnit), 1)} {weightUnit} {tr("最大净载重","max. payload")}</span></div>
+              <div className="space-overview"><strong>{tr(container.name)}</strong><span>{showDims(container.length,container.width,container.height)}</span><span>{formatNumber(fromKilograms(container.maxWeight, weightUnit), 1)} {weightUnit} {tr("最大净载重","max. payload")}</span></div>
               <SpaceModelPreview space={container}/>
             </div>
           </div>
@@ -2757,7 +2895,7 @@ export function PackingApp() {
                     </div>
                   </div>
                   <div className="live-cap-item">
-                    <span>{tr("总毛重", "Gross weight")} · {totalKg.toFixed(1)} / {capKg.toLocaleString()} kg ({wtPct.toFixed(0)}%)</span>
+                    <span>{tr("总毛重", "Gross weight")} · {showWeight(totalKg)} / {showWeight(capKg)} {weightUnit} ({wtPct.toFixed(0)}%)</span>
                     <div className="live-cap-track" role="progressbar" aria-valuenow={Math.min(100,Math.round(wtPct))} aria-valuemin={0} aria-valuemax={100}>
                       <div className={`live-cap-fill${wtPct > 95 ? " is-warn" : ""}`} style={{ width: `${Math.min(100, wtPct)}%` }} />
                     </div>
@@ -2766,33 +2904,7 @@ export function PackingApp() {
               </section>
             );
           })()}
-                    <div className="unit-toolbar" role="group" aria-label={tr("箱规录入单位")}>
-            <div>
-              <strong>{tr("箱规录入单位")}</strong>
-            </div>
-            <label>
-              <span>{tr("长度")}</span>
-              <select aria-label={tr("长度单位")} value={lengthUnit} onChange={(event) => {
-                if (!isLengthUnit(event.target.value)) return;
-                if(invalidNumericFields.size){setMessage(tr("请先完成数字输入，再切换单位。"));return;}
-                commitPendingDimensions();clearNumericDraftErrors();
-                setLengthUnit(event.target.value);
-              }}>
-                {LENGTH_UNIT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{tr(option.label)}</option>)}
-              </select>
-            </label>
-            <label>
-              <span>{tr("重量")}</span>
-              <select aria-label={tr("重量单位")} value={weightUnit} onChange={(event) => {
-                if (!isWeightUnit(event.target.value)) return;
-                if(invalidNumericFields.size){setMessage(tr("请先完成数字输入，再切换单位。"));return;}
-                commitPendingDimensions();clearNumericDraftErrors();
-                setWeightUnit(event.target.value);
-              }}>
-                {WEIGHT_UNIT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{tr(option.label)}</option>)}
-              </select>
-            </label>
-          </div>
+          <p className="helper-text">{tr("箱规单位跟随顶部设置","Carton dimensions follow the topbar units")} · {lengthUnit}/{weightUnit}</p>
           <details className="stage-options cargo-kits">
             <summary>{tr("多箱套装","Multi-carton kits")}{setInputSummaries.length>0&&<span>{setInputSummaries.length} {tr("组","groups")}</span>}</summary>
           <section className={`set-builder ${!setInputSummaries.length?"set-builder-unconfigured":""}`} aria-label={mode === "single" ? tr("单品多箱包装助手") : tr("多箱套装助手")}>
@@ -2867,14 +2979,14 @@ export function PackingApp() {
                 <summary>
                   <span className="mobile-cargo-dot" style={{ background: product.color }} />
                   <strong>{product.sku || tr("未命名SKU","Unnamed SKU")}</strong>
-                  <small>{`${Math.round(product.length)}×${Math.round(product.width)}×${Math.round(product.height)} mm · ${product.weight} kg${mode==="mixed"?product.autoQuantity?` · ${tr("自动","Auto")}`:` · ${product.quantity} ${tr("箱","ctns")}`:""}`}</small>
+                  <small>{`${showDims(product.length,product.width,product.height)} · ${showWeight(product.weight)} ${weightUnit}${mode==="mixed"?product.autoQuantity?` · ${tr("自动","Auto")}`:` · ${product.quantity} ${tr("箱","ctns")}`:""}`}</small>
                 </summary>
                 <div className="mobile-cargo-card-body">
                   <div className="v1-grid-2">
-                    <label>{tr("外箱长","Length")} ({lengthUnit})<NumericInput ariaLabel={`${product.sku} ${tr("外箱长","Length")}`} resetToken={numericResetVersion} showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} onValidityChange={valid => setDimensionFieldValidity(product.id, "length", valid)} onFocusChange={handleDimensionFocusChange} value={fromMillimeters(product.length, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(v) => stageProductDimension(product.id, "length", toMillimeters(v, lengthUnit))} /></label>
-                    <label>{tr("外箱宽","Width")} ({lengthUnit})<NumericInput ariaLabel={`${product.sku} ${tr("外箱宽","Width")}`} resetToken={numericResetVersion} showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} onValidityChange={valid => setDimensionFieldValidity(product.id, "width", valid)} onFocusChange={handleDimensionFocusChange} value={fromMillimeters(product.width, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(v) => stageProductDimension(product.id, "width", toMillimeters(v, lengthUnit))} /></label>
-                    <label>{tr("外箱高","Height")} ({lengthUnit})<NumericInput ariaLabel={`${product.sku} ${tr("外箱高","Height")}`} resetToken={numericResetVersion} showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} onValidityChange={valid => setDimensionFieldValidity(product.id, "height", valid)} onFocusChange={handleDimensionFocusChange} value={fromMillimeters(product.height, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(v) => stageProductDimension(product.id, "height", toMillimeters(v, lengthUnit))} /></label>
-                    <label>{tr("毛重","Gross")} ({weightUnit})<NumericInput ariaLabel={`${product.sku} ${tr("毛重","Gross")}`} resetToken={numericResetVersion} value={fromKilograms(product.weight, weightUnit)} precision={weightUnitPrecision(weightUnit)} onValueChange={(v) => updateProduct(product.id, "weight", toKilograms(v, weightUnit))} /></label>
+                    <label>{tr("外箱长","Length")} ({lengthUnit})<NumericInput numberLocale={numberLocale} ariaLabel={`${product.sku} ${tr("外箱长","Length")}`} resetToken={numericResetVersion} showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} onValidityChange={valid => setDimensionFieldValidity(product.id, "length", valid)} onFocusChange={handleDimensionFocusChange} value={fromMillimeters(product.length, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(v) => stageProductDimension(product.id, "length", toMillimeters(v, lengthUnit))} /></label>
+                    <label>{tr("外箱宽","Width")} ({lengthUnit})<NumericInput numberLocale={numberLocale} ariaLabel={`${product.sku} ${tr("外箱宽","Width")}`} resetToken={numericResetVersion} showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} onValidityChange={valid => setDimensionFieldValidity(product.id, "width", valid)} onFocusChange={handleDimensionFocusChange} value={fromMillimeters(product.width, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(v) => stageProductDimension(product.id, "width", toMillimeters(v, lengthUnit))} /></label>
+                    <label>{tr("外箱高","Height")} ({lengthUnit})<NumericInput numberLocale={numberLocale} ariaLabel={`${product.sku} ${tr("外箱高","Height")}`} resetToken={numericResetVersion} showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} onValidityChange={valid => setDimensionFieldValidity(product.id, "height", valid)} onFocusChange={handleDimensionFocusChange} value={fromMillimeters(product.height, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(v) => stageProductDimension(product.id, "height", toMillimeters(v, lengthUnit))} /></label>
+                    <label>{tr("毛重","Gross")} ({weightUnit})<NumericInput numberLocale={numberLocale} ariaLabel={`${product.sku} ${tr("毛重","Gross")}`} resetToken={numericResetVersion} value={fromKilograms(product.weight, weightUnit)} precision={weightUnitPrecision(weightUnit)} onValueChange={(v) => updateProduct(product.id, "weight", toKilograms(v, weightUnit))} /></label>
                     {mode === "mixed" && <label>{tr("需求箱数","Cartons")}{quantityInput(product, `${product.sku} ${tr("需求箱数","Cartons")}`)}</label>}
                   </div>
                   <div className="v1-actions">
@@ -2896,11 +3008,11 @@ export function PackingApp() {
                       : <input className="color-input" aria-label={tt`${rowLabel} 颜色`} type="color" value={product.color} onChange={(event) => updateProduct(product.id, "color", event.target.value)} />}</td>
                     <td className="cargo-sku-cell"><input aria-label={`${rowLabel} SKU`} maxLength={80} className="sku-input" disabled={invalidNumericFields.size>0} value={product.sku} onChange={(event) => updateProduct(product.id, "sku", event.target.value)} /><div className="cargo-row-reference"><button className="cargo-order-link" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} aria-label={`${rowLabel} ${tr("订单行","Order Row")}`} onClick={()=>setActiveOrderLine(product.id)}>{tr("订单行","Order Row")}</button><small className="order-row-reference" title={product.id}>{product.orderLine?.lineReference||product.id}</small></div>{product.orderLine&&<small className="order-row-reference">{[product.orderLine.customer,product.orderLine.batch].filter(Boolean).join(" · ")}</small>}</td>
                     <td className="cargo-settings-cell"><button className="button small cargo-settings-button" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={()=>setActiveCargo(product.id)} aria-label={`${rowLabel} ${tr("货物设置")}`}><Box size={16}/><span className="cargo-settings-label">{tr("朝向与规则", "Orientation & rules")}</span><span className="cargo-settings-short">{tr("设置", "Settings")}</span></button></td>
-                    <td className="numeric-cell" data-label={`${tr("外箱长")} (${lengthUnit})`}><NumericInput showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tt`${rowLabel} 外箱长`} value={fromMillimeters(product.length, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => stageProductDimension(product.id, "length", toMillimeters(value, lengthUnit))} onValidityChange={(valid) => setDimensionFieldValidity(product.id, "length", valid)} onFocusChange={handleDimensionFocusChange} /></td>
-                    <td className="numeric-cell" data-label={`${tr("外箱宽")} (${lengthUnit})`}><NumericInput showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tt`${rowLabel} 外箱宽`} value={fromMillimeters(product.width, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => stageProductDimension(product.id, "width", toMillimeters(value, lengthUnit))} onValidityChange={(valid) => setDimensionFieldValidity(product.id, "width", valid)} onFocusChange={handleDimensionFocusChange} /></td>
-                    <td className="numeric-cell" data-label={`${tr("外箱高")} (${lengthUnit})`}><NumericInput showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tt`${rowLabel} 外箱高`} value={fromMillimeters(product.height, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => stageProductDimension(product.id, "height", toMillimeters(value, lengthUnit))} onValidityChange={(valid) => setDimensionFieldValidity(product.id, "height", valid)} onFocusChange={handleDimensionFocusChange} /></td>
+                    <td className="numeric-cell" data-label={`${tr("外箱长")} (${lengthUnit})`}><NumericInput numberLocale={numberLocale} showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tt`${rowLabel} 外箱长`} value={fromMillimeters(product.length, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => stageProductDimension(product.id, "length", toMillimeters(value, lengthUnit))} onValidityChange={(valid) => setDimensionFieldValidity(product.id, "length", valid)} onFocusChange={handleDimensionFocusChange} /></td>
+                    <td className="numeric-cell" data-label={`${tr("外箱宽")} (${lengthUnit})`}><NumericInput numberLocale={numberLocale} showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tt`${rowLabel} 外箱宽`} value={fromMillimeters(product.width, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => stageProductDimension(product.id, "width", toMillimeters(value, lengthUnit))} onValidityChange={(valid) => setDimensionFieldValidity(product.id, "width", valid)} onFocusChange={handleDimensionFocusChange} /></td>
+                    <td className="numeric-cell" data-label={`${tr("外箱高")} (${lengthUnit})`}><NumericInput numberLocale={numberLocale} showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tt`${rowLabel} 外箱高`} value={fromMillimeters(product.height, lengthUnit)} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => stageProductDimension(product.id, "height", toMillimeters(value, lengthUnit))} onValidityChange={(valid) => setDimensionFieldValidity(product.id, "height", valid)} onFocusChange={handleDimensionFocusChange} /></td>
                     <td className="cbm-cell" data-label="CBM (m³)"><output className="cbm-auto-value" aria-label={tt`${rowLabel} 自动计算 CBM`}>{volumePending?"—":calculatedCbm.toFixed(calculatedCbm>0&&calculatedCbm<.0001?6:4)}</output>{volumePending&&<small className="cell-unit">{dimensionsInvalid?tr("请检查尺寸","Check Dimensions"):tr("待确认尺寸","Pending Dimensions")}</small>}</td>
-                    <td className="numeric-cell" data-label={`${tr("毛重")} (${weightUnit})`}><NumericInput showError resetToken={numericResetVersion} ariaLabel={tt`${rowLabel} 毛重`} value={fromKilograms(product.weight, weightUnit)} precision={weightUnitPrecision(weightUnit)} onValueChange={(value) => updateProduct(product.id, "weight", toKilograms(value, weightUnit))} onValidityChange={(valid) => setNumericFieldValidity(`product:${product.id}:weight`, valid)} />{product.weight===0&&!invalidNumericFields.has(`product:${product.id}:weight`)&&<small className="cargo-field-note">{tr("当前按零重量计算","Counted as zero mass")}</small>}</td>
+                    <td className="numeric-cell" data-label={`${tr("毛重")} (${weightUnit})`}><NumericInput numberLocale={numberLocale} showError resetToken={numericResetVersion} ariaLabel={tt`${rowLabel} 毛重`} value={fromKilograms(product.weight, weightUnit)} precision={weightUnitPrecision(weightUnit)} onValueChange={(value) => updateProduct(product.id, "weight", toKilograms(value, weightUnit))} onValidityChange={(valid) => setNumericFieldValidity(`product:${product.id}:weight`, valid)} />{product.weight===0&&!invalidNumericFields.has(`product:${product.id}:weight`)&&<small className="cargo-field-note">{tr("当前按零重量计算","Counted as zero mass")}</small>}</td>
                     {mode === "mixed" ? <td className="numeric-cell" data-label={tr("需求箱数")}>{quantityInput(product, `${rowLabel} ${tr("需求箱数", "Cartons")}`)}{!product.autoQuantity&&product.quantity===0&&!invalidNumericFields.has(`product:${product.id}:quantity`)&&<small className="cargo-field-note">{tr("数量为 0，本次跳过装柜","Qty 0 · Skipped")}</small>}</td> : null}
                     {mode === "mixed" || isSingleProductSet ? <><td data-label={tr("套装编码")}><input className="set-code-input" aria-label={tt`${rowLabel} 套装编码`} disabled={invalidNumericFields.size>0} maxLength={80} value={product.setCode ?? ""} placeholder={tr("留空=散箱")} readOnly={mode === "single"} onChange={(event) => updateProduct(product.id, "setCode", event.target.value)} /></td><td className="numeric-cell" data-label={tr("套内数量 (箱/套)","Cartons / Kit")}><NumericInput resetToken={numericResetVersion} ariaLabel={tt`${rowLabel} 套内数量`} value={product.unitsPerSet || 1} integer min={1} max={99} onValueChange={(value) => updateProduct(product.id, "unitsPerSet", value)} onValidityChange={(valid) => setNumericFieldValidity(`product:${product.id}:unitsPerSet`, valid)} /></td></> : null}
                     <td className="cargo-row-actions">{mode === "mixed"&&<button type="button" className="icon-button cargo-copy" aria-label={`${tr("复制","Duplicate")} ${rowLabel}`} title={product.setCode?.trim()?tr("复制完整套装","Duplicate whole kit"):tr("复制订单行","Duplicate order row")} onClick={()=>duplicateOrderRow(product.id)} disabled={hasPendingDimensionChanges||invalidNumericFields.size>0}><Copy size={16}/></button>}{mode === "mixed" || isSingleProductSet ? <button className="icon-button danger" aria-label={tt`删除 ${rowLabel}`} onClick={() => removeProduct(product.id)} disabled={activeProducts.length <= 1||hasPendingDimensionChanges}><Trash2 size={16} /></button> : null}</td>
@@ -2932,7 +3044,7 @@ export function PackingApp() {
             <p>{isPalletWorkflow?tr("选择货物，填写每托箱数，确认预览后采用方案。","Select cargo, enter cartons per pallet, then review and apply the design."):tr("确认散箱如何落位，再核对装载规则。","Confirm where loose cartons may be placed before reviewing loading rules.")}</p></div></div>
           {isPalletWorkflow?<PalletBuildSettings previewActive={!toolsOpen} onPreviewReady={setPalletPreviewReady} products={activeProducts} request={palletPreviewRequest} preparedLayout={preparedPalletLayout} onPreparedLayoutChange={changePreparedLayout} layerTemplates={palletLayerTemplates} onLayerTemplatesChange={setPalletLayerTemplates} initialSpecId={palletSetupSpec} onSelectSpec={setPalletSetupSpec} onRecipePending={setPalletRecipePending} resetToken={numericResetVersion} onReset={clearNumericDraftErrors} invalid={invalidNumericFields.size>0||hasPendingDimensionChanges} value={palletBuild} only={workflow === "pallet-only"} onChange={changePalletBuild} onValidityChange={setNumericFieldValidity}/>:
             <article className="panel layout-method-review"><h3>{floorPallets?tr("使用底层托盘","Floor pallets"):tr("散箱直接装柜","Loose cartons")}</h3><p>{floorPallets
-              ? `${floorPallets.name} · ${floorPallets.length} × ${floorPallets.width} × ${floorPallets.height} mm`
+              ? `${floorPallets.name} · ${showDims(floorPallets.length,floorPallets.width,floorPallets.height)}`
               :tr("纸箱在柜内直接排列，后续计算会生成实际箱位。","Cartons are arranged directly in the container. Calculation generates the exact placements.")}</p>
               {floorPallets&&<p>{floorPallets.allowFloorCargo?tr("允许使用底托外的地板空间。","Floor space outside the pallets can be used."):tr("货物仅放在底层托盘上。","Cartons must be placed on floor pallets.")}</p>}
               <button type="button" className="button small" onClick={()=>goToStep(2)}>{tr("修改底层托盘","Edit floor pallets")}</button>
@@ -3044,10 +3156,10 @@ export function PackingApp() {
           <div className="workflow-review-grid">
             <article className="panel"><h3>{tr("柜型与装载方式","Container and method")}</h3>
               <strong>{workflow==="pallet-only"?tr("只打托","Palletize only"):tr(container.name)}</strong>
-              {workflow!=="pallet-only"&&<p>{formatNumber(fromMillimeters(container.length, lengthUnit), lengthUnit === "mm" ? 0 : 1)} × {formatNumber(fromMillimeters(container.width, lengthUnit), lengthUnit === "mm" ? 0 : 1)} × {formatNumber(fromMillimeters(container.height, lengthUnit), lengthUnit === "mm" ? 0 : 1)} {lengthUnit} · {formatNumber(fromKilograms(container.maxWeight, weightUnit), weightUnit === "lb" ? 1 : 0)} {weightUnit}</p>}
+              {workflow!=="pallet-only"&&<p>{showDims(container.length,container.width,container.height)} · {showWeight(container.maxWeight)} {weightUnit}</p>}
               <button type="button" className="button small" onClick={()=>goToStep(1)}>{tr("修改柜型","Edit container")}</button></article>
             <article className="panel"><h3>{tr("包装与托内布置","Packaging and layout")}</h3>
-              {isPalletWorkflow?<ul className="review-packaging-specs">{palletSpecifications(palletBuild).filter(s=>s.maxPallets>0).map(s=><li key={s.id}><strong>{s.config.name}</strong><small>{s.config.length} × {s.config.width} mm · {tr("可用","Available")} {s.maxPallets} {tr("托","units")}</small></li>)}</ul>:<strong>{floorPallets?.name??tr("散箱直接装柜","Loose cartons")}</strong>}
+              {isPalletWorkflow?<ul className="review-packaging-specs">{palletSpecifications(palletBuild).filter(s=>s.maxPallets>0).map(s=><li key={s.id}><strong>{s.config.name}</strong><small>{showDims(s.config.length,s.config.width)} · {tr("可用","Available")} {s.maxPallets} {tr("托","units")}</small></li>)}</ul>:<strong>{floorPallets?.name??tr("散箱直接装柜","Loose cartons")}</strong>}
               {isPalletWorkflow&&<p>{palletBuild.oneKitPerPallet?tr("一套一托","One kit per pallet"):tr("按包装限制打托","Palletize to packaging limits")} · {formatNumber(palletBuild.maxPallets)} {tr("托上限","pallet limit")}</p>}
               <button type="button" className="button small" onClick={()=>goToStep(4)}>{tr("查看布置","Review layout")}</button></article>
             <article className="panel"><h3>{tr("货物清单","Cargo manifest")}</h3>
@@ -3062,12 +3174,48 @@ export function PackingApp() {
           </div>
         </section>}
         {workflowStep===7 && <section className="wizard-page" aria-label={tr("第七步：查看方案","Step 7: Results")}>
-          <div className="wizard-page-heading"><div><h2>{tr(workflow === "pallet-only" ? "打托方案" : "装箱方案", workflow === "pallet-only" ? "Pallet plan" : "Loading plan")}</h2><p>{workflow==="pallet-only"?tr("独立托盘编组","Independent pallet layout"): <>{tr(result?.container.name ?? container.name)} · {isPalletWorkflow?tr("先打托，再装柜","Palletize first, then load"):floorPallets?tt`使用托盘 ${floorPallets.length} × ${floorPallets.width} × ${floorPallets.height} mm`:tr("直接装柜，无底层托盘")}</>}</p></div><button className="button" onClick={()=>goToStep(3)}><ChevronLeft size={16}/>{tr("修改货物或布置","Edit cargo or layout")}</button></div>
+          <div className="wizard-page-heading"><div><h2>{tr(workflow === "pallet-only" ? "打托方案" : "装箱方案", workflow === "pallet-only" ? "Pallet plan" : "Loading plan")}</h2><p>{workflow==="pallet-only"?tr("独立托盘编组","Independent pallet layout"): <>{tr(result?.container.name ?? container.name)} · {isPalletWorkflow?tr("先打托，再装柜","Palletize first, then load"):floorPallets?tt`使用托盘 ${showDims(floorPallets.length,floorPallets.width,floorPallets.height)}`:tr("直接装柜，无底层托盘")}</>}</p></div><button className="button" onClick={()=>goToStep(3)}><ChevronLeft size={16}/>{tr("修改货物或布置","Edit cargo or layout")}</button></div>
           <div className="plan-command-bar">
-          <div className="result-strategy-switch" role="group" aria-label={tr("方案算法切换")}><button className={strategy==="practical"?"selected":""} aria-pressed={strategy==="practical"} onClick={()=>switchStrategy("practical")}><ShieldCheck size={18}/><span><strong>{tr("现场易执行")}</strong><small>{strategyLabel("practical", cachedPracticalPlan)}</small></span></button><button className={strategy==="maximum"?"selected":""} aria-pressed={strategy==="maximum"} onClick={()=>switchStrategy("maximum")}><Gauge size={18}/><span><strong>{tr("高密度参考")}</strong><small>{strategyLabel("maximum", cachedMaximumPlan)}</small></span></button></div>
-          <div className="plan-command-actions"><details className="plan-calculation-menu"><summary className="button"><Settings2 size={15}/>{tr("计算设置", "Calculation settings")}</summary><div className="plan-calculation-panel">          <section className="calculation-controls" aria-label={tr("计算控制")}><label><input type="checkbox" checked={autoCalculate} onChange={e=>setAutoCalculate(e.target.checked)}/>{tr("方案阶段自动更新")}</label><label>{tr("计算时限")}<select aria-label={tr("计算时限")} value={calculationBudget} onChange={e=>setCalculationBudget(Number(e.target.value))}><option value={0}>{tr("按设备自动")}</option><option value={15}>{tr("15 秒")}</option><option value={35}>{tr("35 秒")}</option><option value={60}>{tr("60 秒")}</option><option value={120}>{tr("120 秒")}</option></select></label></section></div></details><button className="button primary" disabled={status==="working"||hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={recalculatePlan}>{tr("重新计算方案")}</button>{status==="working"&&<button className="button" onClick={stopCalculation}>{tr("停止并保留已完成方案")}</button>}</div>
+          <div className="result-strategy-switch" role="group" aria-label={tr("方案算法切换")}><button className={strategy==="practical"?"selected":""} aria-pressed={strategy==="practical"} disabled={!!layoutTrial} onClick={()=>switchStrategy("practical")}><ShieldCheck size={18}/><span><strong>{strategy==="practical"&&blockingCargoGap?tr("现场方案 · 不通过","Practical candidate · failed"):tr("现场易执行")}</strong><small>{strategyLabel("practical", cachedPracticalPlan)}</small></span></button><button className={strategy==="maximum"?"selected":""} aria-pressed={strategy==="maximum"} disabled={!!layoutTrial} onClick={()=>switchStrategy("maximum")}><Gauge size={18}/><span><strong>{maximumResultTitle}</strong><small>{strategyLabel("maximum", cachedMaximumPlan)}</small></span></button></div>
+          <div className="plan-command-actions"><details className="plan-calculation-menu"><summary className="button"><Settings2 size={15}/>{tr("计算设置", "Calculation settings")}</summary><div className="plan-calculation-panel">          <section className="calculation-controls" aria-label={tr("计算控制")}><label><input type="checkbox" checked={autoCalculate} onChange={e=>setAutoCalculate(e.target.checked)}/>{tr("方案阶段自动更新")}</label><label>{tr("计算时限")}<select aria-label={tr("计算时限")} value={calculationBudget} onChange={e=>setCalculationBudget(Number(e.target.value))}><option value={0}>{tr("按设备自动")}</option><option value={15}>{tr("15 秒")}</option><option value={35}>{tr("35 秒")}</option><option value={60}>{tr("60 秒")}</option><option value={120}>{tr("120 秒")}</option></select></label></section></div></details><button className="button primary" disabled={status==="working"||hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={recalculatePlan}>{tr("重新计算方案")}</button>{status==="working"&&<button className="button" onClick={stopCalculation}>{layoutTrial?tr("停止布局试算","Stop layout trial"):tr("停止并保留已完成方案")}</button>}</div>
 
           </div>
+          {resultLayoutAvailable && result && <section className="result-layout-picker" aria-label={tr("对比装载布局","Compare loading layouts")}>
+            <div><strong>{tr("对比装载布局","Compare loading layouts")}</strong>
+              <small>{tr("只采用装齐并通过排布筛查的布局。不合格的试算不会替换当前方案。","Only complete layouts that pass screening are selectable. Rejected trials never replace the current plan.")}</small></div>
+            <div className="result-layout-options" role="group" aria-label={tr("装载布局","Loading layout")}>
+              {RESULT_LAYOUTS.map(item=>{
+                const assessed=layoutReviews[item.id],selected=loadingRules.layout===item.id;
+                return <button type="button" key={item.id} className="button small" aria-pressed={selected}
+                  disabled={upgradesDisabled || dirty || (!selected && assessed?.ok===false && !assessed.issues.includes("incomplete"))} onClick={()=>chooseResultLayout(item.id)}>
+                  {tr(item.zh,item.en)}
+                  {layoutTrial===item.id ? <small>{tr("试算中","Testing")}</small>:assessed&&<small>
+                    {assessed.issues.includes("incomplete") ? tr("计算未完成","Trial unfinished") :
+                    <>{formatNumber(assessed.count)}/{formatNumber(assessed.requested)} {tr("箱","cartons")} · {assessed.ok?tr("可切换","Available"):
+                      [
+                        ...(assessed.issues.includes("quantity") ? [tr("未装齐","Shortfall")] : []),
+                        ...(assessed.issues.includes("gap") ? [tr("空隙不合格","Gap hold")] : []),
+                        ...(assessed.issues.includes("duplicate") ? [tr("箱位相同","Same positions")] : []),
+                        ...(assessed.issues.includes("geometry") || assessed.issues.includes("unverified") ? [tr("未通过复核","Review hold")] : []),
+                      ].join(" · ") || tr("未通过复核","Review hold")}</>}
+                  </small>}
+                </button>;
+              })}
+
+            </div>
+          </section>}
+          {result&&blockingWallVoid&&!blockingCargoGap&&<div className="v7-export-gate-banner" role="alert" data-testid="blocking-wall-void">
+            <strong>{tr("侧壁或柜端大空隙，方案仅供复核","Large side or end void: draft only")}</strong>
+            <span>{tr("已检出侧壁净空","Detected side void")} {showLength(wallScreenDepths!.sideMm)} {lengthUnit} · {tr("计入拦截的柜端净空","Screened end void")} {showLength(wallScreenDepths!.endMm)} {lengthUnit} · {tr("请重新排布并复核实际固定","Repack and review actual restraints")}</span>
+          </div>}
+          {result?.strategy==="maximum"&&maximumIsDiagnostic&&<div className="v7-export-gate-banner" role="alert" data-testid="underperforming-maximum">
+            <strong>{tr("高密度试算装得更少，不是容量上限","The high-density trial loaded less; it is not a capacity limit")}</strong>
+            <span>{tr("这里只保留试算用于对照。请重新计算方案并逐项核对未装货物，不要按此结果指导装柜。","This trial is kept for comparison only. Recalculate and review each unloaded order line; do not use this result as loading instructions.")}</span>
+          </div>}
+          {result&&blockingCargoGap&&<div className="v7-export-gate-banner" role="alert" data-testid="blocking-cargo-gap">
+            <strong>{tr("柜内货组间空隙过大，不可作为正式装柜方案","Internal cargo gap too large: not a formal loading plan")}</strong>
+            <span>{tr("最大连续箱间空隙","Largest continuous gap between cartons")} {showLength(gapReport!.largestInternalMm)} {lengthUnit} · {tr("同一水平路径累计空隙","Cumulative gaps along one horizontal path")} {showLength(gapReport!.maxCumulativeMm)} {lengthUnit} · {tr("需重新排布并复核","Repack and review")}</span>
+          </div>}
           {result&&<ResultOverview plan={result} searching={status==="working"} review={planReview} pending={hasPendingDimensionChanges} auditError={!!resultAudit?.hasErrors} onReview={()=>scrollTo("plan-review",true)} onSummary={()=>scrollTo("load-summary",true)}/>}
           {result && !dirty && !resultAudit?.hasErrors && canAutoQuantities && autoGroups.length > 0 && <section className="order-audit-banner" aria-label={tr("自动补装结果", "Auto-fill result")}>
             <div className="fill-order-heading">
@@ -3113,15 +3261,7 @@ export function PackingApp() {
                 {result?.mode === "single" ? <div className={`plan-context-chip ${result.strategy === "maximum" ? "capacity" : "planned"}`}><b>{result.strategy === "maximum" ? tr("高密度参考方案") : tr("现场计划方案")}</b><span>{formatNumber(resultLoadedDisplay)} {resultDisplayUnit === "set" ? tr("套") : tr("箱")}{tr(" · 统一建议 ")}{formatNumber(selectedFeasibleRecommendation.displayQuantity)} {reversePlan.displayUnit === "set" ? tr("套") : tr("箱")}{resultPlanningDelta ? ` · ${resultPlanningDelta > 0 ? "+" : "−"}${formatNumber(Math.abs(resultPlanningDelta))}` : tr(" · 一致")}</span></div> : null}
                 {result && result.placements.length > 0 && <span className="scene-layer-summary">
                   {tr("实际箱层","Carton layers")} {result.placements.reduce((max,b)=>Math.max(max,b.layer),1)}
-                  {workflow==="direct" && loadingRules.layout!=="compact-stacks" && !upgradesDisabled && !dirty &&
-                    <button type="button" className="button small ghost" onClick={()=>{
-                      const next = {...loadingRules, layout:"compact-stacks" as const};
-                      clearActiveCalculation();
-                      setLoadingRules(next);
-                      persistDraft({loadingRules:next});
-                      markDirty();
-                      setManualRun(value=>value+1);
-                    }}>{tr("试算紧凑堆叠","Try compact stacks")}</button>}
+
                 </span>}
                 <div className="validation-chip">{hasPendingDimensionChanges ? <LoaderCircle size={16} /> : result?.metrics.loadedCount === 0 ? <AlertTriangle size={16} /> : result?.validation.valid ? <CheckCircle2 size={16} /> : status === "working" ? <LoaderCircle className="spin" size={16} /> : <ShieldCheck size={16} />}{hasPendingDimensionChanges ? tr("尺寸录入中 · 已暂停计算") : result ? result.metrics.loadedCount === 0 ? tr("未装入货物，请查看原因", "No cargo loaded; review the causes") : result.validation.valid ? tr("布局校验通过") : tr("发现异常") : status === "working" ? tr("待重新计算") : tr("等待计算")}</div>
               </div>
@@ -3188,12 +3328,12 @@ export function PackingApp() {
                 <div className="timeline-current" aria-live="polite">
                   {palletPlayback.isPalletMode && currentPalletStep
                     ? currentPalletStep.kind === "pallet"
-                      ? <><span>{tt`当前第 ${formatNumber(currentPalletStep.palletNumber ?? 1)} / ${formatNumber(palletPlayback.totalPallets)} 托`}</span><strong>{currentPalletStep.palletName} · {tt`本托 ${formatNumber(currentPalletStep.cartonCount)} 箱`}</strong><b>{tt`托盘坐标 ${formatNumber(currentPalletStep.x)} / ${formatNumber(currentPalletStep.y)} / ${formatNumber(currentPalletStep.z)} mm · 累计 ${formatNumber(currentPalletStep.visibleCount)} 箱`}</b></>
-                      : <><span>{tt`散箱补装 · 第 ${formatNumber(currentPalletStep.visibleCount)} 箱`}</span><strong>{currentPalletStep.sku ?? ""}</strong><b>{tt`坐标 ${formatNumber(currentPalletStep.x)} / ${formatNumber(currentPalletStep.y)} / ${formatNumber(currentPalletStep.z)} mm`}</b></>
+                      ? <><span>{tt`当前第 ${formatNumber(currentPalletStep.palletNumber ?? 1)} / ${formatNumber(palletPlayback.totalPallets)} 托`}</span><strong>{currentPalletStep.palletName} · {tt`本托 ${formatNumber(currentPalletStep.cartonCount)} 箱`}</strong><b>{tt`托盘坐标 ${showLength(currentPalletStep.x)} / ${showLength(currentPalletStep.y)} / ${showLength(currentPalletStep.z)} ${lengthUnit} · 累计 ${formatNumber(currentPalletStep.visibleCount)} 箱`}</b></>
+                      : <><span>{tt`散箱补装 · 第 ${formatNumber(currentPalletStep.visibleCount)} 箱`}</span><strong>{currentPalletStep.sku ?? ""}</strong><b>{tt`坐标 ${showLength(currentPalletStep.x)} / ${showLength(currentPalletStep.y)} / ${showLength(currentPalletStep.z)} ${lengthUnit}`}</b></>
                     : progressSummary?.currentPlacement
                     ? <><span>{progressSummary.isSetMode && progressSummary.currentSetNumber
                       ? tt`已完成 ${formatNumber(progressSummary.completedSets)}/${formatNumber(progressSummary.totalSets)} 套 · 当前箱归属套号 ${formatNumber(progressSummary.currentSetNumber)} · 套内 ${formatNumber(progressSummary.currentSetItemNumber ?? 1)}/${formatNumber(progressSummary.currentSetCartons ?? 1)} 箱`
-                      : tt`当前第 ${formatNumber(progressSummary.visibleCartons)} 箱`}</span><strong>{progressSummary.currentPlacement.sku}{progressSummary.currentPlacement.setCode ? ` · ${progressSummary.currentPlacement.setCode}` : ""}</strong><b>{tt`坐标 ${formatNumber(progressSummary.currentPlacement.x)} / ${formatNumber(progressSummary.currentPlacement.y)} / ${formatNumber(progressSummary.currentPlacement.z)} mm · 第 ${progressSummary.currentPlacement.layer} 层`}</b></>
+                      : tt`当前第 ${formatNumber(progressSummary.visibleCartons)} 箱`}</span><strong>{progressSummary.currentPlacement.sku}{progressSummary.currentPlacement.setCode ? ` · ${progressSummary.currentPlacement.setCode}` : ""}</strong><b>{tt`坐标 ${showLength(progressSummary.currentPlacement.x)} / ${showLength(progressSummary.currentPlacement.y)} / ${showLength(progressSummary.currentPlacement.z)} ${lengthUnit} · 第 ${progressSummary.currentPlacement.layer} 层`}</b></>
                     : <><span>{result.metrics.loadedCount === 0 ? tr("装载为空", "Empty load") : tr("准备开始")}</span><strong>{palletPlayback.isPalletMode ? tr("尚未装入托盘", "No pallets loaded yet") : tr("尚未装入箱体")}</strong><b>{result.metrics.loadedCount === 0 ? tr("请查看上方零装载原因。", "Review the zero-load diagnosis above.") : palletPlayback.isPalletMode ? tr("点击播放或下一步逐托查看装柜顺序", "Press play or step forward to load pallet by pallet") : tr("点击播放或下一步查看装柜顺序")}</b></>}
                 </div>
 
@@ -3225,12 +3365,12 @@ export function PackingApp() {
               {capacityTrial}
             </section>}
             <details className="viewer-input-details">
-              <summary>{tr("输入快照", "Input snapshot")} · {activeProducts.length} SKU · {inputVolume.toFixed(2)} m³ · {formatNumber(inputWeight,1)} kg</summary>
+              <summary>{tr("输入快照", "Input snapshot")} · {activeProducts.length} SKU · {inputVolume.toFixed(2)} m³ · {showWeight(inputWeight)} {weightUnit}</summary>
               <section className="viewer-input-strip" aria-label={tr("当前统一输入快照")}>
                 <article><span>{isSingleProductSet ? tr("包装箱型") : tr("SKU 数量")}</span><strong>{activeProducts.length}</strong><small>{mode === "single" ? tr("单品完整套装") : tr("按订单比例拼柜")}</small></article>
                 <article><span>{mode === "single" ? isSingleProductSet ? tr("每套 CBM") : tr("单件 CBM") : tr("需求 CBM")}</span><strong>{inputVolume.toFixed(2)}</strong><small>{tr("由外箱尺寸自动计算")}</small></article>
-                <article><span>{mode === "single" ? isSingleProductSet ? tr("每套毛重") : tr("单件毛重") : tr("需求毛重")}</span><strong>{formatNumber(inputWeight, 1)} kg</strong><small>{tr("柜型上限 ")}{formatNumber(result?.container.maxWeight ?? container.maxWeight)} kg</small></article>
-                <article><span>{tr("当前约束")}</span><strong>{clearance} mm</strong><small>{tr("安全间隙 · 目标 ")}{targetVolumePercent}% / {targetWeightPercent}%</small></article>
+                <article><span>{mode === "single" ? isSingleProductSet ? tr("每套毛重") : tr("单件毛重") : tr("需求毛重")}</span><strong>{showWeight(inputWeight)} {weightUnit}</strong><small>{tr("柜型上限 ")}{showWeight(result?.container.maxWeight ?? container.maxWeight)} {weightUnit}</small></article>
+                <article><span>{tr("当前约束")}</span><strong>{showLength(clearance)} {lengthUnit}</strong><small>{tr("安全间隙 · 目标 ")}{targetVolumePercent}% / {targetWeightPercent}%</small></article>
               </section>
             </details>
           </section>
@@ -3619,5 +3759,6 @@ export function PackingApp() {
         <footer className="app-footer"><span className="workspace-version">CargoFit · v{ENGINE_VERSION} · {BUILD_METADATA.gitCommitRef} · {BUILD_METADATA.buildTimestamp.slice(0, 10)}</span><span>{tr("尺寸与柜型预设仅供测算，正式出货请复核实际数据")}</span></footer>
       </div>
     </main>
+    </WorkbenchUnits.Provider>
   );
 }
