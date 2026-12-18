@@ -11,7 +11,7 @@ import { reviewPlan } from "./plan-review";
 import { scanTransportGaps } from "./transport-gaps";
 import { auditPackingResult } from "./result-audit";
 import { reviewPalletSpacing } from "./pallet-spacing";
-import { restorePackingSnapshot, searchFixedCargo } from "./engine";
+import { combineStrategyResults, restorePackingSnapshot, searchFixedCargo } from "./engine";
 import { DEFAULT_PALLET_BUILD } from "./loading-workflow";
 import type { PackingRequest,ProductInput } from "./types";
 
@@ -55,7 +55,13 @@ describe("complete kit compaction and remaining pallet space",()=>{
     expect(Math.max(...plan.placements.map(b=>b.z+b.dz))).toBeLessThanOrEqual(2250);
     expect(review.checks.find(c=>c.id==="bearing")?.state).toBe("unverified");
     expect(review.transportGaps!.maxCumulativeMm).toBeLessThanOrEqual(80);
-    expect(review.checks.find(c=>c.id==="securing")?.state).toBe("unverified");
+    expect(review.checks.find(c=>c.id==="securing")).toMatchObject({state:"fail",model:"blocking-wall-void"});
+    const maximum=packLoadingWorkflow({mode:"mixed",workflow:"direct",strategy:"maximum",clearance:10,
+      practicalTargetUtilization:.935,container:plan.container,products});
+    const compared=combineStrategyResults(plan,maximum,"maximum");
+    expect(compared.metrics.loadedCount).toBe(330);
+    expect(compared.summaries.map(s=>s.loaded)).toEqual(products.map(p=>p.quantity));
+    if(maximum.metrics.loadedCount<330)expect(compared.strategyComparison?.maximumUsesPracticalLowerBound).toBe(true);
     const input={workflow:"direct",mode:"mixed",strategy:"practical",container:plan.container,products,
       clearance:10,customContainers:[],practicalTargetPercent:93.5,lengthUnit:"mm",weightUnit:"kg",
       targetVolumePercent:100,targetWeightPercent:100} as const;

@@ -177,7 +177,7 @@ export function PackagingOptimizerStudio() {
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5 }}>
             <label>{tr("单箱毛重 kg", "Gross kg")}<input type="number" step={0.5} min={0.1} value={weightKg} onChange={(e) => setWeightKg(Math.max(0.1, Number(e.target.value) || 0.1))} style={{ width: "100%", height: 32 }} /></label>
-            <label>{tr("搜索步长 mm", "Step mm")}<input type="number" min={5} max={100} value={stepMm} onChange={(e) => setStepMm(Math.max(5, Number(e.target.value) || 5))} style={{ width: "100%", height: 32 }} /></label>
+            <label>{tr("搜索步长 mm", "Step mm")}<input type="number" min={5} max={100} value={stepMm} onChange={(e) => setStepMm(Math.min(100, Math.max(5, Number(e.target.value) || 5)))} style={{ width: "100%", height: 32 }} /></label>
           </div>
         </div>
 

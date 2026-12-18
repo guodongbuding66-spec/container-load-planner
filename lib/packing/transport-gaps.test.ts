@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { pack, packWithComparison } from "./engine";
 import { reviewPlan } from "./plan-review";
 import { CONTAINER_PRESETS, SAMPLE_PRODUCTS } from "./presets";
-import { scanTransportGaps } from "./transport-gaps";
+import { hasBlockingWallVoid, scanTransportGaps, TRANSPORT_GAP_REVIEW_MM, type TransportGap } from "./transport-gaps";
 import type { PackingRequest } from "./types";
 
 const box = (sku: string, x: number, y: number, z: number, dx: number, dy: number, dz: number) =>
@@ -114,7 +114,8 @@ describe("transport gap screen", () => {
     expect(result.metrics.volumeUtilization).toBeLessThanOrEqual(0.88);
     const review = reviewPlan(result, products);
     expect(review.transportGaps?.largestInternalMm).toBeLessThanOrEqual(300);
-    expect(review.checks.find(check => check.id === "securing")?.state).toBe("unverified");
+    expect(review.transportGaps?.largestInternalMm).toBeGreaterThanOrEqual(TRANSPORT_GAP_REVIEW_MM);
+    expect(review.checks.find(check => check.id === "securing")).toMatchObject({state:"fail",model:"blocking-internal-cargo-gap"});
     const dense = pack({ ...request, strategy: "maximum" });
     expect(result.strategyPlans?.maximum?.placements).toEqual(dense.placements);
   });
@@ -148,4 +149,73 @@ it("keeps a selectable full face when many local strips exceed the sample budget
   expect(g.examples).toHaveLength(16);
   expect(g).toMatchObject({wholeEndMm:100,largestEndMm:1300});
   expect(g.examples.some(e=>e.wholeFace&&e.distanceMm===100&&e.sku==="shield")).toBe(true);
+});
+
+it.each([70,99,100,101])("retains exact large wall-gap geometry when a blocker covers %i mm of a face", (coveredWidth) => {
+  // Keep the rest of the fixture tight enough to isolate the aperture.
+  const part = [box("face",0,0,0,400,1000,1000),box("occluder",500,0,0,500,coveredWidth,1000)];
+  for(const side of [false,true]){
+    const boxes=side?part.map(b=>({...b,x:b.y,y:b.x,dx:b.dy,dy:b.dx})):part;
+    const wall=side?"side-wall":"container-end";
+    const patches:TransportGap[]=[];
+    const report=scanTransportGaps(boxes,{length:1000,width:1000},0,{onGap:p=>{
+      if(p.sku==="face"&&p.kind===wall)patches.push(p);
+    }});
+    expect(report.complete).toBe(true);
+    expect(report.largestInternalMm).toBe(100);
+    expect(side?report.broadSideMm:report.broadEndMm).toBe(coveredWidth<=100?600:0);
+    expect(side?report.openPatchSideMm:report.openPatchEndMm).toBe(600);
+    expect(hasBlockingWallVoid(report)).toBe(true);
+    expect(patches).toHaveLength(1);
+    expect(patches[0]).toMatchObject({
+      kind:wall,distanceMm:600,faceFraction:(1000-coveredWidth)/1000,wholeFace:false,z:0,dz:1000,
+      ...(side?{x:coveredWidth,y:400,dx:1000-coveredWidth,dy:600}:{x:400,y:coveredWidth,dx:600,dy:1000-coveredWidth}),
+    });
+    expect((side?patches[0].dx:patches[0].dy)*patches[0].dz).toBe((1000-coveredWidth)*1000);
+    expect(report.examples).toContainEqual(patches[0]);
+  }
+});
+
+it("does not treat two independent narrow slits as one large clear wall opening",()=>{
+  const b=[box("face",0,0,0,400,1000,1000),box("fill",410,250,0,590,500,1000)];
+  const r=scanTransportGaps(b,{length:1000,width:1000},0);
+  expect(r).toMatchObject({largestEndMm:600,broadEndMm:0,openPatchEndMm:0,floorEndMm:0,largestInternalMm:10});
+  expect(hasBlockingWallVoid(r)).toBe(false);
+});
+
+it("finds a continuous large opening split into three tiles by subtraction, on both mirrored axes",()=>{
+  const rows=[box("face",0,0,0,400,700,1000),box("block",410,250,0,590,200,600)];
+  for(const mirror of [false,true])for(const swap of [false,true]){
+    const along=rows.map(b=>({...b,x:mirror?1000-b.x-b.dx:b.x}));
+    const input=swap?along.map(b=>({...b,x:b.y,y:b.x,dx:b.dy,dy:b.dx})):along;
+    const c=swap?{length:700,width:1000}:{length:1000,width:700};
+    const seen:TransportGap[]=[];
+    const r=scanTransportGaps(input,c,0,{onGap:g=>seen.push(g)});
+    expect(r).toMatchObject({complete:true,largestInternalMm:10,broadEndMm:swap?250:0,broadSideMm:swap?0:250});
+    expect(swap?r.openPatchSideMm:r.openPatchEndMm).toBe(600);
+    expect(hasBlockingWallVoid(r)).toBe(true);
+    const witness=r.examples.find(g=>g.apertureWitness);
+    expect(witness).toMatchObject({axis:swap?"y":"x",distanceMm:600,z:600,dz:400,dx:swap?700:600,dy:swap?600:700});
+    expect(seen.some(g=>g.apertureWitness)).toBe(false);
+  }
+});
+
+it("finds one continuous clear wall band across adjoining cartons, without widening it into false space",()=>{
+  const rows=[box("a",0,0,0,400,225,1000),box("b",0,225,0,420,225,1000),box("lower",430,0,0,570,450,600)];
+  for(const mirror of [false,true])for(const swap of [false,true]){
+    const along=rows.map(b=>({...b,x:mirror?1000-b.x-b.dx:b.x}));
+    const input=swap?along.map(b=>({...b,x:b.y,y:b.x,dx:b.dy,dy:b.dx})):along;
+    const c=swap?{length:450,width:1000}:{length:1000,width:450};
+    const r=scanTransportGaps(input,c,0);
+    expect(r).toMatchObject({complete:true,largestInternalMm:30,broadEndMm:0,broadSideMm:0});
+    expect(swap?r.openPatchSideMm:r.openPatchEndMm).toBe(580);
+    expect(hasBlockingWallVoid(r)).toBe(true);
+    expect(r.examples.find(g=>g.apertureWitness)).toMatchObject({axis:swap?"y":"x",distanceMm:580,
+      x:swap?0:(mirror?0:420),y:swap?(mirror?0:420):0,z:600,dz:400,dx:swap?450:580,dy:swap?580:450});
+  }
+});
+
+it("marks an oversized finite-budget scan as incomplete, never as a zero-gap result",()=>{
+  const rows=Array.from({length:1601},(_,i)=>box("cargo"+i,i,0,0,1,1,1));
+  expect(scanTransportGaps(rows,{length:1601,width:1},0)).toMatchObject({complete:false,incompleteReason:"scan-budget"});
 });

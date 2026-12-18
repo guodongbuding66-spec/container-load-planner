@@ -1,3 +1,4 @@
+import {fromMillimeters} from "./units";
 import type { PackingResult, PlacedBox } from "./types";
 import type { DimensionUnit } from "./scene-dimensions";
 
@@ -57,7 +58,7 @@ export function measureWall(box:BoundsBox,result:{container:Pick<PackingResult["
   return measurePoints(a,b);
 }
 export function formatMeasure(value:number,unit:DimensionUnit,precision:number) {
-  return `${(value/(unit==="m"?1000:unit==="cm"?10:1)).toFixed(clamp(Math.round(precision),0,3))} ${unit}`;
+  return `${fromMillimeters(value,unit).toFixed(clamp(Math.round(precision),0,3))} ${unit}`;
 }
 export function isolationKey(box:PlacedBox,type:Section["isolation"]) {
   return type==="carton"?box.id:type==="layer"?String(box.layer):type==="set"&&box.setCode&&box.setNumber!==undefined?JSON.stringify([box.setCode,box.setNumber]):"";

@@ -1,5 +1,6 @@
 "use client";
 import {Layers3,PackageOpen,ShieldCheck,Weight,ChevronRight} from 'lucide-react';
+import {useDisplayMeasures} from "./workbench-units";
 import {tr,useLanguage} from './language';
 import {StatusBadge} from './ui/status-badge';
 import {resultOverview,utilizationBar} from '../lib/packing/result-overview';
@@ -14,6 +15,7 @@ function Metric({icon,label,value,detail,ratio,tone='teal'}:{icon:ReactNode;labe
 }
 export function ResultOverview({plan,review,pending,auditError,onReview,onSummary,searching}:{searching?:boolean;plan:PackingResult;review:PlanReview|null;pending:boolean;auditError:boolean;onReview:()=>void;onSummary:()=>void}){
  useLanguage();
+ const {weight,weightUnit}=useDisplayMeasures();
  const info=resultOverview(plan,review,pending,auditError),m=plan.metrics;
  const states={pending:[tr('尺寸待提交','Pending dimensions'),'warning'],fail:[tr('复核存在失败项','Review has failures'),'danger'],unknown:[tr('复核尚未生成','Review unavailable'),'warning'],empty:[tr('未装入货物','No cargo loaded'),'warning'],unverified:[tr('仍需复核','Review required'),'warning'],'not-applicable':[tr('无适用检查','No applicable checks'),'neutral'],pass:[tr('适用模型检查通过','Applicable model checks passed'),'success']} as const;
  const [stateLabel,tone]=states[info.state];
@@ -24,7 +26,7 @@ export function ResultOverview({plan,review,pending,auditError,onReview,onSummar
   <div className="metrics-grid result-overview">
    <Metric icon={<PackageOpen size={20}/>} label={countLabel} value={`${n(info.quantity)} ${unit}`} detail={detail}/>
    <Metric icon={<Layers3 size={20}/>} label={info.volumeApproximate?tr('体积利用率（估算）','Volume utilization (estimated)'):tr('体积利用率','Volume utilization')} value={pct(m.volumeUtilization)} detail={`${info.volumeApproximate?'≈ ':''}${n(m.loadedVolume/1e9,2)} CBM`} ratio={m.volumeUtilization} tone="blue"/>
-   <Metric icon={<Weight size={20}/>} label={tr('已装毛重','Loaded gross weight')} value={`${n(m.grossWeight,1)} kg`} detail={`${tr('载重利用','Payload utilization')} ${pct(m.weightUtilization)}`} ratio={m.weightUtilization} tone="amber"/>
+   <Metric icon={<Weight size={20}/>} label={tr('已装毛重','Loaded gross weight')} value={`${weight(m.grossWeight)} ${weightUnit}`} detail={`${tr('载重利用','Payload utilization')} ${pct(m.weightUtilization)}`} ratio={m.weightUtilization} tone="amber"/>
    <Metric icon={<ShieldCheck size={20}/>} label={tr('方案复核','Plan review')} value={review?`${n(review.passed)} / ${n(review.checks.length-info.notApplicable)}`:'—'} detail={tr('通过 / 适用模型检查','Passed / applicable model checks')} tone={tone==='danger'?'red':tone==='success'?'teal':'amber'}/>
   </div>
   <div className="overview-review-strip">

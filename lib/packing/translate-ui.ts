@@ -46,7 +46,8 @@ const diagnosticPatterns = Object.entries(ENGLISH)
       if (match) { indices.push(Number(match[1])); return "([\\s\\S]*?)"; }
       return part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     }).join("");
-    return { pattern: new RegExp(`^${escaped}$`), english, indices };
+    // Import diagnostics contain user-provided headers, cells and units, not nested UI labels.
+    return { pattern: new RegExp(`^${escaped}$`), english, indices, literalValues: key.startsWith("CSV ") };
   });
 
 /** Solver messages stay language-neutral in saved plans; localize on display. */
@@ -54,10 +55,10 @@ export function translateDiagnostic(value: string, language: UiLanguage, depth =
   if (language === "zh" && value === "Cargo exceeds its loose or palletized allocation / 箱数超过散装或打托分配") return "箱数超过散装或打托分配";
   const exact = translateUi(value, language);
   if (language === "zh" || exact !== value || !/[\u3400-\u9fff]/.test(value) || depth > 3) return exact;
-  for (const { pattern, english, indices } of diagnosticPatterns) {
+  for (const { pattern, english, indices, literalValues } of diagnosticPatterns) {
     const match = pattern.exec(value);
     if (!match) continue;
-    const values = new Map(indices.map((index, i) => [index, translateDiagnostic(match[i + 1], language, depth + 1)]));
+    const values = new Map(indices.map((index, i) => [index, literalValues ? match[i + 1] : translateDiagnostic(match[i + 1], language, depth + 1)]));
     const localizedTemplate = translateLocaleFromEnglish(english, language) ?? english;
     return localizedTemplate.replace(/\{(\d+)\}/g, (token, index: string) => values.get(Number(index)) ?? token);
   }

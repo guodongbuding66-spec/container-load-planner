@@ -164,7 +164,7 @@ test("keeps unit switching canonical and removes implicit layer caps and leading
   assert.doesNotMatch(source, /item\.maxStackLayers, item\.unitsPerSet\]\.every\(Number\.isFinite\)/);
   assert.doesNotMatch(presets, /maxStackLayers: [1-9]/);
   assert.match(source, /0 = 自动按柜高/);
-  assert.match(source, /aria-label=\{tr\("箱规录入单位"\)\}/);
+  assert.match(source, /aria-label=\{tr\("全局单位制",\s*"Global unit system"\)\}/);
   assert.match(source, /toMillimeters\(value, lengthUnit\)/);
   assert.match(source, /toKilograms\(value, weightUnit\)/);
   assert.match(numericInput, /type="text"/);

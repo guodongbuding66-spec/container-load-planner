@@ -134,6 +134,7 @@ export function PublicSiteHeader({ dark = false }: { dark?: boolean }) {
             return (
               <Link
                 key={item.href}
+                prefetch={pathname === "/" || pathname === "/landing" ? false : undefined}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 onClick={() => setMenuOpen(false)}
@@ -173,6 +174,7 @@ export function PublicSiteHeader({ dark = false }: { dark?: boolean }) {
             ))}
           </select>
           <Link
+            prefetch={false}
             href="/app"
             style={{
               background: "#0f766e",
@@ -227,7 +229,7 @@ export function PublicSiteFooter({ dark = false }: { dark?: boolean }) {
               "3D container load planning, pallet engineering, CAD manual layout, and warehouse handover.",
             )}
           </p>
-          <p style={{ margin: "8px 0 0", fontSize: 12, opacity: 0.8 }}>
+          <p style={{ margin: "8px 0 0", fontSize: 12, color: dark ? "#b7c5d1" : "#4f6576" }}>
             Version {BUILD_METADATA.appVersion} · Engine {BUILD_METADATA.engineVersion}
           </p>
         </div>

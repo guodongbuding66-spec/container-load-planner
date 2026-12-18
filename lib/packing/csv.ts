@@ -297,10 +297,10 @@ export function parseProductsCsv(text: string, colors: readonly string[], now = 
     const rawLengthUnit = get("lengthUnit").trim().toLowerCase();
     const rawWeightUnit = get("weightUnit").trim().toLowerCase();
     if (rawLengthUnit && !isLengthUnit(rawLengthUnit)) {
-      throw new Error(`CSV 第 ${index + 2} 行的长度单位“${rawLengthUnit}”不受支持；请使用 mm、cm、m 或 in。`);
+      throw new Error(`CSV 第 ${index + 2} 行的长度单位“${rawLengthUnit}”不受支持；请使用 mm、cm、m、in 或 ft。`);
     }
     if (rawWeightUnit && !isWeightUnit(rawWeightUnit)) {
-      throw new Error(`CSV 第 ${index + 2} 行的重量单位“${rawWeightUnit}”不受支持；请使用 kg 或 lb。`);
+      throw new Error(`CSV 第 ${index + 2} 行的重量单位“${rawWeightUnit}”不受支持；请使用 kg、lb 或 t。`);
     }
     const lengthUnit = isLengthUnit(rawLengthUnit) ? rawLengthUnit : "mm";
     const weightUnit = isWeightUnit(rawWeightUnit) ? rawWeightUnit : "kg";

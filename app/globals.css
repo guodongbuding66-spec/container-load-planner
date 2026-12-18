@@ -1170,6 +1170,19 @@ input:focus, select:focus { border-color: rgba(52, 137, 148, 0.68) !important; b
 
 @media print {
   @page { size: A4 landscape; margin: 10mm; }
+  .cargo-workbench:is([data-print-draft-stamp="DRAFT_REVIEW_FAILED"], [data-print-draft-stamp="DRAFT_UNVERIFIED"]) {
+    page: cargofit-workbench-draft;
+  }
+  /* Margin boxes repeat on every page without occupying or covering the loading instructions. */
+  @page cargofit-workbench-draft {
+    @top-center {
+      content: "草稿，仅供复核。不得据此装柜或发运 / DRAFT ONLY - DO NOT USE FOR LOADING OR SHIPPING";
+      font: 700 9pt "Noto Sans SC", "Noto Sans CJK SC", Arial, sans-serif;
+      color: #611616;
+      text-align: center;
+      direction: ltr;
+    }
+  }
   body { background: #fff !important; color: #1f353b; }
   .panel, .viewer-column, .metric-card, .set-summary-panel, .viewer-head, .packing-timeline, .timeline-current {
     background: #fff !important;

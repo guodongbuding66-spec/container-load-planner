@@ -1,42 +1,33 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PlanEditor } from "./use-plan-editor";
-import { NumericInput } from "./numeric-input";
+import { WorkbenchMeasureInput, WorkbenchUnits, useDisplayMeasures, useWorkbenchUnits } from "./workbench-units";
+import { LENGTH_UNIT_OPTIONS, isLengthUnit, type LengthUnit } from "../lib/packing/units";
 import { tr, trText, useLanguage } from "./language";
 import type { AlignMode, Delta, EditGroup, PivotMode } from "../lib/packing/plan-edit";
 import { canEditPoolInventory } from "../lib/packing/plan-edit";
-import { formatEditableNumber } from "../lib/packing/numeric-draft";
-
-type DisplayUnit = "mm" | "cm" | "in";
-
-function mmToDisplay(mm: number, unit: DisplayUnit): number {
-  if (unit === "cm") return Number((mm / 10).toFixed(3));
-  if (unit === "in") return Number((mm / 25.4).toFixed(4));
-  return Number(mm.toFixed(3));
-}
-
-function displayToMm(val: number, unit: DisplayUnit): number {
-  if (unit === "cm") return val * 10;
-  if (unit === "in") return val * 25.4;
-  return val;
-}
-
 const AXIS_META = [
   { key: "x" as const, label: "X", color: "#dc2626", hintZh: "柜头→柜门", hintEn: "Front→Door" },
   { key: "y" as const, label: "Y", color: "#16a34a", hintZh: "左壁→右壁", hintEn: "Left→Right" },
   { key: "z" as const, label: "Z", color: "#2563eb", hintZh: "地板→顶板", hintEn: "Floor→Roof" },
 ];
 
-export function SceneEditPanel({
-  editor,
-  onLocateBox,
-}: {
-  editor: PlanEditor;
-  onLocateBox?: (boxId: string) => void;
-}) {
+type SceneEditProps = {editor: PlanEditor; onLocateBox?: (boxId: string) => void};
+
+export function SceneEditPanel(props: SceneEditProps) {
+  const workspace = useWorkbenchUnits();
+  const [localUnit, setLocalUnit] = useState<LengthUnit>("mm");
+  if (workspace) return <SceneEditBody {...props}/>;
+  // Embedded inspection scenes without a workbench keep their independent selector.
+  return <WorkbenchUnits.Provider value={{lengthUnit: localUnit, weightUnit: "kg"}}>
+    <SceneEditBody {...props} onLocalUnitChange={setLocalUnit}/>
+  </WorkbenchUnits.Provider>;
+}
+
+function SceneEditBody({editor, onLocateBox, onLocalUnitChange}: SceneEditProps & {onLocalUnitChange?:(unit:LengthUnit)=>void}) {
   useLanguage();
+  const {lengthUnit: unit, length, dimensions, weightUnit, weight} = useDisplayMeasures();
   const [mode, setMode] = useState<"absolute" | "offset">("absolute");
-  const [unit, setUnit] = useState<DisplayUnit>("mm");
   const [delta, setDelta] = useState({ x: 0, y: 0, z: 0 });
   const [absDraft, setAbsDraft] = useState<Partial<Delta>>({});
   const [invalid, setInvalid] = useState<Record<string, boolean>>({});
@@ -52,9 +43,9 @@ export function SceneEditPanel({
 
   const bounds = editor.bounds;
 
-  // Keep absolute coordinates synchronized with live selection & pivot
+  // Drafts store physical millimeters. A presentation-unit change must not discard a pending move.
   const syncKey = bounds
-    ? `${bounds.x}:${bounds.y}:${bounds.z}:${bounds.dx}:${bounds.dy}:${bounds.dz}:${editor.pivot}:${unit}`
+    ? `${bounds.x}:${bounds.y}:${bounds.z}:${bounds.dx}:${bounds.dy}:${bounds.dz}:${editor.pivot}`
     : "";
   const [prevSyncKey, setPrevSyncKey] = useState(syncKey);
   if (prevSyncKey !== syncKey) {
@@ -250,16 +241,14 @@ export function SceneEditPanel({
                 </option>
               ))}
             </select>
-            <select
+            {onLocalUnitChange ? <select
               className="cad-select cad-unit-select"
               aria-label={tr("坐标单位", "Coordinate unit")}
               value={unit}
-              onChange={(e) => setUnit(e.target.value as DisplayUnit)}
+              onChange={(e) => { if (isLengthUnit(e.target.value)) onLocalUnitChange(e.target.value); }}
             >
-              <option value="mm">mm</option>
-              <option value="cm">cm</option>
-              <option value="in">in</option>
-            </select>
+              {LENGTH_UNIT_OPTIONS.map(({value}) => <option key={value} value={value}>{value}</option>)}
+            </select> : <span className="cad-badge" aria-label={tr("坐标单位", "Coordinate unit")} title={tr("单位跟随工作台", "Workbench unit")}>{unit}</span>}
           </div>
 
           {/* Selection Summary Card */}
@@ -279,11 +268,11 @@ export function SceneEditPanel({
             </div>
             {bounds && (
               <div className="cad-selection-dims">
-                {formatEditableNumber(bounds.dx,3)} × {formatEditableNumber(bounds.dy,3)} × {formatEditableNumber(bounds.dz,3)} mm
+                {dimensions(bounds.dx, bounds.dy, bounds.dz)}
                 {wallClearances && (
                   <span className="cad-wall-hud">
                     {" "}
-                    · {tr("距门", "Door")} {formatEditableNumber(wallClearances.door,3)} · {tr("距顶", "Roof")} {formatEditableNumber(wallClearances.roof,3)} mm
+                    · {tr("距门", "Door")} {length(wallClearances.door)} {unit} · {tr("距顶", "Roof")} {length(wallClearances.roof)} {unit}
                   </span>
                 )}
               </div>
@@ -346,23 +335,21 @@ export function SceneEditPanel({
                     <label key={`abs-${axis.key}-${syncKey}`} className="cad-axis-field" title={tr(axis.hintZh, axis.hintEn)}>
                       <span className="cad-axis-label">
                         <i className="cad-axis-dot" style={{ background: axis.color }} />
-                        {axis.label} <small>({unit})</small>
+                        {axis.label}
                       </span>
-                      <NumericInput
+                      <WorkbenchMeasureInput unit="mm" canonicalPrecision={3}
                         ariaLabel={`${axis.label} ${tr("绝对坐标", "absolute coordinate")}`}
-                        value={mmToDisplay(
-                          absDraft[axis.key] ??
+                        empty={!!invalid[`abs-${axis.key}`]}
+                        value={absDraft[axis.key] ??
                             (bounds
                               ? bounds[axis.key] + (editor.pivot === "center" ? [bounds.dx, bounds.dy, bounds.dz][index] / 2 : 0)
-                              : 0),
-                          unit,
-                        )}
+                              : 0)}
                         min={-100000}
                         max={100000}
                         disabled={!canMove}
                         resetToken={coordinateReset}
                         showError
-                        onValueChange={(v) => setAbsDraft((s) => ({ ...s, [axis.key]: displayToMm(v, unit) }))}
+                        onValueChange={(v) => setAbsDraft((s) => ({ ...s, [axis.key]: v }))}
                         onValidityChange={(v) => setInvalid((s) => ({ ...s, [`abs-${axis.key}`]: !v }))}
                       />
                       <div className="cad-nudge-row">
@@ -373,11 +360,11 @@ export function SceneEditPanel({
                             className="cad-btn"
                             disabled={!canMove}
                             data-testid={`cad-nudge-${axis.key}-${step > 0 ? "p" : "m"}${Math.abs(step)}`}
-                            title={`${axis.label} ${step>0?"+":""}${step} mm`}
+                            title={`${axis.label} ${step>0?"+":""}${length(step)} ${unit}`}
                             style={{ flex: 1, padding: "2px 0", fontSize: 10, minWidth: 0 }}
                             onClick={() => editor.nudge(axis.key, step)}
                           >
-                            {step > 0 ? "+" : ""}{mmToDisplay(step,unit)}
+                            {step > 0 ? "+" : ""}{length(step)}
                           </button>
                         ))}
                       </div>
@@ -427,17 +414,18 @@ export function SceneEditPanel({
                     <label key={`off-${axis.key}-${unit}`} className="cad-axis-field" title={tr(axis.hintZh, axis.hintEn)}>
                       <span className="cad-axis-label">
                         <i className="cad-axis-dot" style={{ background: axis.color }} />
-                        Δ{axis.label} <small>({unit})</small>
+                        Δ{axis.label}
                       </span>
-                      <NumericInput
+                      <WorkbenchMeasureInput unit="mm" canonicalPrecision={3}
                         ariaLabel={`${axis.label} ${tr("三维偏移", "3D offset")}`}
-                        value={mmToDisplay(delta[axis.key], unit)}
+                        empty={!!invalid[`off-${axis.key}`]}
+                        value={delta[axis.key]}
                         min={-100000}
                         max={100000}
                         disabled={!canMove}
                         resetToken={coordinateReset}
                         showError
-                        onValueChange={(v) => setDelta((s) => ({ ...s, [axis.key]: displayToMm(v, unit) }))}
+                        onValueChange={(v) => setDelta((s) => ({ ...s, [axis.key]: v }))}
                         onValidityChange={(v) => setInvalid((s) => ({ ...s, [`off-${axis.key}`]: !v }))}
                       />
                     </label>
@@ -462,9 +450,10 @@ export function SceneEditPanel({
           <div className="cad-card">
             <div className="cad-two-col">
               <label className="cad-mini-field">
-                <span>{tr("网格 (mm)", "Grid (mm)")}</span>
-                <NumericInput
+                <span>{tr("网格", "Grid")}</span>
+                <WorkbenchMeasureInput unit="mm" canonicalPrecision={3}
                   ariaLabel={tr("编辑网格步长", "Edit grid step")}
+                  empty={!!invalid.grid}
                   value={editor.grid}
                   min={0}
                   max={1000}
@@ -473,9 +462,10 @@ export function SceneEditPanel({
                 />
               </label>
               <label className="cad-mini-field">
-                <span>{tr("吸附 (mm)", "Snap (mm)")}</span>
-                <NumericInput
+                <span>{tr("吸附", "Snap")}</span>
+                <WorkbenchMeasureInput unit="mm" canonicalPrecision={3}
                   ariaLabel={tr("编辑吸附距离", "Edit snap distance")}
+                  empty={!!invalid.snap}
                   value={editor.tolerance}
                   min={0}
                   max={500}
@@ -647,7 +637,7 @@ export function SceneEditPanel({
                     <div className="cad-branch-info">
                       <strong>{br.name}</strong>
                       <span>
-                        {br.plan.metrics.loadedCount} {tr("箱", "ctns")} · {(br.plan.metrics.volumeUtilization * 100).toFixed(1)}% · {Math.round(br.plan.metrics.grossWeight)} kg
+                        {br.plan.metrics.loadedCount} {tr("箱", "ctns")} · {(br.plan.metrics.volumeUtilization * 100).toFixed(1)}% · {weight(br.plan.metrics.grossWeight)} {weightUnit}
                       </span>
                     </div>
                     <div className="cad-branch-ops">

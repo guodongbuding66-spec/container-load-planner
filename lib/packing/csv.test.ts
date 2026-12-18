@@ -75,9 +75,18 @@ describe("CSV utilities", () => {
     );
     expect(legacy[0]).toMatchObject({ length: 1270, weight: 31, maxStackLayers: 0 });
     expect(() => parseProductsCsv(
-      "sku,name,length,width,height,lengthUnit,weight,quantity\nBAD,错误单位,1,1,1,ft,1,1",
+      "sku,name,length,width,height,lengthUnit,weight,quantity\nBAD,错误单位,1,1,1,yd,1,1",
       colors,
     )).toThrow("长度单位");
+    expect(() => parseProductsCsv(
+      "sku,name,length,width,height,weight,weightUnit,quantity\nBAD,错误重量,100,100,100,1,stone,1",
+      colors,
+    )).toThrow("重量单位");
+    const imperialMetric = parseProductsCsv(
+      "sku,name,length,width,height,lengthUnit,weight,weightUnit,quantity\nFT,英尺吨,1,2,3,ft,1,t,1",
+      colors,
+    );
+    expect(imperialMetric[0]).toMatchObject({ length: 304.8, width: 609.6, height: 914.4, weight: 1000 });
   });
 
   it("rejects missing columns, empty files, and excessive rows", () => {

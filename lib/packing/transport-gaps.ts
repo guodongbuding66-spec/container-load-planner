@@ -1,7 +1,10 @@
+import {profileRearDoor,REAR_HEIGHT_SCREEN_REVISION,type RearDoorHeightProfile} from "./rear-door-profile";
 import type { ContainerSpec, PackingResult, PlacedBox } from "./types";
 
 export const TRANSPORT_GAP_REVIEW_MM = 150;
 export const BROAD_FACE_RATIO = 0.9;
+/** Changes to release-affecting geometry must retire reviews made under earlier screens. */
+export const TRANSPORT_GAP_REVIEW_REVISION = "rear-height-screen-v2";
 export function facePercent(fraction:number){
   if(fraction===1)return "100%";
   const cap=fraction<BROAD_FACE_RATIO?89.99:99.99;
@@ -25,6 +28,12 @@ export type TransportGap = {
   wholeFace?: boolean;
   /** Union of visible patches on this face toward this one wall. */
   faceFraction?: number;
+  /** Representative contiguous clear rectangle crossing subtraction tiles; not an extra CSV section. */
+  apertureWitness?: boolean;
+  /** Physical X boundary; absent when the vehicle's rear access is not established. */
+  endBoundary?: "fixed-head" | "rear-door";
+  /** The part of a rear-facing ray inside the longitudinal envelope occupied by cargo. */
+  cargoRegionDepthMm?: number;
   cartonId: string;
   cartonNumber?: number;
   sku: string;
@@ -34,8 +43,71 @@ export type TransportGap = {
   dx: number; dy: number; dz: number;
 };
 
+/** Product release screen, not an assertion of a regulatory transport limit. */
+export function hasBlockingInternalCargoGap(report:(Pick<TransportGapReport,"complete"|"largestInternalMm">&Partial<Pick<TransportGapReport,"maxCumulativeMm">>)|undefined) {
+  return report?.complete===true && Math.max(report.largestInternalMm,report.maxCumulativeMm??0)>=TRANSPORT_GAP_REVIEW_MM-EPS;
+}
+
+// Product screening thresholds for large, broad wall-facing voids in closed
+// loose-carton loads. Neither number is a transport safety certification.
+export const TRANSPORT_WALL_VOID_REVIEW_MM = 300;
+/** A contiguous aperture at least 300 mm wide and tall is not a narrow slit.
+ * This independent shape screen cannot be defeated by falling just below 90%.
+ * It is a conservative product review rule, not a transport standard. */
+export const TRANSPORT_WALL_APERTURE_REVIEW_MM = TRANSPORT_WALL_VOID_REVIEW_MM;
+type EndOpeningMetrics = {
+  largestMm: number;
+  broadMm: number;
+  floorMm: number;
+  openPatchMm: number;
+};
+
+export type EndBoundaryReview = {
+  /** Both coordinates use the same usable-origin frame as placements. */
+  cargoRearX: number;
+  doorPlaneX: number;
+  /** Uniform full-width rear suffix, not a per-ray distance or a restraint allowance. */
+  clearRearMm: number;
+  fixedHead: EndOpeningMetrics;
+  /** Rear-facing openings measured only as far as cargoRearX. */
+  rearIntrusion: EndOpeningMetrics;
+  /** Exact same-height final-plan screen when complete and versioned; otherwise retain the conservative full-height screen. */
+  heightProfile?: RearDoorHeightProfile;
+};
+
+type WallScreenReport = Pick<TransportGapReport,"complete"|"closedWalls"|"broadSideMm"|"broadEndMm"|"floorSideMm"|"floorEndMm">&
+  Partial<Pick<TransportGapReport,"openPatchSideMm"|"openPatchEndMm"|"endBoundaries">>;
+
+const openingMax = (a:EndOpeningMetrics) => Math.max(a.broadMm,a.floorMm,a.openPatchMm);
+export function screenedRearRecess(end:EndBoundaryReview) {
+  const profile=end.heightProfile;
+  const measures=[profile?.broadRelativeMm,profile?.floorRelativeMm,profile?.largestContinuousRelativeRecessMm];
+  if(profile?.complete===true&&profile.screenRevision===REAR_HEIGHT_SCREEN_REVISION&&
+    measures.every((n):n is number=>typeof n==="number"&&Number.isFinite(n)&&n>=0)){
+    return {mm:Math.max(...measures as number[]),method:"same-height" as const};
+  }
+  return {mm:openingMax(end.rearIntrusion),method:"conservative" as const};
+}
+
+export function transportWallScreenDepths(report:WallScreenReport) {
+  const sideMm=Math.max(report.broadSideMm,report.floorSideMm,report.openPatchSideMm??0);
+  const end=report.endBoundaries;
+  // Fixed X− and side walls are never clipped to the cargo envelope.
+  // Legacy, unidentified and incomplete data never get the new door allowance.
+  const endMm=end?Math.max(openingMax(end.fixedHead),screenedRearRecess(end).mm):
+    Math.max(report.broadEndMm,report.floorEndMm,report.openPatchEndMm??0);
+  return {sideMm,endMm};
+}
+
+export function hasBlockingWallVoid(report:WallScreenReport|undefined) {
+  if(report?.complete!==true||report.closedWalls!==true)return false;
+  const {sideMm,endMm}=transportWallScreenDepths(report);
+  return Math.max(sideMm,endMm)>=TRANSPORT_WALL_VOID_REVIEW_MM-EPS;
+}
+
 export type TransportGapReport = {
   complete: boolean;
+  incompleteReason?: "scan-budget" | "exclusions";
   largestInternalMm: number;
   /** Single uninterrupted horizontal scan line, excluding wall clearance. */
   maxCumulativeMm: number;
@@ -43,12 +115,17 @@ export type TransportGapReport = {
   internalExposedAreaMm2: number;
   broadSideMm: number;
   broadEndMm: number;
+  /** Largest registered depth for a qualifying clear rectangle. The joint search can stop after a wall is already blocked, so this is not an exhaustive maximum. */
+  openPatchSideMm: number;
+  openPatchEndMm: number;
   wholeSideMm: number;
   wholeEndMm: number;
   /** Floor intercepts use physical wall coordinates, including the reserve. */
   floorSideMm: number;
   floorEndMm: number;
   closedWalls: boolean;
+  /** Present only when the rear door can be located and the rear clear plane is known. */
+  endBoundaries?: EndBoundaryReview;
   largestSideMm: number;
   /** Exposed faces reaching a side wall at the review threshold and beyond one metre. */
   reviewSideAreaMm2: number;
@@ -83,6 +160,49 @@ function subtract(patch: Patch, occluded: Patch): Patch[] {
   ].filter(p => p.u1 - p.u0 > EPS && p.z1 - p.z0 > EPS);
 }
 
+/** Find a contained square or larger rectangle without joining distinct slits.
+ * In each horizontal slab the clear intervals are constant. Intersect those
+ * unions over adjacent slabs, preserving gaps. A square can always start at
+ * the lower edge of its first slab because no blocker changes inside it. */
+function contiguousAperture(patches: readonly Patch[], step:()=>boolean):Patch|undefined {
+  const min=TRANSPORT_WALL_APERTURE_REVIEW_MM;
+  const levels=[...new Set(patches.flatMap(p=>[p.z0,p.z1]))].sort((a,b)=>a-b);
+  type Span={u0:number;u1:number};
+  const slabs:Span[][]=[];
+  for(let i=0;i+1<levels.length;i++){
+    const intervals:Span[]=[];
+    for(const patch of patches){
+      if(!step())return;
+      if(patch.z0<=levels[i]&&patch.z1>=levels[i+1])intervals.push({u0:patch.u0,u1:patch.u1});
+    }
+    intervals.sort((a,b)=>a.u0-b.u0);
+    const merged:Span[]=[];
+    for(const span of intervals){
+      const prev=merged[merged.length-1];
+      if(prev&&span.u0<=prev.u1)prev.u1=Math.max(prev.u1,span.u1); else merged.push(span);
+    }
+    slabs.push(merged.filter(span=>span.u1-span.u0>=min-EPS));
+  }
+  for(let i=0;i<slabs.length;i++){
+    let shared=slabs[i];
+    for(let j=i;shared.length&&j<slabs.length;j++){
+      if(!step())return;
+      if(j>i){
+        const next:Span[]=[];
+        for(let a=0,b=0;a<shared.length&&b<slabs[j].length;){
+          if(!step())return;
+          const left=shared[a],right=slabs[j][b];
+          const u0=Math.max(left.u0,right.u0),u1=Math.min(left.u1,right.u1);
+          if(u1-u0>=min-EPS)next.push({u0,u1});
+          if(left.u1<right.u1)a++;else b++;
+        }
+        shared=next;
+      }
+      if(shared.length&&levels[j+1]-levels[i]>=min-EPS)return {...shared[0],z0:levels[i],z1:levels[j+1]};
+    }
+  }
+}
+
 function lowerBoundFace(faces: readonly PlacedFace[], edge: number, direction: number) {
   let low = 0;
   let high = faces.length;
@@ -100,21 +220,34 @@ function lowerBoundFace(faces: readonly PlacedFace[], edge: number, direction: n
  * Never project a higher layer down into a void or count the same face pair twice. */
 export function scanTransportGaps(
   boxes: readonly Box[],
-  container: Pick<ContainerSpec, "length" | "width" | "loadingAccess">,
+  container: Pick<ContainerSpec, "length" | "width" | "loadingAccess" | "category">,
   clearance: number,
   { internalOnly = false, onGap }: { internalOnly?: boolean; onGap?: (gap: TransportGap) => void } = {},
 ): TransportGapReport {
   const report: TransportGapReport = {
     complete: true, largestInternalMm: 0, maxCumulativeMm: 0, largestClearTravelMm: 0, internalExposedAreaMm2: 0, largestSideMm: 0, reviewSideAreaMm2: 0, wideSideAreaMm2: 0,
-    broadEndMm: 0, broadSideMm: 0, wholeSideMm: 0, wholeEndMm: 0, floorSideMm: 0, floorEndMm: 0, closedWalls: container.loadingAccess !== "open", largestEndMm: 0, longestEndAreaMm2: 0, longEndAreaMm2: 0, affectedCartons: 0, examples: [],
+    broadEndMm: 0, broadSideMm: 0, openPatchSideMm: 0, openPatchEndMm: 0, wholeSideMm: 0, wholeEndMm: 0, floorSideMm: 0, floorEndMm: 0, closedWalls: container.loadingAccess !== "open", largestEndMm: 0, longestEndAreaMm2: 0, longEndAreaMm2: 0, affectedCartons: 0, examples: [],
   };
-  if (boxes.length > MAX_SCAN_BOXES) return { ...report, complete: false };
+  if (boxes.length > MAX_SCAN_BOXES) return { ...report, complete: false, incompleteReason:"scan-budget" };
   if (!boxes.length) return report;
   const closedWalls = container.loadingAccess !== "open";
+  // Standard closed ISO containers use the application's documented X+ rear door.
+  // Don't infer a rear door for arbitrary unclassified/open space.
+  const knownRear=container.loadingAccess==="rear"||(container.loadingAccess===undefined&&container.category==="container");
+  const emptyOpening=():EndOpeningMetrics=>({largestMm:0,broadMm:0,floorMm:0,openPatchMm:0});
+  if(!internalOnly&&knownRear){
+    const cargoRearX=boxes.reduce((x,b)=>Math.max(x,b.x+b.dx),-Infinity);
+    const doorPlaneX=container.length-clearance;
+    if(Number.isFinite(cargoRearX)&&Number.isFinite(doorPlaneX)&&cargoRearX<=doorPlaneX+EPS){
+      report.endBoundaries={cargoRearX,doorPlaneX,clearRearMm:Math.max(0,doorPlaneX-cargoRearX),
+        fixedHead:emptyOpening(),rearIntrusion:emptyOpening()};
+    }
+  }
   const numbers=new Map(boxes.map((b,i)=>[b.id,i+1]));
   const affected = new Set<string>();
   const largestByKind=new Map<string,TransportGap>();
   const broadMaxima=new Map<string,TransportGap>();
+  const openPatchMaxima=new Map<string,TransportGap>();
   let operations = 0;
   let serial = 0;
   // Each gap covers a rectangle on the perpendicular plane. Sweep that plane,
@@ -137,9 +270,18 @@ export function scanTransportGaps(
     }
     strips.length=0;
   }
+  const registerAperture=(gap:TransportGap)=>{
+    const key=gap.axis==="x"?"openPatchEndMm":"openPatchSideMm";
+    const prior=openPatchMaxima.get(gap.kind);
+    if(!prior||gap.distanceMm>prior.distanceMm||(gap.distanceMm===prior.distanceMm&&
+      gap.dx*gap.dy*gap.dz>prior.dx*prior.dy*prior.dz)){
+      report[key]=gap.distanceMm;
+      openPatchMaxima.set(gap.kind,gap);
+    }
+  };
   const record = (
     axis: TransportGap["axis"], kind: TransportGap["kind"],
-    face: PlacedFace, from: number, to: number, patch: Patch, neighbor?: Box, clearTravelMm?: number, faceFraction?: number,
+    face: PlacedFace, from: number, to: number, patch: Patch, neighbor?: Box, clearTravelMm?: number, faceFraction?: number, facingEnd?: TransportGap["endBoundary"],
   ) => {
     const distanceMm = to - from;
     if(distanceMm<=EPS)return;
@@ -185,13 +327,29 @@ export function scanTransportGaps(
       report.largestEndMm = Math.max(report.largestEndMm, distanceMm);
     }
     if (internalOnly) return;
+    const classified=report.endBoundaries&&facingEnd?
+      (facingEnd==="fixed-head"?report.endBoundaries.fixedHead:report.endBoundaries.rearIntrusion):undefined;
+    const policyDepth=facingEnd==="rear-door"&&report.endBoundaries?
+      Math.max(0,report.endBoundaries.cargoRearX-from):distanceMm;
+    if(classified){
+      classified.largestMm=Math.max(classified.largestMm,policyDepth);
+      if(floor)classified.floorMm=Math.max(classified.floorMm,policyDepth);
+      if(faceFraction!==undefined&&faceFraction>=BROAD_FACE_RATIO)classified.broadMm=Math.max(classified.broadMm,policyDepth);
+      if(uSize>=TRANSPORT_WALL_APERTURE_REVIEW_MM-EPS&&patch.z1-patch.z0>=TRANSPORT_WALL_APERTURE_REVIEW_MM-EPS)
+        classified.openPatchMm=Math.max(classified.openPatchMm,policyDepth);
+    }
     const gap: TransportGap = {
       id: `transport-gap-${++serial}`, axis, kind, distanceMm, clearTravelMm, wholeFace, faceFraction,
+      ...(classified?{endBoundary:facingEnd,cargoRegionDepthMm:policyDepth}:{}),
       cartonId: face.box.id, cartonNumber:numbers.get(face.box.id), sku: face.box.sku, neighborSku: neighbor?.sku, neighborId:neighbor?.id,
       x: axis === "x" ? from : patch.u0, y: axis === "y" ? from : patch.u0, z: patch.z0,
       dx: axis === "x" ? distanceMm : uSize, dy: axis === "y" ? distanceMm : uSize, dz: patch.z1 - patch.z0,
     };
     onGap?.(gap);
+    if(kind!=="between-cargo"&&uSize>=TRANSPORT_WALL_APERTURE_REVIEW_MM-EPS&&
+      gap.dz>=TRANSPORT_WALL_APERTURE_REVIEW_MM-EPS){
+      registerAperture(gap);
+    }
     if(faceFraction!==undefined&&faceFraction>=BROAD_FACE_RATIO){
       const key=axis==="x"?"broadEndMm":"broadSideMm";
       const prior=broadMaxima.get(kind);
@@ -222,6 +380,25 @@ export function scanTransportGaps(
       patch: { u0: box[horizontal], u1: box[horizontal] + box[crossSize], z0: box.z, z1: box.z + box.dz },
     })).sort((a, b) => a.from - b.from);
     const reverseFaces = [...faces].sort((a, b) => b.to - a.to);
+    // A wall-adjacent void can span multiple cargo faces. For one physical
+    // wall all rays with enough depth share the same clear wall-normal band.
+    type Ray={patch:Patch;depth:number;face:PlacedFace;fraction:number};
+    const wallGroups=[{rays:[] as Ray[],alreadyBlocked:false},{rays:[] as Ray[],alreadyBlocked:false}];
+    const rearIntrusionGroup=axis==="x"&&report.endBoundaries?{rays:[] as Ray[],alreadyBlocked:false}:undefined;
+    function rememberWall(group:(typeof wallGroups)[number],depth:number,remaining:Patch[],face:PlacedFace,fraction:number) {
+      const aperture=TRANSPORT_WALL_APERTURE_REVIEW_MM;
+      if(depth<TRANSPORT_WALL_VOID_REVIEW_MM-EPS||group.alreadyBlocked)return true;
+      if(fraction>=BROAD_FACE_RATIO||remaining.some(p=>p.u1-p.u0>=aperture-EPS&&p.z1-p.z0>=aperture-EPS)){
+        group.alreadyBlocked=true;
+        group.rays.length=0;
+        return true;
+      }
+      for(const patch of remaining){
+        if(++operations>MAX_SCAN_OPERATIONS){report.complete=false;return false;}
+        group.rays.push({patch,depth,face,fraction});
+      }
+      return true;
+    }
     for (const face of faces) {
       for (const direction of [1, -1]) {
         const facing = direction === 1 ? faces : reverseFaces;
@@ -253,20 +430,61 @@ export function scanTransportGaps(
           const area=(p:Patch)=>(p.u1-p.u0)*(p.z1-p.z0);
           const total=area(face.patch);
           const fraction=total>0?Math.min(1,remaining.reduce((s,p)=>s+area(p),0)/total):0;
-          for (const patch of remaining) {
-            const [from,to]=direction===1?[face.to,wallEnd]:[-clearance,face.from];
-            record(axis,wallKind,face,from,to,patch,undefined,undefined,fraction);
-          }
+          const [from,to]=direction===1?[face.to,wallEnd]:[-clearance,face.from];
+          const boundary=axis==="x"&&report.endBoundaries?(direction===1?"rear-door":"fixed-head"):undefined;
+          for (const patch of remaining) record(axis,wallKind,face,from,to,patch,undefined,undefined,fraction,boundary);
+          if(!rememberWall(wallGroups[direction===1?0:1],to-from,remaining,face,fraction))break scan;
+          if(direction===1&&rearIntrusionGroup&&report.endBoundaries&&
+            !rememberWall(rearIntrusionGroup,report.endBoundaries.cargoRearX-from,remaining,face,fraction))break scan;
         }
       }
     }
     accumulate();
     if(!report.complete)break;
+    const scans=rearIntrusionGroup?[...wallGroups,rearIntrusionGroup]:wallGroups;
+    for(let i=0;i<scans.length;i++){
+      const {alreadyBlocked,rays}=scans[i];
+      if(alreadyBlocked||rays.length<2)continue;
+      const witness=contiguousAperture(rays.map(r=>r.patch),()=>{
+        if(++operations>MAX_SCAN_OPERATIONS){report.complete=false;return false;}return true;
+      });
+      if(!report.complete)break scan;
+      if(!witness)continue;
+      const contributors=rays.filter(r=>intersection(witness,r.patch));
+      if(!contributors.length)continue;
+      const depth=contributors.reduce((min,r)=>Math.min(min,r.depth),Infinity),first=contributors[0];
+      const sameCarton=contributors.every(r=>r.face.box.id===first.face.box.id);
+      if(i===2&&report.endBoundaries){
+        report.endBoundaries.rearIntrusion.openPatchMm=Math.max(report.endBoundaries.rearIntrusion.openPatchMm,depth);
+        // This is a clipped classification, not an extra physical void to export or render.
+        continue;
+      }
+      const from=i===0?wallEnd-depth:(-clearance||0),width=witness.u1-witness.u0;
+      const boundary=axis==="x"&&report.endBoundaries?(i===0?"rear-door":"fixed-head"):undefined;
+      if(boundary==="fixed-head"&&report.endBoundaries)
+        report.endBoundaries.fixedHead.openPatchMm=Math.max(report.endBoundaries.fixedHead.openPatchMm,depth);
+      registerAperture({id:`transport-aperture-${++serial}`,axis,kind:wallKind,distanceMm:depth,
+        ...(boundary?{endBoundary:boundary,cargoRegionDepthMm:boundary==="fixed-head"?depth:
+          Math.max(0,report.endBoundaries!.cargoRearX-from)}:{}),
+        wholeFace:false,faceFraction:sameCarton?first.fraction:undefined,apertureWitness:true,
+        cartonId:first.face.box.id,cartonNumber:numbers.get(first.face.box.id),sku:first.face.box.sku,
+        x:axis==="x"?from:witness.u0,y:axis==="y"?from:witness.u0,z:witness.z0,
+        dx:axis==="x"?depth:width,dy:axis==="y"?depth:width,dz:witness.z1-witness.z0});
+    }
   }
   // Preserve a selectable example for each maximum even in a dense load.
   const maxima=[...largestByKind.values()].sort((a,b)=>Number(b.kind==="between-cargo")-Number(a.kind==="between-cargo"));
-  report.examples=[...new Set([...maxima,...broadMaxima.values(),...report.examples])].slice(0,MAX_EXAMPLES);
+  report.examples=[...new Set([...maxima,...broadMaxima.values(),...openPatchMaxima.values(),...report.examples])].slice(0,MAX_EXAMPLES);
   report.affectedCartons = affected.size;
+  if(!report.complete)report.incompleteReason="scan-budget";
+  return report;
+}
+
+/** Attach the same-height door profile after the caller has verified that all
+ * coordinates represent conventional rectangular cartons and no exclusions. */
+export function addCartonRearHeightProfile(report:TransportGapReport, cartons:readonly Box[]) {
+  if(report.complete&&report.endBoundaries)
+    report.endBoundaries.heightProfile=profileRearDoor(cartons,report.endBoundaries.doorPlaneX,TRANSPORT_WALL_APERTURE_REVIEW_MM,BROAD_FACE_RATIO);
   return report;
 }
 
@@ -274,14 +492,18 @@ export function reviewTransportGaps(plan: PackingResult, support?: { loads:Map<s
   if (!plan.validation.valid || !plan.placements.length || plan.workflow === "pallet-only"
     || plan.palletization || plan.pallets?.length || plan.floorPallets) return undefined;
   // Shape envelopes and nested goods do not represent planar contact surfaces.
+  // A simple carton's protection gap is a spacing rule, not part of its physical box.
   const cartons = plan.placements.filter(box => {
     const meta = plan.cargoDetails?.[box.productId];
     return !meta?.solidModel && (!meta?.cargoShape || meta.cargoShape === "box") && !box.nestedDepth
-      && (!meta?.cargoType || meta.cargoType === "carton") && !meta?.protectionGap;
+      && (!meta?.cargoType || meta.cargoType === "carton");
   });
   if (!cartons.length) return undefined;
   const report = scanTransportGaps(plan.placements, plan.container, plan.clearance);
+  if(report.complete&&report.closedWalls&&cartons.length===plan.placements.length&&plan.container.exclusions?.length)
+    report.incompleteReason="exclusions";
   report.complete &&= cartons.length === plan.placements.length && !plan.container.exclusions?.length;
+  addCartonRearHeightProfile(report,cartons);
   if(report.complete&&support){
     const details:NonNullable<TransportGapReport["supportReview"]>={spanning:0,unknown:support.unknown,peakKg:0,peakSku:"",examples:[]};
     const tops = new Map<number,Box[]>();

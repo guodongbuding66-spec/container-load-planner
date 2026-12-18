@@ -134,7 +134,8 @@ test("V10 P0-01: evaluateReleasePolicy is strictly FAIL-CLOSED across all missin
       color: "#2f7f89",
     },
   ];
-  const ratedPlan = pack({ container: { ...def.container, doorWidth: def.container.width, doorHeight: def.container.height }, products: ratedProducts, mode: "mixed", clearance: 10 });
+  // Keep the positive sign-off fixture free of an unrelated large wall void.
+  const ratedPlan = pack({ container: { id: "v10-tight-control", name: "Tight sign-off control", length: 1530, width: 1630, height: 330, doorWidth: 1630, doorHeight: 330, maxWeight: 400 }, products: ratedProducts, mode: "mixed", clearance: 10 });
   const ratedAudit = auditPackingResult(ratedPlan, ratedProducts);
   const fp = computePlanFingerprint(ratedPlan);
   const realReviewSigned = reviewPlan(ratedPlan, ratedProducts, ratedAudit, {

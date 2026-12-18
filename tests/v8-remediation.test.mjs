@@ -8,8 +8,10 @@ import {
   parseSiteExclusions,
   siteExcludedVolume,
 } from "../lib/packing/site-exclusions.ts";
+import { demoBoxFaces,demoPoint,orderDemoBoxes } from "../lib/packing/landing-projection.ts";
 import { PUBLIC_WORKBENCH_CASES } from "../lib/packing/industry-cases.ts";
-import { pack } from "../lib/packing/engine.ts";
+import { scanTransportGaps,hasBlockingInternalCargoGap,hasBlockingWallVoid } from "../lib/packing/transport-gaps.ts";
+import { pack,validatePacking } from "../lib/packing/engine.ts";
 import {
   parseToolTransferDetailed,
   TOOL_TRANSFER_TTL_MS,
@@ -199,7 +201,10 @@ test("CF-215: Release policy blocks formal release & Crew Share when planReview 
     },
   ];
   const cleanPlan = pack({
-    container: { ...def.container, doorWidth: def.container.width, doorHeight: def.container.height },
+    // Positive permission control: four cartons on a tight 2 × 2 floor.
+    // The old near-empty full-size container now correctly fails the
+    // wall-void rule even when the synthetic reviewer record matches.
+    container: { id: "cf215-tight-control", name: "Tight release control", length: 1100, width: 900, height: 340, doorWidth: 900, doorHeight: 340, maxWeight: 150 },
     products: cleanProducts,
     mode: "mixed",
     clearance: 10,
@@ -243,4 +248,128 @@ test("CF-203: Engineering heatmap & governance views are strictly isolated from 
 
   const appSrc = readFileSync(resolve("components/packing-app.tsx"), "utf8");
   assert.match(appSrc, /resultPane === "review" && <section[^>]*data-testid="result-task-extensions"/, "review tools must mount only on the review tab");
+});
+
+test("Homepage public synthetic snapshots preserve the solver's actual display geometry and metrics", () => {
+  const samples=JSON.parse(readFileSync("lib/packing/landing-snapshots.json","utf8"));
+  assert.deepEqual(Object.keys(samples),["compact-grid","shed-kit","pallet-crate","mixed-loose"]);
+  for(const [key,s] of Object.entries(samples)){
+    const def=PUBLIC_WORKBENCH_CASES[key];
+    const plan=pack({container:def.container,products:def.products,mode:"mixed",clearance:10,strategy:"practical"});
+    assert.equal(s.geometryValid,plan.validation.valid);
+    assert.deepEqual(s.positions.map(([style,x,y,z])=>({...s.styles[style],x,y,z})),
+      plan.placements.map(({sku,color,dx,dy,dz,weight,orientation,x,y,z})=>({sku,color,dx,dy,dz,weight,orientation,x,y,z})));
+    const gs=scanTransportGaps(plan.placements,def.container,10), expected=s.geometryScreen;
+    assert.equal(expected.complete,gs.complete);assert.equal(expected.internal,gs.complete?hasBlockingInternalCargoGap(gs):null);
+    assert.equal(expected.wall,gs.complete?hasBlockingWallVoid(gs):null);
+    assert.equal(expected.internalMaxMm,gs.complete?gs.largestInternalMm:null);assert.equal(expected.cumulativeMm,gs.complete?gs.maxCumulativeMm:null);
+    const min=axis=>Math.min(...plan.placements.map(b=>b[axis]));
+    const max=axis=>Math.max(...plan.placements.map(b=>b[axis]+b['d'+axis]));
+    assert.deepEqual(expected.relativeToEnvelope,{startFreeMm:min('x'),endFreeMm:def.container.length-max('x'),otherSideFreeMm:min('y'),sideFreeMm:def.container.width-max('y')});
+    for(const k of ["loadedCount","requestedCount","grossWeight","effectiveVolume","volumeUtilization"])assert.equal(s.metrics[k],plan.metrics[k]);
+    for(const k of ["longitudinalRatio","lateralRatio","heightRatio"])assert.equal(s.metrics.centerOfGravity[k],plan.metrics.centerOfGravity[k]);
+  }
+});
+
+test("Compact demo has a measured-input-free, reproducible 5 × 4 × 4 grid under both strategies",()=>{
+ const {container,products}=PUBLIC_WORKBENCH_CASES["compact-grid"];
+ assert.equal(products.length,1);const [p]=products;
+ assert.ok(p.width<container.doorWidth&&p.height<container.doorHeight);
+ assert.deepEqual([container.length,container.width,container.height,container.doorWidth,container.doorHeight],[5900,2352,2395,2340,2292]);
+ assert.deepEqual(p.allowedOrientations,["LWH"]);assert.equal(p.maxStackLayers,4);assert.equal(p.minimumSupportRatio,1);
+ for(const strategy of ["practical","maximum"]){
+  const plan=pack({container,products,mode:"mixed",clearance:10,strategy});
+  assert.equal(plan.metrics.loadedCount,80);assert.equal(plan.metrics.grossWeight,1440);
+  assert.equal(validatePacking(plan.placements,container,10,products,strategy,"mixed").valid,true);
+  const actual=new Set(plan.placements.map(b=>[b.x,b.y,b.z].join(",")));
+  for(let x=0;x<5;x++)for(let y=0;y<4;y++)for(let z=0;z<4;z++)assert.ok(actual.has([1170*x,580*y,480*z].join(",")));
+  const gs=scanTransportGaps(plan.placements,container,10);assert.equal(gs.complete,true);
+  assert.deepEqual([gs.largestInternalMm,gs.maxCumulativeMm,gs.broadSideMm,gs.openPatchSideMm,gs.broadEndMm,gs.openPatchEndMm],[0,0,22,22,40,40]);
+  assert.equal(hasBlockingInternalCargoGap(gs),false);assert.equal(hasBlockingWallVoid(gs),false);
+ }
+});
+
+test("Projected demo renders the three camera-facing surfaces without revealing hidden cartons",()=>{
+ const dims=[5900,2352,2395],b={id:"near",x:10,y:300,z:330,dx:1170,dy:580,dz:480,color:"#ba7948"};
+ const shape=demoBoxFaces(b,dims);const pts=shape.faces[0].points.split(" ").map(s=>s.split(",").map(Number));
+ assert.equal(shape.faces[0].kind,"end-min-x");
+ assert.deepEqual(pts,[demoPoint(dims,10,300,330),demoPoint(dims,10,880,330),demoPoint(dims,10,880,810),demoPoint(dims,10,300,810)]);
+ assert.deepEqual(shape.faces.map(f=>f.kind),["end-min-x","side-max-y","top-max-z"]);
+ assert.equal(new Set(shape.faces.map(f=>f.fill)).size,3);
+ const farther={...b,id:"farther",x:b.x+b.dx};const alternate=[b,farther];
+ assert.deepEqual(orderDemoBoxes(alternate,dims).map(box=>box.id),["farther","near"]);
+ assert.equal(alternate[0],b,"Drawing order is separate from loading order");
+});
+
+test("Cutaway studio visual model preserves every exact synthetic carton coordinate and size", async()=>{
+ const {cartonPose,makeCutaway,cutawayFrame,doorAngle,CUTAWAY_DEFAULT_DOOR}=await import("../lib/packing/landing-cutaway-scene.ts");
+ const s=JSON.parse(readFileSync("lib/packing/landing-snapshots.json","utf8"));
+ for(const [id,caseItem] of Object.entries(s)){
+  const c=PUBLIC_WORKBENCH_CASES[id].container,dims=[c.length,c.width,c.height],m=makeCutaway(dims),f=cutawayFrame(dims);
+  assert.deepEqual([m.l,m.w,m.h],dims.map(n=>n/1000));assert.ok(f.width>m.l*.85&&f.height>m.h);
+  for(const [i,x,y,z] of caseItem.positions){
+    const k=caseItem.styles[i];
+    const b={x,y,z,dx:k.dx,dy:k.dy,dz:k.dz};
+    const {center,size}=cartonPose(b,m.l,m.w);
+    const [worldX,worldH,worldY]=center;
+    assert.deepEqual(size.map(n=>Math.round(1000*n)),[b.dx,b.dz,b.dy]);
+    const minimum=[worldX-size[0]/2+m.l/2,worldY-size[2]/2+m.w/2,worldH-size[1]/2];
+    assert.deepEqual(minimum.map(n=>Math.round(1000*n)||0),[x,y,z]);
+  }
+  assert.equal(m.doors.length,2);
+  for(const d of m.doors){
+    assert.equal(d.hinge[2],d.side*m.w/2);
+    // Menus allow closing; at every positive turn leaf tip moves out of the load envelope.
+    const closed=doorAngle(d.side,0),open=doorAngle(d.side,CUTAWAY_DEFAULT_DOOR);
+    assert.ok(closed===0);
+    assert.ok(Math.sin(open)*(-d.side*m.w/2)>0);
+  }
+ }
+});
+
+test("Wooden crate visual reveals stay inside the original solved envelope",async()=>{
+ const {crateCladding,cartonPose}=await import("../lib/packing/landing-cutaway-scene.ts");
+ const s=JSON.parse(readFileSync("lib/packing/landing-snapshots.json","utf8"))["pallet-crate"];
+ assert.equal(s.positions.length,8);
+ const {length,width}=PUBLIC_WORKBENCH_CASES["pallet-crate"].container;
+ for(const [k,x,y,z] of s.positions){
+  const body=cartonPose({...s.styles[k],x,y,z},length/1000,width/1000);
+  const {core,edging}=crateCladding(body);
+  assert.equal(edging.length,24);
+  for(let i=0;i<3;i++){
+   assert.ok(core[i]<body.size[i]);
+   const lo=body.center[i]-body.size[i]/2,hi=body.center[i]+body.size[i]/2;
+   assert.ok(edging.every(p=>p.pos[i]-p.size[i]/2>=lo-1e-9&&p.pos[i]+p.size[i]/2<=hi+1e-9));
+   assert.ok(edging.some(p=>Math.abs(p.pos[i]-p.size[i]/2-lo)<1e-9));
+   assert.ok(edging.some(p=>Math.abs(p.pos[i]+p.size[i]/2-hi)<1e-9));
+  }
+ }
+});
+
+test("Homepage camera chapter assets are view-only, cache-sized and independent from the solve", async()=>{
+ const {NIGHT_SHOTS,NIGHT_DWELL_MS,landingPhoto,nextNightShot}=await import("../components/landing-night-media.ts");
+ assert.equal(NIGHT_DWELL_MS,2400);
+ assert.deepEqual([0,1,2].map(nextNightShot),[1,2,0]);
+ assert.equal(new Set([0,1,2].map(i=>landingPhoto("compact-grid",i).key)).size,3);
+ const snap=JSON.parse(readFileSync("lib/packing/landing-snapshots.json","utf8"))["compact-grid"];
+ assert.equal(snap.positions.length,80);assert.equal(snap.metrics.loadedCount,80);
+ for(const {id,filename} of NIGHT_SHOTS){
+   const m=landingPhoto("compact-grid",id);
+   assert.equal(m.night,true);assert.equal(m.src,`/landing-studio/night/${filename}.webp`);
+   assert.deepEqual([m.width,m.height],[1280,660]);
+   for(const asset of [m.src,m.small]){
+     assert.equal(readFileSync("public"+asset).subarray(8,12).toString(),"WEBP");
+   }
+   assert.ok(readFileSync("public"+m.small).length<35_000);
+ }
+ assert.ok(readFileSync("public"+landingPhoto("compact-grid",0).small).length<16_000);
+ assert.equal(landingPhoto("mixed-loose",2).src,"/landing-studio/mixed-loose.webp");
+ assert.equal(landingPhoto("pallet-crate",1).small,"/landing-studio/pallet-crate-small.webp");
+ assert.equal(landingPhoto("shed-kit",0).height,495);
+ const src=readFileSync("components/cinematic-landing.tsx","utf8");
+ assert.match(src,/const fullOverview=progress===100/);assert.match(src,/failedPosters\.includes\(photo\.key\)/);
+ assert.match(src,/<GpuPreview .*placements=\{stepPlacements\} caseKey=\{posterKey\}/u);
+ assert.match(src,/href="\/app" .*data-testid="hero-cta-app"/u);
+ assert.match(src,/className="landing-demo-next"/u);
+ assert.match(src,/Large voids need review/u);
 });

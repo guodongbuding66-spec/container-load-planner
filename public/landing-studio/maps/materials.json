@@ -1,0 +1,146 @@
+{
+  "maps": [
+    {
+      "material": "kraft",
+      "tileMm": [
+        340,
+        340
+      ],
+      "size": [
+        192,
+        192
+      ],
+      "files": {
+        "basecolor": {
+          "file": "kraft-basecolor.webp",
+          "bytes": 3588,
+          "colorSpace": "sRGB"
+        },
+        "normal-gl": {
+          "file": "kraft-normal-gl.webp",
+          "bytes": 45786,
+          "colorSpace": "linear"
+        },
+        "orm": {
+          "file": "kraft-orm.webp",
+          "bytes": 21034,
+          "colorSpace": "linear"
+        }
+      }
+    },
+    {
+      "material": "marine-plywood",
+      "tileMm": [
+        420,
+        250
+      ],
+      "size": [
+        192,
+        192
+      ],
+      "files": {
+        "basecolor": {
+          "file": "marine-plywood-basecolor.webp",
+          "bytes": 3194,
+          "colorSpace": "sRGB"
+        },
+        "normal-gl": {
+          "file": "marine-plywood-normal-gl.webp",
+          "bytes": 27224,
+          "colorSpace": "linear"
+        },
+        "orm": {
+          "file": "marine-plywood-orm.webp",
+          "bytes": 22604,
+          "colorSpace": "linear"
+        }
+      }
+    },
+    {
+      "material": "painted-steel",
+      "tileMm": [
+        380,
+        380
+      ],
+      "size": [
+        192,
+        192
+      ],
+      "files": {
+        "basecolor": {
+          "file": "painted-steel-basecolor.webp",
+          "bytes": 1092,
+          "colorSpace": "sRGB"
+        },
+        "normal-gl": {
+          "file": "painted-steel-normal-gl.webp",
+          "bytes": 35930,
+          "colorSpace": "linear"
+        },
+        "orm": {
+          "file": "painted-steel-orm.webp",
+          "bytes": 22594,
+          "colorSpace": "linear"
+        }
+      }
+    },
+    {
+      "material": "galvanized-steel",
+      "tileMm": [
+        160,
+        160
+      ],
+      "size": [
+        192,
+        192
+      ],
+      "files": {
+        "basecolor": {
+          "file": "galvanized-steel-basecolor.webp",
+          "bytes": 4340,
+          "colorSpace": "sRGB"
+        },
+        "normal-gl": {
+          "file": "galvanized-steel-normal-gl.webp",
+          "bytes": 41960,
+          "colorSpace": "linear"
+        },
+        "orm": {
+          "file": "galvanized-steel-orm.webp",
+          "bytes": 24072,
+          "colorSpace": "linear"
+        }
+      }
+    },
+    {
+      "material": "rubber-gasket",
+      "tileMm": [
+        130,
+        130
+      ],
+      "size": [
+        192,
+        192
+      ],
+      "files": {
+        "basecolor": {
+          "file": "rubber-gasket-basecolor.webp",
+          "bytes": 690,
+          "colorSpace": "sRGB"
+        },
+        "normal-gl": {
+          "file": "rubber-gasket-normal-gl.webp",
+          "bytes": 45248,
+          "colorSpace": "linear"
+        },
+        "orm": {
+          "file": "rubber-gasket-orm.webp",
+          "bytes": 18190,
+          "colorSpace": "linear"
+        }
+      }
+    }
+  ],
+  "rights": "Original generated assets; no acquired content.",
+  "channelNotes": "R=AO neutral, G=roughness, B=metalness. Tangent-space normal OpenGL. Only color map is sRGB; all data maps remain linear."
+}

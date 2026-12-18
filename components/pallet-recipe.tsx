@@ -14,6 +14,8 @@ import { MAX_CARTONS_PER_PALLET, MAX_PACKAGING_SPECIFICATIONS, palletSpecificati
 import type { FloorPalletConfig, PackingRequest, PalletBuildSpecification } from "../lib/packing/types";
 import { tr, trText, useLanguage } from "./language";
 
+import {useDisplayMeasures} from "./workbench-units";
+
 type Props = {
   request: PackingRequest;
   spec: PalletBuildSpecification;
@@ -170,6 +172,7 @@ export function usePalletRecipe({request, spec, disabled, onApply, onPendingChan
 }
 
 export function PalletRecipe(props:Props) {
+  const measure=useDisplayMeasures();
   useLanguage();
   const {request,spec,disabled,initialCartons,applyLabel,onFineTune,onTrialPreview,onTrialStatus}=props;
   const {stacking,setStacking,automaticQuantity,setAutomaticQuantity,setStackingValid,draft,redesigned,canRedesign,setSelected,groups,group,groupKey,canSuggest,mode,parsed,cartons,pending,key,current,preview,errors,applyPreview,cancel,suggest,restoreCurrent,fine,fineTune,fitsTarget,updateFine,removeLimit,retry}=usePalletRecipe(props);
@@ -207,7 +210,7 @@ export function PalletRecipe(props:Props) {
       <button type="button" className="button small" disabled={disabled||!canSuggest&&!canRedesign} onClick={()=>suggest(String(kitCartons))}>{tr(`按一整套推荐尺寸 · ${kitCartons} 箱`,`Size for one complete kit · ${kitCartons} cartons`)}</button>
     </div>}
     {group?.length===1&&<p className="recipe-size-line">
-      <b>{group[0].sku}</b> · {group[0].length} × {group[0].width} × {group[0].height} mm · {group[0].weight} kg
+      <b>{group[0].sku}</b> · {measure.dimensions(group[0].length,group[0].width,group[0].height)} · {measure.weight(group[0].weight)} {measure.weightUnit}
     </p>}
     {pending&&<small>{tr("仅更新所选产品或套装的包装。","Only the selected product or kit will be updated.")}</small>}
     {!group && <p>{tr("请先添加符合本规格的货物或完整套装。","Add eligible cargo or a complete kit for this specification.")}</p>}
@@ -225,9 +228,9 @@ export function PalletRecipe(props:Props) {
     </div>
     {preview && <div aria-label={tr("打托预览","Pallet preview")}>
       <div className="pallet-recipe-metrics">
-        <div><small>{tr("整托外尺寸","Loaded dimensions")}</small><strong>{[preview.config.length,preview.config.width,preview.height].map(n=>Number(n.toFixed(2))).join(" × ")} mm</strong></div>
+        <div><small>{tr("整托外尺寸","Loaded dimensions")}</small><strong>{measure.dimensions(preview.config.length,preview.config.width,preview.height)}</strong></div>
         <div><small>{tr("箱数与堆码","Cartons and layers")}</small><strong>{preview.placements.length} {tr("箱","cartons")} · {preview.layerCount} {tr("层","layers")}</strong></div>
-        <div><small>{tr("整托毛重","Gross pallet weight")}</small><strong>{Number(preview.grossWeight.toFixed(2))} kg</strong></div>
+        <div><small>{tr("整托毛重","Gross pallet weight")}</small><strong>{measure.weight(preview.grossWeight)} {measure.weightUnit}</strong></div>
       </div>
       {!onTrialPreview&&<PalletLoadViews {...preview}/>}
       {request.workflow!=="pallet-only"&&stacking.enabled&&(pending||!onTrialPreview)&&<p><strong>{tr(`按净高可放 ${tiers} 层整托`,`${tiers} pallet tiers by available height`)}</strong> · {tr("实际层数受承托、载重和上压限制。","Actual tiers depend on support, payload and top load.")}</p>}

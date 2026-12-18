@@ -1,8 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>https://container-load-planner.pages.dev/</loc>
-    <changefreq>weekly</changefreq>
-    <priority>1.0</priority>
-  </url>
+  <url><loc>https://container-load-planner.pages.dev/</loc></url>
+  <url><loc>https://container-load-planner.pages.dev/cases</loc></url>
+  <url><loc>https://container-load-planner.pages.dev/help</loc></url>
+  <url><loc>https://container-load-planner.pages.dev/tools</loc></url>
+  <url><loc>https://container-load-planner.pages.dev/tools/container-load-calculator</loc></url>
+  <url><loc>https://container-load-planner.pages.dev/tools/pallet-stacking-calculator</loc></url>
+  <url><loc>https://container-load-planner.pages.dev/tools/cbm-calculator</loc></url>
+  <url><loc>https://container-load-planner.pages.dev/tools/vgm-weight-calculator</loc></url>
+  <url><loc>https://container-load-planner.pages.dev/tools/truck-axle-load-calculator</loc></url>
+  <url><loc>https://container-load-planner.pages.dev/tools/packaging-size-optimizer</loc></url>
+  <url><loc>https://container-load-planner.pages.dev/tools/space-utilization-calculator</loc></url>
+  <url><loc>https://container-load-planner.pages.dev/tools/unit-freight-calculator</loc></url>
+  <url><loc>https://container-load-planner.pages.dev/tools/multi-carton-kit-calculator</loc></url>
+  <url><loc>https://container-load-planner.pages.dev/tools/shipping-mark-generator</loc></url>
+  <url><loc>https://container-load-planner.pages.dev/tools/carton-box-designer</loc></url>
+  <url><loc>https://container-load-planner.pages.dev/tools/logistics-unit-converter</loc></url>
 </urlset>

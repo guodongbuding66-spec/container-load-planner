@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { tr, useLanguage } from "./language";
-import { formatEditableNumber, parseNumericDraft } from "../lib/packing/numeric-draft";
+import { formatEditableNumber, normalizeNumericDraft, parseNumericDraft } from "../lib/packing/numeric-draft";
 
 type Props = {
   value: number;
@@ -13,6 +13,8 @@ type Props = {
   onValidityChange?: (valid: boolean) => void;
   onFocusChange?: (focused: boolean) => void;
   ariaLabel: string;
+  numberLocale?: string;
+  describedBy?: string;
   integer?: boolean;
   min?: number;
   max?: number;
@@ -32,6 +34,8 @@ export function NumericInput({
   onValidityChange,
   onFocusChange,
   ariaLabel,
+  numberLocale,
+  describedBy,
   integer = false,
   min = 0,
   max = Number.MAX_SAFE_INTEGER,
@@ -64,7 +68,7 @@ export function NumericInput({
 
   const error = showError && !valid ? (() => {
     if (!draft.trim()) return tr("此处需要填写数字","Enter a value");
-    const number = Number(draft);
+    const number = Number(normalizeNumericDraft(draft,numberLocale));
     const fmt = (n:number) => n.toLocaleString(undefined, { maximumFractionDigits: 8 });
     if (number < min) return min === 0 ? tr("请填写非负数","Enter zero or a positive number")
       : tr(`不得小于 ${fmt(min)}`,`Minimum ${fmt(min)}`);
@@ -76,7 +80,7 @@ export function NumericInput({
     <input
       aria-label={ariaLabel}
       aria-invalid={!valid}
-      aria-describedby={error?errorId:undefined}
+      aria-describedby={[describedBy,error?errorId:undefined].filter(Boolean).join(" ")||undefined}
       className={["numeric-input", className].filter(Boolean).join(" ")}
       inputMode={integer ? "numeric" : "decimal"}
       type="text"
@@ -90,7 +94,7 @@ export function NumericInput({
       onChange={(event) => {
         const nextDraft = event.target.value;
         setDraft(nextDraft);
-        const parsed = parseNumericDraft(nextDraft, { integer, min, max });
+        const parsed = parseNumericDraft(nextDraft, { integer, min, max, locale:numberLocale });
         if (parsed.state === "empty" && onEmpty) {
           updateValidity(true);
           onEmpty();
@@ -105,7 +109,7 @@ export function NumericInput({
       }}
       onBlur={() => {
         focusedRef.current = false;
-        const parsed = parseNumericDraft(draft, { integer, min, max });
+        const parsed = parseNumericDraft(draft, { integer, min, max, locale:numberLocale });
         if (parsed.state === "valid") setDraft(formatEditableNumber(parsed.value, precision));
         if (parsed.state === "empty" && onEmpty) setDraft("");
         onFocusChange?.(false);

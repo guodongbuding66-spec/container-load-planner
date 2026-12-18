@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DimensionControls } from "./dimension-controls";
 import { useTransportAppearance } from "./transport-appearance";
 import { formatDimension, rulerGraduations } from "../lib/packing/scene-dimensions";
-import { NumericInput } from "./numeric-input";
+import { WorkbenchMeasureInput, useDisplayMeasures } from "./workbench-units";
 import { tr, useLanguage } from "./language";
 import {
   EXCLUSION_SHAPES,
@@ -41,6 +41,20 @@ const SHAPE_LABELS: Record<ExclusionShape, [string, string]> = {
   "u-shape": ["U 形组合", "U-Shape"],
 };
 
+// Drop a region's draft-validation entry when removed, locked, restored or unmounted.
+function RegionMeasure({region, axis, index, disabled, resetToken, onValue, onValidityChange}: {
+  region: SiteExclusion; axis: typeof axes[number]; index: number; disabled: boolean; resetToken?: number;
+  onValue: (mm:number)=>void; onValidityChange: (key:string,valid:boolean)=>void;
+}) {
+  const key = `site:${region.id}:${axis}`;
+  useEffect(()=>()=>onValidityChange(key,true), [key,resetToken,onValidityChange]);
+  return <WorkbenchMeasureInput unit="mm" canonicalPrecision={3} resetToken={resetToken}
+    ariaLabel={tr(`区域 ${index + 1} ${axis}`, `Region ${index + 1} ${axis}`)}
+    value={region[axis]} min={axis.startsWith("d") ? 1 : 0} max={100000}
+    disabled={disabled} showError onValueChange={onValue}
+    onValidityChange={valid=>onValidityChange(key,valid)}/>;
+}
+
 export function SiteExclusionSettings({
   container,
   clearance,
@@ -66,6 +80,7 @@ export function SiteExclusionSettings({
 }) {
   useLanguage();
   const appearance = useTransportAppearance();
+  const units = useDisplayMeasures();
   const webglSupported = useWebGLSupport();
   const allExclusions = useMemo(() => container.exclusions ?? [], [container.exclusions]);
   // Built-in ULD limits are already explained beside the preset selector.
@@ -351,15 +366,15 @@ export function SiteExclusionSettings({
           }}
         >
           <div style={{ fontSize: 12, fontVariantNumeric: "tabular-nums" }}>
-            <strong>{container.name}</strong> ({container.length}×{container.width}×{container.height} mm) ·{" "}
-            {tr("坐标起点为物理内壁柜头/左壁/地板（mm）", "Coordinates from physical inner nose / left / floor (mm)")}
+            <strong>{container.name}</strong> ({units.dimensions(container.length,container.width,container.height)}) ·{" "}
+            {tr("坐标起点为物理内壁柜头/左壁/地板", "Coordinates from physical inner nose / left / floor")} ({units.lengthUnit})
             <div style={{ marginTop: 2, opacity: 0.85 }}>
               {tr("并集占用", "Union occupied")}: <strong>{reservedM3.toFixed(4)} m³</strong> ·{" "}
               {tr("剩余有效容积", "Remaining")}: <strong>{remainingPct.toFixed(1)}%</strong>
               {accessories.length > 0 && (
                 <>
                   {" "}
-                  · {tr("附件重量", "Accessory mass")}: <strong>{accessoryWeightKg == null ? tr("未填写完整", "Incomplete") : accessoryWeightKg + " kg"}</strong>
+                  · {tr("附件重量", "Accessory mass")}: <strong>{accessoryWeightKg == null ? tr("未填写完整", "Incomplete") : `${units.weight(accessoryWeightKg)} ${units.weightUnit}`}</strong>
                 </>
               )}
             </div>
@@ -479,7 +494,7 @@ export function SiteExclusionSettings({
           >
             <strong>
               {tr(
-                `检测到 ${outOfBoundsZones.length} 个区域超出当前柜型 (${container.length}×${container.width}×${container.height} mm) 边界，已阻止求解。`,
+                `检测到 ${outOfBoundsZones.length} 个区域超出当前柜型 (${units.dimensions(container.length,container.width,container.height)}) 边界，已阻止求解。`,
                 `${outOfBoundsZones.length} region(s) exceed current container bounds; solving is blocked.`,
               )}
             </strong>
@@ -609,24 +624,19 @@ export function SiteExclusionSettings({
                       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 5 }}>
                         {axes.map((ax) => (
                           <label key={ax} style={{ display: "grid", gap: 2, fontSize: 11 }}>
-                            <span>{ax.toUpperCase()} (mm)</span>
-                            <NumericInput
-                              resetToken={resetToken}
-                              ariaLabel={tr(`区域 ${idx + 1} ${ax}`, `Region ${idx + 1} ${ax}`)}
-                              value={z[ax]}
-                              min={ax.startsWith("d") ? 1 : 0}
-                              max={100000}
-                              onValueChange={(val) => { if (!only && !z.locked) updateZone(z.id, { [ax]: val }); }}
-                            />
+                            <span>{ax.toUpperCase()}</span>
+                            <RegionMeasure key={String(only || Boolean(z.locked))} region={z} axis={ax} index={idx} resetToken={resetToken}
+                              disabled={only || Boolean(z.locked)} onValidityChange={onValidityChange}
+                              onValue={val => { if (!only && !z.locked) updateZone(z.id, { [ax]: val }); }}/>
                           </label>
                         ))}
                       </div>
 
                       {/* 6-wall distance & conservative envelope note (CF-178, CF-179) */}
                       <div style={{ fontSize: 11, opacity: 0.82, fontVariantNumeric: "tabular-nums" }}>
-                        {tr("距门", "Door")} {Math.round(Math.max(0, container.length - (z.x + z.dx)))} mm ·{" "}
-                        {tr("距右壁", "Right")} {Math.round(Math.max(0, container.width - (z.y + z.dy)))} mm ·{" "}
-                        {tr("距顶", "Roof")} {Math.round(Math.max(0, container.height - (z.z + z.dz)))} mm
+                        {tr("距门", "Door")} {units.length(Math.max(0, container.length - (z.x + z.dx)))} {units.lengthUnit} ·{" "}
+                        {tr("距右壁", "Right")} {units.length(Math.max(0, container.width - (z.y + z.dy)))} {units.lengthUnit} ·{" "}
+                        {tr("距顶", "Roof")} {units.length(Math.max(0, container.height - (z.z + z.dz)))} {units.lengthUnit}
                       </div>
                       {isNonRect && (() => {
                         const bd = exclusionVolumeBreakdown(z);
@@ -692,10 +702,10 @@ export function SiteExclusionSettings({
                   <span>{tr("吸附", "Snap")}</span>
                   <select value={snapStep} onChange={(e) => setSnapStep(Number(e.target.value))} style={{ height: 28, fontSize: 12 }}>
                     <option value={0}>{tr("自由", "Free")}</option>
-                    <option value={10}>10 mm</option>
-                    <option value={25}>25 mm</option>
-                    <option value={50}>50 mm</option>
-                    <option value={100}>100 mm</option>
+                    <option value={10}>{units.length(10)} {units.lengthUnit}</option>
+                    <option value={25}>{units.length(25)} {units.lengthUnit}</option>
+                    <option value={50}>{units.length(50)} {units.lengthUnit}</option>
+                    <option value={100}>{units.length(100)} {units.lengthUnit}</option>
                   </select>
                 </label>
               </div>

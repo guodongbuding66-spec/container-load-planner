@@ -20,7 +20,7 @@ import { PackagingOptimizerStudio } from "./packaging-optimizer-studio";
 import type { ShippingMark } from "../lib/packing/shipping-mark";
 
 type Labels = readonly [string, string];
-type Field = { key: string; label: Labels; initial: number; min?: number; max?: number; integer?: boolean };
+type Field = { key: string; label: Labels; initial: number; min?: number; max?: number; integer?: boolean; requiresInput?: boolean };
 type Calculator = {
   fields: Field[];
   container?: boolean;
@@ -113,12 +113,12 @@ const calculators: Record<string, Calculator> = {
       weight,
       quantity,
       field("pack", "另计托盘和垫料总重 (kg)", "Additional pallets and dunnage (kg)", 0),
-      field("tare", "实测/铭牌柜皮重 (kg)", "Measured or plate container tare (kg)", 3900),
+      { ...field("tare", "实测/铭牌柜皮重 (kg)", "Measured or plate container tare (kg)", 0, 0.01), requiresInput: true },
       field("limit", "铭牌最大总重 (kg)", "Plate maximum gross (kg)", 30480, 1),
     ],
     note: [
-      "按 SOLAS Method 2 估算，不替代正式 VGM 签发。请使用实测重量或柜体铭牌皮重。",
-      "SOLAS Method 2 estimate only; not a certified VGM filing. Use actual plate tare weight.",
+      "仅按 SOLAS Method 2 估算，不构成正式 VGM 签发。请填写柜体铭牌皮重或实际称重值，并核对铭牌最大总重。",
+      "SOLAS Method 2 estimate only; not a certified VGM filing. Enter the container plate or measured tare, and verify the plate maximum gross mass.",
     ],
     evaluate: ({ kg, qty, pack, tare, limit }) => {
       const gross = kg * qty + pack + tare;
@@ -270,11 +270,15 @@ function NumericFields({
         min={f.min ?? 0}
         max={f.max}
         step={f.integer ? 1 : "any"}
-        value={drafts[f.key] ?? String(f.initial)}
+        value={drafts[f.key] ?? initialDraft(f)}
         onChange={(e) => onChange(f.key, e.target.value)}
       />
     </label>
   ));
+}
+
+function initialDraft(f: Field) {
+  return f.requiresInput ? "" : String(f.initial);
 }
 
 function validDraft(f: Field, input: string) {
@@ -364,9 +368,21 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
   const [copied, setCopied] = useState(false);
   const [transferError, setTransferError] = useState(false);
   const cbm = tool.slug === "cbm-calculator";
-  const valid = calculator.fields.every((f) => validDraft(f, drafts[f.key] ?? String(f.initial)));
+  const vgm = tool.slug === "vgm-weight-calculator";
+  const [tareSource, setTareSource] = useState<"" | "plate" | "weighed">("");
+  const sourceLabel = tareSource === "plate"
+    ? tr("柜体铭牌", "Container plate")
+    : tr("实测称重", "Measured by weighing");
+  const vgmExportRows = vgm ? [
+    [tr("柜皮重来源", "Container tare source"), sourceLabel, ""],
+    [tr("结果性质", "Result status"), tr("估算，非正式 VGM 签发", "Estimate, not a certified VGM filing"), ""],
+  ] : [];
+  const validNumbers = calculator.fields.every((f) => validDraft(f, drafts[f.key] ?? initialDraft(f)));
+  const valid = validNumbers && (!vgm || tareSource !== "");
   const values = Object.fromEntries(calculator.fields.map((f) => [f.key, Number(drafts[f.key] ?? f.initial)]));
   const results = valid ? calculator.evaluate(values, container, unit) : [];
+  const unstableAxles = tool.slug === "truck-axle-load-calculator" &&
+    results.slice(0, 2).some(([, load]) => load < 0);
   const carton = {
     length: toMillimeters(values.l, cbm ? unit : "mm") + (values.dl ?? 0),
     width: toMillimeters(values.w, cbm ? unit : "mm") + (values.dw ?? 0),
@@ -378,19 +394,24 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
     setDrafts({});
     setContainer("40HQ");
     setUnit("mm");
+    setTareSource("");
   };
 
   const handleExportCsv = () => {
     const rows = [
       ["Metric", "Value", "Unit"],
       ...results.map(([label, val, u]) => [tr(...label), String(val), u]),
+      ...vgmExportRows,
     ];
     const csv = rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(",")).join("\n");
     downloadText(`cargofit-${tool.slug}.csv`, csv, "text/csv;charset=utf-8");
   };
 
   const handleCopy = async () => {
-    const txt = results.map(([label, val, u]) => `${tr(...label)}: ${format(val)} ${u}`.trim()).join("\n");
+    const txt = [
+      ...results.map(([label, val, u]) => `${tr(...label)}: ${format(val)} ${u}`.trim()),
+      ...vgmExportRows.map(([label, value]) => `${label}: ${value}`),
+    ].join("\n");
     try {
       await navigator.clipboard.writeText(txt);
       setCopied(true);
@@ -441,6 +462,16 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
           dimensionUnit={cbm ? unit : undefined}
           onChange={(key, value) => setDrafts((d) => ({ ...d, [key]: value }))}
         />
+        {vgm && (
+          <label>
+            {tr("柜皮重来源", "Container tare source")}
+            <select value={tareSource} onChange={(e) => setTareSource(e.target.value === "plate" ? "plate" : e.target.value === "weighed" ? "weighed" : "")}>
+              <option value="">{tr("请选择皮重来源", "Select the tare source")}</option>
+              <option value="plate">{tr("柜体铭牌", "Container plate")}</option>
+              <option value="weighed">{tr("实测称重", "Measured by weighing")}</option>
+            </select>
+          </label>
+        )}
       </div>
 
       </section>
@@ -457,17 +488,22 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
               </div>
             ))}
           </dl>
-          <CalculatorVisual slug={tool.slug} values={values} />
+          {unstableAxles ? <p role="alert" style={{ color: "#b91c1c", fontWeight: 600 }}>
+            {tr(
+              "计算得到负轴组支反力，说明双支点静力模型中至少一组失去支撑。这不是可用的车辆载重结果，不能导出或用于发车。",
+              "A negative axle-group reaction means at least one group would lose support in this two-support model. This is not a usable load estimate and cannot be exported or used for dispatch.",
+            )}
+          </p> : <CalculatorVisual slug={tool.slug} values={values} />}
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 18 }}>
             {canTransfer && <button type="button" className="button primary" onClick={handleTransferToWorkbench}>
               {tr("带以上参数进入 3D 装柜工作台 →", "Transfer Parameters to 3D Workbench →")}
             </button>}
-            <button type="button" className="button" onClick={handleExportCsv}>
+            {!unstableAxles && <button type="button" className="button" onClick={handleExportCsv}>
               {tr("导出 CSV", "Export CSV")}
-            </button>
-            <button type="button" className="button ghost" onClick={() => void handleCopy()}>
+            </button>}
+            {!unstableAxles && <button type="button" className="button ghost" onClick={() => void handleCopy()}>
               {copied ? tr("已复制", "Copied") : tr("复制结果", "Copy Summary")}
-            </button>
+            </button>}
             <button type="button" className="button ghost" onClick={handleReset}>
               {tr("重置默认", "Reset")}
             </button>
@@ -476,7 +512,9 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
         </>
       ) : (
         <p role="alert" style={{ color: "#b91c1c", fontWeight: 600 }}>
-          {tr("请填写大于 0 的有效数值并检查各项允许范围（负数或非法值已被拦截）。", "Check each numeric value and allowed range (negative or invalid inputs are blocked).")}
+          {vgm && (!(values.tare > 0) || tareSource === "")
+            ? tr("请填写大于 0 的柜皮重并选择其来源，才能估算或导出 VGM。", "Enter a positive container tare and choose its source before estimating or exporting VGM.")
+            : tr("请填写大于 0 的有效数值并检查各项允许范围（负数或非法值已被拦截）。", "Check each numeric value and allowed range (negative or invalid inputs are blocked).")}
         </p>
       )}
       </section>

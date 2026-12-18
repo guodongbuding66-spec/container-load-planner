@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { fleetTailFixture } from "../../tests/fleet-tail-fixture";
-import { deliveryIdentityState } from "./delivery-identity";
+import { deliveryIdentityState, issueDeliveryIdentity } from "./delivery-identity";
+import { restorePackingSnapshot } from "./engine";
 import { appendFieldEvent, emptyFieldJournal, unitTicket, unitTicketUrl } from "./field-journal";
 import { recordsFromJournal } from "./field-records";
-import { allocateFleet } from "./fleet";
+import { allocateFleet, finishFleet, type FleetLoad } from "./fleet";
+import { fleetPool } from "./fleet-inventory";
+import type { FleetSnapshot } from "./fleet-tail";
 import { parseFleetFieldPacket, serializeFleetFieldPacket } from "./fleet-field-backup";
 import { fleetFieldCsv, fleetFieldLedger, issueFleetVehicle, previewFieldReplacement, retainedFleetPrefix, routeFleetTicket, validateFieldReplacement } from "./fleet-field";
 import { parseFleetBackup, serializeFleetBackup } from "./fleet-file";
+import { reviewTransportGaps } from "./transport-gaps";
+import type { ContainerSpec, PackingRequest, PlacedBox, ProductInput } from "./types";
 import { appendOperation, emptyOperationRecords } from "./operations";
 import { appendUnitReading, emptyUnitWeighing, fleetWeightCsv, mergeUnitWeighing, parseUnitWeighing, reconcileFleetWeights, reconcileUnitWeights, unitWeightTargets } from "./unit-weighing";
 
@@ -126,5 +131,93 @@ describe("physical weighing scope and concurrent evidence", () => {
     const forged = structuredClone(revised);
     forged.readings[0].replaces = [forged.readings[0].id];
     expect(() => parseUnitWeighing(plan, JSON.stringify(forged))).toThrow(/Invalid unit weighing/);
+  });
+});
+
+function looseFleetContainer(length: number, width: number, height: number): ContainerSpec {
+  return { id: `qa-${length}-${width}-${height}`, name: "Loose-carton regression vehicle", length, width, height,
+    doorWidth: width, doorHeight: height, loadingAccess: "rear", maxWeight: 5000 };
+}
+
+function looseCarton(length = 400, width = 300, height = 400): ProductInput {
+  return { id: "qa-loose", sku: "QA-LOOSE", name: "Test carton", length, width, height, quantity: 1, weight: 1,
+    priority: 50, stackable: false, maxStackLayers: 0, rotationPolicy: "fixed", color: "#334455" };
+}
+
+function looseFleetFromCoordinates(product: ProductInput,
+  cases: { container: ContainerSpec; coordinates: ReadonlyArray<readonly [number, number]> }[]): FleetSnapshot {
+  const [first] = cases;
+  const request: PackingRequest = { workflow: "direct", mode: "mixed", strategy: "maximum", clearance: 0, container: first.container,
+    products: [{ ...product, quantity: cases.reduce((n, row) => n + row.coordinates.length, 0) }] };
+  const options = cases.map(({ container }) => ({ container, available: 1, cost: 100 }));
+  const loads: FleetLoad[] = [];
+  cases.forEach(({ container, coordinates }, index) => {
+    const placements = coordinates.map(([x, y], i): PlacedBox => ({ id: `qa-${index}-${i}`, sku: product.sku,
+      productId: product.id, name: product.name, x, y, z: 0, dx: product.length, dy: product.width, dz: product.height,
+      weight: product.weight, orientation: "LWH", layer: 1,
+      color: product.color }));
+    const plan = restorePackingSnapshot({ ...fleetPool(request, loads).request, container }, {
+      id: `qa-loose-plan-${index}`, strategy: "maximum", placements, pallets: [],
+    });
+    loads.push({ plan, cost: options[index].cost });
+  });
+  return { request, options, limit: options.length, objective: "count", result: finishFleet(request, loads, "Synthetic direct regression") };
+}
+
+describe("closed loose-carton fleet field issue void veto", () => {
+  it("keeps a naturally calculated loose plan with a broad wall gap out of new field handoff", () => {
+    const container = looseFleetContainer(1400, 1200, 800);
+    const request: PackingRequest = { workflow: "direct", mode: "mixed", strategy: "maximum", clearance: 0, container, products: [looseCarton()] };
+    const options = [{ container, available: 1, cost: 100 }];
+    const fleet: FleetSnapshot = { request, options, limit: 1, objective: "count", result: allocateFleet(request, options, 1, "count") };
+    const plan = fleet.result.loads[0].plan;
+    expect(plan.validation.valid).toBe(true);
+    expect(reviewTransportGaps(plan)).toMatchObject({ complete: true, largestInternalMm: 0 });
+    expect(reviewTransportGaps(plan)!.broadSideMm).toBeGreaterThanOrEqual(450);
+    expect(() => issueFleetVehicle(fleet, 0)).toThrow(/blocking cargo or wall void/);
+    expect(deliveryIdentityState(plan)).toBe("unissued");
+  });
+
+  it("vetoes an internal-only gap without changing a tight vehicle's existing issued identity or legacy IDs", () => {
+    const fleet = looseFleetFromCoordinates(looseCarton(), [
+      { container: looseFleetContainer(410, 310, 415), coordinates: [[0, 0]] },
+      { container: looseFleetContainer(1000, 300, 415), coordinates: [[0, 0], [600, 0]] },
+    ]);
+    const issued = issueFleetVehicle(fleet, 0);
+    const originalId = issued.result.loads[0].plan.deliveryIdentity;
+    expect(originalId).toBeDefined();
+    expect(deliveryIdentityState(issued.result.loads[0].plan)).toBe("current");
+    expect(reviewTransportGaps(issued.result.loads[1].plan)).toMatchObject({ complete: true, largestInternalMm: 200, broadSideMm: 0, broadEndMm: 0 });
+    expect(() => issueFleetVehicle(issued, 1)).toThrow(/blocking cargo or wall void/);
+    expect(issued.result.loads[0].plan.deliveryIdentity).toEqual(originalId);
+    expect(deliveryIdentityState(issued.result.loads[1].plan)).toBe("unissued");
+
+    // A real historical workflow could have issued this existing layout. Preserve its ID and review it separately.
+    const legacy = structuredClone(issued);
+    legacy.result.loads[1].plan = issueDeliveryIdentity(legacy.result.loads[1].plan);
+    const restored = parseFleetBackup(serializeFleetBackup(legacy));
+    expect(restored.result.loads.map(l => l.plan.deliveryIdentity)).toEqual(legacy.result.loads.map(l => l.plan.deliveryIdentity));
+    expect(() => issueFleetVehicle(restored, 1)).toThrow(/already has a delivery revision/);
+  });
+
+  it("keeps a vehicle with an incomplete exclusions scan draft-only", () => {
+    const container: ContainerSpec = { ...looseFleetContainer(410, 310, 520), exclusions: [
+      { id: "qa-reserve", name: "Unrelated raised reserve", kind: "reserved", shape: "box", x: 405, y: 300, z: 480, dx: 3, dy: 3, dz: 3 },
+    ] };
+    const fleet = looseFleetFromCoordinates(looseCarton(), [{ container, coordinates: [[0, 0]] }]);
+    expect(reviewTransportGaps(fleet.result.loads[0].plan)).toMatchObject({ complete: false, incompleteReason: "exclusions" });
+    expect(() => issueFleetVehicle(fleet, 0)).toThrow(/Gap screening is incomplete/);
+  });
+
+  it("keeps an otherwise valid load draft-only when the carton scan budget is exceeded", () => {
+    const dense = looseFleetFromCoordinates(looseCarton(50, 50, 50), [{
+      container: looseFleetContainer(2050, 2000, 60),
+      coordinates: Array.from({ length: 1601 }, (_, i) => [50 * (i % 41), 50 * Math.floor(i / 41)] as const),
+    }]);
+    const plan = dense.result.loads[0].plan;
+    expect(plan.metrics.loadedCount).toBe(1601);
+    expect(reviewTransportGaps(plan)).toMatchObject({ complete: false, incompleteReason: "scan-budget" });
+    expect(() => issueFleetVehicle(dense, 0)).toThrow(/Gap screening is incomplete/);
+    expect(deliveryIdentityState(plan)).toBe("unissued");
   });
 });

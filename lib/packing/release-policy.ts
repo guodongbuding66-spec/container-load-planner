@@ -1,3 +1,4 @@
+import { TRANSPORT_GAP_REVIEW_REVISION } from "./transport-gaps";
 import type { PackingResult, ProductInput } from "./types";
 import type { PlanReview, ReviewCheck, ReviewState } from "./plan-review";
 import type { AuditCheck, AuditState, ResultAudit } from "./result-audit";
@@ -64,6 +65,7 @@ export function computePlanFingerprint(
 ): string | null {
   if (!plan) return null;
   const payload = {
+    transportGapReviewRevision: TRANSPORT_GAP_REVIEW_REVISION,
     id: plan.id,
     strategy: plan.strategy,
     workflow: plan.workflow ?? "direct",
@@ -79,6 +81,8 @@ export function computePlanFingerprint(
       maxWeight: plan.container.maxWeight,
       baseHeight: plan.container.baseHeight ?? 0,
       loadingAccess: plan.container.loadingAccess ?? "rear",
+      rearDoorIdentification: plan.container.loadingAccess ?? (plan.container.category==="container"?"container-default":"unclassified"),
+      rearDoorClearanceMm: plan.container.rearDoorClearanceMm ?? 0,
       exclusions: plan.container.exclusions ?? [],
       engineering: plan.container.engineering ?? null,
     },

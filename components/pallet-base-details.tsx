@@ -1,4 +1,6 @@
 "use client";
+import type { LengthUnit } from "../lib/packing/units";
+import {useDisplayMeasures} from "./workbench-units";
 import {bottomDeckText} from "../lib/packing/packaging";
 import {palletLoadEnvelope} from "../lib/packing/unit-envelope";
 import { palletEnvelopeTop } from "../lib/packing/deck-support";
@@ -7,9 +9,10 @@ import type { PackingResult, PlacedPallet } from "../lib/packing/types";
 import { tr, useLanguage } from "./language";
 
 export function PalletBaseDetails({ result, pallet, unit = "mm", precision = 1 }: {
-  result: PackingResult; pallet: PlacedPallet; unit?: "mm" | "cm" | "m"; precision?: number;
+  result: PackingResult; pallet: PlacedPallet; unit?: LengthUnit; precision?: number;
 }) {
   useLanguage();
+  const measures=useDisplayMeasures();
   const cargo = result.placements.filter(b => b.palletIds?.includes(pallet.id));
   const envelope=pallet.measuredEnvelope?palletLoadEnvelope(pallet,cargo):null;
   const fmt = (n: number) => formatMeasure(n, unit, precision);
@@ -20,8 +23,8 @@ export function PalletBaseDetails({ result, pallet, unit = "mm", precision = 1 }
       <dt>{tr("整托外形", "Complete unit exterior")}</dt><dd>{[pallet.dx, pallet.dy, palletEnvelopeTop(pallet, cargo) - pallet.z].map(fmt).join(" × ")}</dd>
       <dt>{tr("底座 XYZ", "Base XYZ")}</dt><dd>{[pallet.x, pallet.y, pallet.z].map(fmt).join(" / ")}</dd>
       <dt>{tr("托面 Z", "Deck surface Z")}</dt><dd>{fmt(pallet.z + pallet.dz)}</dd>
-      <dt>{tr("包装自重", "Packaging tare")}</dt><dd>{pallet.weight} kg</dd>
-      <dt>{tr("整托总重", "Unit gross weight")}</dt><dd>{Number((pallet.weight + cargo.reduce((n, b) => n + b.weight, 0)).toFixed(4))} kg</dd>
+      <dt>{tr("包装自重", "Packaging tare")}</dt><dd>{measures.weight(pallet.weight)} {measures.weightUnit}</dd>
+      <dt>{tr("整托总重", "Unit gross weight")}</dt><dd>{measures.weight(pallet.weight + cargo.reduce((n, b) => n + b.weight, 0))} {measures.weightUnit}</dd>
       <dt>{tr("本托箱数", "Cartons on this unit")}</dt><dd>{cargo.length}</dd>
       {envelope&&<><dt>{tr("实测装载包络","Measured loading envelope")}</dt><dd>{[envelope.dx,envelope.dy,envelope.dz].map(fmt).join(" × ")}</dd><dt>{tr("包络 XYZ","Envelope XYZ")}</dt><dd>{[envelope.x,envelope.y,envelope.z].map(fmt).join(" / ")}</dd><dt>{tr("实测来源","Measured source")}</dt><dd>{pallet.measuredEnvelope!.source} · {pallet.measuredEnvelope!.date}</dd></>}
     </dl>

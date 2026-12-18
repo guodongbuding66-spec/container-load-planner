@@ -1,3 +1,5 @@
+import {UNIT_TRANSLATIONS} from "./ui-unit-locales.ts";
+
 export type UiLanguage =
   | "zh"
   | "zh-TW"
@@ -727,6 +729,8 @@ const WORKFLOW_TRANSLATIONS: Record<string, Record<LegacySixLanguage | ExtendedS
   "Loading workflow": {"de": "Verladeablauf", "fr": "Processus de chargement", "es": "Proceso de carga", "pt": "Processo de carregamento", "ja": "積載手順", "ko": "적재 절차", "zh-TW": "裝櫃流程", "ar": "سير عمل التحميل", "ru": "Процесс загрузки", "it": "Flusso di carico", "pl": "Proces załadunku", "nl": "Laadproces"},
   "Switch to full 7-step Expert Mode": {"de": "Zum Expertenmodus mit 7 Schritten wechseln", "fr": "Passer au mode expert en 7 étapes", "es": "Cambiar al modo experto de 7 pasos", "pt": "Mudar para o modo avançado de 7 etapas", "ja": "7 ステップのエキスパートモードに切替", "ko": "7단계 전문가 모드로 전환", "zh-TW": "切換至完整 7 步專家模式", "ar": "التبديل إلى وضع الخبير بسبع خطوات", "ru": "Перейти в экспертный режим из 7 шагов", "it": "Passa alla modalità esperto in 7 passaggi", "pl": "Przełącz na tryb eksperta z 7 krokami", "nl": "Schakel naar expertmodus met 7 stappen"},
   "Switch to 3-step Simple Mode": {"de": "Zum einfachen Modus mit 3 Schritten wechseln", "fr": "Passer au mode simple en 3 étapes", "es": "Cambiar al modo simple de 3 pasos", "pt": "Mudar para o modo simples de 3 etapas", "ja": "3 ステップの簡易モードに切替", "ko": "3단계 간편 모드로 전환", "zh-TW": "切換至極簡 3 步模式", "ar": "التبديل إلى الوضع البسيط بثلاث خطوات", "ru": "Перейти в простой режим из 3 шагов", "it": "Passa alla modalità semplice in 3 passaggi", "pl": "Przełącz na tryb prosty z 3 krokami", "nl": "Schakel naar eenvoudige modus met 3 stappen"},
+  "Expert Mode": {"de":"Expertenmodus","fr":"Mode expert","es":"Modo experto","pt":"Modo avançado","ja":"エキスパートモード","ko":"전문가 모드","zh-TW":"7 步專家模式","ar":"وضع الخبير","ru":"Режим эксперта","it":"Modalità esperto","pl":"Tryb ekspercki","nl":"Expertmodus"},
+  "3-step Simple Mode": {"de":"Einfacher Modus in 3 Schritten","fr":"Mode simple en 3 étapes","es":"Modo simple de 3 pasos","pt":"Modo simples em 3 etapas","ja":"3 ステップの簡易モード","ko":"3단계 간편 모드","zh-TW":"極簡 3 步新手模式","ar":"الوضع البسيط بثلاث خطوات","ru":"Простой режим из 3 шагов","it":"Modalità semplice in 3 passaggi","pl":"Tryb prosty w 3 krokach","nl":"Eenvoudige modus in 3 stappen"},
   "Back": {"de": "Zurück", "fr": "Retour", "es": "Atrás", "pt": "Voltar", "ja": "戻る", "ko": "이전", "zh-TW": "上一步", "ar": "السابق", "ru": "Назад", "it": "Indietro", "pl": "Wstecz", "nl": "Terug"},
   "Next": {"de": "Weiter", "fr": "Suivant", "es": "Siguiente", "pt": "Avançar", "ja": "次へ", "ko": "다음", "zh-TW": "下一步", "ar": "التالي", "ru": "Далее", "it": "Avanti", "pl": "Dalej", "nl": "Volgende"},
   "Cancel": {"de": "Abbrechen", "fr": "Annuler", "es": "Cancelar", "pt": "Cancelar", "ja": "キャンセル", "ko": "취소", "zh-TW": "取消", "ar": "إلغاء", "ru": "Отмена", "it": "Annulla", "pl": "Anuluj", "nl": "Annuleren"},
@@ -797,6 +801,8 @@ const WORKFLOW_TRANSLATIONS: Record<string, Record<LegacySixLanguage | ExtendedS
 
 export function translateLocaleFromEnglish(englishText: string, language: UiLanguage): string | undefined {
   if (language === "zh" || language === "en") return undefined;
+  const unitKey = englishText === "Finish editing numbers before changing the units." ? "Complete numeric inputs before switching units." : englishText;
+  if (Object.hasOwn(UNIT_TRANSLATIONS, unitKey)) return UNIT_TRANSLATIONS[unitKey][language];
   if (Object.hasOwn(WORKFLOW_TRANSLATIONS, englishText)) return WORKFLOW_TRANSLATIONS[englishText][language];
   if (language === "es" || language === "de" || language === "fr" || language === "ja" || language === "ko" || language === "pt") {
     const entry = Object.hasOwn(TRANSLATIONS, englishText) ? TRANSLATIONS[englishText] : undefined;

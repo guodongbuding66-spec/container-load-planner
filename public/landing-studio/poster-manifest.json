@@ -1,0 +1,61 @@
+{
+  "source": "Original CargoFit Cycles synthetic-geometry cutaway, supplied fixture coordinates verbatim. Camera, texture creation and rendering source are under scripts/.",
+  "assets": [
+    {
+      "asset": "compact-grid.webp",
+      "width": 1440,
+      "height": 661,
+      "bytes": 101314,
+      "sha256": "6fc6dd5bb0dd8618ac8ca51677083fc307c3122ba17d631b2eec1b64cd66dc3c"
+    },
+    {
+      "asset": "compact-grid-small.webp",
+      "width": 720,
+      "height": 330,
+      "bytes": 18018,
+      "sha256": "b433bcb5c4219688d885224fb73fb40fb89a7bc6879437069f1bcbe1d8dc337f"
+    },
+    {
+      "asset": "shed-kit.webp",
+      "width": 1080,
+      "height": 495,
+      "bytes": 79502,
+      "sha256": "768f717a3aff7c8f094b04b5cfd69ddbcddcad5165b590ba97c7ee5cbf25ca4b"
+    },
+    {
+      "asset": "shed-kit-small.webp",
+      "width": 720,
+      "height": 330,
+      "bytes": 25926,
+      "sha256": "7f56ab8435d66a0f08049a93d3b64cbea113803931ebfa97cd9939b11919985b"
+    },
+    {
+      "asset": "pallet-crate.webp",
+      "width": 1080,
+      "height": 495,
+      "bytes": 82978,
+      "sha256": "d75cfa906109dc71f289067141acd5766b3d166d7cf3e0787f4105df56bb7ccc"
+    },
+    {
+      "asset": "pallet-crate-small.webp",
+      "width": 720,
+      "height": 330,
+      "bytes": 27962,
+      "sha256": "5f05714f074f2b6723567af4a4c856313f82e341286269f49010c13ee9a9cf1c"
+    },
+    {
+      "asset": "mixed-loose.webp",
+      "width": 1080,
+      "height": 495,
+      "bytes": 77196,
+      "sha256": "f3237801676069fcba098e43793c1dc2e62707ecf7949925faecc48c1d77dd95"
+    },
+    {
+      "asset": "mixed-loose-small.webp",
+      "width": 720,
+      "height": 330,
+      "bytes": 24286,
+      "sha256": "5c949532abb155a804ac1cc311f27decec1b8558032091e43f6f5f37fb603cfe"
+    }
+  ]
+}

@@ -225,3 +225,182 @@
 }
 @media(max-width:560px) { .cargofit-playback-controls { grid-template-columns:minmax(0,1fr); } }
 @media(prefers-reduced-motion:reduce) { .cargofit-hero-viewport[data-playing=true]::after { display:none; } }
+
+/* Product overview: lead with a real task, then link to concrete tools. */
+.landing-skip{position:fixed;top:.5rem;inset-inline-start:1rem;z-index:1000;padding:12px 16px;background:#fff;color:#103e44;border:2px solid #087c76;transform:translateY(-180%);border-radius:6px}
+.landing-skip:focus{transform:none}
+.cargofit-landing {--home-ink:#153342;--home-text:#375464;--home-accent:#0a6867;--home-rule:#c7d8db}
+.cargofit-landing-content{background:#fff}
+.cargofit-landing-content::before{height:900px;background:linear-gradient(135deg,#ecf5f5,#f9fbfc 57%,#eef7f4);mask-image:linear-gradient(#000 65%,transparent)}
+.cargofit-hero{max-width:1550px;padding-block:clamp(28px,4vw,68px) clamp(38px,5vw,78px);gap:clamp(24px,4vw,68px)}
+.cargofit-hero-title{font-size:clamp(2.9rem,4.7vw,4.9rem);line-height:1.12;color:var(--home-ink);letter-spacing:-.035em}
+.cargofit-hero-title span:last-child{color:#12625e;background:none;-webkit-text-fill-color:currentColor}
+.cargofit-hero-viewport{height:clamp(215px,19vw,310px)}
+.cargofit-hero-stage{animation:none;box-shadow:0 8px 32px #23464d12;gap:10px}
+.cargofit-hero-control,.cargofit-hero-scrubbers input[type=range]{min-height:44px}
+.cargofit-hero-scrubbers input[type=range]{margin:0;cursor:pointer;accent-color:var(--home-accent)}
+.cargofit-hero-copy p{font-size:clamp(1rem,1.25vw,1.18rem);margin-block:16px 24px}
+.landing-eyebrow,.landing-kicker,.landing-need-code,.landing-demo-title small{font-size:12px;line-height:1.5;font-weight:650;letter-spacing:.045em;font-variant-numeric:tabular-nums;color:var(--home-accent)}
+.landing-eyebrow{display:flex;align-items:center;gap:9px;margin-bottom:17px}
+.landing-eyebrow>span{display:inline-block;width:22px;height:2px;background:#11766c}
+.landing-demo-title,.landing-demo-next{display:flex;justify-content:space-between;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.landing-demo-title>span{font-size:15px;font-weight:750;color:var(--home-ink)}
+.landing-demo-title small{font-size:11px;color:#48616a;letter-spacing:0}
+.landing-demo-next{border-block-start:1px solid var(--home-rule);padding-block-start:8px}
+.landing-demo-next>div{flex:1 1 210px;min-width:0}
+.landing-demo-next p{margin:4px 0;color:var(--home-text);font-size:12px;line-height:1.55}
+.landing-demo-next strong{font-size:13px;color:var(--home-ink)}
+.landing-demo-next a,.landing-map-intro>a,.landing-more-links a,.landing-need-grid a,.landing-tool-groups a{display:inline-flex;align-items:center;gap:5px;min-block-size:44px;text-decoration:none;color:var(--home-accent);font-weight:650}
+.landing-demo-next a{font-size:13px}
+.cargofit-landing :is(a,button,select,input):focus-visible{outline:3px solid #0b6f83;outline-offset:3px}
+.cargofit-landing-content :is(a,button):not(:disabled){touch-action:manipulation}
+.cargofit-viewport-help .landing-gpu-notice{display:block}
+.landing-pain-map,.landing-tools-index{border-block-start:1px solid var(--home-rule);padding:clamp(30px,5vw,68px) 20px}
+.landing-tools-index{background:#f2f7f6}
+.landing-section-inner{max-width:1220px;margin-inline:auto}
+.landing-map-intro{display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:12px 32px;margin-bottom:24px}
+.landing-map-intro>div{flex:1 1 380px}
+.landing-kicker{margin:0 0 8px}
+.landing-map-intro h2,.landing-closing h2{line-height:1.18;letter-spacing:-.024em;font-size:clamp(25px,3vw,42px);text-wrap:balance;color:var(--home-ink);margin:0}
+.landing-map-intro>p{color:var(--home-text);line-height:1.62;font-size:15px;max-width:36ch;margin:0}
+.landing-need-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(14px,2.3vw,32px)}
+.landing-need-grid article{display:flex;flex-direction:column;align-items:flex-start;min-width:0;border-block-start:2px solid #176d67;padding-top:16px}
+.landing-need-grid h3{font-size:clamp(18px,1.55vw,24px);line-height:1.4;margin:10px 0 6px;text-wrap:balance;color:var(--home-ink)}
+.landing-need-grid p,.landing-closing>div>div>p:last-child{color:var(--home-text);font-size:15px;line-height:1.68;margin:0 0 10px}
+.landing-need-grid a{margin-top:auto;font-size:14px}
+.landing-review-note{display:flex;gap:12px 22px;margin-top:28px;border-inline-start:3px solid #a06921;background:#fbf6ea;padding:15px 18px;color:#604c2f;line-height:1.63;font-size:14px}
+.landing-review-note strong{flex-shrink:0}
+.landing-review-figure{display:grid;gap:7px;font-variant-numeric:tabular-nums;color:var(--home-ink)}
+.landing-review-figure>div{display:grid;grid-template-columns:4em minmax(0,1fr) 4em;align-items:center;gap:9px;font-size:13px}
+.landing-review-figure meter{inline-size:100%;min-inline-size:0}
+.landing-review-figure b{text-align:end}
+.landing-review-figure small{color:var(--home-text)}
+.landing-tool-groups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,4vw,56px)}
+.landing-tool-groups h3{margin:0 0 8px;font-size:18px;color:var(--home-ink)}
+.landing-tool-groups ul{list-style:none;padding:0;margin:0}
+.landing-tool-groups li{border-block-start:1px solid var(--home-rule)}
+.landing-tool-groups a{font-size:15px;display:flex;justify-content:space-between}
+.landing-more-links,.landing-closing>div{display:flex;gap:8px 24px;align-items:center;flex-wrap:wrap}
+.landing-more-links{margin-top:20px;border-block-start:1px solid var(--home-rule);padding-top:8px;color:var(--home-text);font-size:14px}
+.landing-closing{padding:clamp(33px,5vw,70px) 20px;background:#e5f1ef}
+.landing-closing>div{justify-content:space-between}
+.landing-closing>div>div>p:last-child{margin-top:12px;max-width:58ch}
+.cargofit-landing .public-site-header-actions select,.cargofit-landing .public-site-header-actions a,.cargofit-landing .public-site-navigation a{min-height:44px;display:inline-flex;align-items:center}
+@media(max-width:960px){.landing-need-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:850px){.cargofit-hero{grid-template-columns:minmax(0,1fr);gap:20px}.cargofit-hero-viewport{height:clamp(215px,45vw,320px)}}
+@media(max-width:580px){.landing-map-intro>p{max-width:none}.landing-review-note{display:block}.landing-review-note strong{display:block;margin-bottom:4px}.landing-tool-groups,.landing-need-grid{grid-template-columns:minmax(0,1fr)}.cargofit-hero-title{font-size:clamp(37px,9vw,50px)}.cargofit-hero-scrubbers{gap:8px}.cargofit-hero-actions{gap:6px}.landing-eyebrow{margin-bottom:10px}.cargofit-hero-copy p{margin-block:10px 14px}.landing-more-links{gap:4px 15px}}
+@media(prefers-reduced-motion:reduce){.cargofit-landing-content *,.cargofit-landing-content *::before,.cargofit-landing-content *::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+.landing-sample-screen{display:flex;flex-wrap:wrap;gap:4px 14px;padding:8px 10px;border-inline-start:2px solid #819b9c;background:#f0f5f4;color:#35505b;font-size:12px;line-height:1.5;font-variant-numeric:tabular-nums}
+.landing-sample-screen strong,.landing-sample-screen small{flex:0 0 100%}
+.landing-sample-screen small{font-size:12px;color:#465855}
+
+/* Authored PBR studio render first. Canvas loads only on explicit input.
+   Reserve the same viewport for every representation (photo, GPU, SVG). */
+.cargofit-hero-viewport.landing-studio-viewport{
+  position:relative;isolation:isolate;aspect-ratio:9/5;height:auto;min-height:225px;background:#e3eae6;
+  border-color:#cadad2;overflow:hidden;
+}
+.landing-studio-viewport:not([data-demo-representation="projection"])::before{display:none}
+.landing-studio-viewport[data-demo-representation="projection"]{background:#edf4f6}
+.landing-studio-caption{
+  position:absolute;z-index:3;inset:10px 12px auto auto;color:#324e52;background:#fafcf9ed;
+  padding:4px 8px;border-radius:5px;font-size:11px;line-height:1.45;pointer-events:none;font-weight:650
+}
+.landing-studio-poster,.landing-studio-poster img,.landing-pbr-layer,.landing-pbr-canvas{
+  position:absolute;inset:0;width:100%;height:100%;margin:0;display:block;
+}
+.landing-studio-poster img{object-fit:cover;object-position:center}
+.landing-pbr-layer{opacity:0;pointer-events:none}
+.landing-pbr-layer[data-ready=true]{opacity:1;pointer-events:auto}
+.landing-studio-viewport[data-demo-representation="projection"]>div:has(>svg){position:absolute;inset:0}
+.landing-studio-viewport .cargofit-viewport-help button{
+  background:#f9fcfaec;border-color:#9fbcb9;min-inline-size:44px;
+}
+.landing-studio-viewport .cargofit-viewport-help button[aria-pressed=true]{
+  background:#0f766e;color:#fff;
+}
+@media(max-width:550px){
+  .cargofit-hero-viewport.landing-studio-viewport{min-height:230px}
+  .landing-studio-caption{inset:38px auto auto 12px;font-size:10px}
+  .landing-studio-viewport .cargofit-viewport-help button{font-size:11px;padding-inline:7px}
+}
+
+@media(max-width:600px){.landing-studio-poster img{object-fit:contain}}
+/* A minimum height plus an aspect ratio can otherwise give a grid item an
+   implicit minimum width (414px at 230px tall), overflowing an iPhone card. */
+.cargofit-hero-stage{grid-template-columns:minmax(0,1fr)}
+.cargofit-hero-viewport.landing-studio-viewport{inline-size:100%;min-inline-size:0;max-inline-size:100%;box-sizing:border-box;justify-self:stretch}
+.landing-studio-poster,.landing-studio-poster img,.landing-pbr-layer,.landing-pbr-canvas{max-inline-size:100%;min-inline-size:0}
+
+/* Marketing hero only. Reserve the existing view rectangle for every renderer.
+   The photographic scene can bleed toward the left copy on desktop, but the
+   validated SVG and GPU canvases never exceed their original bounds. */
+.cargofit-hero.landing-hero-night {
+  width:100%;max-width:none;isolation:isolate;position:relative;overflow:clip;
+  --text-primary:#edf9f4;--text-secondary:#abc3c1;--home-ink:#eaf6f1;--home-text:#b8cdca;--home-accent:#a3efd3;--home-rule:#395754;
+  background:radial-gradient(ellipse at 69% 43%,#142d32 0%,#0a151a 48%,#080f13 79%);
+  color:var(--text-primary);
+}
+.landing-hero-night .cargofit-hero-copy { position:relative;z-index:2 }
+.landing-hero-night .cargofit-hero-title {color:#f1fcf5;letter-spacing:-.045em}
+.landing-hero-night .cargofit-hero-title span:last-child {color:#a6efd5}
+.landing-hero-night .cargofit-hero-copy p {color:#b9d0cb}
+.landing-hero-night .landing-eyebrow {color:#a2dacc}
+.landing-hero-night .landing-eyebrow>span {background:#95e4c8}
+.landing-hero-night .cargofit-hero-cta {color:#082217;background:#a6efd5;border-color:#a6efd5}
+.landing-hero-night .cargofit-hero-secondary,.landing-hero-night .cargofit-hero-case-link {color:#bee2d9}
+.landing-hero-night .cargofit-hero-stage {position:relative;border:0;background:transparent;box-shadow:none;padding:0}
+.landing-hero-night .landing-demo-title small {color:#b3d4ca}
+.landing-hero-night .landing-demo-next p {color:#b8cdca}
+.landing-hero-night .cargofit-hero-control {
+  color:#d9eee8!important;background:#12272b!important;border:1px solid #476663!important
+}
+.landing-hero-night [data-testid^="hero-case-"][aria-pressed="true"],.landing-hero-night .cargofit-hero-control[aria-pressed="true"]{
+  background:#214c42!important;color:#edfdf6!important;border-color:#89c4ad!important
+}
+.landing-hero-night .cargofit-hero-scrubbers label>span {color:#b4d1c9!important}
+.landing-hero-night .cargofit-hero-scrubbers strong {color:#b4f0dc!important}
+.landing-hero-night .cargofit-hero-scrubbers input[type=range] {accent-color:#9cead0}
+.landing-hero-night .landing-demo-metrics>div>div {color:#b6cec9!important}
+.landing-hero-night .landing-demo-metrics strong {color:#c9f3e4!important}
+.landing-hero-night .landing-sample-screen {background:#152923;color:#d0eadf;border-color:#7da690}
+.landing-hero-night .landing-sample-screen small {color:#b9d6ca}
+.landing-hero-night .landing-studio-viewport[data-night-art="true"] {background:#0b171c;border-color:#223b40!important}
+.landing-hero-night .landing-studio-viewport[data-demo-representation="projection"] {background:#dcecee}
+.landing-hero-night :is(a,button,select,input):focus-visible {outline-color:#b3f5dc}
+.landing-hero-night .landing-studio-caption {background:#102125ee;border:1px solid #41625d;color:#d5efe8}
+.landing-hero-night .landing-studio-poster img {object-fit:contain}
+.landing-hero-night .landing-demo-container-label {color:#304d53!important}
+.landing-night-rail {position:relative;border-block:1px solid #456460;padding:9px 0;display:grid;gap:5px;min-width:0}
+.landing-night-caption,.landing-night-actions,.landing-night-shots {display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;min-width:0}
+.landing-night-caption>div {flex:1 1 210px}
+.landing-night-caption p {font-size:12px;color:#b6cec5;line-height:1.5;margin:1px 0 0}
+.landing-night-caption strong {font-size:14px;color:#e9f8f2}
+.landing-night-counter,.landing-night-shots button>span {font:650 11px/1.3 ui-monospace,monospace;color:#a4d8ca}
+.landing-night-counter {align-self:start;margin-top:4px}
+.landing-night-actions {justify-content:space-between}
+.landing-night-shots button,.landing-night-play {min-block-size:44px;padding:6px 10px;display:inline-flex;align-items:center;gap:7px;border-radius:7px}
+.landing-night-play {white-space:normal}
+.landing-hero-night:has(.landing-night-rail[data-cinematic-playing="true"]) .landing-studio-poster img {
+  animation:landing-night-lens 2400ms cubic-bezier(.22,.73,.26,1) both;
+}
+@keyframes landing-night-lens {from{transform:scale(1)}to{transform:scale(1.032)}}
+@media(min-width:1000px){
+ .landing-hero-night .cargofit-hero-copy{align-self:start;padding-block-start:clamp(91px,12vh,155px)}
+ .landing-hero-night .landing-studio-viewport[data-night-art="true"]{overflow:visible!important;background:transparent;border-color:transparent!important;isolation:auto}
+ .landing-hero-night .landing-studio-viewport[data-night-art="true"] .landing-studio-poster{
+   position:absolute;inset:-26px 0 -16px -28%;
+   width:auto;max-inline-size:none;height:auto;
+   mask-image:linear-gradient(90deg,transparent 0%,#000 30%);
+   pointer-events:none;z-index:-1;
+ }
+ .landing-hero-night .landing-studio-viewport[data-night-art="true"] .landing-studio-poster img{object-position:right 50%}
+ .landing-hero-night .landing-studio-viewport[data-night-art="true"]::after{display:none}
+}
+@media(max-width:600px){
+ .landing-hero-night .landing-night-actions{justify-content:flex-start}
+ .landing-hero-night .landing-night-shots button,.landing-hero-night .landing-night-play{padding-inline:8px}
+}
+@media(prefers-reduced-motion:reduce){
+ .landing-hero-night:has(.landing-night-rail[data-cinematic-playing="true"]) .landing-studio-poster img{animation:none}
+}
