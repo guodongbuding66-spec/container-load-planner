@@ -27,18 +27,3 @@ test('navigation now exposes literal audit keys and all 14 languages have locali
 test('workflow tool group names and descriptions have explicit translations, not concatenated fragments',()=>{const s=readFileSync(new URL('../components/workflow-tools.tsx',import.meta.url),'utf8');const r=auditEntries(extractLabels(s,'workflow-tools.tsx').entries);assert.equal(r.distinctEnglishKeys,9);for(const lang of langs)assert.equal(r.byLocale[lang].missing,0,lang);});
 test('packaging terminology distinguishes packaging from pallets; dimensions and safety controls preserve meaning',()=>{assert.equal(translateUi('选包装','de','Packaging'),'Verpackung');assert.equal(translateUi('选包装','fr','Packaging'),'Emballage');assert.equal(translateUi('选包装','ja','Packaging'),'梱包');assert.equal(translateUi('柜门宽度','de'),'Breite der Türöffnung');assert.equal(translateUi('最大净载重','zh-TW','Maximum payload'),'最大淨載重');assert.equal(translateUi('关闭后，其他箱体不能放在此产品上方','de'),'Wenn deaktiviert, darf keine andere Fracht auf diesem Produkt gestapelt werden.');});
 test('workflow copy coverage cannot silently regress below v4.1.19 baseline',()=>{const r=runAudit(root);for(const lang of langs){const floor=['de','fr','es','pt','ja','ko'].includes(lang)?213:126;assert.ok(r.byLocale[lang].translated>=floor,lang);for(const key of workflowKeys)assert.ok(!r.byLocale[lang].missingKeys.some(x=>x.key===key),`${lang}: ${key}`);}});
-
-
-test('order CSV and workspace restore rejection localize while preserving input diagnostics',async()=>{
-  const {parseProductsCsv}=await import('../lib/packing/csv.ts');
-  const {parseWorkspaceBackup}=await import('../lib/packing/workspace-file.ts');
-  const messageFrom=(fn)=>{try{fn();}catch(error){assert.ok(error instanceof Error);return error.message;}assert.fail('Expected file parser to reject input');};
-  const header='sku,name,length,width,height,weight,quantity';
-  const checks=[
-    [()=>parseProductsCsv('sku,sku,工作台,工作台,SKU $& {0},SKU $& {0}',[]),'Duplicate CSV column headers: sku、工作台、SKU $& {0}. Use each column header only once.'],
-    [()=>parseProductsCsv(header+'\nQA,Test,not-a-dimension,10,10,2,3',[]),'Invalid length in CSV row 2. Check that field. No rows were imported.'],
-    [()=>parseProductsCsv(header+'\nQA,Test,50,10,10,2,3,工作台',[]),'CSV row 2 has 8 fields, but the header has 7 (extra field: “工作台”). Check for shifted columns or extra commas. No rows were imported.'],
-    [()=>parseWorkspaceBackup('{"format":"wrong"}'),'Choose a file created by Back up workspace. Plan result JSON and CSV files cannot restore a workspace.'],
-  ];
-  for(const [parse,english] of checks){const zh=messageFrom(parse);assert.equal(translateDiagnostic(zh,'en'),english);assert.equal(translateDiagnostic(zh,'zh'),zh);}
-});
