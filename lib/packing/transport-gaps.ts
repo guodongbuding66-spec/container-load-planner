@@ -480,6 +480,14 @@ export function scanTransportGaps(
   return report;
 }
 
+/** Attach the same-height door profile after the caller has verified that all
+ * coordinates represent conventional rectangular cartons and no exclusions. */
+export function addCartonRearHeightProfile(report:TransportGapReport, cartons:readonly Box[]) {
+  if(report.complete&&report.endBoundaries)
+    report.endBoundaries.heightProfile=profileRearDoor(cartons,report.endBoundaries.doorPlaneX,TRANSPORT_WALL_APERTURE_REVIEW_MM,BROAD_FACE_RATIO);
+  return report;
+}
+
 export function reviewTransportGaps(plan: PackingResult, support?: { loads:Map<string,number>; unknown:number }): TransportGapReport | undefined {
   if (!plan.validation.valid || !plan.placements.length || plan.workflow === "pallet-only"
     || plan.palletization || plan.pallets?.length || plan.floorPallets) return undefined;
@@ -495,8 +503,7 @@ export function reviewTransportGaps(plan: PackingResult, support?: { loads:Map<s
   if(report.complete&&report.closedWalls&&cartons.length===plan.placements.length&&plan.container.exclusions?.length)
     report.incompleteReason="exclusions";
   report.complete &&= cartons.length === plan.placements.length && !plan.container.exclusions?.length;
-  if(report.complete&&report.endBoundaries)
-    report.endBoundaries.heightProfile=profileRearDoor(cartons,report.endBoundaries.doorPlaneX,TRANSPORT_WALL_APERTURE_REVIEW_MM,BROAD_FACE_RATIO);
+  addCartonRearHeightProfile(report,cartons);
   if(report.complete&&support){
     const details:NonNullable<TransportGapReport["supportReview"]>={spanning:0,unknown:support.unknown,peakKg:0,peakSku:"",examples:[]};
     const tops = new Map<number,Box[]>();

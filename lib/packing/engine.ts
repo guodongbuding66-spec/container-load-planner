@@ -25,7 +25,8 @@ import { executionAudit } from "./execution";
 import {improveFreshRows} from "./row-shifts";
 import { compactOrderCandidates } from "./compact-order";
 import { closeLongitudinalCargoGaps } from "./compact-gap-priority";
-import { scanTransportGaps, TRANSPORT_GAP_REVIEW_MM } from "./transport-gaps";
+import { scanTransportGaps, addCartonRearHeightProfile, hasBlockingWallVoid, hasBlockingInternalCargoGap, TRANSPORT_GAP_REVIEW_MM } from "./transport-gaps";
+import { searchDualShoulder } from "./dual-shoulder-search";
 import { bearingErrors, bearingLimit, bearingLoads, hasBearingRules, bearingStatus, contactArea } from "./bearing";
 import { nestedDeltaHeight, isPermittedNestedPair, findDirectNestedParent, parseNestingDeltaHeight } from "./nesting";
 import { solveOptimal2DLayer, solveOptimal3DMixedOrientation } from "./layer-2d-optimal";
@@ -2276,6 +2277,44 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
           Math.abs(nextBalance.longitudinalRatio-.5)>Math.abs(previousBalance.longitudinalRatio-.5)+EPS||
           !entryPathClear(ordered)||!validatePacking(ordered,request.container,request.clearance,request.products,strategy,request.mode).valid)continue;
         best=ordered;break;
+      }
+    }
+
+    // A bounded shape-family generator can improve an already full but wall-blocked
+    // practical layout. Empty rear suffix is not a wall loophole. Never replace a
+    // conforming layout, reduce stock, or reuse saved coordinates as a search seed.
+    if(best.length===requested && activeProducts.length===7 &&
+      (request.container.loadingAccess==="rear" ||
+        (request.container.category==="container" && request.container.loadingAccess===undefined)) &&
+      (!request.workflow||request.workflow==="direct") && !request.delivery && !request.accessConfig?.maneuver &&
+      !activeProducts.some(p=>p.orderLine||p.longSupport||p.nestingDeltaHeightMm||p.palletBaseHeight||
+        p.dimensionAllowance||p.autoQuantity||p.bottomOnly) &&
+      !best.some(b=>b.locked||b.nestedDepth||b.supportOnly||b.palletIds?.length)) {
+      const oldReport=addCartonRearHeightProfile(scanTransportGaps(best,request.container,request.clearance),best);
+      if(oldReport.complete && (hasBlockingWallVoid(oldReport)||hasBlockingInternalCargoGap(oldReport))) {
+        const exactFaces=activeProducts.map(p=>orientationsForStrategy(p,container,strategy));
+        const currentBalance=calculateCenterOfGravity(best,container,request.products);
+        const refined=searchDualShoulder({...request.container,clearance:request.clearance,products:activeProducts},raw=>{
+          if(raw.length!==requested)return;
+          const result:PlacedBox[]=[];
+          for(const [i,b] of raw.entries()){
+            const face=exactFaces[b.t]?.find(f=>f.dx===b.dx&&f.dy===b.dy&&f.dz===b.dz);
+            if(!face||!canPassDoor(face,container))return;
+            result.push(makePlacement(activeProducts[b.t],i,b,face));
+          }
+          if(!retainsLoadedRows(result,best))return;
+          for(const group of kits.values())assignSetTrace(result,group);
+          const ordered=orderForLoading(rebuildPlacementLayers(result,[],request.products,request.loadingRules),request.products);
+          const candidateBalance=calculateCenterOfGravity(ordered,container,request.products);
+          if(currentBalance.balanced&&!candidateBalance.balanced)return;
+          if(ordered.some((b,i)=>b.z+b.dz>container.doorHeight+EPS||ordered.some((a,j)=>j<i&&
+            a.x>=b.x+b.dx-EPS && a.y<b.y+b.dy-EPS && b.y<a.y+a.dy-EPS && a.z<b.z+b.dz-EPS && b.z<a.z+a.dz-EPS)))return;
+          if(!validatePacking(ordered,request.container,request.clearance,request.products,strategy,request.mode).valid)return;
+          const gaps=addCartonRearHeightProfile(scanTransportGaps(ordered,request.container,request.clearance),ordered);
+          if(!gaps.complete||hasBlockingWallVoid(gaps)||hasBlockingInternalCargoGap(gaps))return;
+          return ordered;
+        });
+        if(refined)best=refined;
       }
     }
   }
