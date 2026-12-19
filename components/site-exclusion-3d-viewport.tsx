@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
-import { createWizardViewportRenderer } from "../lib/packing/wizard-viewport-renderer";
+import { useWizardCanvasActivity } from "./wizard-gpu-surfaces";
 import type { ContainerSpec } from "../lib/packing/types";
 import { snapSiteRegionAxis, type SiteExclusion } from "../lib/packing/site-exclusions";
 import { tr } from "./language";
@@ -304,6 +304,7 @@ function ExclusionSceneContent({
   setDragging: (v: boolean) => void;
 }) {
   const { camera, gl, size, get } = useThree();
+  const active=useWizardCanvasActivity("always");
   const appearance = useTransportAppearance();
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const ndc = useMemo(() => new THREE.Vector2(), []);
@@ -322,6 +323,7 @@ function ExclusionSceneContent({
 
   const startDrag = useCallback(
     (e: ThreeEvent<PointerEvent>, mode: DragMode, zone: SiteExclusion) => {
+      if(!active || gl.domElement.closest("[hidden],[inert]"))return;
       const origin = e.point.clone();
       let normal: THREE.Vector3;
 
@@ -345,12 +347,27 @@ function ExclusionSceneContent({
       activeDragRef.current = { id: zone.id, mode, plane, startHit, orig: { ...zone } };
       setDragging(true);
     },
-    [camera, activeDragRef, setDragging],
+    [active, gl, camera, activeDragRef, setDragging],
   );
 
   useEffect(() => {
     const dom = gl.domElement;
+    const clearDrag = () => {
+      const drag=activeDragRef.current;
+      if(drag){activeDragRef.current=null;setDragging(false);}
+      return drag;
+    };
+    const abortDrag = () => {
+      const drag=clearDrag();
+      // Parking can happen because a different workspace was restored; never
+      // write the previous editor's coordinates after its owner has gone.
+      if(!drag||dom.closest("[hidden],[inert]"))return;
+      const {id,orig}=drag;
+      onMoveZone(id,{x:orig.x,y:orig.y,z:orig.z,dx:orig.dx,dy:orig.dy,dz:orig.dz},true);
+    };
+    if(!active){clearDrag();return;}
     const onPointerMove = (ev: PointerEvent) => {
+      if(dom.closest("[hidden],[inert]"))return;
       const drag = activeDragRef.current;
       if (!drag) return;
       const rect = dom.getBoundingClientRect();
@@ -417,10 +434,8 @@ function ExclusionSceneContent({
     };
 
     const onPointerUp = () => {
-      const drag = activeDragRef.current;
-      if (!drag) return;
-      activeDragRef.current = null;
-      setDragging(false);
+      const drag = clearDrag();
+      if (!drag||dom.closest("[hidden],[inert]")) return;
       const moved = zones.find(zone => zone.id === drag.id);
       if (moved && (["x", "y", "z", "dx", "dy", "dz"] as const).some(axis => moved[axis] !== drag.orig[axis])) {
         onCommitDrag?.(drag.orig);
@@ -428,12 +443,7 @@ function ExclusionSceneContent({
     };
 
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape" && activeDragRef.current) {
-        const { id, orig } = activeDragRef.current;
-        activeDragRef.current = null;
-        setDragging(false);
-        onMoveZone(id, { x: orig.x, y: orig.y, z: orig.z, dx: orig.dx, dy: orig.dy, dz: orig.dz }, true);
-      }
+      if (ev.key === "Escape") abortDrag();
     };
 
     window.addEventListener("pointermove", onPointerMove);
@@ -449,7 +459,7 @@ function ExclusionSceneContent({
       window.removeEventListener("blur", cancel);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [gl, camera, raycaster, ndc, zones, container, snapStep, onMoveZone, onCommitDrag, activeDragRef, setDragging]);
+  }, [active, gl, camera, raycaster, ndc, zones, container, snapStep, onMoveZone, onCommitDrag, activeDragRef, setDragging]);
 
   return (
     <>
@@ -473,7 +483,7 @@ function ExclusionSceneContent({
         />
       ))}
 
-      <OrbitControls enabled={!dragging} target={[L / 2, H * 0.4, W / 2]} makeDefault />
+      <OrbitControls enabled={active&&!dragging} target={[L / 2, H * 0.4, W / 2]} makeDefault />
     </>
   );
 }
@@ -546,7 +556,6 @@ export function SiteExclusion3DViewport({
         <div>XYZ ({units.length(selected.x)} / {units.length(selected.y)} / {units.length(selected.z)}) {units.lengthUnit}</div>
       </div>}
       <Canvas
-        gl={createWizardViewportRenderer}
         orthographic
         camera={{
           position: [L / 2 + camDist * .62, H * .4 + camDist * .54, W / 2 + camDist],

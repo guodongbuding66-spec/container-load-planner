@@ -157,6 +157,7 @@ import { ArchiveLibrary, BearingRules, UnloadedReasons, ManualPlan, FieldGuide, 
 import type {FleetSnapshot} from "../lib/packing/fleet-tail";
 import { RemainingCapacity } from "./remaining-capacity";
 import { SpaceModelPreview } from "./space-model-preview";
+import { WizardGpuSlot, WizardGpuSurfaces } from "./wizard-gpu-surfaces";
 import { usePlanEditor } from "./use-plan-editor";
 import {parseSiteExclusions} from "../lib/packing/site-exclusions";
 import {SiteExclusionSettings} from "./site-exclusion-settings";
@@ -2510,6 +2511,7 @@ export function PackingApp() {
 
   return (
     <WorkbenchUnits.Provider value={{lengthUnit,weightUnit}}>
+    <WizardGpuSurfaces>
     <main className="app-shell compact-workspace cargo-workbench" data-workflow-step={workflowStep} data-loading-workflow={workflow} data-print-draft-stamp={printDraftStamp} aria-busy={!hydrated}>
       {workspaceConfirmation && <FeatureDialog
         title={workspaceConfirmation.kind==="restore" ? tr("确认恢复工作区") : workspaceConfirmation.kind==="tool" ? tr("导入计算器参数？", "Import calculator parameters?") : workspaceConfirmation.kind==="case" ? tr("载入行业案例？", "Load industry case?") : tr("载入示例？", "Load the example?")}
@@ -2781,7 +2783,7 @@ export function PackingApp() {
             </div>
             <div className="panel space-stage-preview" hidden={workflow==="pallet-only"}>
               <div className="space-overview"><strong>{tr(container.name)}</strong><span>{showDims(container.length,container.width,container.height)}</span><span>{formatNumber(fromKilograms(container.maxWeight, weightUnit), 1)} {weightUnit} {tr("最大净载重","max. payload")}</span></div>
-              <SpaceModelPreview space={container} wizardStepPreview/>
+              <WizardGpuSlot id="space"><SpaceModelPreview space={container} wizardStepPreview/></WizardGpuSlot>
             </div>
           </div>
           {(workflow!=="pallet-only"||!!container.exclusions?.length)&&<SiteExclusionSettings
@@ -3768,6 +3770,7 @@ export function PackingApp() {
         <footer className="app-footer"><span className="workspace-version">CargoFit · v{ENGINE_VERSION} · {BUILD_METADATA.gitCommitRef} · {BUILD_METADATA.buildTimestamp.slice(0, 10)}</span><span>{tr("尺寸与柜型预设仅供测算，正式出货请复核实际数据")}</span></footer>
       </div>
     </main>
+    </WizardGpuSurfaces>
     </WorkbenchUnits.Provider>
   );
 }

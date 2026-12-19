@@ -14,7 +14,7 @@ function useIsDarkTheme() {
   return useSyncExternalStore(subscribeDarkTheme, getDarkThemeSnapshot, () => false);
 }
 import { Canvas } from "@react-three/fiber";
-import { createWizardViewportRenderer } from "../lib/packing/wizard-viewport-renderer";
+import { PauseParkedSpacePreview } from "./wizard-gpu-surfaces";
 import * as THREE from "three";
 import { Layers3, PackageOpen, Box } from "lucide-react";
 import { deckSupportHeight, completePackagingTare } from "../lib/packing/deck-support";
@@ -64,8 +64,6 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
   const glOptions = useMemo(() => ({
     antialias: !reduced, powerPreference: reduced ? "low-power" as const : "high-performance" as const,
   }), [reduced]);
-  const createWizardRenderer = useCallback((defaults:THREE.WebGLRendererParameters) =>
-    createWizardViewportRenderer({...defaults,...glOptions}),[glOptions]);
   const [wireframe,setWireframe]=useState(false);
   const [view, setView] = useState<CameraView>("perspective");
   const [inspection, setInspection] = useState<"model"|"base"|"interior">(trial?"interior":"model");
@@ -119,8 +117,9 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
     <RenderQualityControl {...renderQuality}/>
     {contextLost&&<button type="button" className="button small" onClick={()=>setContextLost(false)}>{tr("重试 3D","Retry 3D")}</button>}
     <div style={air?{minHeight:"clamp(280px, 45dvh, 480px)"}:undefined} className={`space-model-preview fitted-model-preview${touchActive?" touch-active":""}`}>
-      <ViewportRenderer key={fitVersion} resetKey={`${length}-${width}-${height}`} fallback={fallback} forceFallback={contextLost}>
-        <Canvas frameloop="demand" dpr={reduced?1:[1,1.5]} gl={wizardStepPreview?createWizardRenderer:glOptions} shadows={!!model&&!reduced}>
+      <ViewportRenderer key={wizardStepPreview?undefined:fitVersion} resetKey={`${length}-${width}-${height}`} fallback={fallback} forceFallback={contextLost}>
+        <Canvas frameloop="demand" dpr={reduced?1:[1,1.5]} gl={glOptions} shadows={!!model&&!reduced}>
+          {wizardStepPreview&&<PauseParkedSpacePreview/>}
           <RenderQualityProvider high={!reduced}>
           <RenderQualityContextLoss onLoss={reportContextLoss}/>
           <RenderQualityEnvironment/>
