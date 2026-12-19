@@ -368,7 +368,12 @@ test("Homepage camera chapter assets are view-only, cache-sized and independent 
  assert.equal(landingPhoto("shed-kit",0).height,495);
  const src=readFileSync("components/cinematic-landing.tsx","utf8");
  assert.match(src,/const fullOverview=progress===100/);assert.match(src,/failedPosters\.includes\(photo\.key\)/);
- assert.match(src,/<GpuPreview .*placements=\{stepPlacements\} caseKey=\{posterKey\}/u);
+ // The fallback displays the loaded prefix, and GPU playback consumes the
+ // same case with a draw-count cursor so it never rebuilds instance matrices.
+ assert.match(src,/currentCase\.plan\.placements\.slice\(0, loadedStepCount\)/u);
+ assert.match(src,/<GpuPreview .*placements=\{currentCase\.plan\.placements\} visibleCount=\{loadedStepCount\} caseKey=\{posterKey\}/u);
+ const gpu=readFileSync("components/landing-gpu.tsx","utf8");
+ assert.match(gpu,/if\(body\.current\)body\.current\.count=visibleCount;/u);
  assert.match(src,/href="\/app" .*data-testid="hero-cta-app"/u);
  assert.match(src,/className="landing-demo-next"/u);
  assert.match(src,/Large voids need review/u);
