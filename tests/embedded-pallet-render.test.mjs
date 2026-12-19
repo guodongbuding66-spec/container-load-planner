@@ -28,5 +28,27 @@ test('thin base retains legacy solid board and exact fractional height',()=>{con
 test('size batches retain distinct sizes and do not depend on playback order or IDs',()=>{const a={dx:10,dy:20,dz:30,id:1},b={...a,id:2},c={...a,dx:10.1,id:3};const map=packagingRenderBatches([a,b,c]);assert.deepEqual(map.get('10:30:20'),[a,b]);assert.deepEqual([...map.keys()].sort(),[...packagingRenderBatches([c,b,a]).keys()].sort());assert.equal(packagingRenderBatches([a,b,c],true).get('unit').length,3);});
 test('invalid sizes never produce geometry batches',()=>{const a={dx:1,dy:2,dz:3};for(const dx of [0,-1,NaN,Infinity])assert.equal(packagingRenderBatches([{...a,dx}]).size,0);assert.equal(packagingRenderBatches([{...a,dx:NaN}],true).size,0);});
 test('large batch grouping preserves all members without duplicate ownership',()=>{const a=Array.from({length:20000},(_,i)=>({id:i,dx:i%10+100,dy:200,dz:22})),groups=packagingRenderBatches(a);assert.equal(groups.size,10);assert.equal(new Set([...groups.values()].flat().map(p=>p.id)).size,a.length);});
-test('production scene uses full source dimensions and GPU clipping, not resized section boxes',()=>{const src=readFileSync(new URL('../components/container-scene.tsx',import.meta.url),'utf8');assert.match(src,/const first=group\.sources\[0\]/);assert.match(src,/group\.sources\.forEach/);assert.match(src,/const dims=bodyDimensions/);assert.doesNotMatch(src,/\$\{box\.dx\}:\$\{box\.dy\}:\$\{box\.dz\}/);assert.match(src,/<SectionGeometry/);assert.match(src,/<EmbeddedPalletStructures/);});
-test('shared base renderer uses stable size components, scoped pick and real owner ID',()=>{const src=readFileSync(new URL('../components/scene-details.tsx',import.meta.url),'utf8');assert.match(src,/<PackagingSizeBatch key=\{key\} sizeId=\{key\}/);assert.match(src,/onSelect\(part\.ownerId,point,e\.shiftKey\)/);assert.match(src,/if\(acceptPoint&&!acceptPoint\(point\)\)return/);assert.match(src,/if\(group\.parts\.length\)map\.set/);});
+test('production scene uses full source dimensions and GPU clipping, not resized section boxes',()=>{
+ const src=readFileSync(new URL('../components/container-scene.tsx',import.meta.url),'utf8');
+ // One full-plan example sizes the materials; each actual visible source row
+ // is resolved by ID and feeds the physical-body transform, not the cut box.
+ assert.match(src,/const first=group\.example/);
+ assert.match(src,/embeddedPalletGeometry\(first,group\.cargoType==="pallet"\?group\.baseHeight:0,false\)\.body/);
+ assert.match(src,/for\(const box of cartons\)\{\s*const source=sourceById\.get\(box\.id\)/);
+ assert.match(src,/updateCargoInstances\(mesh,labelRef\.current,group\.sources,scale,offset/);
+ assert.match(src,/sources\.forEach\(\(source,index\)=>\{[\s\S]*?embeddedPalletGeometry\(source,height,false\)\.body[\s\S]*?transform\.scale\.set\(box\.dx\*scale,box\.dz\*scale,box\.dy\*scale\)/);
+ assert.match(src,/const dims=bodyDimensions/);
+ assert.doesNotMatch(src,/\$\{box\.dx\}:\$\{box\.dy\}:\$\{box\.dz\}/);
+ assert.match(src,/<SectionGeometry/);
+ assert.match(src,/<EmbeddedPalletStructures/);
+});
+test('shared base renderer uses stable size components, scoped pick and real owner ID',()=>{
+ const src=readFileSync(new URL('../components/scene-details.tsx',import.meta.url),'utf8');
+ assert.match(src,/<PackagingSizeBatch key=\{key\} sizeId=\{key\}/);
+ assert.match(src,/onSelect\(part\.ownerId,point,e\.shiftKey\)/);
+ assert.match(src,/if\(acceptPoint&&!acceptPoint\(point\)\)return/);
+ // Registration now takes place inside the per-part callback, after pushing
+ // a real part, so empty recipes still cannot allocate empty render groups.
+ const palletRenderer=src.slice(src.indexOf('export function PalletStructures'),src.indexOf('export function EmbeddedPalletStructures'));
+ assert.match(palletRenderer,/crateVisualParts\(pallet,!props\.wireframe\)\.forEach\(\(part,i\)=>\{[\s\S]*?group\.parts\.push\(\{\.\.\.part,ownerId:pallet\.id,[^\n]*\}\);\s*map\.set\(key,group\);\s*\}\);/);
+});

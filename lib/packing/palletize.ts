@@ -1,3 +1,6 @@
+import {placedPackagingParts} from "./packaging";
+import {measuredDeckViolations} from "./measured-deck-contact";
+import {payloadMass, payloadExceeds} from "./payload-capacity";
 import {automaticGroups} from "./automatic-quantities";
 import {MAX_CARTONS_PER_PALLET} from "./pallet-specifications";
 import {usableCargoLength} from "./site-exclusions";
@@ -50,20 +53,43 @@ export function packPalletCargo(request: PackingRequest, config: FloorPalletConf
     id:s.id, name:s.name, kind:"obstacle" as const, x:s.x-inside.inset, y:s.y-inside.inset, z:0, dx:s.dx, dy:s.dy, dz:s.dz,
     accessory:{type:"timber" as const, quantity:1, unitWeightKg:s.weightKg, phase:"before-cargo" as const, relatedProductIds:[], afterAccessoryIds:[], source:s.source, revision:s.revision, note:"", support:{version:1 as const, surface:"solid-rectangle" as const, maxLoadKg:s.maxLoadKg}},
   }));
-  const plan = pack({
+  const search=(exclusions:ContainerSpec["exclusions"]=supports)=>pack({
     ...request, delivery:undefined, palletBuildStage:true, palletCartonLimit:cartonLimit, workflow:undefined, palletBuild:undefined,
     floorPallets:undefined, mode:"mixed", strategy:request.strategy ?? "practical", practicalTargetUtilization:.95, clearance:0, products,
     container:{id:"build-pallet", name:config.name, category:"pallet", loadingAccess:"open", length:inside.length, width:inside.width,
-      height:cargoHeight, doorWidth:inside.width, doorHeight:cargoHeight, maxWeight:config.maxLoad, ...(supports?.length ? {exclusions:supports} : {})},
+      height:cargoHeight, doorWidth:inside.width, doorHeight:cargoHeight, maxWeight:config.maxLoad, ...(exclusions?.length ? {exclusions} : {})},
   });
+  const plan=search();
   if (!plan.validation.valid) throw new Error(plan.validation.errors.join("; "));
   // The local floor is a search proxy. Recheck the actual measured deck.
   const supportBase: PlacedPallet = {id:"build-base", presetId:config.presetId, name:config.name, x:0, y:0, z:0, dx:config.length,
     dy:config.width, dz:config.height, weight:completePackagingTare(config), maxLoad:config.maxLoad, orientation:"LWH", packaging:config.packaging};
-  const physical = {...plan, container:{...plan.container, length:config.length, width:config.width, height:config.height+cargoHeight, exclusions:undefined},
-    pallets:[supportBase], placements:plan.placements.map(b=>({...b, x:b.x+inside.inset, y:b.y+inside.inset, z:b.z+config.height}))};
-  const violation = inspectLongSupport(physical, products).map(longSupportViolation).find(Boolean);
-  return {plan, violation};
+  const productMap=new Map(products.map(p=>[p.id,p]));
+  const physical=(result:PackingResult)=>({...result,container:{...result.container,length:config.length,width:config.width,height:config.height+cargoHeight,exclusions:undefined},
+    pallets:[supportBase],placements:result.placements.map(b=>({...b,x:b.x+inside.inset,y:b.y+inside.inset,z:b.z+config.height}))});
+  const contact=measuredDeckViolations(supportBase,physical(plan).placements,productMap)[0];
+  const long=(result:PackingResult)=>inspectLongSupport(physical(result),products).map(longSupportViolation).find(Boolean);
+  if(contact&&products.length===1&&!products[0].setCode&&!supports?.length){
+    // One conservative retry: reserve full-length board gaps, then place only
+    // in the supported lanes. Don't silently remove cartons or split a set.
+    const across=config.packaging?.transverseDeck===true;
+    const at=(b:{x:number;y:number})=>across?b.x:b.y;
+    const extent=(b:{dx:number;dy:number})=>across?b.dx:b.dy;
+    const span=across?inside.length:inside.width;
+    const strips=placedPackagingParts(supportBase).filter(b=>b.kind==="board"&&Math.abs(b.z+b.dz-config.height)<1e-6).sort((a,b)=>at(a)-at(b));
+    if(strips.length&&strips.every(b=>across?b.y<=inside.inset&&b.y+b.dy>=inside.inset+inside.width:b.x<=inside.inset&&b.x+b.dx>=inside.inset+inside.length)){
+      const gaps:NonNullable<ContainerSpec["exclusions"]>=[];
+      let cursor=0;
+      const gap=(start:number,end:number)=>{if(end-start>1e-5)gaps.push({id:`deck-gap-${gaps.length}`,name:"Measured deck gap",kind:"obstacle",x:across?start:0,y:across?0:start,z:0,dx:across?end-start:inside.length,dy:across?inside.width:end-start,dz:cargoHeight});};
+      for(const b of strips){const a=Math.max(0,at(b)-inside.inset),z=Math.min(span,at(b)+extent(b)-inside.inset);if(z<=a)continue;gap(cursor,a);cursor=Math.max(cursor,z);}
+      gap(cursor,span);
+      if(gaps.length){
+        const retry=search(gaps);
+        if(retry.validation.valid&&retry.placements.length&&!measuredDeckViolations(supportBase,physical(retry).placements,productMap).length&&!long(retry))return {plan:retry,violation:undefined};
+      }
+    }
+  }
+  return {plan,violation:contact??long(plan)};
 }
 
 /** Keep a complete small kit and test lower heights on the same deck. */
@@ -223,10 +249,10 @@ function buildPalletCandidate(request: PackingRequest, input: FloorPalletConfig,
       if(cartonCount+local.placements.length>MAX_VISIBLE_PLACEMENTS){coordinateLimit=true;if(options.selection==="compact")continue;break;}
       const height=Math.max(deckSupportHeight(c),...local.placements.map(b=>b.z+b.dz));
       const unitId=nextUnitId();
-      const unit:PreparedUnit={id:unitId,specificationId:spec.id,cargo:local.placements,height:interior.crate?packagingHeight(c):height+c.height,weight:local.metrics.grossWeight+c.weight,
+      const unit:PreparedUnit={id:unitId,specificationId:spec.id,cargo:local.placements,height:interior.crate?packagingHeight(c):height+c.height,weight:payloadMass([local.metrics.grossWeight,c.weight]),
         tail:oneKit?groups.get(firstKey)!.some(p=>p.quantity<2*normalizedUnitsPerSet(p)):local.summaries.every(s=>s.unloaded===0),topCapacity:only?0:topCapacity(local.placements,request,c,{...options,config:c,stackLayers:spec.stackLayers,maxTopLoadKg:spec.maxTopLoadKg})};
       if (!only && (multiple || options.selection === "compact") && !loadedPalletFits(request.container,request.clearance,c,unit.height,unitDirections(unit))) continue;
-      if(!only&&options.selection==="compact"&&unit.weight>request.container.maxWeight-containerAccessoryWeight(request.container)+.0001)continue;
+      if(!only&&options.selection==="compact"&&payloadExceeds([unit.weight,containerAccessoryWeight(request.container)],request.container.maxWeight))continue;
       if(options.selection!=="compact"){chosen=unit;break;}
       candidates.push({unit,summary:{specificationId:spec.id,cartons:unit.cargo.length,loads:packagingLoads(unit.cargo,[...groups.values()]),exterior:[c.length,c.width,unit.height],tareKg:completePackagingTare(c)}});
     }
@@ -266,7 +292,7 @@ function buildPalletCandidate(request: PackingRequest, input: FloorPalletConfig,
       if(violation||!local.placements.length||target&&local.placements.length!==target)
         throw Error("当前配方未排出完整一托，请核对每托箱数、限高与承重 / Could not build a full unit. Check cartons per pallet, height and payload.");
       const cargo=local.placements;
-      const gross=local.metrics.grossWeight+c.weight;
+      const gross=payloadMass([local.metrics.grossWeight,c.weight]);
       const top=interior.crate?packagingHeight(c):Math.max(...cargo.map(b=>b.z+b.dz))+c.height;
       const unit:PreparedUnit={id:"",specificationId:spec.id,cargo,height:top,weight:gross,tail:false,
         topCapacity:topCapacity(cargo,request,c,{...options,config:c,stackLayers:spec.stackLayers,maxTopLoadKg:spec.maxTopLoadKg})};

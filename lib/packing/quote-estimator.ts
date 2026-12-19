@@ -1,3 +1,4 @@
+import { payloadCapacity, payloadMass } from "./payload-capacity";
 import type { PackingRequest, ProductInput, QuoteEstimate } from "./types";
 import { exactCartonVolumeCbm, roundedCartonVolumeCbm } from "./volume";
 
@@ -233,6 +234,8 @@ export function estimateQuoteLoading(
   // the carton backtest's error be transferred to those cargo categories.
   if (request.products.some(p => (p.cargoShape ?? "box") !== "box" || p.solidModel || (p.protectionGap ?? 0) > 0 || (p.cargoType ?? "carton") !== "carton")) return undefined;
   const volumes = setVolumes(request.products);
+  const terms = request.products.map(p => [Math.max(0, p.weight), Math.max(1, Math.floor(p.unitsPerSet || 1))] as const);
+  const weightLimit = volumes.weight > 0 ? payloadCapacity(request.container.maxWeight, terms) : Number.MAX_SAFE_INTEGER;
   if (volumes.rounded <= 0 || volumes.physical <= 0) return undefined;
 
   const standardContainerId = request.container.id.toLowerCase();
@@ -258,10 +261,7 @@ export function estimateQuoteLoading(
     expectedErrorPct = exactRecords.length ? 0 : CALIBRATION_BACKTEST_STATS.p90ErrorPct;
   } else {
     const volumeEstimate = Math.max(0, Math.round(calibratedCargoVolumeCbm / volumes.rounded));
-    const weightEstimate = volumes.weight > 0
-      ? Math.max(0, Math.floor(request.container.maxWeight / volumes.weight))
-      : Number.MAX_SAFE_INTEGER;
-    predictedSets = Math.min(volumeEstimate, weightEstimate);
+    predictedSets = Math.min(volumeEstimate, weightLimit);
     source = "calibrated-volume";
     confidence = "estimated";
     expectedErrorPct = CALIBRATED_CARGO_VOLUME_CBM[standardContainerId]
@@ -271,7 +271,7 @@ export function estimateQuoteLoading(
 
   const effectiveVolumeCbm = effectiveVolumeMm3 / 1_000_000_000;
   const predictedCargoVolumeCbm = predictedSets * volumes.physical;
-  const predictedGrossWeightKg = predictedSets * volumes.weight;
+  const predictedGrossWeightKg = payloadMass(terms.map(([kg, qty]) => [kg, qty * predictedSets] as const));
   const volumeBoundRatio = effectiveVolumeCbm > 0 ? predictedCargoVolumeCbm / effectiveVolumeCbm : Number.POSITIVE_INFINITY;
   const weightBoundRatio = request.container.maxWeight > 0
     ? predictedGrossWeightKg / request.container.maxWeight
@@ -294,14 +294,14 @@ export function estimateQuoteLoading(
     calibratedCargoVolumeCbm,
     setRoundedVolumeCbm: volumes.rounded,
     setPhysicalVolumeCbm: volumes.physical,
-    setWeightKg: volumes.weight,
+    setWeightKg: payloadMass(terms),
     predictedCargoVolumeCbm,
     predictedGrossWeightKg,
     volumeBoundRatio,
     weightBoundRatio,
     withinVolumeBound: volumeBoundRatio <= 1,
-    withinWeightBound: weightBoundRatio <= 1,
-    physicallyPossibleByBounds: volumeBoundRatio <= 1 && weightBoundRatio <= 1,
+    withinWeightBound: predictedSets <= weightLimit,
+    physicallyPossibleByBounds: volumeBoundRatio <= 1 && predictedSets <= weightLimit,
     dataQualityWarnings: matchingRecords.flatMap((record) => record.dataQualityWarnings ?? []),
   };
 }

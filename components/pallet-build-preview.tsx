@@ -7,6 +7,7 @@ import { capturePreparedPalletLayout, type PreparedPalletLayout } from "../lib/p
 import { palletPreviewInput, withPalletPreviewAppearance } from "../lib/packing/pallet-preview";
 import type { PalletLayerTemplate } from "../lib/packing/pallet-layer";
 import type { PackingRequest, PackingResult, PalletBuildOptions } from "../lib/packing/types";
+import { PalletLayoutContact } from "./pallet-layout-contact";
 import { SpaceModelPreview } from "./space-model-preview";
 import type { PalletRecipePreview } from "../lib/packing/pallet-recipe";
 import { FeatureDialog } from "./feature-dialog";
@@ -130,6 +131,7 @@ export function PalletBuildPreview({request,value,specId,disabled,active=true,re
         {[...sampleCartons].map(([sku,count])=><li key={sku}>{sku} <b>× {count}</b></li>)}
       </ul>}
       {active && !(editingId && fresh) && !showManifest && <PalletUnitPreviewScene result={plan} id={sample.id} actions={appearance} products={stagedProducts}/>}
+      {active&&fresh&&plan.placements.some(b=>b.palletIds?.includes(sample.id))&&plan.placements.filter(b=>b.palletIds?.includes(sample.id)).every(b=>{const prod=stagedProducts.find(p=>p.id===b.productId);return !!prod&&!prod.solidModel&&(!prod.cargoType||prod.cargoType==="carton")&&(!prod.cargoShape||prod.cargoShape==="box")&&!b.supportOnly&&!b.nestedDepth;})&&<PalletLayoutContact key={sample.id} pallet={sample} rows={plan.placements.filter(b=>b.palletIds?.includes(sample.id))}/>}
       <div className="pallet-preview-selection">
         <label className="pallet-preview-sample">{tr("预览托盘","Preview pallet")}
           <select value={sample.id} onChange={e=>setSampleId(e.target.value)}>

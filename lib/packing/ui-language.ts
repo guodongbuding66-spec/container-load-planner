@@ -624,7 +624,6 @@ export const ENGLISH: Record<string, string> = {
   "已找到并校验首个可行方案，正在继续搜索；可随时停止保留。": "First feasible plan validated. Search continues; stop at any time to retain it.",
   "{0}方案已完成并可查看；另一套算法仍在后台独立计算…": "{0} plan is available; the other solver continues in the background…",
   "现场方案已可使用；正在后台补算高密度参考，期间页面仍可操作。": "Practical plan is available. High-density search continues; the page remains interactive.",
-  "现场与高密度双算法已并行完成，并通过{0}": "Both solvers completed in parallel and passed {0}",
   "异常检查": "error checks",
   "计算线程加载或执行失败。": "Calculation worker failed to load or run.",
   "尺寸尚未提交；完成所有长、宽、高并离开尺寸输入区后再统一计算": "Dimensions not submitted. Complete all dimensions and leave the input area.",

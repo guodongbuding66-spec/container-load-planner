@@ -1,3 +1,4 @@
+import {measuredDeckViolations} from "./measured-deck-contact";
 import {visibleCartonCount} from "./inspection";
 import {usableCargoLength} from "./site-exclusions";
 import {declaredUnitStacking,declaredStackLayers,declaredTopLoad,openUnitLayers} from "./unit-stacking";
@@ -88,6 +89,7 @@ export function validatePalletizedCargo(boxes: PlacedBox[], pallets: PlacedPalle
     if (Math.abs(p.dx - expected[0]) > EPS || Math.abs(p.dy - expected[1]) > EPS || Math.abs(p.dz - config.height) > EPS || p.weight !== completePackagingTare(config) || p.maxLoad !== config.maxLoad || !value.only && config.layout === "long" && p.orientation !== "LWH" || !value.only && config.layout === "cross" && p.orientation !== "WLH") errors.push("Prebuilt pallet specification mismatch");
     if(JSON.stringify(p.packaging)!==JSON.stringify(config.packaging)||p.enclosureHeight!==(interior.crate?packagingHeight(config):undefined))errors.push("Packaging structure does not match its specification");
     const cargo = cargoByPallet.get(p.id)!;
+    errors.push(...measuredDeckViolations(p,cargo,productMap));
     if(!cargo.length&&!value.editRevision)errors.push("Loaded pallet has no cargo");
     if(specification.cartonLimit !== undefined && cargo.length > specification.cartonLimit) errors.push("每托箱数超过设定上限 / Pallet exceeds its carton limit");
     if(allowedProducts.get(specification.id)&&cargo.some(b=>!allowedProducts.get(specification.id)!.has(b.productId)))errors.push("Cargo is not eligible for this packaging specification");

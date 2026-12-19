@@ -1,3 +1,4 @@
+import { compactLattice2d } from "./compact-lattice-2d";
 import type { OrientationCode, PlacedBox, ProductInput } from "./types";
 
 const EPS = 1e-6;
@@ -39,6 +40,7 @@ export function solveExactMultiSku2D(
   scorePlan: (boxes: PlacedBox[]) => number,
   validate: (boxes: PlacedBox[]) => boolean,
   timeBudgetMs = 45,
+  incumbentCount = 0,
 ): PlacedBox[] | null {
   const validItems = items
     .map((it) => ({
@@ -51,6 +53,7 @@ export function solveExactMultiSku2D(
 
   const totalQty = validItems.reduce((s, it) => s + it.qty, 0);
   if (totalQty > 24) return null;
+
 
   // Deduplicate identical (dx, dy) orientations per SKU (keep smallest dz first)
   const cleanItems = validItems.map((it) => {
@@ -204,7 +207,28 @@ export function solveExactMultiSku2D(
     dfs(0, 0, 0, false);
   }
 
-  if (bestPlaced.length === 0) return null;
+  const areaCapacity=(sumMax:number, terms:number[])=>{
+    let sum=0,count=0;
+    for(const term of terms.sort((a,b)=>a-b)){
+      sum+=term;
+      if(sum>sumMax+EPS)break;
+      count++;
+    }
+    return count;
+  };
+  const flatRectangles = cleanItems.length <= 5 && totalQty <= 16 && cleanItems.every(s=>
+    Boolean(s.product.mustLoad)===Boolean(cleanItems[0].product.mustLoad) && s.product.priority===cleanItems[0].product.priority &&
+    s.orients.every(o=>Math.abs(o.dz-s.product.height)<EPS));
+  const tryLattice = (count:number)=>{
+    if (!flatRectangles) return undefined;
+    const upper=Math.min(
+      areaCapacity(L*W,cleanItems.flatMap(s=>Array(s.qty).fill(s.minArea))),
+      areaCapacity(maxWeight,cleanItems.flatMap(s=>Array(s.qty).fill(s.product.weight))),
+    );
+    if (Math.max(incumbentCount,count)>=upper) return undefined;
+    return compactLattice2d(L,W,maxWeight,validItems,makePlacement,scorePlan,validate);
+  };
+  if (bestPlaced.length === 0) return tryLattice(0) ?? null;
 
   const boxes = bestPlaced.map((r, idx) =>
     makePlacement(
@@ -216,8 +240,12 @@ export function solveExactMultiSku2D(
     ),
   );
 
-  if (!validate(boxes)) return null;
-  // Touch scorePlan so callers can compare uniformly
-  scorePlan(boxes);
+  if (!validate(boxes)) return tryLattice(0) ?? null;
+  const lattice = tryLattice(boxes.length);
+  if (lattice) {
+    const oldScore=scorePlan(boxes),candidateScore=scorePlan(lattice);
+    const volume=(b:PlacedBox[])=>b.reduce((v,p)=>v+p.dx*p.dy*p.dz,0);
+    if(candidateScore>oldScore||(candidateScore===oldScore&&volume(lattice)>volume(boxes)))return lattice;
+  }
   return boxes;
 }

@@ -1,3 +1,4 @@
+import {payloadCapacity,payloadExceeds,payloadMass} from "./payload-capacity";
 import {usableCargoLength} from "./site-exclusions";
 import { deckSupportHeight } from "./deck-support";
 import { containerAccessoryWeight } from "./container-accessories";
@@ -32,7 +33,7 @@ export type PalletRecipePreview = {
 };
 
 export function canSuggestPalletSize(config: FloorPalletConfig) {
-  return !config.packaging?.measurements &&
+  return !config.packaging?.baseProfile && !config.packaging?.measurements &&
     !config.packaging?.deckSupports?.length && !config.forkInterface && !config.crateBearing;
 }
 
@@ -46,6 +47,7 @@ export function redesignPalletRecipeSpec(spec: PalletBuildSpecification): Pallet
   delete config.crateBearing;
   if (config.packaging) {
     delete config.packaging.measurements;
+    delete config.packaging.baseProfile;
     delete config.packaging.deckSupports;
   }
   return {...spec, config, cartonLimit:undefined, stackLayers:1, maxTopLoadKg:0};
@@ -68,7 +70,7 @@ export function initialPalletRecipeCartons(request: PackingRequest, spec: Pallet
   const weight = group.reduce((n,p,i) => n+p.weight*units[i], 0);
   const available = Math.min(...group.map((p,i) => Math.floor((p.quantity-(request.palletBuild?.looseQuantities?.[p.id]??0))/units[i])));
   const sets = Math.min(available, Math.floor(MAX_CARTONS_PER_PALLET/perSet),
-    weight > 0 ? Math.floor((spec.config.maxLoad+EPS)/weight) : Math.floor(100/perSet));
+    weight > 0 ? payloadCapacity(spec.config.maxLoad,group.map((p,i)=>[p.weight,units[i]] as const)) : Math.floor(100/perSet));
   return sets > 0 ? sets*perSet : undefined;
 }
 
@@ -228,7 +230,7 @@ export function previewPalletRecipe(input: PalletRecipeInput): PalletRecipePrevi
     ? Math.min(doorCargo, only ? Math.max(config.maxCargoHeight ?? 0, 1800) : doorCargo)
     : Math.min(doorCargo, config.maxCargoHeight || (only ? 0 : doorCargo));
   if (heightLimit <= deckSupportHeight(config)) throw new Error("请检查托内限高、底座和柜门净空 / Check the pallet height limit, deck and door clearance");
-  if (mode === "suggest" && products.reduce((n,p) => n + p.quantity*p.weight,0) > config.maxLoad + EPS) {
+  if (mode === "suggest" && payloadExceeds(products.map(p=>[p.weight,p.quantity] as const),config.maxLoad)) {
     throw new Error("目标箱数超过每托承重，请减少每托箱数或核对额定载荷 / Target cartons exceed pallet payload. Reduce the target or verify the rated payload");
   }
 
@@ -240,9 +242,9 @@ export function previewPalletRecipe(input: PalletRecipeInput): PalletRecipePrevi
     const cargoHeight = Math.max(...plan.placements.map(b => b.z + b.dz));
     const height = inside.crate ? packagingHeight(candidate) : candidate.height + cargoHeight;
     const directions = loadedPalletDirections(candidate, plan.placements, productMap);
-    const grossWeight = plan.metrics.grossWeight + candidate.weight;
+    const grossWeight = payloadMass([plan.metrics.grossWeight,candidate.weight]);
     if (!only && (!loadedPalletFits(request.container, request.clearance, candidate, height, directions) ||
-      grossWeight + containerAccessoryWeight(request.container) > request.container.maxWeight + EPS)) return undefined;
+      payloadExceeds([grossWeight,containerAccessoryWeight(request.container)],request.container.maxWeight))) return undefined;
     return {
       config:candidate, height, orderCartons, sampleCartons, grossWeight,
       placements:plan.placements.map(b => ({...b, x:b.x + inside.inset, y:b.y + inside.inset})),

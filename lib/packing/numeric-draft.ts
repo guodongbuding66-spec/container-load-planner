@@ -53,8 +53,19 @@ export function parseNumericDraft(draft: string, options: NumericDraftOptions = 
   return { state: "valid", value };
 }
 
-export function formatEditableNumber(value: number, precision = 4) {
+export function formatEditableNumber(value: number, precision: number | "full" = 4) {
   if (!Number.isFinite(value)) return "";
+  if (precision === "full") {
+    // Use the round-tripping decimal, not an implicit field-resolution limit.
+    // Keep it editable by the decimal-only parser even when JS uses e notation.
+    const s=String(value);
+    if (!s.includes("e")) return s;
+    const [mantissa, exponent] = s.replace(/^-/,"").split("e");
+    const [whole, fraction=""] = mantissa.split(".");
+    const digits=whole+fraction, index=whole.length+Number(exponent);
+    return (value<0?"-":"") + (index<=0 ? "0."+"0".repeat(-index)+digits
+      : index>=digits.length ? digits+"0".repeat(index-digits.length) : digits.slice(0,index)+"."+digits.slice(index));
+  }
   const factor = 10 ** Math.max(0, precision);
   const rounded = Math.round((value + Number.EPSILON) * factor) / factor;
   return String(rounded);

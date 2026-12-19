@@ -1,3 +1,4 @@
+import {payloadMass} from "./payload-capacity";
 import type {ContainerSpec, PackingResult, PlacedBox} from "./types";
 import type {SiteExclusion} from "./site-exclusions";
 
@@ -52,7 +53,10 @@ export function orderedAccessories(zones:readonly SiteExclusion[]){
 }
 export function accessoryProductErrors(c:Pick<ContainerSpec,"exclusions">,ids:ReadonlySet<string>){return accessoryRegions(c).filter(z=>!Array.isArray(z.accessory.relatedProductIds)||z.accessory.relatedProductIds.some(id=>!ids.has(id))).map(z=>z.id);}
 /** Planned on-board mass only; reservations are massless, even when overlapping a material. */
-export function containerAccessoryWeight(c:Pick<ContainerSpec,"exclusions">){return accessoryRegions(c).reduce((n,z)=>n+(z.kind==="obstacle"?z.accessory.unitWeightKg===null?NaN:z.accessory.quantity*z.accessory.unitWeightKg:0),0);}
+export function accessoryMassTerms(c:Pick<ContainerSpec,"exclusions">) {
+  return accessoryRegions(c).filter(z => z.kind === "obstacle").map(z => [z.accessory.unitWeightKg ?? NaN, z.accessory.quantity] as const);
+}
+export function containerAccessoryWeight(c:Pick<ContainerSpec,"exclusions">){return payloadMass(accessoryMassTerms(c));}
 /** Unclipped physical envelope center for planned mass/balance; never inserted into support indexes. */
 export function accessoryMassBoxes(c:ContainerSpec,clearance:number):PlacedBox[]{
   return accessoryRegions(c).flatMap(z=>{const weight=z.kind==="obstacle"?z.accessory.quantity*(z.accessory.unitWeightKg??0):0;return weight>0?[{id:`accessory-mass/${z.id}`,productId:`accessory-mass/${z.id}`,sku:z.name,name:z.name,color:"#bc5e38",x:z.x-clearance,y:z.y-clearance,z:z.z,dx:z.dx,dy:z.dy,dz:z.dz,weight,orientation:"LWH" as const,layer:1,supportOnly:true}]:[];});

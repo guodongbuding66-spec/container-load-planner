@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { Vector3 } from "three";
-import { createPackagingGeometry, packagingFaceUV } from "./packaging-materials";
+import { createPackagingGeometry, createPackagingFinish, packagingFaceUV, timberHeight } from "./packaging-materials";
 import { packagingParts } from "./packaging";
 import { BASE_PRESETS, ENCLOSURE_PRESETS, withBasePreset, withEnclosurePreset } from "./packaging-presets";
 import { parseFloorPalletConfig } from "./floor-pallets";
@@ -43,4 +43,31 @@ it("round-trips two equal, physically separate wall tiers and an open top", () =
   expect(parts.filter(p=>p.kind==="wall"&&p.dz===180)).toHaveLength(8);
   expect(parts.some(p=>p.kind==="lid")).toBe(false);
   expect(Math.max(...parts.map(p=>p.z+p.dz))).toBe(c.height+360);
+});
+
+it("uses different linear PBR grain maps at the end and face and shares immutable textures across material instances", () => {
+  const a=createPackagingFinish("wood",1), b=createPackagingFinish("wood",.4);
+  const [face,end]=a.materials;
+  try {
+    expect(face.map).toBe(b.materials[0].map);
+    expect(face.normalMap).toBe(b.materials[0].normalMap);
+    expect(face.roughnessMap).toBe(b.materials[0].roughnessMap);
+    expect(face.map).not.toBe(end.map);
+    expect(face.map?.colorSpace).toBe("srgb");
+    expect(face.normalMap?.colorSpace).toBe("");
+    expect(face.roughnessMap?.colorSpace).toBe("");
+    expect(face.metalness).toBe(0);
+    const program={vertexShader:"#include <uv_pars_vertex>\n#include <uv_vertex>"} as Parameters<typeof face.onBeforeCompile>[0];
+    face.onBeforeCompile(program,{} as Parameters<typeof face.onBeforeCompile>[1]);
+    expect(program.vertexShader).toContain("vNormalMapUv+=timberPhase");
+    expect(program.vertexShader).toContain("vRoughnessMapUv+=timberPhase");
+  } finally {a.dispose();b.dispose();}
+});
+
+it("keeps the authored knots/seam periodic as sampled by GL",()=>{
+  for(const end of [false,true])for(const k of [.05,.27,.65,.95]){
+    expect(timberHeight(0,k,end)).toBeCloseTo(timberHeight(1,k,end),9);
+    expect(timberHeight(k,0,end)).toBeCloseTo(timberHeight(k,1,end),9);
+  }
+  expect(timberHeight(.2,.37,false)).toBeLessThan(timberHeight(.08,.37,false));
 });

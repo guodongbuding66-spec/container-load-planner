@@ -3,7 +3,8 @@ import {deckSupportHeight} from "../lib/packing/deck-support";
 import { useId, useMemo, useRef, useState } from "react";
 import { useModelViewport } from "./use-model-viewport";
 import { RotateCcw } from "lucide-react";
-import { packagingParts, packagingHeight, packagingInterior, DEFAULT_PACKAGING } from "../lib/packing/packaging";
+import { packagingLidThickness,packagingHeight, packagingInterior, DEFAULT_PACKAGING } from "../lib/packing/packaging";
+import {crateVisualParts,frameSceneBasis} from "../lib/packing/crate-frame-visual";
 import { createTransportParts, transportOpacity, transportSceneBounds, type TransportDisplayMode, type TransportPart } from "../lib/packing/transport-model";
 import { uldProfile } from "../lib/packing/uld-profile";
 import { transportWire } from "../lib/packing/uld-model";
@@ -37,13 +38,13 @@ function SurfacePatterns({id,material}:{id:string;material:PackagingMaterial}) {
   </>;
 }
 
-export function ModelPreviewFallback({ space, pallet, trial, mode, transparency, showDimensions }: {space?:ContainerSpec;pallet?:FloorPalletConfig;trial?:PalletRecipePreview;mode:TransportDisplayMode;transparency:number;showDimensions?:boolean}) {
+export function ModelPreviewFallback({ space, pallet, trial, mode, transparency, showDimensions, underside=false }: {underside?:boolean;space?:ContainerSpec;pallet?:FloorPalletConfig;trial?:PalletRecipePreview;mode:TransportDisplayMode;transparency:number;showDimensions?:boolean}) {
   useLanguage();
   const appearance=useTransportAppearance();
   const dimensionsEnabled=showDimensions??appearance.dimensions;
   const id=useId().replace(/[^a-zA-Z0-9_-]/g,"");
   const material=pallet?(pallet.packaging??DEFAULT_PACKAGING).material:undefined;
-  const home=space && uldProfile(space)?{yaw:1.17,pitch:.22}:{yaw:.72,pitch:.42};
+  const home=underside?{yaw:.58,pitch:-.56}:space && uldProfile(space)?{yaw:1.17,pitch:.22}:{yaw:.72,pitch:.42};
   const [orbit,setOrbit]=useState(home),[zoom,setZoom]=useState(1);
   const {host,viewport}=useModelViewport();
   const pointer=useRef<{x:number;y:number}|null>(null);
@@ -51,9 +52,12 @@ export function ModelPreviewFallback({ space, pallet, trial, mode, transparency,
   const target=useMemo(()=>space??{id:"preview",name:"",length,width,height,doorWidth:width,doorHeight:height,maxWeight:1},[space,length,width,height]);
   const parts=useMemo<TransportPart[]>(()=>{
     if(!pallet)return mode==="model"?createTransportParts(target,true):[];
-    const deck=packagingParts(length,width,pallet.height,pallet.packaging,pallet.maxCargoHeight).map<TransportPart>(p=>({
-      name:`pallet-${p.kind}`,color:pallet.packaging?.color??DEFAULT_PACKAGING.color,shape:"box",role:"floor",
-      position:[p.x+p.dx/2-length/2,p.z+p.dz/2,p.y+p.dy/2-width/2],size:[p.dx,p.dz,p.dy],
+    const deck=crateVisualParts({id:"preview",presetId:pallet.presetId,name:pallet.name,dx:length,dy:width,dz:pallet.height,
+      x:0,y:0,z:0,orientation:"LWH",weight:pallet.weight,maxLoad:pallet.maxLoad,packaging:pallet.packaging,
+      enclosureHeight:pallet.height+(pallet.maxCargoHeight??0)+packagingLidThickness(pallet.packaging)},mode!=="wireframe")
+      .filter(p=>p.detailKind!=="fastener").map<TransportPart>(p=>({
+      name:`pallet-${p.detailKind??p.kind}`,color:p.finish==="steel"?"#8797a2":p.finish==="plastic"?"#375467":p.finish==="plywood"?"#ccac7f":pallet.packaging?.color??DEFAULT_PACKAGING.color,shape:"box",role:"floor",
+      position:[p.x+p.dx/2-length/2,p.z+p.dz/2,p.y+p.dy/2-width/2],size:p.visualSize??[p.dx,p.dz,p.dy],visualBasis:p.visualAxes?frameSceneBasis(p.visualAxes):undefined,
     }));
     const cartons=trial?.placements.map<TransportPart>(box=>({
       name:box.id,color:box.color,shape:"box",role:"floor",
@@ -80,7 +84,7 @@ export function ModelPreviewFallback({ space, pallet, trial, mode, transparency,
         <SurfacePatterns id={id} material={material}/>
         {faces.map(f=>f.texture&&<pattern key={f.id} id={id+f.id} href={"#"+id+(f.texture.end?"-end":"-surface")} patternTransform={f.texture.transform}/>)}
       </defs>}
-      {material&&<polygon points={footprint} fill="#554938" opacity=".17" filter={`url(#${id}-contact)`}/>}
+      {material&&orbit.pitch>0&&<polygon points={footprint} fill="#554938" opacity=".17" filter={`url(#${id}-contact)`}/>}
       <g opacity={opacity}>{faces.map(f=><g key={f.id}>
         <polygon data-part={f.name} points={f.points} fill={mode==="wireframe"?"none":f.color} stroke={material?"#3b3024":f.color} strokeOpacity={material ? .20 : 1} strokeWidth={material ? .62 : .35}/>
         {mode!=="wireframe"&&f.texture&&<polygon points={f.points} fill={`url(#${id}${f.id})`}/>}

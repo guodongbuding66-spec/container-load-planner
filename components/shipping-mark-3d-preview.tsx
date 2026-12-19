@@ -5,6 +5,9 @@ import { Box } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { markArtworkUrl, type MarkBoard, type MarkFace } from "../lib/packing/shipping-mark-artwork";
 import { tr, useLanguage } from "./language";
+import { KRAFT_MAP_PATHS, KRAFT_TILE_MM } from "./carton-pbr";
+import { useRenderQuality } from "./render-quality";
+import { useWebGLSupport } from "./use-webgl-support";
 
 const FACE_CAMERA_ANGLES: Record<MarkFace, { rx: number; ry: number; axis: string; zh: string; en: string }> = {
   front: { rx: -10, ry: -12, axis: "+W", zh: "正唛", en: "Front" },
@@ -47,6 +50,8 @@ export function ShippingMark3DPreview({
   onSelectFace: (face: MarkFace) => void;
 }) {
   useLanguage();
+  const webglSupported=useWebGLSupport();
+  const photographic=useRenderQuality({webglSupported}).quality==="high";
   const [rot, setRot] = useState(() => ({
     rx: FACE_CAMERA_ANGLES[activeFace].rx,
     ry: FACE_CAMERA_ANGLES[activeFace].ry,
@@ -161,6 +166,7 @@ export function ShippingMark3DPreview({
       marginTop: -h / 2,
       transform,
       background: "#d6b084",
+      ...(photographic ? {backgroundImage:`url(${KRAFT_MAP_PATHS[0]})`,backgroundSize:`${KRAFT_TILE_MM*baseScale}px`} : {}),
       border: active ? "2px solid #14b8a6" : "1px solid #8c6239",
       boxShadow: active ? "inset 0 0 0 2px rgba(20,184,166,0.45)" : "inset 0 0 12px rgba(0,0,0,0.12)",
       display: "flex",
@@ -183,8 +189,8 @@ export function ShippingMark3DPreview({
     const rawWRatio = board.width / Math.max(1, wMm);
     const rawHRatio = board.height / Math.max(1, hMm);
     const fitScale = Math.min(1, 1 / Math.max(1, rawWRatio, rawHRatio));
-    const widthPct = Math.max(1, Math.min(100, rawWRatio * fitScale * 100));
-    const heightPct = Math.max(1, Math.min(100, rawHRatio * fitScale * 100));
+    const widthPct = rawWRatio * fitScale * 100;
+    const heightPct = rawHRatio * fitScale * 100;
 
     return (
       <>
@@ -197,10 +203,12 @@ export function ShippingMark3DPreview({
             alt={`${tr(info.zh, info.en)} (${board.width}×${board.height} mm)`}
             draggable={false}
             style={{
-              width: `${widthPct.toFixed(2)}%`,
-              height: `${heightPct.toFixed(2)}%`,
+              width: `${widthPct}%`,
+              height: `${heightPct}%`,
               objectFit: "fill",
               pointerEvents: "none",
+              // Match the mounted +H board: its image up points along +W.
+              transform: face === "top" ? "rotate(180deg)" : undefined,
             }}
           />
         ) : (
@@ -240,6 +248,7 @@ export function ShippingMark3DPreview({
     <section
       className="mark-3d-preview"
       data-expanded={expanded}
+      data-kraft-preview={photographic}
       aria-label={tr("实时三维六面箱体预览", "Live 3D six-face carton preview")}
       style={{
         border: "1px solid var(--line, #cbd5e1)",

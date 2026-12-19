@@ -11,6 +11,8 @@ import { demoBoxFaces, demoPoint, orderDemoBoxes } from "../lib/packing/landing-
 import { supportsWebGL } from "../lib/packing/webgl-support";
 import { DEMO_DOOR_MAX_ANGLE, HERO_CASE_CONFIGS, SOLVED_HERO_CASES, type DemoPlacement, type SolvedHeroCase } from "./landing-scenarios";
 import { LandingCapabilityMap, LandingToolIndex } from "./landing-capability-map";
+import { LandingPalletSpecimen } from "./landing-pallet-specimen";
+import { LandingFieldGuide } from "./landing-field-guide";
 import { LandingNightRail } from "./landing-night-rail";
 import { landingPhoto, type NightShot } from "./landing-night-media";
 const GpuPreview=dynamic(()=>import("./landing-gpu"),{ssr:false});
@@ -108,8 +110,8 @@ const WORKFLOW_NEEDS = [
 ] as const;
 const HERO_VIEWS = [
   { id: "overview", zh: "全景", en: "Overview", icon: Box, yaw: -0.13, pitch: 0, scale: 1, viewBox: "0 0 590 225" },
-  { id: "cargo", zh: "货物特写", en: "Cargo detail", icon: Focus, yaw: 0.17, pitch: -0.14, scale: 1.28, viewBox: "88 26 375 156" },
-  { id: "door", zh: "柜门", en: "Doors", icon: DoorOpen, yaw: -0.98, pitch: 0.04, scale: 1.13, viewBox: "340 14 242 188" },
+  { id: "cargo", zh: "货物特写", en: "Cargo detail", icon: Focus, yaw: 0.17, pitch: -0.14, scale: 1, viewBox: "0 0 590 225" },
+  { id: "door", zh: "柜门", en: "Doors", icon: DoorOpen, yaw: -0.98, pitch: 0.04, scale: 1, viewBox: "0 0 590 225" },
 ] as const;
 type HeroView = (typeof HERO_VIEWS)[number];
 
@@ -250,7 +252,17 @@ export function CinematicLanding() {
   const markPosterFailed=useCallback((key:string)=>setFailedPosters(rows=>rows.includes(key)?rows:[...rows,key]),[]);
   const gpuDidRender=useCallback(()=>setGpuReady(true),[]);
   const restoreProjection=useCallback(()=>{setGpuReady(false);setGpuState("unavailable");setForceProjection(true);},[]);
-  const openGpu=()=>{if(supportsWebGL()){setGpuReady(false);setGpuState("three");setInspectScene(true);}else restoreProjection();};
+  const activateMaterialScene=(inspect=false)=>{
+    if(!supportsWebGL()){restoreProjection();return;}
+    setForceProjection(false);
+    setGpuState("three");
+    if(inspect){setInspectScene(true);setPaused(true);}
+  };
+  // The poster only depicts the fully loaded default. A real input should
+  // continue in material 3D, not select the optional coordinate drawing.
+  const editMaterialScene=()=>{
+    if(gpuState==="projection"&&!forceProjection)activateMaterialScene();
+  };
   const solvedCases=SOLVED_HERO_CASES;
   const [selectedCaseId, setSelectedCaseId] = useState<string>(HERO_CASE_CONFIGS[0].id);
   const [progress, setProgress] = useState(100);
@@ -265,6 +277,7 @@ export function CinematicLanding() {
   },[playing,progress]);
   const playLoad=()=>{
     if(playing){setPlaybackRequested(false);return;}
+    editMaterialScene();
     if(!playbackStarted.current||progress>=100)setProgress(0);
     playbackStarted.current=true;
     setPlaybackRequested(true);
@@ -287,7 +300,7 @@ export function CinematicLanding() {
   const inspect = () => { setInspectScene(true); setPaused(true); };
   const fit = (next:HeroView["id"])=>{
     setViewId(next);
-    setGpuReady(false);
+    if(next!=="overview")editMaterialScene();
     setViewRevision(value=>value+1);
     setCursorParallax({x:0,y:0});
   };
@@ -341,8 +354,11 @@ export function CinematicLanding() {
   const photo=landingPhoto(posterKey,nightShot);
   const fullOverview=progress===100 && doorOpen===CUTAWAY_DEFAULT_DOOR && viewId==="overview";
   const studioAvailable=fullOverview&&!failedPosters.includes(photo.key);
-  const showPoster=studioAvailable&&!forceProjection&&!(gpuState==="three"&&gpuReady);
-  const shownView=gpuState==="three"&&gpuReady?"interactive":showPoster?"studio":"projection";
+  const preparing=gpuState==="three"&&!gpuReady;
+  // Use the still as a labeled cover until a real frame. Never pass it off as
+  // the current slider state, and do not flash SVG while shaders/assets load.
+  const showPoster=!forceProjection&&!failedPosters.includes(photo.key)&&(preparing||gpuState==="projection"&&fullOverview);
+  const shownView=gpuState==="three"?(gpuReady?"interactive":"preparing"):showPoster?"studio":"projection";
   const nightRail=photo.night&&fullOverview&&!forceProjection&&gpuState!=="three";
   useEffect(()=>{
     const img=posterImage.current;
@@ -363,6 +379,19 @@ export function CinematicLanding() {
     () => currentCase.plan.placements.slice(0, loadedStepCount),
     [currentCase, loadedStepCount],
   );
+  // The coordinate fallback has a fixed camera. Reuse the case-wide painter
+  // order, then filter to the currently loaded prefix without re-sorting
+  // all overlapping cartons on every native slider input.
+  const projected=shownView==="projection";
+  const fullProjectionOrder=useMemo(
+    ()=>projected?orderDemoBoxes(currentCase.plan.placements,currentCase.dimsMm):[],
+    [projected,currentCase],
+  );
+  const projectionBoxes=useMemo(()=>{
+    if(!projected)return [];
+    const ids=new Set(stepPlacements.map(p=>p.id));
+    return fullProjectionOrder.filter(p=>ids.has(p.id));
+  },[projected,fullProjectionOrder,stepPlacements]);
   const stepTotals = useMemo(() => stepPlacements.reduce(
     (totals, b) => ({ kg: totals.kg + b.weight, mm3: totals.mm3 + b.dx * b.dy * b.dz }),
     { kg: 0, mm3: 0 },
@@ -431,6 +460,7 @@ export function CinematicLanding() {
               <a href="#cargofit-live-demo" className="cargofit-hero-secondary">
                 {tr("先看装柜示例", "Explore the sample")} <ArrowDown size={16} aria-hidden="true" />
               </a>
+              <a href="#feature-studio" className="cargofit-hero-secondary">{tr("按场景试功能","Explore workflows")} <ArrowDown size={15} aria-hidden="true"/></a>
             </div>
           </div>
 
@@ -487,7 +517,7 @@ export function CinematicLanding() {
             {/* Real WebGL 3D Container Canvas with Clean Poster Fallback */}
             <div
               className="cargofit-hero-viewport landing-studio-viewport" aria-label={tr("示例装柜图","Sample loading diagram")}
-              data-demo-representation={shownView} data-night-art={photo.night&&showPoster}
+              data-demo-representation={shownView} data-night-art={photo.night&&showPoster&&!preparing}
               ref={demoRef}
               data-inspecting={inspectScene}
               data-playing={playing}
@@ -525,6 +555,7 @@ export function CinematicLanding() {
                 {tr(currentCase.containerZh, currentCase.containerEn)}
               </div>
               <span className="landing-studio-caption">{shownView==="projection"?tr("坐标投影","Coordinate projection"):
+                preparing?(showPoster?tr("静态预览 · 非当前进度","Still preview · not the current step"):tr("正在加载材质","Loading materials")):
                 tr("材质剖视 · 隐藏柜顶及近侧壁","Material cutaway · roof and near wall hidden")}</span>
               {showPoster&&<picture className="landing-studio-poster" key={photo.key}>
                 <source media="(max-width: 600px)" srcSet={photo.small}/>
@@ -537,16 +568,16 @@ export function CinematicLanding() {
               {gpuState==="three"&&(
                 <div className="landing-pbr-layer" data-ready={gpuReady} aria-hidden={!gpuReady}>
                   <GpuBoundary onFailure={restoreProjection}>
-                    <GpuPreview dimsMm={currentCase.dimsMm} placements={stepPlacements} caseKey={posterKey} paused={paused}
+                    <GpuPreview dimsMm={currentCase.dimsMm} placements={currentCase.plan.placements} visibleCount={loadedStepCount} caseKey={posterKey} paused={paused}
                       reducedMotion={reducedMotion} view={view} viewId={viewId} doorOpen={doorOpen} cursorParallax={cursorParallax}
-                      revision={viewRevision} visible={demoVisible} inspect={inspectScene} onInspect={inspect}
+                      revision={viewRevision} visible={demoVisible||!gpuReady} inspect={inspectScene} onInspect={inspect}
                       onReady={gpuDidRender} onContextLoss={restoreProjection}/>
                   </GpuBoundary>
                 </div>
               )}
               {shownView==="projection"&&(
                 <div style={{ height: "100%", display: "flex", flexDirection: "column", justifyContent: "center", padding: "28px 16px 12px" }}>
-                  <svg viewBox={view.viewBox} width="100%" height="220" role="img" data-testid="landing-projected-load" aria-label={tr(currentCase.containerZh, currentCase.containerEn)}>
+                  <svg viewBox={view.viewBox} width="100%" height="100%" role="img" data-testid="landing-projected-load" aria-label={tr(currentCase.containerZh, currentCase.containerEn)}>
                     <defs>
                       <linearGradient id="cfSteel" x1="0" y1="0" x2="1" y2="1">
                         <stop offset="0%" stopColor="#e4eff4" />
@@ -562,7 +593,7 @@ export function CinematicLanding() {
                     {(() => {
                       const [cL, cW, cH] = currentCase.dimsMm;
                       const proj = (x:number,y:number,z:number) => demoPoint(currentCase.dimsMm,x,y,z);
-                      const ordered=orderDemoBoxes(stepPlacements,currentCase.dimsMm);
+                      const ordered=projectionBoxes;
                       const labels = new Map<string, DemoPlacement>();
                       for (const carton of ordered) {
                         const previous = labels.get(carton.sku);
@@ -607,7 +638,7 @@ export function CinematicLanding() {
               )}
               {gpuState!=="three" && <div className="cargofit-viewport-help">
                 {gpuState==="unavailable"?<span className="landing-gpu-notice" role="status">{tr("此设备的三维不可用；仍可操作坐标投影。","3D is unavailable on this device. The coordinate projection still works.")}</span>:
-                  <button className="cargofit-hero-control" type="button" onClick={openGpu}><ScanLine size={15} aria-hidden="true"/>{tr("开启三维旋转","Enable 3D rotation")}</button>}
+                  <button className="cargofit-hero-control" type="button" onClick={()=>activateMaterialScene(true)}><ScanLine size={15} aria-hidden="true"/>{tr("开启三维旋转","Enable 3D rotation")}</button>}
                 {gpuState!=="unavailable"&&failedPosters.includes(photo.key)&&<span role="status" className="landing-gpu-notice">
                   {tr("材质图暂不可用，已显示坐标投影。","The material image could not load. Showing the coordinate projection.")}
                 </span>}
@@ -615,9 +646,9 @@ export function CinematicLanding() {
                   onClick={()=>setForceProjection(b=>!b)}>{showPoster?tr("查看坐标投影","Show coordinate projection"):tr("查看材质剖视","Show material cutaway")}</button>}
                 </div>}
               {gpuState==="three"&&<div className="cargofit-viewport-help">
-                {!gpuReady&&<span className="landing-gpu-notice" role="status">{tr("正在准备三维材质…","Preparing the 3D materials…")}</span>}
+                {!gpuReady&&<span className="landing-gpu-notice" role="status">{tr("正在准备实时材质，已记录你的操作…","Preparing live materials. Your input is saved…")}</span>}
                 <button type="button" className="cargofit-hero-control" onClick={()=>{setForceProjection(!studioAvailable);setGpuReady(false);setGpuState("projection");setInspectScene(false);setPaused(true);}}>
-                  {studioAvailable?tr("回到材质剖视","Show material cutaway"):tr("回到坐标投影","Show coordinate projection")}
+                  {studioAvailable?tr("回到静态材质剖视","Return to still cutaway"):tr("查看坐标投影","Show coordinate projection")}
                 </button>
                 {gpuReady&&<button type="button" className="cargofit-hero-control" aria-pressed={inspectScene}
                   onClick={()=>inspectScene?setInspectScene(false):inspect()}>
@@ -628,10 +659,13 @@ export function CinematicLanding() {
               </div>}
             </div>
 
+            {posterKey==="shed-kit"&&<LandingPalletSpecimen/>}
             {nightRail&&<LandingNightRail shot={nightShot} onShot={setNightShot} reduced={reducedMotion} photoVisible={showPoster} photoReady={loadedPoster===photo.key}/>}
             <div className="cargofit-hero-views" role="group" aria-label={tr("演示视角", "Demo viewpoints")}>
               {HERO_VIEWS.map(({ id, icon: Icon, zh, en }) => (
-                <button key={id} type="button" className="cargofit-hero-control" data-testid={`hero-view-${id}`} aria-pressed={id === viewId} onClick={() => fit(id)}>
+                <button key={id} type="button" className="cargofit-hero-control" data-testid={`hero-view-${id}`}
+                  aria-pressed={id === (projected?"overview":viewId)} disabled={projected&&id!=="overview"}
+                  title={projected&&id!=="overview"?tr("切换此角度需开启实时三维","This angle requires live 3D"):undefined} onClick={() => fit(id)}>
                   <Icon size={15} aria-hidden="true" />{tr(zh, en)}
                 </button>
               ))}
@@ -644,7 +678,7 @@ export function CinematicLanding() {
             </div>
 
             <div className="cargofit-playback-controls">
-              <button type="button" className="cargofit-hero-control button small" onClick={()=>{if(reducedMotion){setPlaybackRequested(false);setProgress(n=>n>=100?0:Math.min(100,n+10));}else playLoad();}}>
+              <button type="button" className="cargofit-hero-control button small" onClick={()=>{if(reducedMotion){editMaterialScene();setPlaybackRequested(false);setProgress(n=>n>=100?0:Math.min(100,n+10));}else playLoad();}}>
                 {playing?<Pause size={14} aria-hidden="true"/>:<Play size={14} aria-hidden="true"/>}
                 {reducedMotion?tr("逐步查看","Step through load"):playing?tr("暂停装柜","Pause loading"):tr("播放装柜","Play loading")}
               </button>
@@ -654,14 +688,14 @@ export function CinematicLanding() {
                   <span>{tr("装柜进度", "Load Progress")}</span>
                   <strong style={{ color: "#164f5d", fontVariantNumeric: "tabular-nums" }}>{progress}%</strong>
                 </span>
-                <input type="range" min={0} max={100} value={progress} onChange={(e) => {setPlaybackRequested(false);setProgress(Number(e.target.value));}} />
+                <input type="range" min={0} max={100} value={progress} onChange={(e) => {editMaterialScene();setPlaybackRequested(false);setProgress(Number(e.target.value));}} />
               </label>
               <label style={{ display: "grid", gap: 4 }}>
                 <span style={{ display: "flex", justifyContent: "space-between", color: "#526578" }}>
                   <span>{tr("集装箱门开合", "Container Doors")}</span>
                   <strong style={{ color: "#164f5d", fontVariantNumeric: "tabular-nums" }}>{Math.round(doorOpen * 100)}%</strong>
                 </span>
-                <input type="range" min={0} max={100} value={Math.round(doorOpen * 100)} onChange={(e) => setDoorOpen(Number(e.target.value) / 100)} />
+                <input type="range" min={0} max={100} value={Math.round(doorOpen * 100)} onChange={(e) => {editMaterialScene();setDoorOpen(Number(e.target.value) / 100);}} />
               </label>
               </div>
             </div>
@@ -735,6 +769,7 @@ export function CinematicLanding() {
             </article>
           </div>
         </section>
+        <LandingFieldGuide/>
         {/* ============================================================
             THREE REPLAYABLE REAL CASES (CF-165)
            ============================================================ */}

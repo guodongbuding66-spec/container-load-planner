@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 function subscribeDarkTheme(cb: () => void) {
   if (typeof document === "undefined") return () => {};
   const obs = new MutationObserver(cb);
@@ -15,7 +15,6 @@ function useIsDarkTheme() {
 }
 import { Canvas } from "@react-three/fiber";
 import * as THREE from "three";
-import { Environment, Lightformer } from "@react-three/drei";
 import { Layers3, PackageOpen, Box } from "lucide-react";
 import { deckSupportHeight, completePackagingTare } from "../lib/packing/deck-support";
 import { DEFAULT_PACKAGING, packagingHeight, packagingInterior } from "../lib/packing/packaging";
@@ -24,7 +23,8 @@ import { useDisplayMeasures } from "./workbench-units";
 import type { ContainerSpec, FloorPalletConfig, PlacedPallet } from "../lib/packing/types";
 import type { CameraView, SceneSize } from "../lib/packing/camera-fit";
 import { transportSceneBounds } from "../lib/packing/transport-model";
-import { detectRuntimePolicy } from "../lib/packing/runtime-policy";
+import { RenderQualityContextLoss, RenderQualityControl, RenderQualityEnvironment, RenderQualityFrameProbe, RenderQualityProvider, useRenderQuality } from "./render-quality";
+import { useWebGLSupport } from "./use-webgl-support";
 import { SceneCameraController } from "../lib/packing/scene-camera";
 import { PalletStructures } from "./scene-details";
 import { SceneDimensions } from "./scene-dimensions";
@@ -38,31 +38,28 @@ import { TransportModelControls, useTransportAppearance } from "./transport-appe
 import { ModelPreviewFallback } from "./model-preview-fallback";
 import type { PalletRecipePreview } from "../lib/packing/pallet-recipe";
 
-function PackagingLighting({ reflective, reduced }: { reflective: boolean; reduced: boolean }) {
+function PackagingLighting({reduced}:{reduced:boolean}) {
   return <>
-    {reflective&&!reduced&&<Environment resolution={128} frames={1}>
-      <Lightformer form="rect" intensity={2} color="#ecf4ff" position={[2,3,1]} rotation={[Math.PI/2,0,.5]} scale={[6,2,1]}/>
-      <Lightformer form="rect" intensity={1.2} color="#fff3dc" position={[0,2,-3]} scale={[7,3,1]}/>
-      <Lightformer form="rect" intensity={.9} color="#cbdce9" position={[-3,0,1]} rotation={[0,Math.PI/2,0]} scale={[6,2,1]}/>
-    </Environment>}
-    <hemisphereLight color="#f7fbff" groundColor="#bdb4a4" intensity={1.45}/>
-    <directionalLight position={[3,5,4]} color="#fff4e3" intensity={2.6} castShadow={!reduced} shadow-mapSize={1024}
+    <hemisphereLight color="#f7fbff" groundColor="#bdb4a4" intensity={reduced?1.22:.88}/>
+    <directionalLight position={[3,5,4]} color="#fff4e3" intensity={reduced?2.6:2.1} castShadow={!reduced} shadow-mapSize={1024} shadow-radius={3}
       shadow-camera-left={-3} shadow-camera-right={3} shadow-camera-top={3} shadow-camera-bottom={-3}
-      shadow-normalBias={.004} shadow-bias={-.0002}/>
-    <directionalLight position={[-3,2,-2]} color="#d9e9ff" intensity={.85}/>
+      shadow-normalBias={.002} shadow-bias={-.00016}/>
+    <directionalLight position={[-3,2,-2]} color="#d9e9ff" intensity={reduced ? .85 : .67}/>
     {!reduced&&<mesh rotation={[-Math.PI/2,0,0]} position={[0,-.003,0]} receiveShadow>
-      <planeGeometry args={[30,30]}/><shadowMaterial transparent opacity={.22}/>
+      <planeGeometry args={[30,30]}/><shadowMaterial transparent opacity={.28}/>
     </mesh>}
   </>;
 }
 
-const subscribe = () => () => {};
 export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false, onPalletChange }: { onPalletChange?:(value:FloorPalletConfig)=>void;pallet?: FloorPalletConfig; space?: ContainerSpec; trial?:PalletRecipePreview; appearanceOnly?: boolean }) {
   useLanguage();
   const appearance = useTransportAppearance();
   const units = useDisplayMeasures();
-  const ready = useSyncExternalStore(subscribe, () => true, () => false);
-  const reduced = ready && detectRuntimePolicy().reducedRendering;
+  const webglSupported=useWebGLSupport();
+  const [contextLost,setContextLost]=useState(false);
+  const reportContextLoss=useCallback(()=>setContextLost(true),[]);
+  const renderQuality=useRenderQuality({webglSupported,contextLost});
+  const reduced=renderQuality.quality==="lite";
   const [wireframe,setWireframe]=useState(false);
   const [view, setView] = useState<CameraView>("perspective");
   const [inspection, setInspection] = useState<"model"|"base"|"interior">(trial?"interior":"model");
@@ -74,7 +71,7 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
   const isInside = crate && inspection === "interior" && pallet?.packaging?.lid === true;
   const model = useMemo(() => {
     if (!pallet?.packaging || !crate) return pallet;
-    if (isBase) return {...pallet, packaging:{...pallet.packaging,enclosure:"none" as const,lid:false,deckSupports:undefined}};
+    if (isBase) return {...pallet, packaging:{...pallet.packaging,enclosure:"none" as const,lid:false,frameBracing:undefined,deckSupports:undefined}};
     if (isInside) return {...pallet, packaging:{...pallet.packaging,lid:false}};
     return pallet;
   }, [pallet, crate, isBase, isInside]);
@@ -94,7 +91,7 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
   const showDimensions = appearance.dimensions && !appearanceOnly;
   const updateFinish=(patch:Partial<NonNullable<FloorPalletConfig["packaging"]>>)=>{if(pallet)onPalletChange?.({...pallet,packaging:{...DEFAULT_PACKAGING,...pallet.packaging,...patch}});};
   if (![length,width,height].every(v=>Number.isFinite(v)&&v>0)) return <div className="space-model-preview model-invalid"><p>{tr("填写有效的长、宽、高后显示尺寸模型。")}</p></div>;
-  const fallback = <ModelPreviewFallback space={space} pallet={model} trial={shownTrial} mode={pallet&&wireframe?"wireframe":appearance.mode} transparency={appearance.transparency} showDimensions={showDimensions}/>;
+  const fallback = <ModelPreviewFallback key={view==="bottom"?"underside":"overview"} underside={view==="bottom"} space={space} pallet={model} trial={shownTrial} mode={pallet&&wireframe?"wireframe":appearance.mode} transparency={appearance.transparency} showDimensions={showDimensions}/>;
   return <section className="space-model-section" aria-label={`${model ? tr("托盘三维模型","Pallet 3D model") : tr("装载空间三维模型","Load space 3D model")} · ${units.dimensions(length,width,height)}`}>
     {!model&&<TransportModelControls showDimensions={false}/>}
     {(crate||!appearanceOnly)&&<div className="model-preview-controls">
@@ -113,12 +110,18 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
       <label>{tr("不透明度","Opacity")}<input type="range" aria-label={tr("包装不透明度","Packaging opacity")} min={0} max={100} step={5} value={Math.round((pallet.packaging?.opacity??1)*100)} onChange={e=>updateFinish({opacity:Number(e.target.value)/100})}/><output>{Math.round((pallet.packaging?.opacity??1)*100)}%</output></label>
       <button type="button" className="button small" aria-pressed={wireframe} onClick={()=>setWireframe(v=>!v)}>{tr("线框","Wireframe")}</button>
     </div>}
+    <RenderQualityControl {...renderQuality}/>
+    {contextLost&&<button type="button" className="button small" onClick={()=>setContextLost(false)}>{tr("重试 3D","Retry 3D")}</button>}
     <div style={air?{minHeight:"clamp(280px, 45dvh, 480px)"}:undefined} className={`space-model-preview fitted-model-preview${touchActive?" touch-active":""}`}>
-      <ViewportRenderer key={fitVersion} resetKey={`${length}-${width}-${height}`} fallback={fallback}>
-        <Canvas dpr={reduced?1:[1,1.5]} gl={{antialias:!reduced,powerPreference:reduced?"low-power":"high-performance"}} shadows={!!model&&!reduced}>
+      <ViewportRenderer key={fitVersion} resetKey={`${length}-${width}-${height}`} fallback={fallback} forceFallback={contextLost}>
+        <Canvas frameloop="demand" dpr={reduced?1:[1,1.5]} gl={{antialias:!reduced,powerPreference:reduced?"low-power":"high-performance"}} shadows={!!model&&!reduced}>
+          <RenderQualityProvider high={!reduced}>
+          <RenderQualityContextLoss onLoss={reportContextLoss}/>
+          <RenderQualityEnvironment/>
+          {renderQuality.monitor&&<RenderQualityFrameProbe onSlow={renderQuality.reduceForFrames}/>}
           <color attach="background" args={[isDarkTheme ? "#131b24" : "#f2f5f6"]}/>
-          {model?<><PackagingLighting reduced={reduced} reflective={model.packaging?.material==="steel"}/><PalletStructures pallets={base} scale={scale} offset={offset} reduced={reduced} wireframe={wireframe}/></>:
-            space&&<><hemisphereLight color="#edf5fa" groundColor="#8e8272" intensity={1.6}/><directionalLight position={[2,5,4]} intensity={2}/><TransportModel space={space} scale={scale} mode={appearance.mode} transparency={appearance.transparency} reduced={reduced}/></>}
+          {model?<><PackagingLighting reduced={reduced}/><PalletStructures pallets={base} scale={scale} offset={offset} reduced={reduced} wireframe={wireframe}/></>:
+            space&&<><hemisphereLight color="#edf5fa" groundColor="#8e8272" intensity={reduced?1.6:1.06}/><directionalLight position={[2,5,4]} intensity={reduced?2:1.65}/><TransportModel space={space} scale={scale} mode={appearance.mode} transparency={appearance.transparency} reduced={reduced}/></>}
           {shownTrial?.placements.map(box=><mesh key={box.id} position={[
             offset.x+(box.x+box.dx/2)*scale,
             (shownTrial.config.height+box.z+box.dz/2)*scale,
@@ -129,11 +132,13 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
           </mesh>)}
           {showDimensions&&<SceneDimensions bounds={dimensionBounds} values={{L:length,W:width,H:height}} unit={appearance.dimensionUnit} fontSize={appearance.dimensionFontSize} style={appearance.dimensionStyle} rulerStep={appearance.dimensionRulerStep} precision={appearance.dimensionPrecision} lineColor={appearance.dimensionLineColor} textColor={appearance.dimensionTextColor}/>}
           <SceneCameraRig controller={controller} containerSize={containerSize} sceneBounds={sceneBounds} overviewDirection={overviewDirection} annotationPadding={showDimensions?30:0} view={view} projection="orthographic" onInteraction={()=>setView("free")} enablePan={false}/>
+          </RenderQualityProvider>
         </Canvas>
       </ViewportRenderer>
     </div>
     <div className="model-preview-guide">
       <button type="button" className="button small" onClick={()=>{setView("perspective");setController(new SceneCameraController());setFitVersion(v=>v+1);}}>{tr("适配视图","Fit view")}</button>
+      {model&&(!crate||isBase)&&!shownTrial&&<button type="button" className="button small" aria-pressed={view==="bottom"} onClick={()=>setView(view==="bottom"?"perspective":"bottom")}>{tr("查看底板","View underside")}</button>}
       <span>{tr("拖动旋转 · 滚轮缩放","Drag to rotate · scroll to zoom")}</span>
       <button type="button" className="button small model-touch-toggle" aria-pressed={touchActive} onClick={()=>setTouchActive(active=>!active)}>{touchActive?tr("完成旋转，继续滚动","Done rotating"):tr("触控旋转模型","Rotate with touch")}</button>
     </div>

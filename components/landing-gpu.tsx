@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useLoader, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
@@ -12,7 +12,7 @@ import {
 import type { DemoPlacement, GpuView } from "./landing-scenarios";
 
 type Props={
-  dimsMm:[number,number,number];placements:readonly DemoPlacement[];caseKey:string;
+  dimsMm:[number,number,number];placements:readonly DemoPlacement[];visibleCount:number;caseKey:string;
   paused:boolean;reducedMotion:boolean;view:GpuView;viewId:"overview"|"cargo"|"door";
   doorOpen:number;cursorParallax:{x:number;y:number};
   revision:number;visible:boolean;inspect:boolean;onInspect:()=>void;onReady:()=>void;onContextLoss:()=>void;
@@ -74,9 +74,9 @@ function Hardware({part,coatings}:{part:Primitive;coatings:Coatings}){
    material={coatings[mat]} castShadow receiveShadow raycast={noRaycast}><cylinderGeometry args={[size[0],size[0],size[1],16,1]}/></mesh>;
  return <mesh position={pos} material={coatings[mat]} castShadow receiveShadow raycast={noRaycast}><boxGeometry args={size}/></mesh>;
 }
-function DrawParts({parts,coatings,offset=0}:{parts:(Primitive|Rib)[];coatings:Coatings;offset?:number}) {
+const DrawParts=memo(function DrawParts({parts,coatings,offset=0}:{parts:(Primitive|Rib)[];coatings:Coatings;offset?:number}) {
  return <>{parts.map((part,i)=>part.kind==='rib'?<RibSkin key={i} part={part} offset={offset} mat={coatings[part.mat]}/>:<Hardware key={i} part={part} coatings={coatings}/>)}</>;
-}
+});
 
 function SampleSku({sku,position,size,side=false}:{sku:string;position:THREE.Vector3Tuple;size:[number,number];side?:boolean}){
  const texture=useMemo(()=>{
@@ -93,21 +93,22 @@ function SampleSku({sku,position,size,side=false}:{sku:string;position:THREE.Vec
   <planeGeometry args={size}/><meshStandardMaterial map={texture} roughness={.76} polygonOffset polygonOffsetFactor={-2} />
  </mesh>:null;
 }
-function CargoBody({placements,l,w,coatings,caseKey}:{placements:readonly DemoPlacement[];l:number;w:number;caseKey:string;coatings:Coatings}){
+const CargoBody=memo(function CargoBody({placements,visibleCount,l,w,coatings,caseKey}:{placements:readonly DemoPlacement[];visibleCount:number;l:number;w:number;caseKey:string;coatings:Coatings}){
  const body=useRef<THREE.InstancedMesh>(null),tapes=useRef<THREE.InstancedMesh>(null),edging=useRef<THREE.InstancedMesh>(null);
  const g=useMemo(()=>new RoundedBoxGeometry(1,1,1,3,.007),[]);
  const tapeGeo=useMemo(()=>new THREE.BoxGeometry(1,1,1),[]);
- const {invalidate}=useThree();
+ const invalidate=useThree(s=>s.invalidate);
  useEffect(()=>()=>{g.dispose();tapeGeo.dispose();},[g,tapeGeo]);
  const points=useMemo(()=>placements.map((b,index)=>({...b,...cartonPose(b,l,w),piece:index+1})),[placements,l,w]);
  const crates=useMemo(()=>caseKey==="pallet-crate"?points.map(crateCladding):[],[caseKey,points]);
- const labels=useMemo(()=>{
+ const orderedLabels=useMemo(()=>points.filter(p=>p.size[2]>=.13).sort((a,b)=>b.z-a.z||a.y-b.y||a.x-b.x),[points]);
+ const visibleLabels=useMemo(()=>{
    const seen=new Set<string>();
-   return points.slice().sort((a,b)=>b.z-a.z||a.y-b.y||a.x-b.x).filter(p=>{
-     if(p.size[2]<.13||caseKey!=="pallet-crate"&&seen.has(p.sku))return false;
+   return orderedLabels.filter(p=>{
+     if(p.piece>visibleCount||caseKey!=="pallet-crate"&&seen.has(p.sku))return false;
      seen.add(p.sku);return true;
    });
- },[points,caseKey]);
+ },[orderedLabels,caseKey,visibleCount]);
  useLayoutEffect(()=>{
    if(!body.current)return;
    const tmp=new THREE.Object3D(),colors=new Map<string,THREE.Color>(),shade=new THREE.Color();
@@ -136,27 +137,36 @@ function CargoBody({placements,l,w,coatings,caseKey}:{placements:readonly DemoPl
      for(const crate of crates)for(const rail of crate.edging){
        tmp.position.set(...rail.pos);tmp.scale.set(...rail.size);tmp.updateMatrix();edging.current.setMatrixAt(i++,tmp.matrix);
      }
-     edging.current.instanceMatrix.needsUpdate=true;edging.current.computeBoundingSphere();
+     edging.current.count=i;edging.current.instanceMatrix.needsUpdate=true;edging.current.computeBoundingSphere();
    }
    body.current.instanceMatrix.needsUpdate=true;
    if(body.current.instanceColor)body.current.instanceColor.needsUpdate=true;
-   body.current.computeBoundingSphere();
-   if(tapes.current){tapes.current.instanceMatrix.needsUpdate=true;tapes.current.computeBoundingSphere();}
+   body.current.count=points.length;body.current.computeBoundingSphere();
+   if(tapes.current){tapes.current.count=points.length*3;tapes.current.instanceMatrix.needsUpdate=true;tapes.current.computeBoundingSphere();}
    invalidate();
  },[points,caseKey,crates,invalidate]);
- return placements.length>0?<group name={"solver-carton-envelopes:"+placements.length}>
+ // Upload the entire coordinate plan once. On the timeline, change only draw
+ // counts: box matrices, materials and full-plan culling bounds stay intact.
+ const crateRailCount=crates[0]?.edging.length??0;
+ useLayoutEffect(()=>{
+   if(body.current)body.current.count=visibleCount;
+   if(tapes.current)tapes.current.count=visibleCount*3;
+   if(edging.current)edging.current.count=visibleCount*crateRailCount;
+   invalidate();
+ },[visibleCount,points,crateRailCount,invalidate]);
+ return placements.length>0?<group name={"solver-carton-envelopes:"+visibleCount}>
   <instancedMesh ref={body} args={[g,caseKey==="pallet-crate"?coatings.crate:coatings.kraft,placements.length]} castShadow receiveShadow raycast={noRaycast}/>
   {crates.length>0&&<instancedMesh ref={edging} args={[g,coatings.crateEdge,crates.length*crates[0].edging.length]} castShadow receiveShadow raycast={noRaycast}/>}
   {caseKey!=="pallet-crate"&&<instancedMesh ref={tapes} args={[tapeGeo,coatings.tape,placements.length*3]} receiveShadow raycast={noRaycast}/>}
-  {caseKey==="shed-kit"&&points.filter(p=>p.y+p.dy>=1700&&p.piece%3!==0).map(b=>{
+  {caseKey==="shed-kit"&&points.filter(p=>p.piece<=visibleCount&&p.y+p.dy>=1700&&p.piece%3!==0).map(b=>{
     const [l,h,w]=b.size,[x,y,z]=b.center;
     return <SampleSku key={b.id+"-side"} sku={b.sku} side position={[x-l*.25,y,z+w/2+.0015]} size={[.188,Math.min(.05,h*.48)]}/>;
   })}
-  {labels.map(b=>{const [l,h,w]=b.size,[x,y,z]=b.center;
+  {visibleLabels.map(b=>{const [l,h,w]=b.size,[x,y,z]=b.center;
     return <SampleSku key={b.id} sku={caseKey==="pallet-crate"?`CRATE-01/${String(b.piece).padStart(2,"0")}`:b.sku} position={[x-l*.16,y+h/2+.0015,z+w*.26]} size={[Math.min(l*.38,.264),Math.min(w*.28,.137)]}/>;
   })}
  </group>:null;
-}
+});
 
 function StudioEnvironment(){
  const getRenderer=useThree(s=>s.get),invalidate=useThree(s=>s.invalidate);
@@ -170,13 +180,13 @@ function StudioEnvironment(){
  },[getRenderer,invalidate]);
  return null;
 }
-function Scene({dimsMm,placements,caseKey,doorOpen,onReady,paused,reducedMotion,viewId,view,cursorParallax,inspect,onInspect,onContextLoss}:Props){
+function Scene({dimsMm,placements,visibleCount,caseKey,doorOpen,onReady,paused,reducedMotion,viewId,view,revision,cursorParallax,inspect,onInspect,onContextLoss}:Props){
  const m=useMemo(()=>makeCutaway(dimsMm),[dimsMm]);
  const finishes=useFinishes(m.l,m.w);
  const getRenderer=useThree(s=>s.get);
- const size=useThree(s=>s.size),gl=useThree(s=>s.gl),invalidate=useThree(s=>s.invalidate);
+ const size=useThree(s=>s.size),gl=useThree(s=>s.gl),invalidate=useThree(s=>s.invalidate),frameloop=useThree(s=>s.frameloop);
  const controls=useRef<React.ElementRef<typeof OrbitControls>>(null),swivel=useRef<THREE.Group>(null);
- const phase=useRef(0),ready=useRef(false);
+ const phase=useRef(0),ready=useRef(false),readyFrame=useRef(0);
  const optics=useMemo(()=>cutawayFrame(dimsMm,viewId==="door"?[.98,.38,.71]:viewId==="cargo"?[.30,.53,1]:[...CUTAWAY_CAMERA]),[dimsMm,viewId]);
  useLayoutEffect(()=>{
    const camera=getRenderer().camera as THREE.OrthographicCamera;
@@ -185,14 +195,15 @@ function Scene({dimsMm,placements,caseKey,doorOpen,onReady,paused,reducedMotion,
    camera.updateProjectionMatrix();
    camera.lookAt(...optics.target);
    controls.current?.target.set(...optics.target);controls.current?.update();invalidate();
- },[getRenderer,optics,size.width,size.height,view.scale,invalidate]);
+ },[getRenderer,optics,size.width,size.height,view.scale,revision,invalidate]);
  useEffect(()=>{
    const lost=()=>onContextLoss();const canvas=gl.domElement;canvas.addEventListener("webglcontextlost",lost);
    return ()=>canvas.removeEventListener("webglcontextlost",lost);
  },[gl,onContextLoss]);
- useEffect(()=>{invalidate();},[invalidate,doorOpen,paused,placements,reducedMotion,view,cursorParallax]);
+ useEffect(()=>{if(frameloop!=="never")invalidate();},[invalidate,frameloop,doorOpen,paused,placements,reducedMotion,view,cursorParallax]);
+ useEffect(()=>()=>cancelAnimationFrame(readyFrame.current),[]);
  useFrame((_,delta)=>{
-   if(!ready.current){ready.current=true;requestAnimationFrame(onReady);}
+   if(!ready.current){ready.current=true;readyFrame.current=requestAnimationFrame(onReady);}
    if(swivel.current){
      if(!paused&&!reducedMotion)phase.current+=Math.min(delta,.05)*.85;
      const y=paused||reducedMotion?0:Math.sin(phase.current)*.17+cursorParallax.x*.12;
@@ -217,7 +228,7 @@ function Scene({dimsMm,placements,caseKey,doorOpen,onReady,paused,reducedMotion,
    {m.doors.map(d=><group key={d.side} position={d.hinge} rotation={[0,doorAngle(d.side,doorOpen),0]}>
      <DrawParts parts={d.parts} coatings={finishes} offset={-d.side*m.w/4}/>
    </group>)}
-   <CargoBody placements={placements} l={m.l} w={m.w} coatings={finishes} caseKey={caseKey}/>
+   <CargoBody placements={placements} visibleCount={visibleCount} l={m.l} w={m.w} coatings={finishes} caseKey={caseKey}/>
   </group>
   <OrbitControls ref={controls} makeDefault target={optics.target} enableRotate={inspect} enableZoom={inspect}
     enablePan={inspect} enableDamping={false} minZoom={25} maxZoom={330}
@@ -227,7 +238,7 @@ function Scene({dimsMm,placements,caseKey,doorOpen,onReady,paused,reducedMotion,
 export default function LandingGpu(props:Props){
  const frame=props.visible?props.paused||props.reducedMotion?"demand":"always":"never";
  return <div className="landing-pbr-canvas" data-testid="landing-pbr-canvas">
-   <Canvas key={props.revision} orthographic shadows="soft" frameloop={frame} dpr={[1,1.6]}
+   <Canvas orthographic shadows="soft" frameloop={frame} dpr={[1,1.6]}
     camera={{position:[8,7,14],near:.1,far:120}} gl={{antialias:true,alpha:false}}>
      <Suspense fallback={null}><Scene {...props}/></Suspense>
    </Canvas>

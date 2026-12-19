@@ -32,6 +32,10 @@ it("mounts clipped geometry and real measurement overlays, preserves the plan, l
   try{
     await act(async()=>root.render(<TransportAppearanceProvider><Scene/></TransportAppearanceProvider>));
     await act(async()=>inspection.update({section:{...EMPTY_SECTION,axis:"z",percent:2}}));
+    await act(async()=>setPlan({...result,warnings:[...result.warnings,"comparison metadata"]}));
+    expect(inspection.value.section).toMatchObject({axis:"z",percent:2});
+    await act(async()=>inspection.update({section:{...inspection.value.section,percent:3}}));
+    expect(inspection.value.section).toMatchObject({axis:"z",percent:3});
     const mesh=scene().getObjectsByProperty("isInstancedMesh",true)[0] as THREE.InstancedMesh,matrix=new THREE.Matrix4();mesh.getMatrixAt(0,matrix);
     const position=new THREE.Vector3(),scale=new THREE.Vector3();matrix.decompose(position,new THREE.Quaternion(),scale);
     const unit=5.6/Math.max(result.container.length-40,result.container.width-40,result.container.height-20);

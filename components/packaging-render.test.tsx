@@ -84,3 +84,32 @@ it("retains packaging geometry during playback and picks an inverted embedded pa
     handler.__r3f.handlers.onClick({delta:0,instanceId:0,point:new THREE.Vector3(0,.9,0),shiftKey:true,stopPropagation(){}});expect(picked).toHaveBeenCalledWith(box,[0,0,900],true);
   }finally{await act(async()=>root.unmount());_roots.delete(canvas);vi.unstubAllGlobals();}
 });
+
+it("keeps the exact 20 wooden parts, all deck/underside members and open fork paths on reduced mobile WebGL",async()=>{
+  extend({Group:THREE.Group,InstancedMesh:THREE.InstancedMesh,BoxGeometry:THREE.BoxGeometry,MeshStandardMaterial:THREE.MeshStandardMaterial});
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const canvas={style:{}} as HTMLCanvasElement,gl={domElement:canvas,render(){},setPixelRatio(){},getPixelRatio(){return 1;},setSize(){}} as unknown as THREE.WebGLRenderer;
+  const root=createRoot(canvas);await root.configure({gl,frameloop:"never",size:{width:390,height:310,top:0,left:0}});
+  const pallet:PlacedPallet={id:"wood-unit",presetId:"eur-1200-800",name:"EUR",x:0,y:0,z:0,dx:1200,dy:800,dz:144,orientation:"LWH",weight:25,maxLoad:1000,packaging:DEFAULT_PACKAGING};
+  const parts=placedPackagingParts(pallet),original=JSON.stringify(pallet),offset=new THREE.Vector3();
+  try{
+    await act(async()=>root.render(<PalletStructures pallets={[pallet]} scale={.001} offset={offset} reduced onSelect={()=>{}}/>));
+    const scene=_roots.get(canvas)!.store.getState().scene, meshes=packagingMeshes(scene);
+    expect(meshes.reduce((n,m)=>n+m.count,0)).toBe(parts.length);
+    expect(parts).toHaveLength(20);
+    expect(parts.filter(p=>p.kind==="block")).toHaveLength(9);
+    expect(parts.filter(p=>p.kind==="board"&&p.z===0)).toHaveLength(3);
+    expect(parts.filter(p=>p.kind==="board"&&p.z+p.dz===144)).toHaveLength(5);
+    expect(meshes.every(m=>Array.isArray(m.material)&&m.material[0] instanceof THREE.MeshStandardMaterial&&m.material[0].map&&m.material[0].normalMap&&m.geometry.hasAttribute("timberPhase")&&!m.castShadow)).toBe(true);
+    const box=new THREE.Box3().setFromObject(scene,true);
+    expect(box.min.x).toBeCloseTo(0,5);expect(box.min.y).toBeCloseTo(0,5);expect(box.min.z).toBeCloseTo(0,5);
+    expect(box.max.x).toBeCloseTo(1.2,5);expect(box.max.y).toBeCloseTo(.144,5);expect(box.max.z).toBeCloseTo(.8,5);
+    scene.updateMatrixWorld(true);
+    // Verify both parallel fork pockets at real mid-height, and a block row as the negative control.
+    for(const y of [.23,.57,.07]){
+      const hit=new THREE.Raycaster(new THREE.Vector3(-.25,.064,y),new THREE.Vector3(1,0,0)).intersectObjects(meshes);
+      expect(hit.length>0).toEqual(y===.07);
+    }
+    expect(JSON.stringify(pallet)).toBe(original);
+  }finally{await act(async()=>root.unmount());_roots.delete(canvas);vi.unstubAllGlobals();}
+});

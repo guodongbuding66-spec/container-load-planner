@@ -71,6 +71,13 @@ export function fromKilograms(value: number, unit: WeightUnit) {
   return value / KILOGRAMS_PER_UNIT[unit];
 }
 
+// Prefer the less noisy display only when it round-trips to the identical
+// canonical Number. Display conversion alone must never write to the model.
+export function editableUnitValue(canonical:number, display:number, toCanonical:(n:number)=>number) {
+  const compact = Number(display.toPrecision(15));
+  return compact === display || toCanonical(compact) === canonical ? compact : display;
+}
+
 export function lengthUnitPrecision(unit: LengthUnit) {
   if (unit === "m" || unit === "ft") return 4;
   if (unit === "in") return 3;

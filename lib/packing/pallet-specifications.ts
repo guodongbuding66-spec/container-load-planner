@@ -1,3 +1,4 @@
+import {payloadMass} from "./payload-capacity";
 import {assertDeckSupportStacking} from "./deck-support";
 import { parseFloorPalletConfig } from "./floor-pallets";
 import { packagingHeight } from "./packaging";
@@ -74,5 +75,5 @@ export function mixedInspectionContainer(configs:FloorPalletConfig[],retained?:{
     const maxCell=Math.max(...retained.specifications.flatMap(c=>[c.length,c.width]))+200;
     if(!Number.isFinite(length)||!Number.isFinite(width)||length>5*maxCell-200||width>40*maxCell-200)throw Error("托盘超出编组展示范围 / Pallet is outside the inspection grid");
   }
-  return {id:"pallet-inspection",name:"托盘编组区",category:"other",loadingAccess:"open",length,width,height,doorWidth:width,doorHeight:height,maxWeight:configs.reduce((n,c)=>n+c.maxLoad+c.weight,0)};
+  return {id:"pallet-inspection",name:"托盘编组区",category:"other",loadingAccess:"open",length,width,height,doorWidth:width,doorHeight:height,maxWeight:payloadMass(configs.flatMap(c=>[c.maxLoad,c.weight]))};
 }

@@ -1,5 +1,7 @@
 "use client";
-import { markArtworkUrl } from "../lib/packing/shipping-mark-artwork";
+import { markArtworkUrl, type MarkBoard } from "../lib/packing/shipping-mark-artwork";
+import { topViewCartonMark } from "../lib/packing/top-view-carton-mark";
+import { embeddedPalletGeometry } from "../lib/packing/embedded-pallet-geometry";
 import {palletLoadEnvelope} from "../lib/packing/unit-envelope";
 import type {MeasurementOverlay} from "../lib/packing/saved-measurements";
 import {siteExclusionBoxes} from "../lib/packing/site-exclusions";
@@ -10,7 +12,7 @@ import { cargoShapeOf } from "../lib/packing/cargo-shape";
 import {cargoFootprintLabel} from "../lib/packing/cargo-surface-labels";
 import { cargoShapeFootprints } from "../lib/packing/cargo-shape-geometry";
 import type { OrientationCode } from "../lib/packing/types";
-import { useMemo, useRef, useId, useEffect, type PointerEvent } from "react";
+import { Fragment, useMemo, useRef, useId, useEffect, type PointerEvent } from "react";
 import * as THREE from "three";
 import { cameraDimensionProjector, projectDimensions, sceneMeasurement } from "../lib/packing/scene-dimensions";
 import { annotationFitScale, calculateCameraViewFit } from "../lib/packing/camera-fit";
@@ -78,6 +80,26 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
     const a=project([b.x*scale+offset[0],b.z*scale+offset[1],b.y*scale+offset[2]]),c=project([(b.x+b.dx)*scale+offset[0],(b.z+b.dz)*scale+offset[1],(b.y+b.dy)*scale+offset[2]]);
     return {x:Math.min(a.x,c.x),y:Math.min(a.y,c.y),width:Math.abs(c.x-a.x),height:Math.abs(c.y-a.y)};
   };
+  const markSources=new Map<MarkBoard,string>();
+  const faceArtwork=new Map<string,NonNullable<ReturnType<typeof topViewCartonMark>> & { asset:string; clip:string; rect:LabelRect }>();
+  const physicalArt=(box:PlacedBox)=>{
+    const meta=result.cargoDetails?.[box.productId];
+    return meta && cargoShapeOf(meta)==="box" && !meta.solidModel ? meta.shippingMark?.artwork : undefined;
+  };
+  if (appearance.labels) for (const b of footprints) {
+    const artwork=physicalArt(b);
+    if (!artwork) continue;
+    const meta=result.cargoDetails?.[b.productId],source=originalBoxes.get(b.id)??b;
+    const body=embeddedPalletGeometry(source,meta?.cargoType==="pallet"?meta.palletBaseHeight:0,false).body;
+    const displayed=sectionBox(body,result,section);
+    // A prebuilt pallet turned upside down can hide its product body from above.
+    if (!displayed || Math.abs((b.z+b.dz)-(displayed.z+displayed.dz))>1e-6) continue;
+    const art=topViewCartonMark(artwork,source,body,displayed,rectFor(body));
+    if (!art) continue;
+    let asset=markSources.get(art.board);
+    if (!asset) { asset=`${clipId}-mark-source-${markSources.size}`; markSources.set(art.board,asset); }
+    faceArtwork.set(b.id,{...art,asset,clip:`${clipId}-mark-clip-${faceArtwork.size}`,rect:rectFor(displayed)});
+  }
   function begin(event:PointerEvent<SVGElement>, box?:PlacedBox) {
     if(event.button!==0||drag.current||!editor?.enabled||editor.disabled)return;
     if(!editor.rectangle&&!box)return;
@@ -130,11 +152,12 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
     const rect=layoutSceneLabel({x:(measured.a.x+measured.b.x)/2-text.length*4.5,y:(measured.a.y+measured.b.y)/2-30,width:text.length*9+12,height:24},viewport,occupied);
     if(rect&&appearance.dimensions)occupied.push(rect);return {measured,text,rect};
   });
-  const labelBoxes=appearance.labels?footprints:appearance.skuSummaries?footprints.filter(b=>{if(seen.has(b.productId))return false;seen.add(b.productId);return true;}):[];
+  const labelBoxes=appearance.labels?footprints.filter(b=>!faceArtwork.has(b.id)):appearance.skuSummaries?footprints.filter(b=>{if(seen.has(b.productId))return false;seen.add(b.productId);return true;}):[];
   const labelLimit=Math.max(16,Math.floor(viewport.width*viewport.height/(108*30)));
   const labels = [...labelBoxes].sort((a, b) => Number(b.id === selected?.id) - Number(a.id === selected?.id)).slice(0, labelLimit).flatMap(box => {
     const rect = rectFor(box);
-    const mark = appearance.labels ? result.cargoDetails?.[box.productId]?.shippingMark : undefined;
+    // An empty real top may show the SKU overlay, never art from a hidden face.
+    const mark = appearance.labels && !physicalArt(box) ? result.cargoDetails?.[box.productId]?.shippingMark : undefined;
     const board = mark?.artwork?.front.elements.length ? mark.artwork.front : mark?.artwork?.side.elements.length ? mark.artwork.side : undefined;
     const image = board ? markArtworkUrl(board) : mark?.image;
     const lines = markLines(mark?.text ?? (image ? "" : box.sku));
@@ -149,7 +172,14 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
   return <div className="scene-fallback">{editor?.previewDiagnostic && editor.previewDiagnostic.type!=="none" && <div className="cad-move-feedback" role="status">{tr(editor.previewDiagnostic.messageZh,editor.previewDiagnostic.messageEn)}</div>}<div ref={host} className="fallback-model-stage"><svg viewBox={`0 0 ${viewport.width} ${viewport.height}`} style={editor?.enabled ? { touchAction: "none" } : undefined} role="img" aria-label={tr("真实坐标俯视图", "Actual-coordinate top view")} onPointerDown={e=>begin(e)} onPointerMove={e=>updateDrag(e)} onPointerUp={e=>updateDrag(e,true)} onPointerCancel={()=>{drag.current=null;editor?.setDragPreview(null);}} onLostPointerCapture={()=>{if(drag.current){drag.current=null;editor?.setDragPreview(null);}}} onClick={event=>{if(suppressClick.current){suppressClick.current=false;return;}if(event.target===event.currentTarget&&!editor?.rectangle)onClearSelection?.();}}>
     {!isolated&&<rect className="fallback-container-outline" x={Math.min(corners[0].x,corners[1].x)} y={Math.min(corners[0].y,corners[1].y)} width={Math.abs(corners[1].x-corners[0].x)} height={Math.abs(corners[1].y-corners[0].y)} fill={result.workflow!=="pallet-only"&&appearance.mode==="model"?TRANSPORT_COLORS.body:"none"} fillOpacity={transportOpacity(appearance.transparency)} stroke="#70939d" strokeWidth={2} pointerEvents="none"/>}
     {pallets.flatMap(p=>{const display=sectionBox(p,result,section);return display?[{original:p,display}]:[];}).map(({original:p,display})=><rect key={p.id} {...rectFor(display)} transform={dragTransform(p.id)} fill="#dbc099" stroke={selected?.id===p.id?"#da8c2e":"#b39670"} strokeWidth={selected?.id===p.id?3:1} role={palletPicking?"button":undefined} tabIndex={palletPicking?0:undefined} pointerEvents={palletPicking?"auto":"none"} aria-label={palletPicking?`${tr("托盘", "Pallet")} ${p.id}`:undefined} onPointerDown={e=>begin(e,{...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true})} onClick={event=>{if(suppressClick.current){suppressClick.current=false;return;}onSelect({...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true},undefined,event.shiftKey);}} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onSelect({...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true});}}}/>)}
-    {footprints.map(b=><rect key={b.id} {...rectFor(b)} fill={heatColors?.get(b.id)??b.color} fillOpacity={cargoShapeOf(result.cargoDetails?.[b.productId]??{})==="box"&&!result.cargoDetails?.[b.productId]?.solidModel?1:0} stroke={(editor?.enabled?editor.selected.some(s=>s.id===b.id):selected?.id===b.id)?"#da8c2e":"#ffffffaa"} strokeWidth={(editor?.enabled?editor.selected.some(s=>s.id===b.id):selected?.id===b.id)?3:1} role="button" tabIndex={0} aria-label={`${b.sku} ${b.id}`} transform={dragTransform(b.id)} onPointerDown={e=>begin(e,b)} onClick={e=>{if(editor?.enabled){if(suppressClick.current){suppressClick.current=false;return;}onSelect(b,undefined,e.shiftKey);return;}const r=rectFor(b),svg=e.currentTarget.ownerSVGElement!,matrix=svg.getScreenCTM(),p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const local=matrix?p.matrixTransform(matrix.inverse()):{x:r.x+r.width/2,y:r.y+r.height/2};onSelect(b,[b.x+(local.x-r.x)/r.width*b.dx,b.y+(local.y-r.y)/r.height*b.dy,b.z+b.dz]);}} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onSelect(b,[b.x+b.dx/2,b.y+b.dy/2,b.z+b.dz],e.shiftKey);}}}/>)}
+    {markSources.size>0&&<defs>{[...markSources].map(([board,id])=><image key={id} id={id} href={markArtworkUrl(board)} width={1} height={1} preserveAspectRatio="none"/>)}</defs>}
+    {footprints.map(b=>{const art=faceArtwork.get(b.id),transform=dragTransform(b.id);return <Fragment key={b.id}>
+      <rect {...rectFor(b)} fill={heatColors?.get(b.id)??b.color} fillOpacity={cargoShapeOf(result.cargoDetails?.[b.productId]??{})==="box"&&!result.cargoDetails?.[b.productId]?.solidModel?1:0} stroke={(editor?.enabled?editor.selected.some(s=>s.id===b.id):selected?.id===b.id)?"#da8c2e":"#ffffffaa"} strokeWidth={(editor?.enabled?editor.selected.some(s=>s.id===b.id):selected?.id===b.id)?3:1} role="button" tabIndex={0} aria-label={`${b.sku} ${b.id}`} transform={transform} onPointerDown={e=>begin(e,b)} onClick={e=>{if(editor?.enabled){if(suppressClick.current){suppressClick.current=false;return;}onSelect(b,undefined,e.shiftKey);return;}const r=rectFor(b),svg=e.currentTarget.ownerSVGElement!,matrix=svg.getScreenCTM(),p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const local=matrix?p.matrixTransform(matrix.inverse()):{x:r.x+r.width/2,y:r.y+r.height/2};onSelect(b,[b.x+(local.x-r.x)/r.width*b.dx,b.y+(local.y-r.y)/r.height*b.dy,b.z+b.dz]);}} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onSelect(b,[b.x+b.dx/2,b.y+b.dy/2,b.z+b.dz],e.shiftKey);}}}/>
+      {art&&<g transform={transform} pointerEvents="none" data-mark-face={art.face}>
+        <defs><clipPath id={art.clip}><rect {...art.rect}/></clipPath></defs>
+        <g clipPath={`url(#${art.clip})`}><use href={`#${art.asset}`} transform={`matrix(${art.matrix.join(" ")}) translate(${-art.width/2} ${-art.height/2}) scale(${art.width} ${art.height})`}/></g>
+      </g>}
+    </Fragment>;})}
     <g className="fallback-cargo-shapes" pointerEvents="none">{footprints.map((b,i)=>{const source=originalBoxes.get(b.id)??b,meta=result.cargoDetails?.[b.productId]??{},shape=cargoShapeOf(meta),points=silhouettes.get(`${b.productId}/${b.orientation}/${b.orientationSigns?.join("/")??""}`);if((shape==="box"||shape==="irregular")&&!meta.solidModel||!points)return null;const id=`${clipId}-${i}`,polygons=points.map(outline=>outline.map(([x,y])=>{const p=project([(source.x+(x+.5)*source.dx)*scale+offset[0],source.z*scale+offset[1],(source.y+(y+.5)*source.dy)*scale+offset[2]]);return `${p.x},${p.y}`;}).join(" "));return <g key={b.id} transform={dragTransform(b.id)} data-cargo-shape={shape}><defs><clipPath id={id}><rect {...rectFor(b)}/></clipPath></defs><path clipPath={`url(#${id})`} d={polygons.map(polygon=>`M${polygon.split(" ").join("L")}Z`).join(" ")} fillRule="nonzero" fill={heatColors?.get(b.id)??b.color}/></g>;})}</g>
     <g className="fallback-site-regions" pointerEvents="none">{!isolated&&siteExclusionBoxes(result.container,result.clearance).flatMap(b=>{const display=sectionBox(b,result,section);return display?[<rect key={b.id} {...rectFor(display)} fill={b.color} fillOpacity={.4} stroke={b.color} strokeDasharray="6 3"><title>{`${tr("柜内障碍或禁占区","Site exclusion")} · ${b.name}`}</title></rect>]:[];})}</g>
     <g className="fallback-packaging-walls" pointerEvents="none">{pallets.filter(p=>p.enclosureHeight).flatMap(p=>packagingReservations(p).filter(b=>b.kind==="wall").map((b,i)=><rect key={p.id+"-wall-"+i} {...rectFor(b)} transform={dragTransform(p.id)} fill={p.packaging?.color} fillOpacity={p.packaging?.opacity??.65} stroke={p.packaging?.color} strokeWidth={1}/>))}</g>

@@ -4,7 +4,8 @@ import { Edges } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { cargoSurfaceLabelGeometry, createCargoLabelMaterial } from "../lib/packing/cargo-surface-labels";
-import { placedPackagingParts, DEFAULT_PACKAGING, type PackagingPart } from "../lib/packing/packaging";
+import { DEFAULT_PACKAGING } from "../lib/packing/packaging";
+import {crateVisualParts,frameSceneBasis,type VisualPackagingPart} from "../lib/packing/crate-frame-visual";
 import { createPackagingFinish, createPackagingGeometry, type PackagingMaterial } from "../lib/packing/packaging-materials";
 import type { SceneSize } from "../lib/packing/camera-fit";
 import type { Point3 } from "../lib/packing/inspection";
@@ -15,6 +16,7 @@ import { MARK_ASPECT, markLines, type ShippingMark } from "../lib/packing/shippi
 import { cartonMarkPlacement, type MarkQuarterTurn } from "../lib/packing/carton-mark-placement";
 import { embeddedPalletGeometry } from "../lib/packing/embedded-pallet-geometry";
 import { packagingRenderBatches } from "../lib/packing/packaging-render-batches";
+import {paintKraftTile,paintTape,type CartonTapeBand} from "./carton-pbr";
 import {packagingWireframeGeometry} from "../lib/packing/packaging-wireframe";
 
 export function useShippingMarkCanvas(mark: ShippingMark | undefined, sku: string, face?: MarkFace) {
@@ -70,8 +72,8 @@ export function useShippingMarkCanvas(mark: ShippingMark | undefined, sku: strin
 }
 
 /** Each face gets a canvas matching its physical aspect, so text never stretches. */
-export function boxFaceTexture(sku: string, color: string, width: number, height: number, options:{up?:string;mark?:HTMLCanvasElement;markSize?:{width:number;height:number};markRotation?:MarkQuarterTurn;reduced?:boolean;label?:boolean;seam?:boolean;maxTextureEdge?:number}={}) {
-  const {up,mark,markSize,markRotation=0,reduced=false,label=true,seam=false,maxTextureEdge}=options;
+export function boxFaceTexture(sku: string, color: string, width: number, height: number, options:{up?:string;mark?:HTMLCanvasElement;markSize?:{width:number;height:number};markRotation?:MarkQuarterTurn;reduced?:boolean;label?:boolean;seam?:boolean;maxTextureEdge?:number;photopaper?:HTMLImageElement;tape?:CartonTapeBand}={}) {
+  const {up,mark,markSize,markRotation=0,reduced=false,label=true,seam=false,maxTextureEdge,photopaper,tape}=options;
   const ratio = width / height, longest = Math.min(reduced?256:1024,maxTextureEdge??1024);
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(8, Math.round(ratio >= 1 ? longest : longest * ratio));
@@ -79,7 +81,16 @@ export function boxFaceTexture(sku: string, color: string, width: number, height
   const ctx = canvas.getContext("2d")!;
   const w = canvas.width, h = canvas.height;
   ctx.fillStyle = color; ctx.fillRect(0,0,w,h);
-  if(!reduced){
+  if(photopaper){
+    paintKraftTile(ctx,photopaper,width,height);
+    ctx.globalAlpha=.14;ctx.fillStyle=color;ctx.fillRect(0,0,w,h);ctx.globalAlpha=1;
+    const edge=Math.max(1,Math.min(w,h)*.012);
+    const shade=ctx.createLinearGradient(0,0,0,h);
+    shade.addColorStop(0,"rgba(66,32,13,.24)");shade.addColorStop(.035,"rgba(66,32,13,0)");shade.addColorStop(.96,"rgba(66,32,13,0)");shade.addColorStop(1,"rgba(66,32,13,.28)");
+    ctx.fillStyle=shade;ctx.fillRect(0,0,w,h);
+    ctx.strokeStyle="rgba(88,52,29,.22)";ctx.lineWidth=edge;ctx.strokeRect(0,0,w,h);
+    if(tape)paintTape(ctx,width,height,tape);
+  }else if(!reduced){
     for(let i=0;i<390;i++){
       const x=(i*83%397)*w/397,y=(i*271%401)*h/401;
       ctx.fillStyle=i%3?"rgba(16,32,29,.065)":"rgba(255,247,226,.12)";
@@ -92,7 +103,7 @@ export function boxFaceTexture(sku: string, color: string, width: number, height
       ctx.fillRect(0,h*.5,w,Math.max(1,h*.004));
     }
   }
-  ctx.strokeStyle = "rgba(13,43,50,.28)"; ctx.lineWidth = Math.max(1,Math.min(w,h)*.022); ctx.strokeRect(0,0,w,h);
+  if(!photopaper){ctx.strokeStyle = "rgba(13,43,50,.28)"; ctx.lineWidth = Math.max(1,Math.min(w,h)*.022); ctx.strokeRect(0,0,w,h);}
   if(!label){
     const texture=new THREE.CanvasTexture(canvas);
     texture.colorSpace=THREE.SRGBColorSpace;
@@ -100,6 +111,7 @@ export function boxFaceTexture(sku: string, color: string, width: number, height
   }
   if (mark) {
     ctx.save();
+    if(photopaper){ctx.shadowColor="rgba(69,43,26,.30)";ctx.shadowBlur=Math.max(.6,Math.min(w,h)*.004);ctx.shadowOffsetY=Math.max(.5,Math.min(w,h)*.003);}
     if(markSize){
       const placement=cartonMarkPlacement(width,height,w,h,markSize.width,markSize.height,markRotation);
       if(placement){ctx.transform(...placement.matrix);ctx.drawImage(mark,-placement.width/2,-placement.height/2,placement.width,placement.height);}
@@ -123,14 +135,16 @@ export function boxFaceTexture(sku: string, color: string, width: number, height
   }
   const arrow=up&&ratio<5&&h>60, labelHeight=lines.length*font*1.2+(arrow?font*.85:0);
   const panelWidth=Math.min(w*.94,Math.max(...lines.map(l=>ctx.measureText(l).width),font*2)+font*.7);
-  ctx.fillStyle="rgba(255,255,250,.94)";ctx.fillRect((w-panelWidth)/2,(h-labelHeight)/2-font*.22,panelWidth,labelHeight+font*.44);
+  ctx.fillStyle=photopaper?"rgba(248,242,222,.95)":"rgba(255,255,250,.94)";ctx.fillRect((w-panelWidth)/2,(h-labelHeight)/2-font*.22,panelWidth,labelHeight+font*.44);
   ctx.fillStyle="#18323a";ctx.textAlign="center";ctx.textBaseline="middle";
   lines.forEach((line,i)=>ctx.fillText(line,w/2,(h-labelHeight)/2+font*.6+i*font*1.2));
   if(arrow){ctx.font=`700 ${font*.65}px Arial,sans-serif`;ctx.fillText(`↑ ↑  ${up}`,w/2,(h+labelHeight)/2-font*.3);}
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;return texture;
 }
 
-type StructurePart = PackagingPart & { ownerId: string; color: string };
+type StructurePart = VisualPackagingPart & { ownerId: string; color: string; timberPhase?: readonly [number,number] };
+/** Deterministic per-board variation, anchored to the part rather than world coordinates. */
+function partPhase(i:number) { return [(i*0.61803398875)%1,(i*0.41421356237)%1] as const; }
 type FinishProps = {
   parts: StructurePart[]; scale: number; offset: THREE.Vector3;
   reduced?: boolean;
@@ -138,71 +152,100 @@ type FinishProps = {
   onSelect?: (id: string, point: Point3, add: boolean) => void;
   acceptPoint?: (point:Point3)=>boolean;
 };
-function PackagingInstances({ parts, scale, offset, onSelect, acceptPoint, geometry, materials, reduced=false }: FinishProps & {
-  geometry: THREE.BufferGeometry; materials: THREE.MeshStandardMaterial[];
+function PackagingInstances({ parts, scale, offset, onSelect, acceptPoint, geometry, materials, reduced=false, shadowBudget=true }: FinishProps & {
+  shadowBudget?:boolean; geometry: THREE.BufferGeometry; materials: THREE.MeshStandardMaterial[];
 }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
     const mesh = ref.current;
     if (!mesh) return;
     const dummy = new THREE.Object3D();
+    const phases=materials[0].map ? new Float32Array(parts.length*2) : undefined;
+    const basisMatrix=new THREE.Matrix4(),u=new THREE.Vector3(),v=new THREE.Vector3(),n=new THREE.Vector3();
     parts.forEach((part, i) => {
-      if(reduced)dummy.scale.set(part.dx*scale,part.dz*scale,part.dy*scale);
+      const [dx,dz,dy]=part.visualSize??[part.dx,part.dz,part.dy];
+      if(reduced)dummy.scale.set(dx*scale,dz*scale,dy*scale);
       else dummy.scale.setScalar(scale);
+      if(part.visualAxes){
+        const [a,b,c]=frameSceneBasis(part.visualAxes);
+        dummy.setRotationFromMatrix(basisMatrix.makeBasis(u.fromArray(a),v.fromArray(b),n.fromArray(c)));
+      }else dummy.rotation.set(0,0,0);
       dummy.position.set((part.x + part.dx / 2) * scale + offset.x, (part.z + part.dz / 2) * scale + offset.y, (part.y + part.dy / 2) * scale + offset.z);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
       const color = new THREE.Color(part.color);
-      const variation = .94 + .13 * (Math.sin(part.x * .142 + part.y * .213 + part.z * .311 + part.dx * .007) * .5 + .5);
-      color.multiplyScalar(variation * (part.kind === "block" ? .84 : 1));
+      const phase=part.timberPhase??partPhase(i);
+      const variation = .87 + .22 * phase[0];
+      color.multiplyScalar(variation * (part.kind === "block" ? .76 : 1));
+      if(phases){phases[i*2]=phase[0];phases[i*2+1]=phase[1];}
       mesh.setColorAt(i, color);
     });
+    if(phases) {
+      const attribute=geometry.getAttribute("timberPhase");
+      if(attribute?.array.length===phases.length){attribute.array.set(phases);attribute.needsUpdate=true;}
+      else geometry.setAttribute("timberPhase",new THREE.InstancedBufferAttribute(phases,2));
+    }
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
-  }, [parts, scale, offset,reduced]);
-  return <instancedMesh name="packaging-structure" ref={ref} args={[geometry, reduced?materials[0]:materials, parts.length]} castShadow={!reduced&&materials[0].opacity===1} receiveShadow={!reduced} dispose={null}
+  }, [parts, scale, offset,reduced,materials,geometry]);
+  return <instancedMesh name="packaging-structure" ref={ref} args={[geometry, reduced?materials[0]:materials, parts.length]} castShadow={shadowBudget&&!reduced&&materials[0].opacity===1} receiveShadow={shadowBudget&&!reduced} dispose={null}
     raycast={onSelect ? function(this:THREE.InstancedMesh,raycaster:THREE.Raycaster,hits:THREE.Intersection[]){const start=hits.length;THREE.InstancedMesh.prototype.raycast.call(this,raycaster,hits);if(acceptPoint)for(let i=hits.length-1;i>=start;i--){const p=hits[i].point;if(!acceptPoint([(p.x-offset.x)/scale,(p.z-offset.z)/scale,(p.y-offset.y)/scale]))hits.splice(i,1);}} : () => {}}
     onClick={e => { if (e.delta <= 3 && onSelect && e.instanceId !== undefined) { const part=parts[e.instanceId]; if(!part)return; const point:Point3=[(e.point.x-offset.x)/scale,(e.point.z-offset.z)/scale,(e.point.y-offset.y)/scale]; if(acceptPoint&&!acceptPoint(point))return; e.stopPropagation(); onSelect(part.ownerId,point,e.shiftKey); } }}/>;
 }
 
 /** One geometry per exact size; adding/removing another size never replaces this one. */
-function PackagingSizeBatch({sizeId,material,materials,...props}:FinishProps & {sizeId:string;material:PackagingMaterial;materials:THREE.MeshStandardMaterial[]}){
+function PackagingSizeBatch({sizeId,material,materials,...props}:FinishProps & {shadowBudget?:boolean;sizeId:string;material:PackagingMaterial;materials:THREE.MeshStandardMaterial[]}){
   const geometry=useMemo(()=>sizeId==="unit"?new THREE.BoxGeometry():createPackagingGeometry(sizeId.split(":").map(Number) as SceneSize,material),[sizeId,material]);
   useEffect(()=>()=>geometry.dispose(),[geometry]);
   return <PackagingInstances {...props} geometry={geometry} materials={materials}/>;
 }
 
-function PackagingFinishGroup({ parts, material, opacity, reduced=false, wireframe=false, ...props }: FinishProps & {material:PackagingMaterial;opacity:number}) {
+function RoundPackagingInstances(props:FinishProps&{materials:THREE.MeshStandardMaterial[]}){
+ const geometry=useMemo(()=>new THREE.CylinderGeometry(.5,.5,1,24),[]);
+ useEffect(()=>()=>geometry.dispose(),[geometry]);
+ return <PackagingInstances {...props} geometry={geometry} reduced/>;
+}
+function PackagingFinishGroup({ parts, material, opacity, reduced=false, wireframe=false, round=false, ...props }: FinishProps & {material:PackagingMaterial;opacity:number;round?:boolean}) {
+  // A close-up remains readable on low-power WebGL; large reduced scenes
+  // still batch into unit geometry and avoid detailed maps/shadows.
+  const simpleMode=reduced && (material!=="wood" || parts.length>72);
   const finish = useMemo(() => {
-    if(!reduced)return createPackagingFinish(material,opacity);
+    if(!simpleMode)return createPackagingFinish(material,opacity);
     const simple=new THREE.MeshStandardMaterial({roughness:.85,opacity,transparent:opacity<1,depthWrite:opacity===1});
     return {materials:[simple],dispose:()=>simple.dispose()};
-  }, [material, opacity,reduced]);
+  }, [material, opacity,simpleMode]);
   useEffect(() => () => finish.dispose(), [finish]);
-  const groups=useMemo(()=>packagingRenderBatches(parts,reduced),[parts,reduced]);
+  const groups=useMemo(()=>packagingRenderBatches(parts,simpleMode),[parts,simpleMode]);
   const edges=useMemo(()=>wireframe?packagingWireframeGeometry(parts,props.scale,props.offset):null,[parts,props.scale,props.offset,wireframe]);
   useEffect(()=>()=>edges?.dispose(),[edges]);
   if(edges)return <lineSegments name="packaging-physical-wireframe" geometry={edges} raycast={()=>{}}><lineBasicMaterial color={parts[0]?.color??"#725835"} transparent opacity={Math.max(.65,opacity)} depthWrite={false}/></lineSegments>;
+  if(round)return <RoundPackagingInstances {...props} parts={parts} materials={finish.materials}/>;
   return <>{[...groups].map(([key, members]) => <PackagingSizeBatch key={key} sizeId={key} material={material}
-    parts={members} materials={finish.materials} reduced={reduced} {...props}/>)}</>;
+    parts={members} materials={finish.materials} reduced={simpleMode} shadowBudget={!reduced} {...props}/>)}</>;
 }
 
 type PackagingViewProps=Omit<FinishProps,"parts"|"onSelect">;
 export function PalletStructures({ pallets,onSelect,...props }: PackagingViewProps & { pallets: PlacedPallet[]; onSelect?: (p:PlacedPallet)=>void }) {
   const groups = useMemo(() => {
-    const map = new Map<string, {material:PackagingMaterial;opacity:number;parts:StructurePart[]}>();
+    const map = new Map<string, {material:PackagingMaterial;opacity:number;parts:StructurePart[];round:boolean}>();
     for (const pallet of pallets) {
       const spec = pallet.packaging;
-      const material=spec?.material??DEFAULT_PACKAGING.material,opacity=spec?.opacity??1;
-      const key=JSON.stringify([material,opacity]);
-      const group=map.get(key)??{material,opacity,parts:[]};
-      const color=spec?.color??(pallet.dz<50?"#a1aab0":DEFAULT_PACKAGING.color);
-      for(const part of placedPackagingParts(pallet))group.parts.push({...part,ownerId:pallet.id,color});
-      if(group.parts.length)map.set(key,group);
+      const opacity=spec?.opacity??1;
+      crateVisualParts(pallet,!props.wireframe).forEach((part,i)=>{
+        if(part.detailKind==="fastener"&&pallets.length>12)return;
+        const material=part.finish??spec?.material??DEFAULT_PACKAGING.material;
+        const round=part.visualShape==="cylinder",key=JSON.stringify([material,opacity,round]);
+        const group=map.get(key)??{material,opacity,parts:[],round};
+        const isEpal7=spec?.baseProfile==="epal-7";
+        const color=part.finish==="steel"?(isEpal7?"#c0c8cc":"#8797a2"):
+          part.finish==="plastic"?(isEpal7?"#e2bb35":"#375467"):spec?.color??(pallet.dz<50?"#a1aab0":DEFAULT_PACKAGING.color);
+        group.parts.push({...part,ownerId:pallet.id,color,timberPhase:partPhase(i)});
+        map.set(key,group);
+      });
     }
     return [...map];
-  }, [pallets]);
+  }, [pallets,props.wireframe]);
   const byId=useMemo(()=>new Map(pallets.map(p=>[p.id,p])),[pallets]);
   return <>{groups.map(([key, group]) => <PackagingFinishGroup key={key} {...group} {...props} onSelect={onSelect?id=>{const p=byId.get(id);if(p)onSelect(p);}:undefined}/>)}</>;
 }
@@ -210,7 +253,7 @@ export function PalletStructures({ pallets,onSelect,...props }: PackagingViewPro
 /** Prebuilt cargo uses the same textured wood renderer as actual pallet recipes,
  * but never registers these illustrative boards as solver supports or extra tare. */
 export function EmbeddedPalletStructures({entries,onSelect,...props}:PackagingViewProps & {entries:readonly {box:PlacedBox;baseHeight:number}[];onSelect:(box:PlacedBox,point?:Point3,add?:boolean)=>void}){
-  const parts=useMemo(()=>entries.flatMap(({box,baseHeight})=>embeddedPalletGeometry(box,baseHeight).parts.map(part=>({...part,ownerId:box.id,color:DEFAULT_PACKAGING.color}))),[entries]);
+  const parts=useMemo(()=>entries.flatMap(({box,baseHeight})=>embeddedPalletGeometry(box,baseHeight).parts.map((part,i)=>({...part,ownerId:box.id,color:DEFAULT_PACKAGING.color,timberPhase:partPhase(i)}))),[entries]);
   const byId=useMemo(()=>new Map(entries.map(({box})=>[box.id,box])),[entries]);
   if(!parts.length)return null;
   return <PackagingFinishGroup parts={parts} material="wood" opacity={1} {...props} onSelect={(id,point,add)=>{const box=byId.get(id);if(box)onSelect(box,point,add);}}/>;

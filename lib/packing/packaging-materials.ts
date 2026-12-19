@@ -22,7 +22,7 @@ export function packagingFaceUV(size: SceneSize, normal: Axis, material: Packagi
     return { u: middle, v: thin, tileU: 215, tileV: 215, surface: "end" as const };
   }
   const [u, v] = faceAxes.sort((a, b) => size[b] - size[a]);
-  const [tileU, tileV] = material === "wood" || material === "plywood" ? [760, 176] : [160, 160];
+  const [tileU, tileV] = material === "wood" ? [1040, 228] : material === "plywood" ? [760, 176] : [160, 160];
   return { u, v, tileU, tileV, surface: "face" as const };
 }
 
@@ -42,7 +42,11 @@ export function createPackagingGeometry(size: SceneSize, material: PackagingMate
     for (let n = group.start; n < group.start + group.count; n++) {
       const i = indices ? indices.getX(n) : n;
       batch.push(i);
-      uv.setXY(i, positions.getComponent(i, u) / tileU + seed, positions.getComponent(i, v) / tileV + seed * .63);
+      // Plywood veneers follow the actual sheet thickness, not a random position within the ply stack.
+      const vCoord = material==="plywood" && surface==="end"
+        ? (positions.getComponent(i,v)+size[v]/2)/tileV
+        : positions.getComponent(i,v)/tileV+seed*.63;
+      uv.setXY(i,positions.getComponent(i,u)/tileU+seed,vCoord);
     }
   });
   g.setIndex([...surfaceIndices[0], ...surfaceIndices[1]]);
@@ -77,33 +81,64 @@ function woodFiber(u: number, v: number, veneer: boolean) {
   return (growth - .5) * .21 + (fiber - .5) * .16 - pores * .17 - earlywood * .07;
 }
 
+// Original growth rings, elongated earlywood fibres, localized knots and pores.
+// Texture coordinates wrap across both axes. No photographic or baked lighting.
+const KNOTS=[[.20,.37,.061,.104],[.72,.74,.047,.090],[.54,.12,.033,.057]] as const;
+const wrapped=(t:number)=>t-Math.round(t);
+export function timberHeight(u:number,v:number,end:boolean) {
+  if(end) {
+    const x=Math.sin(TAU*(u-.07))*.61, y=Math.sin(TAU*(v+.26))*.52;
+    const ring=(Math.hypot(x,y)+tileNoise(u,v,7,8)*.065)*11;
+    return -.103-Math.pow((1+Math.cos(TAU*ring))*.5,7)*.18+(tileNoise(u,v,81,51)-.5)*.15;
+  }
+  let w=v + .034*(tileNoise(u,v,6,4)-.5)+Math.sin(TAU*(u+v))*.017, knots=0;
+  for(const [cx,cy,rx,ry] of KNOTS) {
+    const dx=wrapped(u-cx)/rx, dy=wrapped(v-cy)/ry, f=dx*dx+dy*dy;
+    if(f>7) continue;
+    const radius=Math.sqrt(f);
+    const influence=Math.exp(-f*1.68);
+    w += Math.tanh(dy*1.8)*influence*ry*.49;
+    knots += (.115+.07*Math.cos(radius*24))*influence + .038*Math.pow((1+Math.cos(radius*18))*.5,6)*Math.exp(-f*.40);
+  }
+  const growth=tileNoise(u,w,9,35), fibre=tileNoise(u,w,41,108);
+  const bands=Math.pow((1+Math.sin(TAU*(w*27+growth*.37)))*.5,8);
+  const shortFibre=Math.pow(tileNoise(u,w,71,107),7)*.13;
+  const thinSaw=(tileNoise(u,w,112,13)-.5)*.024;
+  return (growth-.5)*.19+(fibre-.5)*.19-knots-bands*.09-shortFibre+thinSaw;
+}
+
 function surfaceHeight(material: PackagingMaterial, surface: Surface, u: number, v: number) {
   if (material === "plywood" && surface === "end") {
-    const veneer = Math.floor(v * 8);
-    const seam = Math.pow(1 - (v * 8 % 1), 21);
-    return (veneer % 2 ? -.18 : .04) - seam * .095 + woodFiber(u, v, true) * .28;
+    const layer = v*8-Math.floor(v)*8;
+    const veneer = Math.floor(layer), fraction = layer-veneer;
+    const glue=Math.pow(1-Math.min(fraction,1-fraction)*2,12);
+    return (veneer%2?-.10:.03)-glue*.078+woodFiber(u,v,true)*.40;
   }
-  if (material === "wood" && surface === "end") {
-    const p = Math.sin(TAU * (u - .12)) * .30;
-    const q = Math.sin(TAU * (v + .18)) * .53;
-    const radius = Math.hypot(p, q) + tileNoise(u, v, 5, 5) * .040;
-    const ring = Math.pow((1 + Math.sin(TAU * radius * 19)) * .5, 6);
-    return -.065 - ring * .13 + (tileNoise(u, v, 53, 49) - .5) * .12;
-  }
-  if (material === "wood" || material === "plywood") return woodFiber(u, v, material === "plywood");
+  if (material === "wood") return timberHeight(u,v,surface === "end");
+  if (material === "plywood") return woodFiber(u, v, true);
   if (material === "plastic") {
-    const grip = Math.pow((1 + Math.cos(TAU * u * 25) * Math.cos(TAU * v * 25)) * .5, 6);
-    return grip * .12 + (tileNoise(u, v, 108, 64) - .5) * .10;
+    // Fine, irregular mold texture rather than a checkerboard pattern on every face.
+    const flow=tileNoise(u,v,8,22)-.5;
+    const pebble=tileNoise(u,v,70,70)-.5;
+    const pores=Math.pow(tileNoise(u,v,103,93),7);
+    return flow*.055+pebble*.123-pores*.08;
   }
-  return (tileNoise(u, v, 23, 21) - .5) * .12 + (tileNoise(u, v, 62, 31) - .5) * .09;
+  // Bright crystalline spangle and finer tooling marks on the exposed metal.
+  const crystals=tileNoise(u,v,22,23)-.5;
+  const facet=Math.trunc(crystals*6)/6;
+  return facet*.13+(tileNoise(u,v,26,73)-.5)*.09+(tileNoise(u,v,104,96)-.5)*.036;
 }
 
 type PixelMaps = [Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>];
-const pixelsBySurface = new Map<string, PixelMaps>();
+const texturesBySurface = new Map<string, THREE.DataTexture[]>();
+// One bounded immutable texture set per material/surface for all viewports.
+// Each renderer releases its GPU upload when its own canvas is closed.
 function makeSurfaceMaps(material: PackagingMaterial, surface: Surface) {
   const key = material + surface;
-  let pixels = pixelsBySurface.get(key);
-  if (!pixels) {
+  const cached = texturesBySurface.get(key);
+  if(cached) return cached;
+  let pixels:PixelMaps;
+  {
     const [width, height] = [TILE_WIDTH, TILE_HEIGHT];
     const fields = new Float32Array(width * height);
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
@@ -116,19 +151,20 @@ function makeSurfaceMaps(material: PackagingMaterial, surface: Surface) {
     const wood = material === "wood" || material === "plywood";
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 4, v = value(x, y);
-      const dx = (value(x - 1, y) - value(x + 1, y)) * .85;
-      const dy = (value(x, y - 1) - value(x, y + 1)) * .85;
+      const strength=material === "wood" ? 1.45 : .85;
+      const dx = (value(x - 1, y) - value(x + 1, y)) * strength;
+      const dy = (value(x, y - 1) - value(x, y + 1)) * strength;
       const len = Math.hypot(dx, dy, 1);
       const tone = (wood ? .93 : .87) + v;
       color.set([byte(tone), byte(tone - (wood ? .033 : 0)), byte(tone - (wood ? .082 : 0)), 255], i);
       normal.set([byte(.5 + dx / len * .5), byte(.5 + dy / len * .5), byte(.5 + .5 / len), 255], i);
-      const rough = byte((wood ? .79 : material === "plastic" ? .54 : .4) - v * .44);
+      const rough = byte((wood ? .79 : material === "plastic" ? .62 : .41) - v * .44);
       roughness.set([rough, rough, rough, 255], i);
     }
     pixels = [color, normal, roughness];
-    pixelsBySurface.set(key, pixels);
+
   }
-  return pixels.map((data, i) => {
+  const textures = pixels.map((data, i) => {
     const texture = new THREE.DataTexture(data, TILE_WIDTH, TILE_HEIGHT);
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.colorSpace = i === 0 ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -139,21 +175,35 @@ function makeSurfaceMaps(material: PackagingMaterial, surface: Surface) {
     texture.needsUpdate = true;
     return texture;
   });
+  texturesBySurface.set(key,textures);
+  return textures;
 }
 
 export function createPackagingFinish(material: PackagingMaterial, opacity: number) {
   const surfaces: Surface[] = material === "wood" || material === "plywood" ? ["face", "end"] : ["face"];
-  const textures: THREE.DataTexture[] = [];
   const materials = surfaces.map(surface => {
     const [map, normalMap, roughnessMap] = makeSurfaceMaps(material, surface);
-    textures.push(map, normalMap, roughnessMap);
-    return new THREE.MeshStandardMaterial({
+    const finish=new THREE.MeshStandardMaterial({
       map, normalMap, roughnessMap, roughness: 1, metalness: material === "steel" ? .67 : 0,
-      normalScale: new THREE.Vector2(.64, .64), opacity, transparent: opacity < 1, depthWrite: opacity === 1,
+      normalScale: new THREE.Vector2(material==="plastic"?.43:.64, material==="plastic"?.43:.64), opacity, transparent: opacity < 1, depthWrite: opacity === 1,
     });
+    if(material === "wood") {
+      finish.onBeforeCompile=shader=>{
+        shader.vertexShader=shader.vertexShader.replace("#include <uv_pars_vertex>",`#include <uv_pars_vertex>
+#ifdef USE_INSTANCING
+ attribute vec2 timberPhase;
+#endif`).replace("#include <uv_vertex>",`#include <uv_vertex>
+#ifdef USE_INSTANCING
+ vMapUv+=timberPhase;
+ vNormalMapUv+=timberPhase;
+ vRoughnessMapUv+=timberPhase;
+#endif`);
+      };
+      finish.customProgramCacheKey=()=> "cargo-physical-timber-phase-v1";
+    }
+    return finish;
   });
   return { materials, dispose: () => {
     materials.forEach(item => item.dispose());
-    textures.forEach(item => item.dispose());
   } };
 }

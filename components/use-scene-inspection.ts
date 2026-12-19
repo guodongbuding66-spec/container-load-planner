@@ -10,13 +10,19 @@ import {deliveryPlanSignature} from "../lib/packing/delivery-identity";
 import {inspectionPallets} from "../lib/packing/scene-view-scope";
 type Inspection={basis:"envelope"|"surface";mode:MeasureMode;wall:WallSide;points:Point3[];snaps:SnapMode[];captures:BoundsBox[];boxes:PlacedBox[];locked:boolean;section:Section};
 const empty=():Inspection=>({basis:"envelope",mode:"off",wall:"x-",points:[],snaps:[],captures:[],boxes:[],locked:false,section:{...EMPTY_SECTION}});
+// Worker comparison adds metadata by shallow-cloning the selected plan. Keep
+// its active cut and inspection state only when its actual data did not change.
+function sameInspectionPlan(a:PackingResult|null,b:PackingResult|null){
+  return a===b||Boolean(a&&b&&a.id===b.id&&a.container===b.container&&a.clearance===b.clearance&&
+    a.placements===b.placements&&a.pallets===b.pallets&&a.cargoDetails===b.cargoDetails);
+}
 export function useSceneInspection(result:PackingResult|null,visibleProducts:Set<string>,visibleCount:number){
   const appearance=useTransportAppearance();
   const saved=useSavedMeasurements();
   const [state,setState]=useState<{plan:PackingResult|null;value:Inspection}>(()=>({plan:result,value:empty()}));
-  const value=useMemo(()=>state.plan===result?state.value:empty(),[state,result]);
+  const value=useMemo(()=>sameInspectionPlan(state.plan,result)?state.value:empty(),[state,result]);
   const update=(patch:Partial<Inspection>)=>setState(previous=>{
-    const base=previous.plan===result?previous.value:empty();
+    const base=sameInspectionPlan(previous.plan,result)?previous.value:empty();
     // A changed section invalidates temporary picks on the old cut surface.
     const cutChanged=patch.section&&JSON.stringify(patch.section)!==JSON.stringify(base.section);
     return {plan:result,value:{...base,...(cutChanged?{points:[],snaps:[],captures:[],boxes:[],locked:false}:{}),...patch}};

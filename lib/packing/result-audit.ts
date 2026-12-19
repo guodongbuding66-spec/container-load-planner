@@ -1,7 +1,9 @@
 import {parseDeliveryIdentity,restoreDeliveryIdentity} from "./delivery-identity";
 import {planCrateStackReview} from "./crate-auto-stack";
 import {palletEnvelopeTop} from "./deck-support";
-import {containerAccessoryWeight,accessoryProductErrors} from "./container-accessories";
+import {payloadExceeds} from "./payload-capacity";
+import {measuredFloorDeckViolations} from "./measured-deck-contact";
+import {accessoryMassTerms,containerAccessoryWeight,accessoryProductErrors} from "./container-accessories";
 import {bodiesOverlap} from "./cargo-body";
 import {availablePackingVolume,siteExclusionBoxes,usableCargoLength} from "./site-exclusions";
 import {findDirectNestedParent,nestedDeltaHeight} from "./nesting";
@@ -70,7 +72,7 @@ export function auditPackingResult(plan: PackingResult, products?: readonly Prod
         if(canonical(shapeDetails(p))!==canonical(plan.cargoDetails?.[p.id]??{}))stale.push(p.sku);
       }catch{volumeValid=false;stale.push(p.sku);}
     }
-    for(const b of boxes){const p=productMap.get(b.productId);if(!p||p.sku!==b.sku||!near(p.weight,b.weight))stale.push(b.sku);}
+    for(const b of boxes){const p=productMap.get(b.productId);if(!p||p.sku!==b.sku||p.weight!==b.weight)stale.push(b.sku);}
     for(const s of plan.summaries){const p=productMap.get(s.productId);if(!p||p.sku!==s.sku)stale.push(s.sku);}
     stale.push(...accessoryProductErrors(plan.container,new Set(productMap.keys())));
     sourceValid=stale.length===0&&plan.summaries.length===products.length;
@@ -136,12 +138,25 @@ export function auditPackingResult(plan: PackingResult, products?: readonly Prod
 
   let expectedVolume=NaN;
   try{expectedVolume=plan.palletization?.only?independentPalletVolume(plan.palletization,pallets):availablePackingVolume(plan.container,plan.clearance);}catch{}
-  const capacity=expectedVolume>0&&plan.container.maxWeight>0&&near(totals.effectiveVolume,expectedVolume)&&near(totals.volumeUtilization,totals.loadedVolume/expectedVolume)&&near(totals.weightUtilization,totals.grossWeight/plan.container.maxWeight)&&totals.loadedVolume<=expectedVolume+.00001+expectedVolume*1e-9&&totals.grossWeight<=plan.container.maxWeight+.00001;
+  // Never use the already-rounded gross-weight field or a geometry tolerance
+  // as evidence that another carton fits. Reconstitute source and recorded mass.
+  const fixedMass=[...pallets.map(p=>p.weight),...accessoryMassTerms(plan.container)];
+  // Legacy snapshots can store e.g. 6*29.6 as 177.60000000000002 in a
+  // derived summary. With complete coordinates and no original inputs, the
+  // on-record carton weights are the independent evidence, not this summary.
+  const sourceMass=products?plan.summaries.map(s=>[productMap.get(s.productId)?.weight??NaN,s.loaded] as const)
+    :full?[]:plan.summaries.map(s=>s.loadedWeight);
+  const perKg=new Map<number,number>();
+  if (full) for (const b of boxes) perKg.set(b.weight,(perKg.get(b.weight)??0)+1);
+  const massFits=!payloadExceeds([...sourceMass,...fixedMass],plan.container.maxWeight)
+    && (!full||!payloadExceeds([...perKg.entries(),...fixedMass],plan.container.maxWeight));
+  const capacity=expectedVolume>0&&plan.container.maxWeight>0&&near(totals.effectiveVolume,expectedVolume)&&near(totals.volumeUtilization,totals.loadedVolume/expectedVolume)&&near(totals.weightUtilization,totals.grossWeight/plan.container.maxWeight)&&totals.loadedVolume<=expectedVolume+.00001+expectedVolume*1e-9&&massFits;
   add("capacity",capacity?"pass":"fail",capacity?"利用率、剩余容量与当前模式的统计基准一致。":"利用率或容量基准不一致，或已经超出容量。",capacity?"Utilization and capacity use the correct denominator for this workflow.":"Utilization or capacity denominators disagree, or capacity is exceeded.");
 
   const packageErrors:string[]=[];
   try{
     if(plan.palletization)packageErrors.push(...validatePalletizedCargo(boxes,pallets,plan.container,plan.clearance,plan.palletization,products));
+    else packageErrors.push(...measuredFloorDeckViolations(pallets,boxes,productMap));
     for(const p of pallets){
       if(p.packaging)parsePackaging(p.packaging);
       for(const b of placedPackagingParts(p))if(![b.x,b.y,b.z,b.dx,b.dy,b.dz].every(Number.isFinite)||b.dx<=0||b.dy<=0||b.dz<=0||b.x<p.x-EPS||b.y<p.y-EPS||b.z<p.z-EPS||b.x+b.dx>p.x+p.dx+EPS||b.y+b.dy>p.y+p.dy+EPS||b.z+b.dz>(b.kind==="support"?palletEnvelopeTop(p):p.z+(p.enclosureHeight??p.dz))+EPS){packageErrors.push(p.id);break;}

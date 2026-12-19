@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { verifyPackingOracle } from "./benchmark-oracle";
 import { runBenchmarkSuiteV2 } from "./benchmark-suite-v2";
 import { analyzeFactoryCalibrationV2, type FieldFeedbackRecord } from "./field-calibration";
 import { DEFAULT_GLOBAL_FLEET_RATES, runGlobalFleetOptimizer } from "./global-fleet-optimizer";
@@ -10,7 +11,7 @@ import {
 } from "./irregular-nesting-engine";
 import { CONTAINER_PRESETS } from "./presets";
 import { DEFAULT_REVERSE_RANGE, runReversePackagingOptimizer } from "./reverse-packaging-optimizer";
-import type { ProductInput } from "./types";
+import type { PackingRequest, ProductInput } from "./types";
 
 const C20 = CONTAINER_PRESETS.find((c) => c.id === "20gp") ?? CONTAINER_PRESETS[0];
 const C40HQ = CONTAINER_PRESETS.find((c) => c.id === "40hq") ?? CONTAINER_PRESETS[0];
@@ -63,25 +64,45 @@ const MULTI_SKU_ORDER: ProductInput[] = [
   },
 ];
 
+const hybridRequest: PackingRequest = {
+  container: C20,
+  clearance: 10,
+  products: MULTI_SKU_ORDER,
+  mode: "mixed",
+  workflow: "direct",
+  strategy: "maximum",
+};
+
 describe("CargoFit v2.0.0 Five Core Breakthrough Pillars", () => {
-  it("Pillar 1A: Hybrid BRKGA + SA + LNS solver runs with 100% zero-trust oracle pass rate", () => {
-    const rep = runHybridPackingOptimizer(
-      {
-        container: C20,
-        clearance: 10,
-        products: MULTI_SKU_ORDER,
-        mode: "mixed",
-        workflow: "direct",
-        strategy: "maximum",
-      },
-      { computeMode: "standard", seed: 20261128, customBudgetMs: 3000 },
-    );
-    expect(rep.totalRuns).toBeGreaterThanOrEqual(4);
+  it("Pillar 1A: Hybrid solver reaches BRKGA with a deterministic budget and every retained candidate passes the oracle", () => {
+    // Exercise the evolutionary phase without using CI speed as a correctness
+    // condition. Packing, selection and the independent oracle remain real.
+    let elapsed = 0;
+    const timer = vi.spyOn(performance, "now").mockImplementation(() => (elapsed += 50));
+    try {
+      const rep = runHybridPackingOptimizer(hybridRequest, { computeMode: "standard", seed: 20261128, customBudgetMs: 3000 });
+      expect(rep.totalRuns).toBeGreaterThanOrEqual(4);
+      expect(rep.candidatesEvaluated).toBeGreaterThanOrEqual(1);
+      expect(rep.oraclePassedCandidates).toBe(rep.candidatesEvaluated);
+      expect(rep.recommended.validation.valid).toBe(true);
+      expect(rep.brkgaGenerations).toBeGreaterThanOrEqual(1);
+      expect(rep.pareto.maxQuantity.metrics.loadedCount).toBeGreaterThan(0);
+    } finally {
+      timer.mockRestore();
+    }
+  });
+
+  it("Pillar 1A real clock: deadline exhaustion may skip BRKGA but never releases an unverified recommendation", () => {
+    // The deadline is checked between candidates; an in-flight baseline may
+    // finish after the target. It must still pass the actual physical oracle.
+    const rep = runHybridPackingOptimizer(hybridRequest, { computeMode: "standard", seed: 20261128, customBudgetMs: 200 });
+    expect(rep.budgetMs).toBe(200);
+    expect(rep.totalRuns).toBeGreaterThanOrEqual(2);
     expect(rep.candidatesEvaluated).toBeGreaterThanOrEqual(1);
     expect(rep.oraclePassedCandidates).toBe(rep.candidatesEvaluated);
     expect(rep.recommended.validation.valid).toBe(true);
-    expect(rep.brkgaGenerations).toBeGreaterThanOrEqual(1);
-    expect(rep.pareto.maxQuantity.metrics.loadedCount).toBeGreaterThan(0);
+    expect(rep.recommended.metrics.loadedCount).toBeGreaterThan(0);
+    expect(verifyPackingOracle(rep.recommended, hybridRequest).passed).toBe(true);
   });
 
   it("Pillar 1B: 112-scenario comprehensive benchmark suite (BR1-BR7 + Extreme + Random + Kits + Heavy) passes with 0 physical violations", () => {
