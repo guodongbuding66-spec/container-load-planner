@@ -30,11 +30,11 @@ export function WizardGpuSurfaces({children}:{children:ReactNode}) {
     }
     const surface=stored;
     surface.owner=owner;
-    owner.append(surface.container);
+    owner.appendChild(surface.container);
     return ()=>{
       if(surface.owner!==owner)return;
       surface.owner=null;
-      parking.current?.append(surface.container);
+      parking.current?.appendChild(surface.container);
     };
   },[]);
   const publish=useCallback((id:PreviewId,owner:HTMLDivElement,content:ReactNode)=>{
