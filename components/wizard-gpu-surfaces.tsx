@@ -12,6 +12,11 @@ type ViewerHost = {
   publish:(id:PreviewId,owner:HTMLDivElement,content:ReactNode)=>void;
 };
 const HostContext=createContext<ViewerHost|null>(null);
+const surfaceMoveEvent="cargofit:wizard-surface-move";
+type SurfaceMove="park"|"wake";
+function signalMove(container:HTMLDivElement,move:SurfaceMove){
+  container.dispatchEvent(new CustomEvent<SurfaceMove>(surfaceMoveEvent,{detail:move}));
+}
 
 /** Retain only the two graphics surfaces inside this workbench, not the
  * wizard controls or their order-scoped validation, selection and undo state.
@@ -25,14 +30,17 @@ export function WizardGpuSurfaces({children}:{children:ReactNode}) {
     if(!stored){
       const container=document.createElement("div");
       container.style.display="contents";
+      container.dataset.wizardGpuSurface=id;
       stored={container,owner:null};
       surfaces.current[id]=stored;
     }
     const surface=stored;
     surface.owner=owner;
     owner.appendChild(surface.container);
+    signalMove(surface.container,"wake");
     return ()=>{
       if(surface.owner!==owner)return;
+      signalMove(surface.container,"park");
       surface.owner=null;
       parking.current?.appendChild(surface.container);
     };
@@ -73,20 +81,29 @@ export function useWizardCanvasActivity(mode:"demand"|"always") {
   const get=useThree(s=>s.get);
   const [active,setActive]=useState(true);
   useLayoutEffect(()=>{
-    const sync=()=>{
-      const visible=canPaint(canvas);
+    const host=canvas.closest("[data-wizard-gpu-surface]");
+    const sync=(parking=false)=>{
+      const visible=!parking&&canPaint(canvas);
       const state=get();
       const next=visible?mode:"never";
       if(state.frameloop!==next){
         state.setFrameloop(next);
         if(visible)state.invalidate();
       }
+      // The R3F scheduler also renders a queued demand frame even in 'never'.
+      // Drain it before reparenting, in the same task as the park event.
+      if(!visible)state.internal.frames=0;
       setActive(visible);
     };
+    const moved=(event:Event)=>sync((event as CustomEvent<SurfaceMove>).detail==="park");
+    host?.addEventListener(surfaceMoveEvent,moved);
     sync();
-    const observer=new ResizeObserver(sync);
+    const observer=new ResizeObserver(()=>sync());
     observer.observe(canvas);
-    return ()=>observer.disconnect();
+    return ()=>{
+      host?.removeEventListener(surfaceMoveEvent,moved);
+      observer.disconnect();
+    };
   },[canvas,get,mode]);
   return active;
 }
