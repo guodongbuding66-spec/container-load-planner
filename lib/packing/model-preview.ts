@@ -32,7 +32,9 @@ export function projectModelPreview(parts: TransportPart[], bounds: { size: Scen
       vertices = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]].map(v=>new THREE.Vector3(...v.map((n,i)=>n*part.size[i]/2) as SceneSize));
       polygons = boxFaces;
     }
-    vertices.forEach(v => v.add(new THREE.Vector3(...part.position)));
+    const basis=part.visualBasis?.map(axis=>new THREE.Vector3(...axis));
+    const rotation=basis?new THREE.Matrix4().makeBasis(basis[0],basis[1],basis[2]):undefined;
+    vertices.forEach(v => {if(rotation)v.applyMatrix4(rotation);v.add(new THREE.Vector3(...part.position));});
     polygons.forEach((polygon, faceIndex) => {
       const points = polygon.map(i=>vertices[i]);
       const normal = points[1].clone().sub(points[0]).cross(points[2].clone().sub(points[0])).normalize();
@@ -41,7 +43,7 @@ export function projectModelPreview(parts: TransportPart[], bounds: { size: Scen
       const projected = points.map(p=>project(p.toArray() as SceneSize));
       const light = .68 + .3*Math.max(0,normal.dot(new THREE.Vector3(.3,.8,.5).normalize()));
       const color = new THREE.Color(part.color??TRANSPORT_COLORS[part.role]).multiplyScalar(light);
-      const texture = material && part.shape==="box" ? (() => {
+      const texture = material && part.shape==="box"&&!part.visualBasis ? (() => {
         const n = normal.toArray().findIndex(x => Math.abs(x) > .99) as 0|1|2;
         const {u,v,tileU,tileV,surface}=packagingFaceUV(part.size,n,material);
         const origin=points[0].toArray() as SceneSize;

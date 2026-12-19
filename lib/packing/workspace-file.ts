@@ -14,6 +14,7 @@ import { parseLoadingRules, parseOrientations, CARGO_TYPES } from "./loading-rul
 import type { ContainerSpec, PackingMode, PackingResult, PackingStrategy, ProductInput, LoadingRules, FloorPalletConfig } from "./types";
 import { isLengthUnit, isWeightUnit, type LengthUnit, type WeightUnit } from "./units";
 import { restorePackingSnapshot } from "./engine";
+import { ArchivedMeasuredDeckContactError } from "./measured-deck-contact";
 import { MAX_CSV_ROWS } from "./csv";
 import {parsePreparedPalletLayout,type PreparedPalletLayout} from "./prepared-pallet-layout";
 
@@ -127,6 +128,17 @@ export function restoreWorkspacePlans(contents: string, inputs: WorkspaceInputs)
   if(raw.coordinatePlans!==undefined)for(const [key,snapshot] of Object.entries(record(raw.coordinatePlans))){if(key!=="practical"&&key!=="maximum")throw new Error("归档算法无效");const p=restorePackingSnapshot(request,snapshot);if(p.strategy!==key)throw new Error("算法与坐标不一致");plans[key]=p;}
   const selected=raw.coordinatePlan===undefined?plans[inputs.strategy]??plans.practical??plans.maximum:restorePackingSnapshot(request,raw.coordinatePlan);
   return selected?{...selected,strategyPlans:Object.keys(plans).length?{...plans,[selected.strategy]:selected}:undefined}:null;
+}
+
+/** Editing can recover original inputs, but no archived coordinates that now
+ * fail measured deck contact may become a saved/reviewed result. */
+export function restoreWorkspaceForEditing(contents:string){
+ const inputs=parseWorkspaceBackup(contents);
+ try{return {inputs,plan:restoreWorkspacePlans(contents,inputs),discardedMeasuredDeckCoordinates:false};}
+ catch(error){
+  if(!(error instanceof ArchivedMeasuredDeckContactError))throw error;
+  return {inputs,plan:null,discardedMeasuredDeckCoordinates:true};
+ }
 }
 
 /** Restoring a version preserves its identity; explicitly copying creates a new plan lineage. */

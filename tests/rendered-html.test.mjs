@@ -52,9 +52,11 @@ test("blocks stale or invalid exports and discards obsolete worker results", asy
   const releasePolicySource = await readFile(new URL("../lib/packing/release-policy.ts", import.meta.url), "utf8");
   const calculationState = await readFile(new URL("../lib/packing/calculation-state.ts", import.meta.url), "utf8");
 
-  assert.match(source, /const canExport = releasePolicy\.canExportDraft;/);
+  assert.match(source, /const canExport = releasePolicy\.canExportDraft && !reviewPending && !reviewUnavailable;/);
   assert.match(source, /const canFormalRelease = releasePolicy\.canFormalRelease;/);
-  assert.match(source, /evaluateReleasePolicy\(/);
+  const reviewHook = await readFile(new URL("../components/use-plan-review.ts", import.meta.url), "utf8");
+  assert.match(source, /useWorkbenchReleasePolicy\(result, resultAudit, planReview/);
+  assert.match(reviewHook, /return useMemo\(\(\)=>evaluateReleasePolicy\(/);
   assert.match(source, /disabled=\{!canExport\}/);
   assert.match(source, /discardObsoleteCalculation/);
   assert.match(source, /旧结果已安全丢弃/);

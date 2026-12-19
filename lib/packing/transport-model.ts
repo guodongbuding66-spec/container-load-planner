@@ -11,6 +11,7 @@ export type TransportPart = {
   name: string;
   shape: "box" | "wheel" | "prism";
   profile?: [number,number][];
+  visualBasis?:[SceneSize,SceneSize,SceneSize];
   role: "body" | "frame" | "floor" | "tire" | "glass" | "cab";
   // Coordinates use X=length, Y=height, Z=width, in mm; cargo floor is Y=0.
   position: SceneSize;

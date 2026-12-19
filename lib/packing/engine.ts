@@ -1,10 +1,12 @@
+import { payloadCapacity, payloadExceeds, payloadMass, scaledPayloadMasses } from "./payload-capacity";
+import { ArchivedMeasuredDeckContactError, isMeasuredDeckContactIssue, measuredFloorDeckViolations } from "./measured-deck-contact";
 import { doorLeft, uldProfile, validContour } from "./uld-profile";
 import {restoreDeliveryIdentity} from "./delivery-identity";
 import {assertOrderLineIds,orderDelivery} from "./order-lines";
 import {parseLooseQuantities} from "./loose-cargo";
 import {palletDeckSupportGeometry,DECK_SUPPORT_PREFIX} from "./deck-support";
 import {accessorySupportGeometry,assertAccessorySupportWorkflow,hasAccessorySupports,SUPPORT_WORKFLOW_ERROR} from "./accessory-support";
-import {containerAccessoryWeight,accessoryMassBoxes,accessoryProductErrors} from "./container-accessories";
+import {accessoryMassTerms,containerAccessoryWeight,accessoryMassBoxes,accessoryProductErrors} from "./container-accessories";
 import {parseLongSupport,hasLongSupportLimits,inspectLongSupportPlacement,longSupportViolation} from "./long-support";
 import {parseHandlingTasks} from "./handling-sequence";
 import {parseSiteExclusions,siteExclusionBoxes,availablePackingVolume,usableCargoLength,SITE_EXCLUSION_PREFIX} from "./site-exclusions";
@@ -146,7 +148,7 @@ export function validateContainerInput(container: ContainerSpec, clearance: numb
   try {
     if (uld && !validContour(container, uld)) return "请重新选择航空柜或输入切角高度 / Restore the ULD contour";
   } catch { return "航空柜切角高度无效 / Invalid ULD shoulder height"; }
-  try{parseVehicleEngineering(container.engineering,container);parseSiteExclusions(container.exclusions,container);if(containerAccessoryWeight(container)>container.maxWeight+EPS)return "Accessory planned mass exceeds payload / 附件计划重量超过装载上限";if(container.exclusions?.length&&availablePackingVolume(container,clearance)<=EPS)return "柜内区域已占满有效装载空间 / Site regions occupy the entire usable space";}catch(e){return e instanceof Error?e.message:"Invalid container engineering";}
+  try{parseVehicleEngineering(container.engineering,container);parseSiteExclusions(container.exclusions,container);if(payloadExceeds(accessoryMassTerms(container),container.maxWeight))return "Accessory planned mass exceeds payload / 附件计划重量超过装载上限";if(container.exclusions?.length&&availablePackingVolume(container,clearance)<=EPS)return "柜内区域已占满有效装载空间 / Site regions occupy the entire usable space";}catch(e){return e instanceof Error?e.message:"Invalid container engineering";}
   return null;
 }
 
@@ -290,7 +292,7 @@ export function calculateReverseCounts(
   let floorSupports:PlacedPallet[]=[];
   if(request.floorPallets){try{floorSupports=arrangeFloorPallets(request.container,request.clearance,request.floorPallets);}catch{/* Geometry validation reports invalid layouts when packing; this is only an arithmetic bound. */}}
   let accessoryWeight=0;try{accessoryWeight=containerAccessoryWeight(request.container);if(!Number.isFinite(accessoryWeight)){effectiveVolume=0;accessoryWeight=0;}}catch{effectiveVolume=0;}
-  const floorVolume=floorSupports.reduce((n,p)=>n+packagingReservedVolume(p),0),floorWeight=floorSupports.reduce((n,p)=>n+p.weight,0);
+  const floorVolume=floorSupports.reduce((n,p)=>n+packagingReservedVolume(p),0);
   const mixVolume = activeProducts.reduce(
     (sum, product, index) => sum + Math.max(0, product.length || 0) * Math.max(0, product.width || 0) * Math.max(0, product.height || 0) * sourceQuantities[index],
     0,
@@ -302,8 +304,12 @@ export function calculateReverseCounts(
   const averageUnitVolume = sourceTotal > 0 ? mixVolume / sourceTotal : 0;
   const averageUnitWeight = sourceTotal > 0 ? mixWeight / sourceTotal : 0;
   const volumeLimitedTotal = averageUnitVolume > 0 ? Math.max(0, Math.floor(Math.max(0,effectiveVolume * targetVolume-floorVolume) / averageUnitVolume)) : 0;
-  const weightLimitedTotal = averageUnitWeight > EPS
-    ? Math.max(0, Math.floor(Math.max(0,Math.max(0, request.container.maxWeight || 0) * targetWeight-floorWeight-accessoryWeight) / averageUnitWeight))
+  const weightLimitedTotal = averageUnitWeight > 0
+    ? payloadCapacity(
+        [[Math.max(0, request.container.maxWeight || 0), targetWeight], ...floorSupports.map(p => -p.weight), ...accessoryMassTerms(request.container).map(([kg,qty])=>[-kg,qty] as const)],
+        activeProducts.map((p, i) => [Math.max(0, p.weight || 0), sourceQuantities[i]] as const),
+        sourceTotal,
+      )
     : null;
   const unconstrainedRecommendedTotal = weightLimitedTotal === null
     ? volumeLimitedTotal
@@ -434,7 +440,7 @@ export function inspectCargoFit(product: ProductInput, container: ContainerSpec,
     else if (!rest.some(b => supportDetails(b, new Map(), new Map([[product.id, product]])).ratio + EPS >= requiredSupport(product, strategy))) reasons.push("适配柜体的底面无法稳定支撑货物重心，请调整部件位置、配重或支架。");
   }
   if(hasLongSupportLimits(product)&&fitting.length&&fitting.every(o=>supportDetails(makePlacement(product,0,{x:0,y:0,z:0},o),new Map(),new Map([[product.id,product]])).longSupportError))reasons.push("当前适配的允许朝向均不能使指定原始底面 H− 朝下 / No fitting allowed orientation keeps the specified H− bottom face down");
-  if (product.weight > container.maxWeight + EPS) reasons.push("单件毛重超过装载空间最大载重，请核对重量单位或更换装载空间。");
+  if (product.weight > container.maxWeight) reasons.push("单件毛重超过装载空间最大载重，请核对重量单位或更换装载空间。");
   return { effective, reasons };
 }
 
@@ -1165,7 +1171,7 @@ function packSingleSet(
   const containerVolume = container.length * container.width * container.height;
   const targetVolume = packingStrategy(request) === "practical" ? containerVolume * practicalTarget(request) : containerVolume;
   const volumeBound = setVolume > 0 ? Math.max(1, Math.floor(targetVolume / setVolume)) : 0;
-  const weightBound = setWeight > EPS ? Math.floor(request.container.maxWeight / setWeight) : volumeBound;
+  const weightBound = setWeight > 0 ? payloadCapacity(request.container.maxWeight, products.map(p => [p.weight, unitsPerSet(p)] as const)) : volumeBound;
   const visibleBound = cartonsPerSet > 0 ? Math.floor(MAX_VISIBLE_PLACEMENTS / cartonsPerSet) : 0;
   const historicalBound = fieldPracticalSetLimit === undefined
     ? Number.MAX_SAFE_INTEGER
@@ -1571,7 +1577,7 @@ function packSingle(request: PackingRequest, container: EffectiveContainer, fiel
     ? Math.max(targetPracticalBound, historicalBound)
     : targetPracticalBound;
   const weightBoundForProduct = product.weight > 0
-    ? Math.floor(request.container.maxWeight / product.weight)
+    ? payloadCapacity(request.container.maxWeight, product.weight)
     : Number.MAX_SAFE_INTEGER;
   const physicalVolumeBound = productVolume > 0
     ? Math.floor(containerVolume / productVolume)
@@ -1603,7 +1609,7 @@ function packSingle(request: PackingRequest, container: EffectiveContainer, fiel
       : Math.floor(container.height / orientation.dz);
     const nz = maxAllowedLayersForOrientation(product, orientation, physicalLayers);
     const geometric = nx * ny * nz;
-    const weightBound = product.weight > 0 ? Math.floor(request.container.maxWeight / product.weight) : geometric;
+    const weightBound = weightBoundForProduct;
     const columns = nx * ny;
     const volumeBudget = containerVolume * practicalTarget(request);
     const orientationPracticalBound = strategy === "practical" && usesNesting
@@ -1694,7 +1700,7 @@ function solidGridSeed(request:PackingRequest,container:EffectiveContainer,field
     if(!('theoreticalCount' in proposal&&typeof proposal.theoreticalCount==='number'&&proposal.theoreticalCount>proposal.placements.length)&&accepts(proposal.placements))best=proposal.placements;
   }
   const volume=product.length*product.width*product.height;
-  const limit=Math.min(MAX_VISIBLE_PLACEMENTS,4000,request.singleCartonLimit??Infinity,product.weight>0?Math.floor(request.container.maxWeight/product.weight):Infinity,fieldLimit??Infinity,strategy==='practical'?Math.max(1,Math.floor(container.length*container.width*container.height*practicalTarget(request)/volume)):Infinity);
+  const limit=Math.min(MAX_VISIBLE_PLACEMENTS,4000,request.singleCartonLimit??Infinity,product.weight>0?payloadCapacity(request.container.maxWeight,product.weight):Infinity,fieldLimit??Infinity,strategy==='practical'?Math.max(1,Math.floor(container.length*container.width*container.height*practicalTarget(request)/volume)):Infinity);
   for(const o of allowed){
     const nx=Math.floor((container.length+gap)/(o.dx+gap)),ny=Math.floor((container.width+gap)/(o.dy+gap));
     const nz=Math.min(Math.floor(container.height/o.dz),product.bottomOnly||product.stackable===false?1:maxStackLayers(product)||Infinity);
@@ -1907,7 +1913,16 @@ function packMixedWithStrategy(request: PackingRequest, container: EffectiveCont
   const orientationCache = new Map<string, Orientation[]>();
   const exclusions=siteExclusionBoxes(request.container,request.clearance);
   let points: Point[] = [{ x: 0, y: 0, z: 0, envelope: true }];
-  let totalWeight = placements.reduce((n,b)=>n+b.weight,0)+containerAccessoryWeight(request.container);
+  // Kg use decimal input precision, never a length tolerance. Pre-scale only
+  // distinct masses per pass. Keep the exact accumulator for kit rollback.
+  const accessories=accessoryMassTerms(request.container);
+  const masses=[...new Set([request.container.maxWeight,...request.products.map(p=>p.weight),...placements.map(b=>b.weight),...accessories.map(([kg])=>kg)])];
+  const scaled=scaledPayloadMasses(masses);
+  if (!scaled) throw Error("Invalid payload mass / 无效净载重或货物重量");
+  const massUnits=new Map(masses.map((kg,i)=>[kg,scaled[i]] as const));
+  const capacity=massUnits.get(request.container.maxWeight)!;
+  let totalWeight=placements.reduce((a,b)=>a+massUnits.get(b.weight)!,BigInt(0))
+    +accessories.reduce((a,[kg,qty])=>a+massUnits.get(kg)!*BigInt(qty),BigInt(0));
   let totalVolume = placements.reduce((n,b)=>{const p=productMap.get(b.productId);return n+b.dx*b.dy*(findDirectNestedParent(b,placements,p)?nestedDeltaHeight(p):b.dz)*bodyVolumeRatio(p??{});},0);
   let placementIndex = anchors.length ? 1 + Math.max(0,...placements.map(b=>Number(b.id.split("-").at(-1))||0)) : 0;
   const blockedSetCodes = new Set<string>();
@@ -1959,7 +1974,8 @@ function packMixedWithStrategy(request: PackingRequest, container: EffectiveCont
     !request.palletBuildStage && anchors.some(a => a.locked && !a.supportOnly)
     ? fixedIntersections(anchors, container) : [];
   const placeProduct = (product: ProductInput) => {
-    if (totalWeight + product.weight > request.container.maxWeight + EPS) return false;
+    const unitMass=massUnits.get(product.weight)!;
+    if (totalWeight + unitMass > capacity) return false;
     let orientations = orientationCache.get(product.id);
     if (!orientations) {
       orientations = orientationsForStrategy(product, container, strategy).filter(o => !modelRestError(makePlacement(product, 0, {x:0,y:0,z:0}, o), product));
@@ -2042,7 +2058,7 @@ function packMixedWithStrategy(request: PackingRequest, container: EffectiveCont
     };
     placements.push(placed);
     spatial.add(placed, placements.length - 1);
-    totalWeight += product.weight;
+    totalWeight += unitMass;
     const effVolHeight = placedParent && placedDeltaH > 0 ? placedDeltaH : product.height;
     totalVolume += product.length * product.width * effVolHeight * bodyVolumeRatio(product);
     placementIndex += 1;
@@ -2170,7 +2186,7 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
   ) {
     const onlyProduct = activeProducts[0];
     const weightCap = onlyProduct.weight > 0
-      ? Math.floor(request.container.maxWeight / onlyProduct.weight)
+      ? payloadCapacity(request.container.maxWeight, onlyProduct.weight)
       : Number.MAX_SAFE_INTEGER;
     const cap = Math.min(Math.max(0, Math.floor(onlyProduct.quantity)), weightCap, MAX_VISIBLE_PLACEMENTS);
     const opt2d = buildOptimal2DLayeredPlan(request, container, onlyProduct, cap, "maximum");
@@ -2214,7 +2230,7 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
     if (kits.size && (best.length < requested || bestGaps.largestInternalMm > 0)
       && activeProducts.reduce((total,p)=>total+p.quantity*p.length*p.width*p.height,0)
         <= availablePackingVolume(request.container,request.clearance)*practicalTarget(request)+EPS
-      && activeProducts.reduce((total,p)=>total+p.quantity*p.weight,0)<=request.container.maxWeight+EPS) {
+      && !payloadExceeds(activeProducts.map(p=>[p.weight,p.quantity] as const),request.container.maxWeight)) {
       for (const candidate of compactOrderCandidates({
         space: container, products: activeProducts, make: makePlacement,
         doorInset: request.container.loadingAccess==="open"?0:doorLeft(request.container),
@@ -2386,6 +2402,7 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
         (boxes) =>
           validatePacking(boxes, request.container, request.clearance, request.products, strategy, request.mode).valid,
         45,
+        best.length,
       );
       if (exact2d && exact2d.length > 0) {
         const exactScore = weightedScore(exact2d, request.products);
@@ -2513,7 +2530,7 @@ export function validatePacking(
   if (productMap.size !== products.length) errors.push("产品资料存在重复 ID，无法独立核对箱体归属。");
   const placementIds = new Set<string>();
   const orientationsByProduct = new Map<string, Set<string>>();
-  let totalWeight = containerAccessoryWeight(container);
+  const observedMassCounts = new Map<number,number>();
   for (let index = 0; index < placements.length; index += 1) {
     const box = placements[index];
     const product = productMap.get(box.productId);
@@ -2553,7 +2570,7 @@ export function validatePacking(
     if (!isPallet && floorConfig && !floorConfig.allowFloorCargo && box.z <= EPS) errors.push(`${box.sku} 必须装在底层托盘上。`);
     if (product) {
       if (box.sku !== product.sku) errors.push(`${box.sku || `箱体 ${index + 1}`} 的 SKU 与产品资料 ${product.sku} 不一致。`);
-      if (Math.abs(box.weight - product.weight) > EPS) {
+      if (box.weight !== product.weight) {
         errors.push(`${box.sku} 的箱体 ${index + 1} 重量与产品资料不一致。`);
       }
       const allowedOrientation = getOrientations(product, false).some(
@@ -2598,7 +2615,8 @@ export function validatePacking(
     const palletIds = isPallet ? [box.id] : supportingPalletIds(box, topLevels.get(supportLevelKey(box.z)) ?? []);
     if (!isPallet && floorConfig && palletIds.length && box.z + box.dz > palletCargoCeiling(container, clearance, floorConfig) + EPS) errors.push(`${box.sku} 超出托盘货物限高或整托门洞净高。`);
     indexSupport(topLevels,{...box,palletIds},productMap);
-    totalWeight += product?.weight ?? box.weight;
+    const kg = product?.weight ?? box.weight;
+    observedMassCounts.set(kg,(observedMassCounts.get(kg)??0)+1);
     if (errors.length >= 20) break;
   }
   if (strategy === "practical") {
@@ -2611,7 +2629,7 @@ export function validatePacking(
       }
     }
   }
-  if (totalWeight > container.maxWeight + EPS) errors.push("已装总重超过集装箱最大载重。 ");
+  if (payloadExceeds([...observedMassCounts.entries(),...accessoryMassTerms(container)],container.maxWeight)) errors.push("已装总重超过集装箱最大载重。 ");
   if (products.length) {
     const loadedByProduct = new Map<string, number>();
     for (const box of placements) loadedByProduct.set(box.productId, (loadedByProduct.get(box.productId) ?? 0) + 1);
@@ -2686,6 +2704,7 @@ export function validatePacking(
       }
     }
   }
+  if(!palletization)errors.push(...measuredFloorDeckViolations(pallets,cargo,productMap));
   errors.push(...bearingErrors([...fixed.boxes,...placements], products));
   if(!errors.length&&container.engineering){
     const engineering=reviewVehicleEngineering({container,clearance,placements:cargo,pallets,palletization,cargoDetails:Object.fromEntries(products.map(p=>[p.id,shapeDetails(p)]))});
@@ -2708,7 +2727,7 @@ function buildSummaries(request: PackingRequest, placements: PlacedBox[], theore
       requested,
       loaded,
       unloaded: Math.max(0, requested - loaded),
-      loadedWeight: loaded * product.weight,
+      loadedWeight: payloadMass([[product.weight,loaded]]),
       loadedVolume: (() => {
         const dH = nestedDeltaHeight(product);
         if (dH <= 0) return loaded * product.length * product.width * product.height * bodyVolumeRatio(product);
@@ -2830,8 +2849,8 @@ export function pack(request: PackingRequest): PackingResult {
   const effectiveVolume = availablePackingVolume(normalized.container,normalized.clearance);
   const pallets = normalized.floorPallets ? arrangeFloorPallets(normalized.container, normalized.clearance, normalized.floorPallets) : [];
   const supports = palletAnchors(pallets);
-  const palletWeight = supports.reduce((n,b)=>n+b.weight,0);
-  if (palletWeight > normalized.container.maxWeight + EPS) throw new Error("底层托盘自重已超过柜型最大载重。");
+  const palletWeight = payloadMass(supports.map(b=>b.weight));
+  if (payloadExceeds(supports.map(p=>p.weight),normalized.container.maxWeight)) throw new Error("底层托盘自重已超过柜型最大载重。");
   const preliminaryQuoteEstimate = normalized.floorPallets||normalized.container.exclusions?.length||normalized.container.engineering ? undefined : estimateQuoteLoading(normalized, effectiveVolume, 0);
   const defaultPracticalTarget = recommendedPracticalTarget(normalized.container);
   const challengesHistoricalBaseline = normalized.practicalTargetUtilization! >= defaultPracticalTarget + 0.01 - EPS;
@@ -2850,13 +2869,13 @@ export function pack(request: PackingRequest): PackingResult {
   const palletUnitWeight = normalized.products.reduce((n,p)=>n+p.weight*(setCode(p)?unitsPerSet(p):1),0);
   const palletUnitCount = normalized.products.reduce((n,p)=>n+(setCode(p)?unitsPerSet(p):1),0);
   const singleMixedCap = Math.min(4000, MAX_VISIBLE_PLACEMENTS - pallets.length);
-  const palletUnitLimit = Math.max(0, Math.floor(Math.min((effectiveVolume-pallets.reduce((n,p)=>n+packagingReservedVolume(p),0))/palletUnitVolume, singleMixedCap/palletUnitCount, (normalized.singleCartonLimit??singleMixedCap)/palletUnitCount, palletUnitWeight>0?(normalized.container.maxWeight-palletWeight-containerAccessoryWeight(normalized.container))/palletUnitWeight:Infinity)));
+  const palletUnitLimit = Math.max(0, Math.floor(Math.min((effectiveVolume-pallets.reduce((n,p)=>n+packagingReservedVolume(p),0))/palletUnitVolume, singleMixedCap/palletUnitCount, (normalized.singleCartonLimit??singleMixedCap)/palletUnitCount, palletUnitWeight>0?payloadCapacity([normalized.container.maxWeight, ...supports.map(p => -p.weight), ...accessoryMassTerms(normalized.container).map(([kg,qty])=>[-kg,qty] as const)], normalized.products.map(p => [p.weight, setCode(p) ? unitsPerSet(p) : 1] as const)):Infinity)));
   const palletRequest: PackingRequest = {...normalized, products: [...normalized.products.map(p=>normalized.mode==="single"?{...p,quantity:palletUnitLimit*(setCode(p)?unitsPerSet(p):1)}:p), ...palletSupportProducts(pallets).map(p=>({...p,quantity:0}))]};
   let certifiedGrid:{placements:PlacedBox[];warnings:string[]}|undefined;
   if(!normalized.container.exclusions?.length&&!normalized.container.engineering&&!pallets.length&&normalized.mode==='single'&&normalized.products.length===1&&normalized.products[0].solidModel&&!setCode(normalized.products[0])){
     const seed=solidGridSeed(normalized,effective,fieldPracticalSetLimit),product=normalized.products[0];
     if(seed){
-      const reachedLimit=product.weight>0&&seed.placements.length>=Math.floor(normalized.container.maxWeight/product.weight)||normalized.singleCartonLimit!==undefined&&seed.placements.length>=normalized.singleCartonLimit;
+      const reachedLimit=product.weight>0&&seed.placements.length>=payloadCapacity(normalized.container.maxWeight,product.weight)||normalized.singleCartonLimit!==undefined&&seed.placements.length>=normalized.singleCartonLimit;
       certifiedGrid=normalized.strategy==='practical'||reachedLimit?seed:packMixed(bearingRequest,effective,seed.placements);
     }
   }
@@ -2894,7 +2913,7 @@ export function pack(request: PackingRequest): PackingResult {
   const summaries = buildSummaries(normalized, orderedPlacements, theoreticalCount);
   const setSummaries = buildSetSummaries(normalized, summaries);
   const loadedVolume = summaries.reduce((sum, item) => sum + item.loadedVolume, 0) + pallets.reduce((n,p)=>n+packagingReservedVolume(p),0);
-  const grossWeight = summaries.reduce((sum, item) => sum + item.loadedWeight, 0) + palletWeight + containerAccessoryWeight(normalized.container);
+  const grossWeight = payloadMass([...summaries.map((s,i)=>[normalized.products[i].weight,s.loaded] as const),...supports.map(p=>p.weight),...accessoryMassTerms(normalized.container)]);
   const requestedCount = summaries.reduce((sum, item) => sum + item.requested, 0);
   const loadedCount = summaries.reduce((sum, item) => sum + item.loaded, 0);
   const centerOfGravity = calculateCenterOfGravity([...supports, ...orderedPlacements,...accessoryMassBoxes(normalized.container,normalized.clearance)], effective, normalized.products);
@@ -3390,7 +3409,11 @@ export function restorePackingSnapshot(request: PackingRequest, snapshot: unknow
   const referenced=assignPalletReferences(orderForLoading([...palletAnchors(pallets),...placements],[...products,...palletSupportProducts(pallets)]).filter(b=>!b.supportOnly),pallets,products);
   const rawOrdered=palletization?orderPalletizedCargo(referenced,pallets):referenced;
   const validation=validatePacking(rawOrdered,request.container,request.clearance,products,raw.strategy,request.mode,pallets,request.floorPallets,palletization);
-  if(!validation.valid)throw new Error(`归档坐标未通过当前校验：${validation.errors.slice(0,3).join("；")}`);
+  if(!validation.valid){
+    const message=`归档坐标未通过当前校验：${validation.errors.slice(0,3).join("；")}`;
+    if(validation.errors.length&&validation.errors.every(isMeasuredDeckContactIssue))throw new ArchivedMeasuredDeckContactError(message);
+    throw new Error(message);
+  }
   // BUG-001: Recompute nestedDepth strictly from validated 3D coordinates (never trusting imported JSON fields).
   const ordered:PlacedBox[]=[];
   for(const box of rawOrdered){
@@ -3404,7 +3427,7 @@ export function restorePackingSnapshot(request: PackingRequest, snapshot: unknow
   const setSummaries=buildSetSummaries(normalized,summaries);
   const effective=effectiveContainer(request.container,request.clearance);
   const loadedVolume=summaries.reduce((n,s)=>n+s.loadedVolume,0)+pallets.reduce((n,p)=>n+packagingReservedVolume(p),0);
-  const grossWeight=summaries.reduce((n,s)=>n+s.loadedWeight,0)+pallets.reduce((n,p)=>n+p.weight,0)+containerAccessoryWeight(request.container);
+  const grossWeight=payloadMass([...summaries.map(s=>s.loadedWeight),...pallets.map(p=>p.weight),...accessoryMassTerms(request.container)]);
   const effectiveVolume=palletization?.only ? independentPalletVolume(palletization,pallets) : availablePackingVolume(request.container,request.clearance);
   const structuralWorkflow=palletization?.only ? "pallet-only" : palletization ? "palletized" : request.mode==="single" ? "single-capacity" : "direct";
   const workflow=raw.workflow===undefined ? (palletization?.only ? "pallet-only" : palletization ? "palletized" : request.workflow ?? structuralWorkflow) : parseLoadingWorkflow(raw.workflow,request.mode);

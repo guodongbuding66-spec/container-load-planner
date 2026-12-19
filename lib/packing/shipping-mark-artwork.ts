@@ -176,7 +176,11 @@ export function markBoardSvg(board: MarkBoard, pixels?: number) {
   const aspect = board.width / board.height;
   const width = pixels ? Math.max(1,Math.round(pixels * Math.min(aspect,1))) : `${board.width}mm`;
   const height = pixels ? Math.max(1,Math.round(pixels / Math.max(aspect,1))) : `${board.height}mm`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${board.width} ${board.height}"><rect width="100%" height="100%" fill="white"/>${board.elements.map(e=>`<g transform="translate(${e.x} ${e.y}) rotate(${e.angle} ${e.width/2} ${e.height/2})">${markElementSvg(e)}</g>`).join("")}</svg>`;
+  // Rounded raster axes have independent pixels/mm. Fill both; the texture's
+  // physical coordinate transform or PNG density metadata restores the ratio.
+  // Do not pad/letterbox the artwork or change the physical-size print SVG.
+  const rasterFit = pixels ? ' preserveAspectRatio="none"' : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${board.width} ${board.height}"${rasterFit}><rect width="100%" height="100%" fill="white"/>${board.elements.map(e=>`<g transform="translate(${e.x} ${e.y}) rotate(${e.angle} ${e.width/2} ${e.height/2})">${markElementSvg(e)}</g>`).join("")}</svg>`;
 }
 
 const artworkUrls=new WeakMap<MarkBoard,string>();

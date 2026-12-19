@@ -22,7 +22,8 @@ function useIsDarkTheme() {
   return useSyncExternalStore(subscribeDarkTheme, getDarkThemeSnapshot, () => false);
 }
 import * as THREE from "three";
-import type { RefObject } from "react";
+import type { Ref } from "react";
+import {kraftSurface,useKraftMaps,type CartonTapeBand} from "./carton-pbr";
 import { CARTON_FACE_BASES, cartonPhysicalMarkFace } from "../lib/packing/carton-mark-placement";
 import { resolveMarkBoard } from "../lib/packing/shipping-mark-artwork";
 import { boxFaceTexture, CargoSurfaceLabels, ExclusionSurfaceLabel, MetricLabel, PalletStructures, EmbeddedPalletStructures, SelectionOutline, useShippingMarkCanvas } from "./scene-details";
@@ -44,7 +45,7 @@ import { SceneCameraRig } from "./scene-camera-rig";
 import { TransportModel } from "./transport-model";
 import { useTransportAppearance } from "./transport-appearance";
 import { transportSceneBounds, type TransportDisplayMode } from "../lib/packing/transport-model";
-import { detectRuntimePolicy } from "../lib/packing/runtime-policy";
+import { RenderQualityControl, RenderQualityEnvironment, RenderQualityFrameProbe, RenderQualityProvider, useIsHighRenderQuality, useRenderQuality } from "./render-quality";
 import { useWebGLSupport } from "./use-webgl-support";
 import { analyzeEmptySpaces } from "../lib/packing/free-space";
 import { analyzeLoads, type HeatMode } from "../lib/packing/load-analysis";
@@ -71,7 +72,7 @@ import { buildPalletPlaybackSteps, playbackSlider } from "../lib/packing/progres
 
 type Props = {
   transportGap?: AnalysisRegion;
-  locateRef?: RefObject<((id:string)=>void)|null>;
+  locateRef?: Ref<(id:string)=>void>;
   editor?:PlanEditor;
   products?:ProductInput[];
   onAdopt?:(plan:PackingResult)=>void;
@@ -105,17 +106,77 @@ type InstanceGroup = {
   shapeStepHeightRatio?: number;
   baseHeight?: number;
   color: string;
+  heatTint?: boolean;
+  capacity: number;
+  example: PlacedBox;
   boxes: PlacedBox[];
   sources: PlacedBox[];
   shippingMark?: ProductInput["shippingMark"];
 };
+
+type InstanceBatch = Omit<InstanceGroup,"boxes"|"sources">;
+
+/** Keep complete-plan capacity independent of the clipped or playing subset.
+ * A heat override with the same RGB still uses its distinct material. */
+export function cargoRenderBatchKey(box:PlacedBox,heatColor?:string){
+  return JSON.stringify([box.dx,box.dy,box.dz,box.productId,box.sku,box.orientation,box.orientationSigns??null,
+    heatColor??box.color,heatColor!==undefined]);
+}
+
+export function cargoRenderBatches(placements:readonly PlacedBox[],cargoDetails:PackingResult["cargoDetails"],heatColors?:ReadonlyMap<string,string>){
+  const plan=new Map<string,InstanceBatch>();
+  for(const box of placements){
+    const heatColor=heatColors?.get(box.id),key=cargoRenderBatchKey(box,heatColor),entry=plan.get(key);
+    if(entry){entry.capacity++;continue;}
+    const meta=cargoDetails?.[box.productId];
+    plan.set(key,{ productId:key,sku:box.sku,orientation:box.orientation,orientationSigns:box.orientationSigns,
+      shippingMark:meta?.shippingMark,cargoType:meta?.cargoType,cargoShape:meta?.cargoShape,shapeAxis:meta?.shapeAxis,
+      shapeTopRatio:meta?.shapeTopRatio,shapeWallRatio:meta?.shapeWallRatio,shapeWallHeightRatio:meta?.shapeWallHeightRatio,
+      shapeStepLengthRatio:meta?.shapeStepLengthRatio,shapeStepHeightRatio:meta?.shapeStepHeightRatio,solidModel:meta?.solidModel,
+      baseHeight:meta?.palletBaseHeight,color:heatColor??box.color,heatTint:heatColor!==undefined,capacity:1,example:box });
+  }
+  return plan;
+}
+
+type CargoInstanceMatrices={
+  mesh:THREE.InstancedMesh; label:THREE.InstancedMesh|null; slots:PlacedBox[]; scale:number; offset:THREE.Vector3; baseHeight:number|undefined;
+};
+
+export function updateCargoInstances(mesh:THREE.InstancedMesh,label:THREE.InstancedMesh|null,sources:readonly PlacedBox[],
+    scale:number,offset:THREE.Vector3,height:number|undefined,transform:THREE.Object3D,previous:CargoInstanceMatrices|null):CargoInstanceMatrices {
+  const keep=previous?.mesh===mesh&&previous.offset===offset&&previous.scale===scale&&previous.baseHeight===height;
+  const slots=keep?previous.slots:[];
+  const needsLabels=!!label&&(!keep||previous.label!==label);
+  // Constructor capacity is never a visible or raycast count.
+  mesh.count=sources.length;
+  if(label)label.count=sources.length;
+  let boxChanged=false,labelChanged=false;
+  sources.forEach((source,index)=>{
+    if(slots[index]!==source){
+      const box=embeddedPalletGeometry(source,height,false).body;
+      transform.position.set((box.x+box.dx/2)*scale+offset.x,(box.z+box.dz/2)*scale+offset.y,(box.y+box.dy/2)*scale+offset.z);
+      transform.scale.set(box.dx*scale,box.dz*scale,box.dy*scale);
+      transform.updateMatrix();mesh.setMatrixAt(index,transform.matrix);slots[index]=source;boxChanged=true;
+      if(label){label.setMatrixAt(index,transform.matrix);labelChanged=true;}
+    }else if(label&&needsLabels){
+      mesh.getMatrixAt(index,transform.matrix);label.setMatrixAt(index,transform.matrix);labelChanged=true;
+    }
+  });
+  if(boxChanged)mesh.instanceMatrix.needsUpdate=true;
+  if(label&&labelChanged)label.instanceMatrix.needsUpdate=true;
+  mesh.computeBoundingSphere();label?.computeBoundingSphere();
+  return {mesh,label,slots,scale,offset,baseHeight:height};
+}
 
 function InstancedBoxes({ group, scale, offset, reducedRendering, labels, onSelect,acceptPoint,textureEdge,collisionProxy=false }: { textureEdge:number;acceptPoint:(point:Point3)=>boolean;collisionProxy?:boolean;group: InstanceGroup; scale: number; offset: THREE.Vector3; reducedRendering: boolean; labels:boolean; onSelect:(box:PlacedBox,point?:Point3,add?:boolean)=>void }) {
   useLanguage();
   const invalidate = useThree(state => state.invalidate);
   const meshRef = useRef<THREE.InstancedMesh>(null),labelRef=useRef<THREE.InstancedMesh>(null);
   const transform = useMemo(() => new THREE.Object3D(), []);
-  const first=group.sources[0], shape=cargoShapeOf(group);
+  const matrixCache=useRef<CargoInstanceMatrices|null>(null);
+  const first=group.example, shape=cargoShapeOf(group);
+  const high=useIsHighRenderQuality();
+  const kraft=useKraftMaps(high&&shape==="box"&&!group.solidModel&&!collisionProxy&&!group.heatTint&&(group.cargoType===undefined||group.cargoType==="carton"||group.cargoType==="pallet"));
   const geometry=useMemo(()=>cargoShapeGeometry({cargoType:group.cargoType,cargoShape:group.cargoShape,shapeAxis:group.shapeAxis,shapeTopRatio:group.shapeTopRatio,shapeWallRatio:group.shapeWallRatio,shapeWallHeightRatio:group.shapeWallHeightRatio,shapeStepLengthRatio:group.shapeStepLengthRatio,shapeStepHeightRatio:group.shapeStepHeightRatio,solidModel:group.solidModel},group.orientation as OrientationCode,reducedRendering,group.orientationSigns,collisionProxy),[collisionProxy,group.solidModel,group.cargoType,group.cargoShape,group.shapeAxis,group.shapeTopRatio,group.shapeWallRatio,group.shapeWallHeightRatio,group.shapeStepLengthRatio,group.shapeStepHeightRatio,group.orientation,group.orientationSigns,reducedRendering]);
   useEffect(()=>()=>geometry.dispose(),[geometry]);
   const {dx:bodyL,dy:bodyW,dz:bodyH}=embeddedPalletGeometry(first,group.cargoType==="pallet"?group.baseHeight:0,false).body;
@@ -130,38 +191,41 @@ function InstancedBoxes({ group, scale, offset, reducedRendering, labels, onSele
   const top=useShippingMarkCanvas(shippingMark,group.sku,"top");
   const bottom=useShippingMarkCanvas(shippingMark,group.sku,"bottom");
   const materials = useMemo(() => {
-    const dims=bodyDimensions;
-    const textureFor=(index:number)=>{
-      const {horizontal,vertical,normal}=CARTON_FACE_BASES[index];
-      const mapping=cartonPhysicalMarkFace(group.orientation,group.orientationSigns,index);
-      const face=mapping?.face;
+    const dims=bodyDimensions, signed=!!artwork||!!kraft;
+    const textured=(labels||!reducedRendering||!!kraft)&&shape==="box"&&!group.solidModel;
+    const build=(index:number)=>{
+      const {horizontal,vertical,normal}=CARTON_FACE_BASES[index],w=dims[horizontal],h=dims[vertical];
+      const mapping=cartonPhysicalMarkFace(group.orientation,group.orientationSigns,index),face=mapping?.face;
       const layout=face?resolveMarkBoard(artwork,face):undefined;
       const design=face?{front,side,back,oppositeSide,top,bottom}[face]:undefined;
-      return boxFaceTexture(group.sku,group.color,dims[horizontal],dims[vertical],{
+      // Carton seam follows the original flaps after orientation changes.
+      const flap=face==="top"||face==="bottom";
+      const tape:CartonTapeBand|undefined=kraft&&flap?(mapping?.rotation===90||mapping?.rotation===270?"vertical":"horizontal"):undefined;
+      const map=textured?boxFaceTexture(group.sku,group.color,w,h,{
         mark:artwork?(layout?.elements.length?design:undefined):mark,markSize:layout,markRotation:mapping?.rotation,
-        reduced:reducedRendering,maxTextureEdge:textureEdge,label:labels,seam:normal===1,up:normal===1?undefined:group.orientation[2],
-      });
+        reduced:reducedRendering,maxTextureEdge:textureEdge,label:labels&&(artwork?!!layout?.elements.length&&!!design:!kraft||!flap),seam:normal===1,up:normal===1?undefined:group.orientation[2],
+        photopaper:kraft?.color,tape,
+      }):undefined;
+      const surface=kraft?kraftSurface(kraft,w,h,tape):undefined;
+      return new THREE.MeshStandardMaterial({map:map??null,color:map?"white":group.color,metalness:0,roughness:surface?1:.82,
+        normalMap:surface?.normal??null,normalScale:new THREE.Vector2(.55,.55),roughnessMap:surface?.roughness??null,
+        wireframe:collisionProxy||shape==="irregular",transparent:collisionProxy||shape==="irregular",opacity:collisionProxy?.75:shape==="irregular"?.6:1});
     };
-    const textured=(labels||!reducedRendering)&&shape==="box"&&!group.solidModel;
-    // Plain cartons retain three shared maps; authored artwork needs signed UVs on all six faces.
-    const textures=textured?(artwork?[0,1,2,3,4,5]:[0,2,4]).map(textureFor):[];
-    const maps=artwork?[textures[0],textures[1],textures[2],textures[3],textures[4],textures[5]]:[textures[0],textures[0],textures[1],textures[1],textures[2],textures[2]];
-    return maps.map(map=>new THREE.MeshStandardMaterial({map:map??null,color:map?"white":group.color,roughness:.82,wireframe:collisionProxy||shape==="irregular",transparent:collisionProxy||shape==="irregular",opacity:collisionProxy?.75:shape==="irregular"?.6:1}));
-  },[bodyDimensions,group.sku,group.color,group.orientation,group.orientationSigns,group.solidModel,labels,shape,collisionProxy,mark,front,side,back,oppositeSide,top,bottom,artwork,reducedRendering,textureEdge]);
-  useEffect(()=>()=>{new Set(materials.map(m=>m.map)).forEach(t=>t?.dispose());materials.forEach(m=>m.dispose());},[materials]);
+    if(signed)return [0,1,2,3,4,5].map(build);
+    const mats=[0,2,4].map(build);
+    return [mats[0],mats[0],mats[1],mats[1],mats[2],mats[2]];
+  },[bodyDimensions,group.sku,group.color,group.orientation,group.orientationSigns,group.solidModel,labels,shape,collisionProxy,mark,front,side,back,oppositeSide,top,bottom,artwork,reducedRendering,textureEdge,kraft]);
+  useEffect(()=>()=>{for(const m of new Set(materials)){m.map?.dispose();m.normalMap?.dispose();m.roughnessMap?.dispose();m.dispose();}},[materials]);
+  const labelMark=front??side??mark;
   useLayoutEffect(() => {
-    if (!meshRef.current) return;
-    // Render the full original solid; SectionGeometry clips it without resizing
-    // the face, distorting shipping marks or inventing a new cut face.
-    group.sources.forEach((source,index)=>{
-      const box=embeddedPalletGeometry(source,group.cargoType==="pallet"?group.baseHeight:0,false).body;
-      const dims=[box.dx,box.dz,box.dy], pos=[(box.x+box.dx/2)*scale+offset.x,(box.z+box.dz/2)*scale+offset.y,(box.y+box.dy/2)*scale+offset.z];
-      transform.position.set(...pos as [number,number,number]); transform.scale.set(...dims.map(d=>d*scale) as [number,number,number]);transform.updateMatrix();meshRef.current?.setMatrixAt(index,transform.matrix);labelRef.current?.setMatrixAt(index,transform.matrix);
-    });
-    meshRef.current.instanceMatrix.needsUpdate=true;meshRef.current.computeBoundingSphere();if(labelRef.current){labelRef.current.instanceMatrix.needsUpdate=true;labelRef.current.computeBoundingSphere();}
+    const mesh=meshRef.current;
+    if(!mesh)return;
+    matrixCache.current=updateCargoInstances(mesh,labelRef.current,group.sources,scale,offset,
+      group.cargoType==="pallet"?group.baseHeight:0,transform,matrixCache.current);
     invalidate();
-  },[group.sources,group.baseHeight,group.cargoType,materials,offset,scale,transform,labels,invalidate]);
-  return <><instancedMesh ref={meshRef} args={[geometry,materials,group.boxes.length]} castShadow={!reducedRendering} receiveShadow={!reducedRendering} raycast={function(this:THREE.InstancedMesh,raycaster:THREE.Raycaster,hits:THREE.Intersection[]){const start=hits.length;THREE.InstancedMesh.prototype.raycast.call(this,raycaster,hits);for(let i=hits.length-1;i>=start;i--){const p=hits[i].point;if(!acceptPoint([(p.x-offset.x)/scale,(p.z-offset.z)/scale,(p.y-offset.y)/scale]))hits.splice(i,1);}}} onClick={e=>{if(e.delta>3||e.instanceId===undefined)return;const box=group.sources[e.instanceId];if(!box)return;const point:Point3=[(e.point.x-offset.x)/scale,(e.point.z-offset.z)/scale,(e.point.y-offset.y)/scale];if(!acceptPoint(point))return;e.stopPropagation();onSelect(box,point,e.shiftKey);}}></instancedMesh>{labels&&(group.solidModel||shape!=="box")&&<CargoSurfaceLabels sku={group.sku} source={geometry} dimensions={bodyDimensions} count={group.boxes.length} instanceRef={labelRef} mark={front??side??mark}/>}</>;
+  },[group.sources,group.baseHeight,group.cargoType,group.capacity,geometry,materials,offset,scale,transform,labels,labelMark,invalidate]);
+  return <><instancedMesh ref={meshRef} args={[undefined,undefined,group.capacity]} geometry={geometry} material={materials} visible={group.sources.length>0} castShadow={!reducedRendering} receiveShadow={!reducedRendering} raycast={function(this:THREE.InstancedMesh,raycaster:THREE.Raycaster,hits:THREE.Intersection[]){if(!this.count)return;const start=hits.length;THREE.InstancedMesh.prototype.raycast.call(this,raycaster,hits);for(let i=hits.length-1;i>=start;i--){const p=hits[i].point;if(!acceptPoint([(p.x-offset.x)/scale,(p.z-offset.z)/scale,(p.y-offset.y)/scale]))hits.splice(i,1);}}} onClick={e=>{if(e.delta>3||e.instanceId===undefined)return;const box=group.sources[e.instanceId];if(!box)return;const point:Point3=[(e.point.x-offset.x)/scale,(e.point.z-offset.z)/scale,(e.point.y-offset.y)/scale];if(!acceptPoint(point))return;e.stopPropagation();onSelect(box,point,e.shiftKey);}}></instancedMesh>{labels&&(group.solidModel||shape!=="box")&&<CargoSurfaceLabels sku={group.sku} source={geometry} dimensions={bodyDimensions} count={group.capacity} instanceRef={labelRef} mark={labelMark}/>}</>;
+
 }
 
 function SceneCapture({ register, onLoss }: { onLoss: (lost: boolean) => void; register: (capture: (() => Promise<Blob>) | null) => void }) {
@@ -189,6 +253,7 @@ function normalizedSceneSize(result: PackingResult): SceneSize {
 export function ContainerModel({ result, visibleProducts, visibleCount, reducedRendering, presentation, modelMode, transparency, labels, selected, onSelect, palletPicking=true, section=EMPTY_SECTION, manualMeasurement,manualMeasurements=[],editor,regions=[],heatColors,onDragging,shellOpacityOverride }: { result: PackingResult; visibleProducts: Set<string>; visibleCount: number; reducedRendering: boolean; presentation?: boolean; modelMode:TransportDisplayMode; transparency:number; labels:boolean; selected:PlacedBox|null;onSelect:(b:PlacedBox,point?:Point3,add?:boolean)=>void;palletPicking?:boolean;section?:Section;manualMeasurement?:MeasurementOverlay|null;manualMeasurements?:MeasurementOverlay[];editor?:PlanEditor;regions?:AnalysisRegion[];heatColors?:Map<string,string>;onDragging?:(v:boolean)=>void;shellOpacityOverride?:number|null }) {
   useLanguage();
   const appearance=useTransportAppearance();
+  const highQuality=useIsHighRenderQuality();
   const isolated=section.isolation!=="all";
   const baseCartons=useMemo(()=>inspectBoxes(result,visibleProducts,visibleCount,section),[result,visibleProducts,visibleCount,section]);
   const basePallets=useMemo(()=>inspectionPallets(result,visibleCount,section,baseCartons),[result,visibleCount,section,baseCartons]);
@@ -232,29 +297,27 @@ export function ContainerModel({ result, visibleProducts, visibleCount, reducedR
     () => new THREE.Vector3(-effective.length * scale * 0.5, baseHeight * scale, -effective.width * scale * 0.5),
     [baseHeight, effective.length, effective.width, scale],
   );
+  const fullBatches=useMemo(()=>cargoRenderBatches(result.placements,result.cargoDetails,heatColors),[result.placements,result.cargoDetails,heatColors]);
   const groups = useMemo(() => {
-    const map = new Map<string, InstanceGroup>();
-    const sources=sourceById;
-    for (const box of cartons) {
-      const color=heatColors?.get(box.id)??box.color;
-      const source=sources.get(box.id)!;
-      const key = `${source.dx}:${source.dy}:${source.dz}:${box.productId}:${box.orientation}:${box.orientationSigns?.join("/")??""}:${color}`;
-      const meta = result.cargoDetails?.[box.productId];
-      const current = map.get(key) ?? { productId: key, sku: box.sku, shippingMark: meta?.shippingMark, orientation: box.orientation, orientationSigns:box.orientationSigns, cargoType: meta?.cargoType,cargoShape:meta?.cargoShape,shapeAxis:meta?.shapeAxis,shapeTopRatio:meta?.shapeTopRatio,shapeWallRatio:meta?.shapeWallRatio,shapeWallHeightRatio:meta?.shapeWallHeightRatio,shapeStepLengthRatio:meta?.shapeStepLengthRatio,shapeStepHeightRatio:meta?.shapeStepHeightRatio,solidModel:meta?.solidModel, baseHeight: meta?.palletBaseHeight, color, boxes: [],sources:[] };
-      current.boxes.push(box);
-      current.sources.push(source);
-      map.set(key, current);
+    // Keep even empty batches mounted through 0 → full playback so meshes
+    // and textures remain resident. Sources are the exact visible original
+    // boxes in the inspected order, never the larger complete-plan array.
+    const map=new Map<string,InstanceGroup>();
+    for(const [key,batch] of fullBatches)map.set(key,{...batch,boxes:[],sources:[]});
+    for(const box of cartons){
+      const source=sourceById.get(box.id);
+      if(!source)continue;
+      const current=map.get(cargoRenderBatchKey(source,heatColors?.get(box.id)));
+      if(current){current.boxes.push(box);current.sources.push(source);}
     }
     return [...map.values()];
-  }, [result,cartons,heatColors,sourceById]);
+  }, [cartons,fullBatches,heatColors,sourceById]);
   const embeddedBases=useMemo(()=>groups.flatMap(g=>g.cargoType==="pallet"&&g.baseHeight?g.sources.map(box=>({box,baseHeight:g.baseHeight!})):[]),[groups]);
-  // Size against the full plan, not the playback cursor, to avoid rebuilding every
-  // carton texture when a new SKU first becomes visible. Heat/cut variants can add batches.
-  const fullTextureBatches=useMemo(()=>new Set(result.placements.filter(b=>{
-    const meta=result.cargoDetails?.[b.productId];return cargoShapeOf(meta??{})==="box"&&!meta?.solidModel;
-  }).map(b=>`${b.productId}:${b.dx}:${b.dy}:${b.dz}:${b.orientation}:${b.orientationSigns?.join("/")??""}:${b.color}`)).size,[result]);
+  // Heat/cut variants are budgeted against the complete plan, independent of
+  // the current cursor, even when a SKU has not yet entered the cabinet.
+  const fullTextureBatches=useMemo(()=>[...fullBatches.values()].filter(b=>cargoShapeOf(b)==="box"&&!b.solidModel).length,[fullBatches]);
   const hasAuthoredMarks=useMemo(()=>Object.values(result.cargoDetails??{}).some(meta=>!!meta.shippingMark?.artwork),[result.cargoDetails]);
-  const textureEdge=cartonTextureEdge(Math.max(fullTextureBatches,groups.length),reducedRendering,hasAuthoredMarks?6:3);
+  const textureEdge=cartonTextureEdge(Math.max(fullTextureBatches,groups.length),reducedRendering,(hasAuthoredMarks||highQuality)?6:3);
   const annotations = useMemo(() => {
     const map = new Map<string, { sku:string; minX:number; maxX:number; maxY:number; minZ:number; maxZ:number }>();
     for (const group of groups) for (const b of group.boxes) {
@@ -503,7 +566,8 @@ export function ContainerScene({
   const gpu = useWebGLSupport();
   const webglSupported = contextLost ? false : gpu;
   const isDarkTheme = useIsDarkTheme();
-  const reducedRendering = webglSupported === true && detectRuntimePolicy().reducedRendering;
+  const renderQuality = useRenderQuality({webglSupported:gpu,contextLost});
+  const reducedRendering = renderQuality.quality==="lite";
   const containerSize = useMemo<SceneSize>(() => (result ? normalizedSceneSize(result) : [5.6, 1.25, 1.1]), [result]);
   const sceneBounds = useMemo(() => result ? transportSceneBounds(result.container,5.6/Math.max(result.container.length-result.clearance*2,result.container.width-result.clearance*2,result.container.height-result.clearance+(result.container.baseHeight??0)),appearance.mode) : undefined,[result,appearance.mode]);
   return (
@@ -511,7 +575,7 @@ export function ContainerScene({
       if (isolated) { restoreView(); return true; }
       if (selected) { clearSelection(); return true; }
       return false;
-    }} toolbar={fullscreenToggle => <SceneViewToolbar
+    }} toolbar={fullscreenToggle => <><SceneViewToolbar
       cameraView={cameraView}
       projectionMode={projectionMode}
       webglSupported={webglSupported}
@@ -524,7 +588,7 @@ export function ContainerScene({
       onProjectionChange={projection => { setFocusId(null); onProjectionModeChange(projection); }}
       onReset={() => { restoreView(); onCameraViewChange("perspective"); onProjectionModeChange(compactPreview?"orthographic":"perspective"); }}
       onSave={() => void saveImage()}
-    />} fullscreenFooter={result&&onVisibleCountChange&&<footer className="scene-progress"><span>{tr("装载进度")}</span><input type="range" min={0} max={fullscreenProgress.max} value={fullscreenProgress.value} disabled={!fullscreenProgress.max} aria-label={playback.isPalletMode?tr("全屏逐托装柜进度","Fullscreen pallet loading progress"):tr("全屏装载进度", "Fullscreen loading progress")} onChange={e=>onVisibleCountChange(fullscreenProgress.toCartonCount(Number(e.target.value)))}/><output>{playback.isPalletMode?`${fullscreenProgress.value} / ${fullscreenProgress.max} ${tr("装载步骤","loading steps")} · `:""}{visibleCount} / {result.placements.length} {tr("箱")}</output></footer>}>
+    />{result&&<RenderQualityControl {...renderQuality}/>}</>} fullscreenFooter={result&&onVisibleCountChange&&<footer className="scene-progress"><span>{tr("装载进度")}</span><input type="range" min={0} max={fullscreenProgress.max} value={fullscreenProgress.value} disabled={!fullscreenProgress.max} aria-label={playback.isPalletMode?tr("全屏逐托装柜进度","Fullscreen pallet loading progress"):tr("全屏装载进度", "Fullscreen loading progress")} onChange={e=>onVisibleCountChange(fullscreenProgress.toCartonCount(Number(e.target.value)))}/><output>{playback.isPalletMode?`${fullscreenProgress.value} / ${fullscreenProgress.max} ${tr("装载步骤","loading steps")} · `:""}{visibleCount} / {result.placements.length} {tr("箱")}</output></footer>}>
 {editor?.changed&&<p className="scene-draft-notice" role="status">{tr("正在预览编辑草稿；采用后更新指标与导出。","Previewing edit draft. Apply to update totals and exports.")}</p>}
 <SceneWorkbench editor={editor} externalInspector={externalEditorControls} onStartEdit={editor&&result?()=>startPlacement(true):undefined} result={result} boxes={palletMode?palletRows:inspection.displayBoxes} palletMode={palletMode} selectionTools={selectionTools} onClearSelection={clearSelection} selected={selected} onSelect={selectBox} inspector={result&&<><nav className="scene-inspector-tabs" aria-label={tr("装载视图工具","Loading view tools")}>{[["inspect","属性与测量","Inspect & measure"],["edit","编辑","Edit"],["space","空隙","Gaps"],["load","承重","Loads"],["access","装卸","Access"]].map(([id,zh,en])=><button title={tr(zh,en)} key={id} disabled={id!=="inspect"&&(!products.length||result.metrics.loadedCount!==result.placements.length)||id==="edit"&&!editor||id==="space"&&result.workflow==="pallet-only"} aria-pressed={tool===id} onClick={()=>{setTool(id);if(id==="edit"&&editor&&!editor.disabled){startPlacement(false);}else if(id!=="edit"&&editor?.enabled){editor.update({enabled:false,rectangle:false});}}}>{id==="inspect"?tr("属性","Info"):tr(zh,en)}</button>)}</nav>{tool==="edit"&&editor&&<SceneEditPanel editor={editor} onLocateBox={(id)=>{const box=result.placements.find(b=>b.id===id);if(box){selectBox(box);setFocusId(id);}}}/>} {tool==="space"&&<SceneSpacePanel plan={result} products={products} report={spaces} selected={gapId} onSelect={setGapId} onOpen={setSpaceOpen}/>} {tool==="load"&&<SceneLoadPanel report={loads} mode={heat} onMode={setHeat} selected={selected}/>} {tool==="access"&&<SceneAccessPanel key={result.id} plan={result} products={products} onAdopt={onAdopt} onHighlight={setHighlight} disabled={!!editor?.disabled||!!editor?.changed}/>} {tool==="inspect"&&<SceneInspector result={result} selected={selected} inspection={inspection} onClearSelection={clearSelection} onFocus={webglSupported!==false&&selected?()=>{setFocusId(selected.id);onCameraViewChange("perspective");onProjectionModeChange("perspective");}:undefined}/>}</>}>
     <div className="scene-shell" role="region" tabIndex={0} onPointerDown={event=>{if((event.target as Element).closest("canvas,svg")&&!event.currentTarget.contains(document.activeElement))event.currentTarget.focus({preventScroll:true});}}
@@ -550,10 +614,13 @@ export function ContainerScene({
               dpr={reducedRendering ? [1, 1.1] : [1, 1.6]}
               gl={{ antialias: !reducedRendering, alpha: true, powerPreference: reducedRendering ? "low-power" : "high-performance" }}
             >
+              <RenderQualityProvider high={!reducedRendering}>
+              {renderQuality.monitor&&active&&<RenderQualityFrameProbe key={result.id} onSlow={renderQuality.reduceForFrames}/>}
               <color attach="background" args={[isDarkTheme ? "#111820" : "#eef4f5"]} />
-              <ambientLight intensity={.8} />
-              <hemisphereLight args={["#ffffff", "#61747a", .8]} />
-              <directionalLight castShadow={!reducedRendering} position={[5, 9, 4]} intensity={2.1} shadow-mapSize-width={reducedRendering ? 256 : 1024} shadow-mapSize-height={reducedRendering ? 256 : 1024} />
+              <RenderQualityEnvironment/>
+              <ambientLight intensity={reducedRendering ? .8 : .32} />
+              <hemisphereLight args={["#ffffff", "#61747a", reducedRendering ? .8 : .60]} />
+              <directionalLight castShadow={!reducedRendering} position={[5, 9, 4]} intensity={reducedRendering?2.1:1.85} shadow-mapSize-width={reducedRendering ? 256 : 1024} shadow-mapSize-height={reducedRendering ? 256 : 1024} />
               <ContainerModel shellOpacityOverride={shellOpacityOverride} editor={editor} onDragging={setDragging} regions={regions} heatColors={heatColors} result={result} visibleProducts={visibleProducts} visibleCount={visibleCount} reducedRendering={reducedRendering} presentation={presentation} modelMode={appearance.mode} transparency={appearance.transparency} labels={labels} selected={selected} onSelect={selectBox} palletPicking={palletPicking} section={section} manualMeasurement={inspection.measurement} manualMeasurements={inspection.savedOverlays}/>
               <SceneCapture register={registerCapture} onLoss={setContextLost}/>
               <SceneCameraRig
@@ -567,6 +634,7 @@ export function ContainerScene({
                 focus={focus}
                 onInteraction={() => onCameraViewChange("free")}
               />
+              </RenderQualityProvider>
             </Canvas>
           </div>
 

@@ -1,0 +1,4 @@
+CargoFit workbench carton finish
+Photogrammetry source: ambientCG, Cardboard Set 001, https://ambientcg.com/view?id=CardboardSet001
+Source license: CC0 1.0, https://docs.ambientcg.com/license/
+Derived from intact unprinted liner (crop 830,572 to 974,716 from 1K-JPG atlas). Color normalized, tangent-space normal mirrored with vector correction, roughness remapped. Ambient occlusion neutral and metalness zero for liner. 288 × 288, square physical tile approx. 422 mm. No original damage, brand marks or taped seams included from source; closure tape and label mounting are separate original render treatments.

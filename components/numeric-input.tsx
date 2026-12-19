@@ -18,7 +18,7 @@ type Props = {
   integer?: boolean;
   min?: number;
   max?: number;
-  precision?: number;
+  precision?: number | "full";
   className?: string;
   resetToken?: number;
   showError?: boolean;

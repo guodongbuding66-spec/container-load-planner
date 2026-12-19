@@ -21,6 +21,7 @@ import {
 import type { ContainerSpec } from "../lib/packing/types";
 import { useWebGLSupport } from "./use-webgl-support";
 import { SiteExclusion3DViewport } from "./site-exclusion-3d-viewport";
+import { WizardGpuSlot } from "./wizard-gpu-surfaces";
 
 const axes = ["x", "y", "z", "dx", "dy", "dz"] as const;
 type ViewPlane = "iso" | "top" | "side" | "front";
@@ -714,7 +715,7 @@ export function SiteExclusionSettings({
             <DimensionControls />
             {motionBlocked && <p role="status" className="site-exclusion-feedback">{tr("发生实体碰撞或支承件离地，已保留最后有效的位置或尺寸。","Physical overlap or raised floor support. The last valid position or size has been kept.")}</p>}
             {view === "iso" && webglSupported === true ? (
-              <SiteExclusion3DViewport
+              <WizardGpuSlot id="exclusions"><SiteExclusion3DViewport
                 container={container}
                 zones={allExclusions}
                 selectedId={selectedZone?.id ?? null}
@@ -724,7 +725,7 @@ export function SiteExclusionSettings({
                 onCommitDrag={(original) => {
                   recordHistory(allExclusions.map(zone => zone.id === original.id ? original : zone));
                 }}
-              />
+              /></WizardGpuSlot>
             ) : (
               <div
                 style={{

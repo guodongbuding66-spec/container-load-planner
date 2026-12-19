@@ -19,6 +19,20 @@ const TOOLS:readonly {title:Label;items:readonly [string,string,string][]}[]=[
  {title:["核订单与费用","Order & freight"],items:[
  ["multi-carton-kit-calculator","多箱成套","Multi-carton kits"],["unit-freight-calculator","每套运费","Freight per set"],["logistics-unit-converter","物流单位换算","Logistics unit conversion"]]},
 ];
+const TOOL_USE:Record<string,Label>={
+ "container-load-calculator":["输入柜型、箱规、数量与旋转限制，快速估单品装载，再去工作台核对真实排列。","Enter the container, carton size, quantity and orientation constraints for a quick estimate; verify placement in the planner."],
+ "cbm-calculator":["逐行输入长宽高和件数，同时核对立方米、实重和体积重。","Enter dimensions and counts by line; compare cubic metres, actual mass and volumetric weight."],
+ "space-utilization-calculator":["用实际占用体积与柜内净容积，计算利用率和剩余立方数。余量不是可放入形状的证明。","Compare occupied and usable volume to see utilisation and CBM left. Leftover volume alone does not prove fit."],
+ "vgm-weight-calculator":["把货、包装、绑扎附件和柜皮重分项计入，复核计划总重。","Itemise cargo, packaging, securing materials and tare to review planned gross mass."],
+ "truck-axle-load-calculator":["填轴距、货物重心和车辆基础轴荷，快速估算静态分配；不能替代称重。","Enter axle spacing, load centre and base axle weights for a static estimate, not a weighbridge result."],
+ "carton-box-designer":["选盒型、内外尺寸和纸厚，比对展开刀模与折叠预览，再校对生产数据。","Choose a box style, dimensions and board thickness; compare dieline and folded preview before verifying production inputs."],
+ "shipping-mark-generator":["逐面设计唛头、条码或二维码，检查朝向后导出图稿。","Design marks and codes face by face; check orientation before exporting artwork."],
+ "pallet-stacking-calculator":["选托盘、录入箱规和限高，比较每层与每托箱数，检查外高。","Enter pallet and carton sizes plus a height limit; check cartons per layer, cartons per pallet and overall height."],
+ "packaging-size-optimizer":["设置允许改动的箱规范围，对比原箱与候选的装载数与运费变化。","Set the allowable change in carton dimensions; compare candidate loading quantities and freight to the baseline."],
+ "multi-carton-kit-calculator":["分别录入每种箱规和套内比例，查看完整套数，不把余箱算成整套。","Enter each carton type and kit ratio; keep leftovers out of the complete-kit count."],
+ "unit-freight-calculator":["把海运、港杂和本地费用按实际可交付数量分摊到每套。","Allocate ocean, port and local fees over the units you can deliver."],
+ "logistics-unit-converter":["在长度、重量和体积单位之间换算，切换后确认精度再复制。","Convert length, weight and volume, then check precision before copying."],
+};
 export function LandingCapabilityMap(){
  useLanguage();
  return <section className="landing-pain-map" aria-labelledby="landing-capabilities-title" id="capabilities">
@@ -46,13 +60,21 @@ export function LandingToolIndex(){
     <h2 id="landing-tools-title">{tr("只想算一个数？从这 12 项工具开始","Need one answer? Start with these 12 tools")}</h2></div>
     <Link prefetch={false} href="/tools">{tr("全部免费工具","All free tools")} <ArrowUpRight size={16} aria-hidden="true"/></Link></header>
    <div className="landing-tool-groups">{TOOLS.map(g=><article key={g.title[1]}><h3>{show(g.title)}</h3>
-    <ul>{g.items.map(([slug,zh,en])=><li key={slug}><Link prefetch={false} href={"/tools/"+slug}>{tr(zh,en)}<ArrowUpRight size={14} aria-hidden="true"/></Link></li>)}</ul></article>)}</div>
+    <ul>{g.items.map(([slug,zh,en])=><li key={slug}><Link prefetch={false} href={"/tools/"+slug}>{tr(zh,en)}<ArrowUpRight size={14} aria-hidden="true"/></Link><p className="landing-tool-use">{show(TOOL_USE[slug])}</p></li>)}</ul></article>)}</div>
    <div className="landing-more-links"><span>{tr("还需要：","Also available:")}</span>
     <Link prefetch={false} href="/integrations">{tr("企业集成与 API","Integrations and API")}</Link>
     <Link prefetch={false} href="/benchmarks">{tr("算法基准与验证范围","Benchmarks and validation scope")}</Link>
     <Link prefetch={false} href="/pricing">{tr("服务方案","Service plans")}</Link>
    </div>
   </div>
+ </section>
+ <section className="landing-adoption" aria-labelledby="landing-adoption-title">
+  <div className="landing-section-inner"><header className="landing-map-intro"><div><p className="landing-kicker">{tr("从试单到团队使用","FROM PILOT TO ROLLOUT")}</p><h2 id="landing-adoption-title">{tr("先用同一单验证，再决定怎么部署。","Prove it on one order before choosing a rollout.")}</h2></div></header>
+  <div className="landing-need-grid">
+   <article><span className="landing-need-code">01 / {tr("个人与跟单","Sales & planning")}</span><h3>{tr("拿一单试算","Pilot one order")}</h3><p>{tr("用现有箱规和柜型对比整套数量、余货和导出清单。无需接入企业系统，可先用浏览器本地工作台。","Use existing carton and vehicle data to compare kits, leftovers and exports. Start in the browser without an enterprise integration.")}</p><Link prefetch={false} href="/app?preset=shed-kit">{tr("试双箱套装订单","Try a two-carton kit")}<ArrowUpRight size={16} aria-hidden="true"/></Link></article>
+   <article><span className="landing-need-code">02 / {tr("团队与仓库","Teams & warehouses")}</span><h3>{tr("让仓库复跑同一套流程","Replay the same workflow at the dock")}</h3><p>{tr("用同一交付版本核对实际装载、异常与称重；需要云项目或权限时，先确认相应服务是否开通。","Use one revision to reconcile loaded units, exceptions and weight. Check service availability before relying on cloud projects or access controls.")}</p><Link prefetch={false} href="/pricing">{tr("比较服务方案与开通状态","Compare plans and availability")}<ArrowUpRight size={16} aria-hidden="true"/></Link></article>
+   <article><span className="landing-need-code">03 / {tr("企业集成","Enterprise")}</span><h3>{tr("比较重复录入与交接成本","Measure duplicate entry and handoff effort")}</h3><p>{tr("用脱敏订单校对 SKU、包装档案与输出字段，再评估 ERP、WMS、TMS 接入、认证与部署。方案及价格以实际启用为准。","Map SKU, packaging and output fields using a redacted order, then evaluate ERP, WMS or TMS integration, authentication and deployment. Terms depend on service activation.")}</p><Link prefetch={false} href="/integrations">{tr("查看接口与部署选项","Explore integration and deployment")}<ArrowUpRight size={16} aria-hidden="true"/></Link></article>
+  </div></div>
  </section>
  <section className="landing-closing" aria-label={tr("开始使用","Get started")}><div className="landing-section-inner">
   <div><p className="landing-kicker">{tr("下一步","Next step")}</p>

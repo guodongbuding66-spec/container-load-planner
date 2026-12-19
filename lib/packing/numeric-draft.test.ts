@@ -14,6 +14,9 @@ describe("numeric draft input", () => {
   });
 
   it("formats editable numbers without grouping or padded zeroes", () => {
+    for (const input of [1219.23048,177.599999,1e-7,1e-20,-2.3e-8,Number.MAX_SAFE_INTEGER]) {
+      expect(parseNumericDraft(formatEditableNumber(input,"full"),{min:-1})).toEqual({state:"valid",value:input});
+    }
     expect(formatEditableNumber(20, 2)).toBe("20");
     expect(formatEditableNumber(127 / 2.54, 3)).toBe("50");
   });

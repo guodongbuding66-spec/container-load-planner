@@ -3,7 +3,7 @@ import Link from "next/link";
 import {getLanguageMeta} from "../lib/packing/translate-ui";
 import { BUILD_METADATA } from "../lib/packing/version-meta";
 import { TOOL_TRANSFER_CONSUMED_KEY, TOOL_TRANSFER_KEY, parseToolTransferDetailed } from "../lib/packing/tool-transfer";
-import { computePlanFingerprint, evaluateReleasePolicy } from "../lib/packing/release-policy";
+import { computePlanFingerprint } from "../lib/packing/release-policy";
 import { PUBLIC_WORKBENCH_CASES } from "../lib/packing/industry-cases";
 import { CenterOfGravityMap } from "./center-of-gravity-map";
 import { CommandPalette, type CommandItem } from "./command-palette";
@@ -137,6 +137,7 @@ import {
   lengthUnitPrecision,
   toKilograms,
   toMillimeters,
+  editableUnitValue,
   WEIGHT_UNIT_OPTIONS,
   weightUnitPrecision,
   type LengthUnit,
@@ -156,6 +157,7 @@ import { ArchiveLibrary, BearingRules, UnloadedReasons, ManualPlan, FieldGuide, 
 import type {FleetSnapshot} from "../lib/packing/fleet-tail";
 import { RemainingCapacity } from "./remaining-capacity";
 import { SpaceModelPreview } from "./space-model-preview";
+import { WizardGpuSlot, WizardGpuSurfaces } from "./wizard-gpu-surfaces";
 import { usePlanEditor } from "./use-plan-editor";
 import {parseSiteExclusions} from "../lib/packing/site-exclusions";
 import {SiteExclusionSettings} from "./site-exclusion-settings";
@@ -174,7 +176,8 @@ import { PalletOrderConsolidationButton } from "./pallet-order-consolidation";
 import { PlacementManifest } from "./placement-manifest";
 import { LongSupportPanel } from "./long-support-panel";
 import { PlanReviewPanel, ResultAuditPanel, SecuringReviewSignoffPanel } from "./result-audit-panel";
-import { reviewPlan, type PlanReviewEvidence } from "../lib/packing/plan-review";
+import {usePlanReview,useWorkbenchReleasePolicy} from "./use-plan-review";
+import type { PlanReviewEvidence } from "../lib/packing/plan-review";
 import { TransportGapReview } from "./transport-gap-review";
 import { resolveReviewFocus, sharedSupports, type ReviewPick } from "../lib/packing/review-focus";
 import { ReviewFocusStrip } from "./review-focus-strip";
@@ -190,7 +193,7 @@ import { auditPackingResult } from "../lib/packing/result-audit";
 import { WorkflowSteps, type WorkflowStep } from "./workflow-steps";
 import { isSimpleStep, modeSwitchTarget, navigationMode } from "../lib/packing/workflow-navigation";
 import { palletOnlyDefaults } from "../lib/packing/packaging-presets";
-import { MAX_WORKSPACE_BYTES, parseWorkspaceBackup, restoreWorkspacePlans, serializeWorkspaceBackup, type WorkspaceInputs } from "../lib/packing/workspace-file";
+import { MAX_WORKSPACE_BYTES, parseWorkspaceBackup, restoreWorkspaceForEditing, serializeWorkspaceBackup, type WorkspaceInputs } from "../lib/packing/workspace-file";
 import { PlanViews } from "./plan-views";
 import { WorkbenchTabs } from "./workbench-tabs";
 import { SceneErrorBoundary } from "./scene-error-boundary";
@@ -876,15 +879,26 @@ export function PackingApp() {
     [canAutoQuantities, enteredProducts, hasAutoQuantities, result],
   );
   const [reviewPick,setReviewPick]=useState<{planId:string;fingerprint:string;pick:ReviewPick}|null>(null);
-  const resultAudit = useMemo(() => result ? auditPackingResult(result, activeProducts) : null, [result, activeProducts]);
+  // A peer progress message can replace the envelope without changing this selected snapshot.
+  const reviewSource=result?.strategyPlans?.[result.strategy]??result;
+  const resultAudit = useMemo(() => reviewSource ? auditPackingResult(reviewSource, activeProducts) : null, [reviewSource, activeProducts]);
   const centerOfGravityReport = useMemo(()=>result?computeCenterOfGravity(result):null,[result]);
+  const queuedLocate=useRef<{fingerprint:string;id:string}|null>(null);
   const [reviewEvidenceByFingerprint, setReviewEvidenceByFingerprint] = useState<Record<string, PlanReviewEvidence>>({});
   const currentPlanFingerprint = useMemo(() => computePlanFingerprint(result), [result]);
+  const attachSceneLocate=useCallback((locate:((id:string)=>void)|null)=>{
+    locateFromReviewRef.current=locate;
+    if(!locate)return;
+    const pending=queuedLocate.current;
+    queuedLocate.current=null;
+    if(pending && pending.fingerprint===currentPlanFingerprint)locate(pending.id);
+  },[currentPlanFingerprint]);
+  const requestSceneLocate=(id:string)=>{
+    if(locateFromReviewRef.current){queuedLocate.current=null;locateFromReviewRef.current(id);}
+    else if(currentPlanFingerprint){queuedLocate.current={fingerprint:currentPlanFingerprint,id};}
+  };
   const activeReviewEvidence = currentPlanFingerprint ? reviewEvidenceByFingerprint[currentPlanFingerprint] : undefined;
-  const planReview = useMemo(
-    () => (result && resultAudit ? reviewPlan(result, activeProducts, resultAudit, activeReviewEvidence) : null),
-    [result, activeProducts, resultAudit, activeReviewEvidence],
-  );
+  const {report:planReview,pending:reviewPending,failed:reviewUnavailable}=usePlanReview(reviewSource,activeProducts,resultAudit,activeReviewEvidence);
   const demoOrder=isDemoOrder(activeProducts);
   const exampleOrder=demoOrder||activeProducts.length===SAMPLE_PRODUCTS.length&&activeProducts.every((p,i)=>{
     const sample=SAMPLE_PRODUCTS[i];
@@ -1647,7 +1661,7 @@ export function PackingApp() {
         }
         acceptResult(
           combined,
-          combined.metrics.loadedCount === 0 ? tr("双算法已完成，但未装入货物，请查看零装载原因。", "Both solvers finished without loading cargo; review the zero-load diagnosis.") : tt`现场与高密度双算法已并行完成，并通过${combined.validation.valid ? tr("独立校验", "independent validation") : tr("异常检查", "exception checks")}`,
+          combined.metrics.loadedCount === 0 ? tr("双算法已完成，但未装入货物，请查看零装载原因。", "Both solvers finished without loading cargo; review the zero-load diagnosis.") : combined.validation.valid ? tr("两种方案均已计算完成，且所选方案已通过独立校验。", "Both solvers completed. The selected plan passed independent validation.") : tr("两种方案均已计算完成，但所选方案未通过独立校验，请查看异常详情。", "Both solvers completed, but the selected plan failed independent validation. Review the exceptions."),
         );
       };
       worker.onerror = () => retryOrFail(tr("计算线程加载或执行失败。"));
@@ -1792,12 +1806,12 @@ export function PackingApp() {
       if (file.size > MAX_WORKSPACE_BYTES) throw new Error(tt`工作区备份不能超过 ${MAX_WORKSPACE_BYTES / 1024 / 1024} MB。`);
       const contents = await file.text();
       if (attempt !== restoreAttempt.current) return;
-      const restored = parseWorkspaceBackup(contents);
-      const restoredPlan = restoreWorkspacePlans(contents, restored);
+      const {inputs:restored,plan:restoredPlan,discardedMeasuredDeckCoordinates}=restoreWorkspaceForEditing(contents);
       if (revision !== inputRevisionRef.current || pendingDimensionChangesRef.current.size > 0) {
         throw new Error(tr("读取文件期间输入发生变化，请完成录入后重新选择备份。"));
       }
-      const description=tt`恢复包含 ${restored.products.length} 个箱型的工作区？当前输入将被替换。${restoredPlan ? tr("已保存箱位通过当前规则校验，将一并恢复。") : tr("恢复输入后，请核对配置并重新计算。","After restoring the inputs, review the configuration and calculate again.")}`;
+      const missingContacts=tr("历史方案有箱底未接触实测面板，只恢复输入，不恢复箱位。请核对底座后重新计算。","Archived cartons lack contact with the measured deck. Only inputs will be restored. Review the base and recalculate.");
+      const description=tt`恢复包含 ${restored.products.length} 个箱型的工作区？当前输入将被替换。${restoredPlan ? tr("已保存箱位通过当前规则校验，将一并恢复。") : discardedMeasuredDeckCoordinates ? missingContacts : tr("恢复输入后，请核对配置并重新计算。","After restoring the inputs, review the configuration and calculate again.")}`;
       const apply=()=>{
       if(revision!==inputRevisionRef.current||pendingDimensionChangesRef.current.size>0){setMessage(tr("当前输入已变化，请重新选择需要恢复的工作区。"), "error");return;}
       setRestoredLocalDraft(false);
@@ -1848,7 +1862,7 @@ export function PackingApp() {
       } else {
         setAutoCalculate(false);
         setWorkflowStep(1);
-        setMessage(tr("已恢复工作区输入，请确认货物与装载配置后计算。"), "done");
+        setMessage(discardedMeasuredDeckCoordinates ? missingContacts : tr("已恢复工作区输入，请确认货物与装载配置后计算。"), "done");
         scrollTo("workspace", true);
       }
       };
@@ -2141,7 +2155,7 @@ export function PackingApp() {
     setIsPlaying(false);
     setPackingProgress(result.placements.length);
     setVisibleProducts(new Set(result.placements.map(box=>box.productId)));
-    locateFromReviewRef.current?.(next.kind==="gap"?next.gap.cartonId:next.bridge.box.id);
+    requestSceneLocate(next.kind==="gap"?next.gap.cartonId:next.bridge.box.id);
     setViewRevision(v=>v+1);
     if(scroll)scrollTo("result");
   };
@@ -2449,23 +2463,17 @@ export function PackingApp() {
     setResultPane("view");setWorkflowStep(7);setAutoCalculate(false);setManualRun(v=>v+1);
     window.requestAnimationFrame(()=>document.getElementById("workflow-navigation")?.scrollIntoView({behavior:"smooth",block:"start"}));
   };
-  const releasePolicy = evaluateReleasePolicy({
-    result: result ?? null,
-    resultAudit: resultAudit ?? null,
-    planReview: planReview ?? null,
-    dirty,
-    hasPendingDimensionChanges,
-    importingOrder,
-  });
-  const canExport = releasePolicy.canExportDraft;
+  const releasePolicy = useWorkbenchReleasePolicy(result, resultAudit, planReview ?? null, dirty, hasPendingDimensionChanges, importingOrder);
+  const canExport = releasePolicy.canExportDraft && !reviewPending && !reviewUnavailable;
   const canFormalRelease = releasePolicy.canFormalRelease;
-  const printDraftStamp = result && canExport && !canFormalRelease && releasePolicy.tier === "draft-only"
+  const printDraftStamp = result && releasePolicy.canExportDraft && !canFormalRelease && releasePolicy.tier === "draft-only"
     && (releasePolicy.draftStamp === "DRAFT_REVIEW_FAILED" || releasePolicy.draftStamp === "DRAFT_UNVERIFIED")
     ? releasePolicy.draftStamp
     : undefined;
   const planDownloadBlock = canExport ? undefined
     : importingOrder ? tr("订单正在导入，完成后可重新计算。","Wait for the order to finish importing before calculating again.")
     : status==="working" ? tr("方案正在计算，完成后可打印或导出。", "The plan is calculating. Print and export become available when it is ready.")
+    : reviewPending || reviewUnavailable ? tr("本方案的工程复核尚未完成，暂不可导出。","Engineering review for this plan is incomplete; export is unavailable.")
     : !result ? tr("先计算装柜方案，即可打印或导出。", "Calculate a load plan to print or export it.")
     : dirty || hasPendingDimensionChanges ? tr("输入已修改，重新计算后可导出。", "Recalculate after editing to export the plan.")
     : tr("方案通过校验且有装入货物后可导出。", "Export is available for a validated plan with loaded cargo.");
@@ -2503,6 +2511,7 @@ export function PackingApp() {
 
   return (
     <WorkbenchUnits.Provider value={{lengthUnit,weightUnit}}>
+    <WizardGpuSurfaces>
     <main className="app-shell compact-workspace cargo-workbench" data-workflow-step={workflowStep} data-loading-workflow={workflow} data-print-draft-stamp={printDraftStamp} aria-busy={!hydrated}>
       {workspaceConfirmation && <FeatureDialog
         title={workspaceConfirmation.kind==="restore" ? tr("确认恢复工作区") : workspaceConfirmation.kind==="tool" ? tr("导入计算器参数？", "Import calculator parameters?") : workspaceConfirmation.kind==="case" ? tr("载入行业案例？", "Load industry case?") : tr("载入示例？", "Load the example?")}
@@ -2652,7 +2661,7 @@ export function PackingApp() {
           { id: "cmd-mm", group: tr("全局单位制","Units"), label: tr("切换单位为 mm / kg","Set Units: mm / kg"), keywords: "unit mm kg 单位 毫米 千克", run: ()=>applyGlobalUnitPreset("mm_kg") },
           { id: "cmd-cm", group: tr("全局单位制","Units"), label: tr("切换单位为 cm / kg","Set Units: cm / kg"), keywords: "unit cm kg 单位 厘米 千克", run: ()=>applyGlobalUnitPreset("cm_kg") },
           { id: "cmd-in", group: tr("全局单位制","Units"), label: tr("切换单位为 in / lb（英制）","Set Units: in / lb (Imperial)"), keywords: "unit imperial in lb 单位 英制 英寸 磅", run: ()=>applyGlobalUnitPreset("imperial") },
-          { id: "cmd-export", group: tr("文件与导出","Export"), label: tr("导出方案 JSON","Export Plan JSON"), keywords: "export json 导出 方案", disabled: !result, run: exportJson },
+          { id: "cmd-export", group: tr("文件与导出","Export"), label: tr("导出方案 JSON","Export Plan JSON"), keywords: "export json 导出 方案", disabled: !canExport, run: exportJson },
         ] as CommandItem[]} />
         {showTransport && <TransportPicker selected={container} customContainers={customContainers} onCustomChange={spaces=>{setCustomContainers(spaces);persistDraft({customContainers:spaces});}} onSelect={space=>{persistDraft({container:space,practicalTargetPercent:recommendedPracticalTarget(space)*100});clearNumericDraftErrors();setContainer(space);setPracticalTargetPercent(recommendedPracticalTarget(space)*100);markDirty();}} onClose={()=>setShowTransport(false)}/>}
         {showFloorPallets && <FloorPalletSettings config={floorPallets} container={container} clearance={clearance} customSpaces={customContainers} onClose={()=>setShowFloorPallets(false)} onSave={next=>{persistDraft({floorPallets:next});setFloorPallets(next);markDirty();}}/>}
@@ -2723,12 +2732,12 @@ export function PackingApp() {
               <details className="stage-options">
                 <summary>{tr("柜内尺寸、门洞与净载重","Interior, door and payload")}</summary>
               <div className="field-grid three">
-                <Field label={tr("内长")} unit={lengthUnit}><NumericInput numberLocale={numberLocale} key={`c-len-${lengthUnit}`} showError min={fromMillimeters(1,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜体内长")} value={Number(fromMillimeters(container.length, lengthUnit).toFixed(lengthUnitPrecision(lengthUnit)))} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => updateContainer("length", Math.round(toMillimeters(value, lengthUnit) * 10) / 10)} onValidityChange={(valid) => setNumericFieldValidity("container:length", valid)} /></Field>
-                <Field label={tr("内宽")} unit={lengthUnit}><NumericInput numberLocale={numberLocale} key={`c-wid-${lengthUnit}`} showError min={fromMillimeters(1,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜体内宽")} value={Number(fromMillimeters(container.width, lengthUnit).toFixed(lengthUnitPrecision(lengthUnit)))} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => updateContainer("width", Math.round(toMillimeters(value, lengthUnit) * 10) / 10)} onValidityChange={(valid) => setNumericFieldValidity("container:width", valid)} /></Field>
-                <Field label={tr("内高")} unit={lengthUnit}><NumericInput numberLocale={numberLocale} key={`c-hei-${lengthUnit}`} showError min={fromMillimeters(1,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜体内高")} value={Number(fromMillimeters(container.height, lengthUnit).toFixed(lengthUnitPrecision(lengthUnit)))} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => updateContainer("height", Math.round(toMillimeters(value, lengthUnit) * 10) / 10)} onValidityChange={(valid) => setNumericFieldValidity("container:height", valid)} /></Field>
-                <Field label={tr("门宽")} unit={lengthUnit}><NumericInput numberLocale={numberLocale} key={`c-dw-${lengthUnit}`} showError min={fromMillimeters(1,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜门宽度")} value={Number(fromMillimeters(container.doorWidth, lengthUnit).toFixed(lengthUnitPrecision(lengthUnit)))} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => updateContainer("doorWidth", Math.round(toMillimeters(value, lengthUnit) * 10) / 10)} onValidityChange={(valid) => setNumericFieldValidity("container:doorWidth", valid)} /></Field>
-                <Field label={tr("门高")} unit={lengthUnit}><NumericInput numberLocale={numberLocale} key={`c-dh-${lengthUnit}`} showError min={fromMillimeters(1,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜门高度")} value={Number(fromMillimeters(container.doorHeight, lengthUnit).toFixed(lengthUnitPrecision(lengthUnit)))} precision={lengthUnitPrecision(lengthUnit)} onValueChange={(value) => updateContainer("doorHeight", Math.round(toMillimeters(value, lengthUnit) * 10) / 10)} onValidityChange={(valid) => setNumericFieldValidity("container:doorHeight", valid)} /></Field>
-                <Field label={tr("最大净载重","Maximum payload")} unit={weightUnit}><NumericInput numberLocale={numberLocale} key={`c-mw-${weightUnit}`} showError min={fromKilograms(.1,weightUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜体最大载重")} value={Number(fromKilograms(container.maxWeight, weightUnit).toFixed(weightUnitPrecision(weightUnit)))} precision={weightUnitPrecision(weightUnit)} onValueChange={(value) => updateContainer("maxWeight", Math.round(toKilograms(value, weightUnit) * 100) / 100)} onValidityChange={(valid) => setNumericFieldValidity("container:maxWeight", valid)} /></Field>
+                <Field label={tr("内长")} unit={lengthUnit}><NumericInput numberLocale={numberLocale} key={`c-len-${lengthUnit}`} showError min={fromMillimeters(1,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜体内长")} value={editableUnitValue(container.length, fromMillimeters(container.length, lengthUnit), n => toMillimeters(n, lengthUnit))} precision="full" onValueChange={(value) => updateContainer("length", toMillimeters(value, lengthUnit))} onValidityChange={(valid) => setNumericFieldValidity("container:length", valid)} /></Field>
+                <Field label={tr("内宽")} unit={lengthUnit}><NumericInput numberLocale={numberLocale} key={`c-wid-${lengthUnit}`} showError min={fromMillimeters(1,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜体内宽")} value={editableUnitValue(container.width, fromMillimeters(container.width, lengthUnit), n => toMillimeters(n, lengthUnit))} precision="full" onValueChange={(value) => updateContainer("width", toMillimeters(value, lengthUnit))} onValidityChange={(valid) => setNumericFieldValidity("container:width", valid)} /></Field>
+                <Field label={tr("内高")} unit={lengthUnit}><NumericInput numberLocale={numberLocale} key={`c-hei-${lengthUnit}`} showError min={fromMillimeters(1,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜体内高")} value={editableUnitValue(container.height, fromMillimeters(container.height, lengthUnit), n => toMillimeters(n, lengthUnit))} precision="full" onValueChange={(value) => updateContainer("height", toMillimeters(value, lengthUnit))} onValidityChange={(valid) => setNumericFieldValidity("container:height", valid)} /></Field>
+                <Field label={tr("门宽")} unit={lengthUnit}><NumericInput numberLocale={numberLocale} key={`c-dw-${lengthUnit}`} showError min={fromMillimeters(1,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜门宽度")} value={editableUnitValue(container.doorWidth, fromMillimeters(container.doorWidth, lengthUnit), n => toMillimeters(n, lengthUnit))} precision="full" onValueChange={(value) => updateContainer("doorWidth", toMillimeters(value, lengthUnit))} onValidityChange={(valid) => setNumericFieldValidity("container:doorWidth", valid)} /></Field>
+                <Field label={tr("门高")} unit={lengthUnit}><NumericInput numberLocale={numberLocale} key={`c-dh-${lengthUnit}`} showError min={fromMillimeters(1,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜门高度")} value={editableUnitValue(container.doorHeight, fromMillimeters(container.doorHeight, lengthUnit), n => toMillimeters(n, lengthUnit))} precision="full" onValueChange={(value) => updateContainer("doorHeight", toMillimeters(value, lengthUnit))} onValidityChange={(valid) => setNumericFieldValidity("container:doorHeight", valid)} /></Field>
+                <Field label={tr("最大净载重","Maximum payload")} unit={weightUnit}><NumericInput numberLocale={numberLocale} key={`c-mw-${weightUnit}`} showError min={fromKilograms(.1,weightUnit)} resetToken={numericResetVersion} ariaLabel={tr("柜体最大载重")} value={editableUnitValue(container.maxWeight, fromKilograms(container.maxWeight, weightUnit), n => toKilograms(n, weightUnit))} precision="full" onValueChange={(value) => updateContainer("maxWeight", toKilograms(value, weightUnit))} onValidityChange={(valid) => setNumericFieldValidity("container:maxWeight", valid)} /></Field>
               </div>
               <p className="payload-note">{tr("净载重为柜内货物、包装与附件合计。预设为参考值，装运时按实际铭牌与线路限重核对。","Payload covers cargo, packaging and accessories in the container. Verify the equipment plate and route limits for the shipment.")}</p>
               <div className="clearance-row">
@@ -2774,7 +2783,7 @@ export function PackingApp() {
             </div>
             <div className="panel space-stage-preview" hidden={workflow==="pallet-only"}>
               <div className="space-overview"><strong>{tr(container.name)}</strong><span>{showDims(container.length,container.width,container.height)}</span><span>{formatNumber(fromKilograms(container.maxWeight, weightUnit), 1)} {weightUnit} {tr("最大净载重","max. payload")}</span></div>
-              <SpaceModelPreview space={container}/>
+              <WizardGpuSlot id="space"><SpaceModelPreview space={container} wizardStepPreview/></WizardGpuSlot>
             </div>
           </div>
           {(workflow!=="pallet-only"||!!container.exclusions?.length)&&<SiteExclusionSettings
@@ -3216,6 +3225,7 @@ export function PackingApp() {
             <strong>{tr("柜内货组间空隙过大，不可作为正式装柜方案","Internal cargo gap too large: not a formal loading plan")}</strong>
             <span>{tr("最大连续箱间空隙","Largest continuous gap between cartons")} {showLength(gapReport!.largestInternalMm)} {lengthUnit} · {tr("同一水平路径累计空隙","Cumulative gaps along one horizontal path")} {showLength(gapReport!.maxCumulativeMm)} {lengthUnit} · {tr("需重新排布并复核","Repack and review")}</span>
           </div>}
+          {result&&(reviewPending||reviewUnavailable)&&<p role="status" data-plan-review-state={reviewPending?"pending":"error"}>{reviewPending?tr("正在后台复核此方案的路径、承托与空隙。复核完成前不能导出或签发。","Checking access, support and gaps in the background. Export and release are locked until review finishes."):tr("工程复核未完成。请重新计算后复核，当前不能导出或签发。","Engineering review did not complete. Recalculate before export or release.")}</p>}
           {result&&<ResultOverview plan={result} searching={status==="working"} review={planReview} pending={hasPendingDimensionChanges} auditError={!!resultAudit?.hasErrors} onReview={()=>scrollTo("plan-review",true)} onSummary={()=>scrollTo("load-summary",true)}/>}
           {result && !dirty && !resultAudit?.hasErrors && canAutoQuantities && autoGroups.length > 0 && <section className="order-audit-banner" aria-label={tr("自动补装结果", "Auto-fill result")}>
             <div className="fill-order-heading">
@@ -3279,7 +3289,7 @@ export function PackingApp() {
                   active={resultPane === "view"}
                   result={result}
                   editor={planEditor}
-                  locateRef={locateFromReviewRef}
+                  locateRef={attachSceneLocate}
                   transportGap={reviewFocus?.mark}
                   products={activeProducts}
                   onAdopt={adoptManualPlan}
@@ -3522,7 +3532,7 @@ export function PackingApp() {
                   setReviewPick(null);
                   setIsPlaying(false);setPackingProgress(result.placements.length);
                   setVisibleProducts(new Set(result.placements.map(box=>box.productId)));
-                  locateFromReviewRef.current?.(id);
+                  requestSceneLocate(id);
                   setViewRevision(v=>v+1);
                   scrollTo("result", true);
                 }}/>}
@@ -3588,12 +3598,12 @@ export function PackingApp() {
             <section
               className="v7-export-gate-banner"
               data-testid="export-status-gate"
-              data-release-tier={releasePolicy.tier}
+              data-release-tier={reviewPending||reviewUnavailable?"blocked":releasePolicy.tier}
               data-release-severity={releasePolicy.tier==="blocked"||releasePolicy.draftStamp==="DRAFT_REVIEW_FAILED"?"error":canFormalRelease?"success":"warning"}
             >
               <div style={{ display: "grid", gap: 3 }}>
                 <strong className="export-gate-heading">
-                  {releasePolicy.tier === "blocked"
+                  {reviewPending||reviewUnavailable ? tr("本方案工程复核尚未完成，暂不可导出或签发。","Engineering review incomplete. Plan exports and release are locked.") : releasePolicy.tier === "blocked"
                     ? tr("导出分层：校验未通过（导出与正式签发均已阻断）", "Export Gate: Blocked (Validation / Audit Failed)")
                     : releasePolicy.tier === "draft-only"
                       ? releasePolicy.draftStamp==="DRAFT_REVIEW_FAILED"
@@ -3603,13 +3613,13 @@ export function PackingApp() {
                         ? tr("导出分层：复核通过（含未装余货，建议核对后签发）", "Export Gate: Validated with Unloaded Remainder")
                         : tr("导出分层：复核通过，可执行正式导出与现场签发", "Export Gate: Passed — Ready for Formal Release")}
                 </strong>
-                <span style={{ fontSize: 12, opacity: 0.9 }}>
+                {!(reviewPending||reviewUnavailable)&&<span style={{ fontSize: 12, opacity: 0.9 }}>
                   {tr(
                     `已装 ${result.metrics.loadedCount} 箱 · 未装 ${Math.max(0, result.metrics.requestedCount - result.metrics.loadedCount)} 箱 · 工程复核失败 ${releasePolicy.failedReviewChecks.length} 项 · 未核验 ${releasePolicy.unverifiedReviewChecks.length} 项 · 导出标记：${releasePolicy.draftStamp}`,
                     `Loaded ${result.metrics.loadedCount} · Unloaded ${Math.max(0, result.metrics.requestedCount - result.metrics.loadedCount)} · Review Failed: ${releasePolicy.failedReviewChecks.length} · Unverified: ${releasePolicy.unverifiedReviewChecks.length} · Stamp: ${releasePolicy.draftStamp}`,
                   )}
-                </span>
-                {releasePolicy.formalBlockReasonZh && (
+                </span>}
+                {!(reviewPending||reviewUnavailable)&&releasePolicy.formalBlockReasonZh && (
                   <span className="export-gate-reason">
                     {tr(releasePolicy.formalBlockReasonZh, releasePolicy.formalBlockReasonEn)}
                   </span>
@@ -3642,13 +3652,14 @@ export function PackingApp() {
               </div>
             </section>
             <div className="feature-action-bar">{result&&<PalletOrderConsolidationButton plan={result} products={activeProducts} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors} onAdopt={adoptManualPlan}/>}<button className="button" disabled={!canExport} onClick={()=>setShowViewer(true)}><Layers3 size={16}/>{tr("方案查看器","Plan viewer")}</button><button className="button" disabled={!canExport||exportingPdf} onClick={()=>void downloadPdf()}><Download size={16}/>{tr("下载 PDF")}</button><button className="button primary" disabled={!canExport} onClick={()=>void downloadPackingListExcel()}><FileSpreadsheet size={16}/>{tr("导出外贸装箱单 (PL)","Export Packing List")}</button>{result && <CrewShareButton plan={result} disabled={!canExport} draft={!canFormalRelease} />}</div>
+            {!(reviewPending||reviewUnavailable)&&<>
             <ContainerAccessoryManifest result={result} products={activeProducts} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors}/>
             <PalletManifest anchor="loaded-pallets" printing={renderPrintViews} layerTemplates={palletLayerTemplates} onLayerTemplatesChange={setPalletLayerTemplates} result={result} products={activeProducts} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors} onAdopt={adoptManualPlan}/>
             <PlacementManifest result={result} printing={renderPrintViews} actions={<div className="panel-actions">
               <button className="button ghost small" onClick={printPlan} disabled={!canExport}><Printer size={15}/>{tr("打印指导书")}</button>
               <button className="button ghost small" onClick={exportJson} disabled={!canExport}><FileJson size={15}/>{tr("方案 JSON")}</button>
               <button className="button primary small" onClick={exportCsv} disabled={!canExport}><FileSpreadsheet size={15}/>{tr("导出坐标 CSV")}</button>
-            </div>}/>
+            </div>}/></>}
             </div>
             )}
 
@@ -3759,6 +3770,7 @@ export function PackingApp() {
         <footer className="app-footer"><span className="workspace-version">CargoFit · v{ENGINE_VERSION} · {BUILD_METADATA.gitCommitRef} · {BUILD_METADATA.buildTimestamp.slice(0, 10)}</span><span>{tr("尺寸与柜型预设仅供测算，正式出货请复核实际数据")}</span></footer>
       </div>
     </main>
+    </WizardGpuSurfaces>
     </WorkbenchUnits.Provider>
   );
 }

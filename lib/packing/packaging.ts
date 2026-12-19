@@ -1,18 +1,25 @@
+import {activePalletBase,drawPalletBase,palletBaseModel} from "./pallet-base-library";
 import {parseDeckSupports,deckSupportMass,palletQuarterTurns,rotateDeckRect} from "./deck-support";
 import type { FloorPalletConfig, PlacedPallet } from "./types";
 
 export type BaseMeasurements = {
   deckThickness:number; bottomThickness:number; bearerThickness:number; deckBoardWidth:number;
   supportLength:number; supportWidth:number; source:string; revision:string;
+  supportHeight?:number; deckGap?:number; runnerGap?:number; blockGap?:number; blockColumns?:number; deckBoardWidths?:number[];
 };
 
 export type PackagingSpec = {
   base: "block" | "stringer" | "solid" | "corner-feet";
   /** Explicitly specified built-up base, including low-profile constructions. */
   assembledBase?: true;
+  baseProfile?: string;
   /** Omitted means the legacy runner boards. No-bottom bases keep the full reserved envelope. */
   bottomDeck?: "runners" | "grid" | "none";
   topDeck?: "solid";
+  deckMaterial?: "wood" | "plywood";
+  /** Crosswise top planks span the longitudinal stringers; legacy projects omit it. */
+  transverseDeck?: true;
+  frameBracing?: "diagonal" | "cross";
   enclosure: "none" | "slatted" | "panel" | "frame";
   material: "wood" | "plywood" | "plastic" | "steel";
   color: string;
@@ -30,32 +37,69 @@ export type PackagingSpec = {
 };
 export function baseMeasurements(length:number,width:number,height:number,spec:PackagingSpec):BaseMeasurements {
   const t=height*22/144,foot=Math.min(spec.wallThickness,length/2,width/2);
-  return {deckThickness:spec.base==="corner-feet"?Math.min(t,height/3):t,bottomThickness:spec.bottomDeck==="none"?0:t,bearerThickness:t,deckBoardWidth:width*.84/spec.deckBoards,supportLength:spec.base==="corner-feet"?foot:length*.12,supportWidth:spec.base==="corner-feet"?foot:width*.42/spec.runners,source:"",revision:""};
+  return {deckThickness:spec.base==="corner-feet"?Math.min(t,height/3):t,bottomThickness:spec.bottomDeck==="none"?0:t,bearerThickness:t,deckBoardWidth:(spec.transverseDeck?length:width)*.84/spec.deckBoards,supportLength:spec.base==="corner-feet"?foot:length*.12,supportWidth:spec.base==="corner-feet"?foot:width*.42/spec.runners,source:"",revision:""};
 }
 export function parseBaseMeasurements(value:unknown):BaseMeasurements {
   if(!value||typeof value!=="object"||Array.isArray(value))throw Error("底座实测尺寸格式无效");
   const v=value as BaseMeasurements;
   for(const key of ["deckThickness","bottomThickness","bearerThickness","deckBoardWidth","supportLength","supportWidth"] as const)if(typeof v[key]!=="number"||!Number.isFinite(v[key])||v[key]<(key==="bottomThickness"?0:1)||v[key]>100000)throw Error("底座实测尺寸须为 1–100000 mm；无底板厚度为 0 / Base measurements must be 1–100000 mm; absent bottom boards have zero thickness");
   if(typeof v.source!=="string"||v.source.length>500||typeof v.revision!=="string"||v.revision.length>120)throw Error("底座实测来源或版本无效");
-  return {deckThickness:v.deckThickness,bottomThickness:v.bottomThickness,bearerThickness:v.bearerThickness,deckBoardWidth:v.deckBoardWidth,supportLength:v.supportLength,supportWidth:v.supportWidth,source:v.source.trim(),revision:v.revision.trim()};
+  const extra:Partial<BaseMeasurements>={};
+  for(const key of ["supportHeight","deckGap","runnerGap","blockGap","blockColumns"] as const){
+    const n=v[key];if(n===undefined)continue;
+    if(typeof n!=="number"||!Number.isFinite(n)||n<(key==="supportHeight"?1:key==="blockColumns"?2:0)||n>(key==="blockColumns"?6:100000)||key==="blockColumns"&&!Number.isInteger(n))throw Error("Invalid measured component size or spacing / 实测部件或间距不合法");
+    extra[key]=n;
+  }
+  if(v.deckBoardWidths!==undefined){
+    if(!Array.isArray(v.deckBoardWidths)||v.deckBoardWidths.length<2||v.deckBoardWidths.length>12||v.deckBoardWidths.some(n=>typeof n!=="number"||!Number.isFinite(n)||n<1||n>100000))throw Error("Enter 2 to 12 valid deck board widths / 请输入 2–12 根有效面板宽度");
+    extra.deckBoardWidths=[...v.deckBoardWidths];
+  }
+  return {deckThickness:v.deckThickness,bottomThickness:v.bottomThickness,bearerThickness:v.bearerThickness,deckBoardWidth:v.deckBoardWidth,supportLength:v.supportLength,supportWidth:v.supportWidth,source:v.source.trim(),revision:v.revision.trim(),...extra};
+}
+export function measuredBaseHeight(spec:PackagingSpec,m:BaseMeasurements=spec.measurements!):number|undefined{
+  if(m?.supportHeight===undefined||spec.base==="solid")return undefined;
+  const bottom=spec.base==="corner-feet"||spec.bottomDeck==="none"?0:m.bottomThickness;
+  return Math.round((m.deckThickness+m.supportHeight+bottom+(spec.base==="block"?m.bearerThickness:0))*1000000)/1000000;
+}
+export function applyBaseMeasurements(c:FloorPalletConfig,measurements:BaseMeasurements|undefined):FloorPalletConfig{
+  const spec={...(c.packaging??DEFAULT_PACKAGING),baseProfile:measurements?undefined:c.packaging?.baseProfile,measurements};
+  return {...c,height:measuredBaseHeight(spec)??c.height,packaging:spec};
+}
+/** Positions have symmetric edge set-back; unspecified gap fills the span as before. */
+function measuredLayout(span:number,widths:readonly number[],gap?:number){
+  const used=widths.reduce((sum,w)=>sum+w,0),space=gap??(span-used)/Math.max(1,widths.length-1);
+  let at=gap===undefined?0:(span-used-space*(widths.length-1))/2;
+  return widths.map(length=>{const p=at;at+=length+space;return p;});
 }
 export function validateBaseMeasurements(length:number,width:number,height:number,spec?:PackagingSpec) {
   if(spec?.bottomDeck==="none"&&!["block","stringer"].includes(spec.base))throw Error("无底板仅适用于墩式或纵梁托盘 / No-bottom construction requires a block or stringer base");
   const m=spec?.measurements;if(!m)return;
-  const t=parseBaseMeasurements(m);
+  const t=parseBaseMeasurements(m),z=measuredBaseHeight(spec,t);
+  if(z!==undefined&&Math.abs(z-height)>.000001)throw Error("Base height must match the summed component heights / 底座总高必须等于部件厚度之和");
+  const deck=t.deckBoardWidths??Array(spec.deckBoards).fill(t.deckBoardWidth);
+  if(spec.base!=="corner-feet"&&spec.topDeck!=="solid"&&(deck.length!==spec.deckBoards||deck.reduce((a,b)=>a+b,0)+(t.deckGap??0)*(deck.length-1)>(spec.transverseDeck?length:width)+.000001))throw Error("Deck boards or gaps exceed pallet deck span / 面板和板缝超出可排布尺寸");
+  if(spec.base==="block"||spec.base==="stringer"){
+    if(spec.runners*t.supportWidth+(t.runnerGap??0)*(spec.runners-1)>width+.000001)throw Error("Runner rows and gaps exceed pallet width / 支承排布及间距超过底座总宽");
+  }
+  const cols=t.blockColumns??3;
+  if(spec.base==="block"&&(cols*t.supportLength+(t.blockGap??0)*(cols-1)>length+.000001))throw Error("Block rows and gaps exceed pallet length / 木墩排布及间距超过底座总长");
   if(["block","stringer"].includes(spec.base)&&(spec.bottomDeck==="none"?t.bottomThickness!==0:t.bottomThickness<1))throw Error("底板结构与实测底板厚度不一致 / Bottom construction and measured thickness disagree");
   if(spec.base==="solid"||t.deckThickness>=height||t.supportLength>length||t.supportWidth>width)throw Error("实测底座部件超出底座外包络");
   if(spec.base==="corner-feet"){
     if(2*t.supportLength>length||2*t.supportWidth>width)throw Error("实测角脚互相重叠");
-  }else if(spec.topDeck!=="solid"&&spec.deckBoards*t.deckBoardWidth>width||spec.runners*t.supportWidth>width||t.deckThickness+t.bottomThickness+(spec.base==="block"?t.bearerThickness:0)>=height||spec.base==="block"&&3*t.supportLength>length)throw Error("实测面板、底梁或支承块重叠，或没有有效叉孔高度");
+  }else if(t.deckThickness+t.bottomThickness+(spec.base==="block"?t.bearerThickness:0)>=height)throw Error("实测面板、底梁或支承块重叠，或没有有效叉孔高度");
 }
 export const DEFAULT_PACKAGING: PackagingSpec = { base:"block", enclosure:"none", material:"wood", color:"#d4af7b", opacity:1, deckBoards:5, runners:3, wallThickness:30, lid:true };
 export function parsePackaging(value: unknown, draft=false): PackagingSpec {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid packaging structure");
   const p=value as PackagingSpec;
+  if(p.frameBracing!==undefined&&(!["diagonal","cross"].includes(p.frameBracing)||!["frame","slatted"].includes(p.enclosure)))throw Error("Invalid frame bracing / 木框斜撑设置无效");
+  if(p.baseProfile!==undefined&&(typeof p.baseProfile!=="string"||!palletBaseModel(p.baseProfile)))throw Error("Unknown pallet reference profile / 未知托盘参考预设");
   if(p.bottomDeck!==undefined&&!["runners","grid","none"].includes(p.bottomDeck)||p.bottomDeck&&p.bottomDeck!=="runners"&&!["block","stringer"].includes(p.base))throw Error("底板结构无效 / Invalid bottom construction");
   if (!["block","stringer","solid","corner-feet"].includes(p.base)||!["none","slatted","panel","frame"].includes(p.enclosure)||!["wood","plywood","plastic","steel"].includes(p.material)||!/^#[0-9a-f]{6}$/i.test(p.color)||typeof p.lid!=="boolean") throw new Error("Invalid packaging appearance");
   if (!Number.isFinite(p.opacity)||p.opacity<.05||p.opacity>1||!Number.isInteger(p.deckBoards)||p.deckBoards<2||p.deckBoards>12||!Number.isInteger(p.runners)||p.runners<2||p.runners>5||!Number.isFinite(p.wallThickness)||p.wallThickness<1||p.wallThickness>200) throw new Error("Invalid packaging dimensions");
+  if(p.transverseDeck!==undefined&&(p.transverseDeck!==true||p.base!=="stringer"||p.topDeck==="solid"))throw Error("Crosswise deck requires a plank stringer base / 横向面板须用于条板纵梁底座");
+  if(p.deckMaterial!==undefined&&!["wood","plywood"].includes(p.deckMaterial))throw Error("Invalid deck material / 托面材质无效");
   if (p.topDeck!==undefined&&p.topDeck!=="solid") throw Error("顶板结构无效 / Invalid top deck construction");
   if (p.panelSegments!==undefined&&(!Number.isInteger(p.panelSegments)||p.panelSegments<1||p.panelSegments>6)) throw Error("围板层数须为 1–6 / Collar count must be 1–6");
   if (p.assembledBase !== undefined && p.assembledBase !== true) throw Error("底座结构不正确 / Invalid base construction");
@@ -64,7 +108,7 @@ export function parsePackaging(value: unknown, draft=false): PackagingSpec {
     const size=p[field];
     if (size !== undefined && (!Number.isFinite(size) || size < 1 || size > 200)) throw Error("盖板厚度与横档高度须为 1–200 mm / Lid thickness and rail height must be 1–200 mm");
   }
-  return {base:p.base,...(p.assembledBase?{assembledBase:true as const}:{}),...(p.bottomDeck&&p.bottomDeck!=="runners"?{bottomDeck:p.bottomDeck}:{}),...(p.topDeck?{topDeck:p.topDeck}:{}),enclosure:p.enclosure,material:p.material,color:p.color.toLowerCase(),opacity:p.opacity,deckBoards:p.deckBoards,runners:p.runners,wallThickness:p.wallThickness,lid:p.lid,...(p.lidThickness===undefined?{}:{lidThickness:p.lidThickness}),...(p.railCount===undefined?{}:{railCount:p.railCount}),...(p.railHeight===undefined?{}:{railHeight:p.railHeight}),...(p.panelSegments===undefined?{}:{panelSegments:p.panelSegments}),...(p.measurements===undefined?{}:{measurements:parseBaseMeasurements(p.measurements)}),...(p.deckSupports===undefined?{}:{deckSupports:parseDeckSupports(p.deckSupports,draft)})};
+  return {base:p.base,...(p.baseProfile?{baseProfile:p.baseProfile}:{}),...(p.assembledBase?{assembledBase:true as const}:{}),...(p.bottomDeck&&p.bottomDeck!=="runners"?{bottomDeck:p.bottomDeck}:{}),...(p.topDeck?{topDeck:p.topDeck}:{}),...(p.deckMaterial?{deckMaterial:p.deckMaterial}:{}),...(p.transverseDeck?{transverseDeck:true as const}:{}),enclosure:p.enclosure,...(p.frameBracing?{frameBracing:p.frameBracing}:{}),material:p.material,color:p.color.toLowerCase(),opacity:p.opacity,deckBoards:p.deckBoards,runners:p.runners,wallThickness:p.wallThickness,lid:p.lid,...(p.lidThickness===undefined?{}:{lidThickness:p.lidThickness}),...(p.railCount===undefined?{}:{railCount:p.railCount}),...(p.railHeight===undefined?{}:{railHeight:p.railHeight}),...(p.panelSegments===undefined?{}:{panelSegments:p.panelSegments}),...(p.measurements===undefined?{}:{measurements:parseBaseMeasurements(p.measurements)}),...(p.deckSupports===undefined?{}:{deckSupports:parseDeckSupports(p.deckSupports,draft)})};
 }
 function solidBase(spec:PackagingSpec,height:number) {
   return spec.base==="solid"||height<50&&!spec.measurements&&!spec.assembledBase&&spec.base!=="corner-feet"&&(spec.bottomDeck??"runners")==="runners";
@@ -80,13 +124,16 @@ export function withBottomDeck(config:FloorPalletConfig,choice:NonNullable<Packa
   const spec=config.packaging??{...DEFAULT_PACKAGING,opacity:1};
   if(!["block","stringer"].includes(spec.base))throw Error("底座不适用底板选项 / This base does not support a bottom-board option");
   if((spec.bottomDeck??"runners")===choice)return config;
-  const next= parsePackaging({...spec,bottomDeck:choice,...(spec.measurements?{measurements:{...spec.measurements,bottomThickness:choice==="none"?0:config.height*22/144,source:"",revision:""}}:{})});
-  return {...config,packaging:next};
+  const next= parsePackaging({...spec,baseProfile:undefined,bottomDeck:choice,...(spec.measurements?{measurements:{...spec.measurements,bottomThickness:choice==="none"?0:spec.measurements.bottomThickness||spec.measurements.deckThickness,source:"",revision:""}}:{})});
+  return {...config,height:measuredBaseHeight(next)??config.height,packaging:next};
 }
 export const packagingLidThickness = (spec?:PackagingSpec) => spec?.lid&&spec.enclosure!=="none" ? spec.lidThickness??spec.wallThickness : 0;
 export const packagingRailCount = (spec:PackagingSpec) => spec.railCount??(spec.enclosure==="frame"?2:5);
 export const packagingGeometryOptions = (spec?:PackagingSpec) => ({
+  ...(spec?.baseProfile?{baseProfile:spec.baseProfile}:{}),
   ...(spec?.topDeck?{topDeck:spec.topDeck}:{}),
+  ...(spec?.transverseDeck?{transverseDeck:true}:{}),
+  ...(spec?.deckMaterial?{deckMaterial:spec.deckMaterial}:{}),
   ...(spec?.panelSegments!==undefined?{panelSegments:spec.panelSegments}:{}),
   ...(spec?.assembledBase?{assembledBase:true}:{}),
   ...(spec?.lidThickness!==undefined?{lidThickness:spec.lidThickness}:{}),
@@ -104,35 +151,41 @@ export function packagingReservedVolume(p: PlacedPallet) {
   const added=p.packaging?.deckSupports?.reduce((n,s)=>n+s.dx*s.dy*s.dz,0)??0;
   return added+p.dx*p.dy*p.dz+(t? p.dx*p.dy*(p.enclosureHeight!-p.dz)-(p.dx-2*t)*(p.dy-2*t)*innerHeight:0);
 }
-export type PackagingPart={x:number;y:number;z:number;dx:number;dy:number;dz:number;kind:"board"|"block"|"wall"|"lid"|"support";bearingRole?:"foot"|"deck"|"post"|"cap";corner?:"L0W0"|"L0W1"|"L1W0"|"L1W1"};
+export type PackagingPart={x:number;y:number;z:number;dx:number;dy:number;dz:number;kind:"board"|"block"|"wall"|"lid"|"support";finish?:PackagingSpec["material"];visualShape?:"cylinder";bearingRole?:"foot"|"deck"|"post"|"cap";corner?:"L0W0"|"L0W1"|"L1W0"|"L1W1"};
 /** Both renderers use this bounded recipe; fork openings and wall margins remain reserved. */
 export function packagingParts(length:number,width:number,height:number,spec:PackagingSpec=DEFAULT_PACKAGING,cargoHeight=0):PackagingPart[] {
-  const parts:PackagingPart[]=[], add=(x:number,y:number,z:number,dx:number,dy:number,dz:number,kind:PackagingPart["kind"]="board",tag:Pick<PackagingPart,"bearingRole"|"corner">={})=>parts.push({x,y,z,dx,dy,dz,kind,...tag});
+  const parts:PackagingPart[]=[], add=(x:number,y:number,z:number,dx:number,dy:number,dz:number,kind:PackagingPart["kind"]="board",tag:Pick<PackagingPart,"bearingRole"|"corner"|"finish">={})=>parts.push({x,y,z,dx,dy,dz,kind,...tag});
   const t=height*22/144, n=spec.runners, rw=width*.42/n;
   const addBottomCrosspieces=(thickness:number,runnerWidth:number)=>{
     if(spec.bottomDeck!=="grid"||thickness<=0)return;
-    const gap=(width-n*runnerWidth)/(n-1);
-    const crossWidth=Math.min(length/3,spec.measurements?.supportLength??length*.12);
-    if(gap<=0)return;
-    for(const x of [0,(length-crossWidth)/2,length-crossWidth]){
-      for(let j=0;j<n-1;j++)add(x,j*(runnerWidth+gap)+runnerWidth,0,crossWidth,gap,thickness);
+    const starts=measuredLayout(width,Array(n).fill(runnerWidth),spec.measurements?.runnerGap);
+    const crossWidth=Math.min(length/(spec.measurements?.blockColumns??3),spec.measurements?.supportLength??length*.12);
+    const xStarts=measuredLayout(length,Array(spec.measurements?.blockColumns??3).fill(crossWidth),spec.measurements?.blockGap);
+    for(const x of xStarts){
+      for(let j=1;j<n;j++){const a=starts[j-1]+runnerWidth,gap=starts[j]-a;if(gap>1e-8)add(x,a,0,crossWidth,gap,thickness);}
     }
   };
   const addTopDeck=(thickness:number,boardWidth:number)=>{
-    if(spec.topDeck==="solid"){add(0,0,height-thickness,length,width,thickness);return;}
-    for(let i=0;i<spec.deckBoards;i++)add(0,i*(width-boardWidth)/(spec.deckBoards-1),height-thickness,length,boardWidth,thickness);
+    const tag=spec.deckMaterial?{finish:spec.deckMaterial}:{};
+    if(spec.topDeck==="solid"){add(0,0,height-thickness,length,width,thickness,"board",tag);return;}
+    const widths=spec.measurements?.deckBoardWidths??Array(spec.deckBoards).fill(boardWidth);
+    if(spec.transverseDeck)measuredLayout(length,widths,spec.measurements?.deckGap).forEach((x,i)=>add(x,0,height-thickness,widths[i],width,thickness,"board",tag));
+    else measuredLayout(width,widths,spec.measurements?.deckGap).forEach((y,i)=>add(0,y,height-thickness,length,widths[i],thickness,"board",tag));
   };
-  if(spec.measurements){
+  const prof=spec.base==="block"&&!spec.measurements?activePalletBase(spec.baseProfile,length,width,height):undefined;
+  if(prof)parts.push(...drawPalletBase(prof));
+  else if(spec.measurements){
     const m=spec.measurements;
     if(spec.base==="corner-feet"){
       for(const [i,x] of [0,length-m.supportLength].entries())for(const [j,y] of [0,width-m.supportWidth].entries())add(x,y,0,m.supportLength,m.supportWidth,height-m.deckThickness,"block",{bearingRole:"foot",corner:`L${i}W${j}` as PackagingPart["corner"]});
       add(0,0,height-m.deckThickness,length,width,m.deckThickness,"board",{bearingRole:"deck"});
     }else{
-      for(let j=0;j<n;j++){const y=j*(width-m.supportWidth)/(n-1);if(m.bottomThickness>0)add(0,y,0,length,m.supportWidth,m.bottomThickness);
+      const xStarts=measuredLayout(length,Array(m.blockColumns??3).fill(m.supportLength),m.blockGap);
+      for(const y of measuredLayout(width,Array(n).fill(m.supportWidth),m.runnerGap)){if(m.bottomThickness>0)add(0,y,0,length,m.supportWidth,m.bottomThickness);
         if(spec.base==="stringer")add(0,y,m.bottomThickness,length,m.supportWidth,height-m.deckThickness-m.bottomThickness,"block");
-        else for(let i=0;i<3;i++)add(i*(length-m.supportLength)/2,y,m.bottomThickness,m.supportLength,m.supportWidth,height-m.deckThickness-m.bearerThickness-m.bottomThickness,"block");
+        else for(const x of xStarts)add(x,y,m.bottomThickness,m.supportLength,m.supportWidth,height-m.deckThickness-m.bearerThickness-m.bottomThickness,"block");
       }
-      if(spec.base==="block")for(let i=0;i<3;i++)add(i*(length-m.supportLength)/2,0,height-m.deckThickness-m.bearerThickness,m.supportLength,width,m.bearerThickness);
+      if(spec.base==="block")for(const x of xStarts)add(x,0,height-m.deckThickness-m.bearerThickness,m.supportLength,width,m.bearerThickness);
       addBottomCrosspieces(m.bottomThickness,m.supportWidth);
       addTopDeck(m.deckThickness,m.deckBoardWidth);
     }
@@ -149,7 +202,7 @@ export function packagingParts(length:number,width:number,height:number,spec:Pac
     }
     if(spec.base==="block")for(let i=0;i<3;i++)add(i*(length-length*.12)/2,0,height-2*t,length*.12,width,t);
     addBottomCrosspieces(bottom,rw);
-    addTopDeck(t,width*.84/spec.deckBoards);
+    addTopDeck(t,(spec.transverseDeck?length:width)*.84/spec.deckBoards);
   }
   for(const s of spec.deckSupports??[])add(s.x,s.y,height,s.dx,s.dy,s.dz,"support");
   if(spec.enclosure!=="none"&&cargoHeight>0){
@@ -183,7 +236,7 @@ export function placedPackagingParts(p:PlacedPallet) {
 export function packagingReservations(p:PlacedPallet) {
   const cross=p.orientation==="WLH", l=cross?p.dy:p.dx,w=cross?p.dx:p.dy,spec=p.packaging??DEFAULT_PACKAGING;
   const h=Math.max(0,(p.enclosureHeight??p.dz)-p.dz-packagingLidThickness(spec));
-  return packagingParts(l,w,p.dz,{...spec,base:"solid",measurements:undefined,enclosure:spec.enclosure==="none"?"none":"panel",panelSegments:undefined},h).map(b=>{const r=rotateDeckRect(b,l,w,palletQuarterTurns(p));return {...r,x:p.x+r.x,y:p.y+r.y,z:p.z+b.z};});
+  return packagingParts(l,w,p.dz,{...spec,base:"solid",baseProfile:undefined,measurements:undefined,enclosure:spec.enclosure==="none"?"none":"panel",panelSegments:undefined},h).map(b=>{const r=rotateDeckRect(b,l,w,palletQuarterTurns(p));return {...r,x:p.x+r.x,y:p.y+r.y,z:p.z+b.z};});
 }
 /** A uniform-material estimate from the physical recipe; total tare is never duplicated. */
 export function packagingMassCenter(p:PlacedPallet):[number,number,number] {

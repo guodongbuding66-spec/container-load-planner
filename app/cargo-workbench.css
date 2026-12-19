@@ -187,11 +187,9 @@ body:has(.cargo-workbench) {
 .workspace-confirm-description { margin: 0; }
 
 .cargo-workbench .wizard-page { padding-bottom: 24px; }
+/* Stage actions must not cover later input, keyboard focus or hit targets. */
 .stage-action-bar {
-  position: sticky;
-  z-index: 20;
-  bottom: 10px;
-  margin-top: 16px;
+  position: static;
   display: flex;
   gap: 10px;
   align-items: center;
@@ -204,11 +202,6 @@ body:has(.cargo-workbench) {
 }
 .stage-action-bar .stage-context { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
 .stage-action-bar .button.primary { min-height: 44px; padding-inline: 16px; }
-/* At high zoom, keep the action bar in document flow so it cannot cover
-   the heading and editable rows in a very short CSS viewport. */
-@media (max-height: 500px) {
-  .stage-action-bar { position: static; }
-}
 .stage-options,
 .package-options,
 .packaging-engineering {
@@ -439,7 +432,7 @@ body:has(.cargo-workbench) {
   .cargo-workbench .wizard-step-number { flex-basis: auto; width: 22px; height: 22px; }
   .cargo-workbench .wizard-page-heading h2 { font-size: 22px; }
   .workbench-tabs button { padding: 7px 8px; min-height: 42px; font-size: 13px; }
-  .stage-action-bar { bottom: 4px; padding: 6px; gap: 5px; }
+  .stage-action-bar { padding: 6px; gap: 5px; }
   .stage-action-bar .stage-context { font-size: 11px; }
   .stage-action-bar .button.primary { padding-inline: 8px; font-size: 12px; }
   .stage-action-bar .button.ghost { padding-inline: 6px; }

@@ -1,4 +1,4 @@
-import { packagingParts, placedPackagingParts, type PackagingPart } from "./packaging";
+import { packagingHeight,packagingParts, placedPackagingParts, type PackagingPart } from "./packaging";
 import type { FloorPalletConfig, PlacedPallet } from "./types";
 
 export const CRATE_CORNERS = ["L0W0", "L0W1", "L1W0", "L1W1"] as const;
@@ -40,6 +40,6 @@ export function crateStructure(c: FloorPalletConfig, pose?: Pick<PlacedPallet,"x
   if (!pose) return inspectCratePaths(packagingParts(c.length,c.width,c.height,spec,c.maxCargoHeight));
   if (![pose.x,pose.y,pose.z].every(Number.isFinite) || !["LWH","WLH"].includes(pose.orientation)) return {model:"four-corner-paths-v1",complete:false,paths:[]};
   const cross=pose.orientation==="WLH";
-  const p:PlacedPallet={...pose,id:"structure",presetId:c.presetId,name:c.name,dx:cross?c.width:c.length,dy:cross?c.length:c.width,dz:c.height,weight:c.weight,maxLoad:c.maxLoad,packaging:spec,enclosureHeight:c.height+c.maxCargoHeight!+spec.wallThickness};
+  const p:PlacedPallet={...pose,id:"structure",presetId:c.presetId,name:c.name,dx:cross?c.width:c.length,dy:cross?c.length:c.width,dz:c.height,weight:c.weight,maxLoad:c.maxLoad,packaging:spec,enclosureHeight:packagingHeight(c)};
   return inspectCratePaths(placedPackagingParts(p));
 }

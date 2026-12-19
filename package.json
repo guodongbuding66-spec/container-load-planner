@@ -45,7 +45,7 @@
     "test:carton-mark-placement": "node --experimental-strip-types --test tests/carton-mark-placement.test.mjs",
     "test:localization-audit": "node --experimental-strip-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/localization-audit.test.mjs",
     "audit:localization": "node --experimental-strip-types scripts/audit-localization.mjs",
-    "test:six-face-mark": "node --experimental-transform-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/six-face-mark.test.mjs",
+    "test:six-face-mark": "node --experimental-transform-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/six-face-mark.test.mjs tests/top-view-carton-mark.test.mjs",
     "test:qa-remediation": "node --experimental-transform-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/v4-qa-remediation.test.mjs",
     "test:v7-remediation": "node --experimental-transform-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/v7-remediation.test.mjs",
     "test:v8-remediation": "node --experimental-transform-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/v8-remediation.test.mjs",

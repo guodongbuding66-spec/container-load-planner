@@ -1,3 +1,4 @@
+import {payloadExceeds} from "./payload-capacity";
 import { doorLeft } from "./uld-profile";
 import {siteExclusionBoxes} from "./site-exclusions";
 import {palletLoadEnvelope} from "./unit-envelope";
@@ -76,7 +77,7 @@ export function probeEmptySpace(plan:PackingResult,inputs:ProductInput[],product
   if(plan.workflow === "pallet-only")return result("invalid",["只打托请修改订单后重新生成托盘"]);
   if(!p||!plan.validation.valid||plan.metrics.loadedCount!==plan.placements.length)return result("invalid");
   if(p.setCode?.trim())return result("kit");
-  if(plan.metrics.grossWeight+p.weight>plan.container.maxWeight+EPS)return result("weight");
+  if(payloadExceeds([plan.metrics.grossWeight,p.weight],plan.container.maxWeight))return result("weight");
   const all=getOrientations(p,false).filter(o=>plan.strategy!=="practical"||p.allowedOrientations||Math.abs(o.dz-p.height)<EPS);
   const variants=all.filter(o=>plan.container.loadingAccess==="open"||(o.dy<=plan.container.doorWidth-2*plan.clearance+EPS&&o.dz<=plan.container.doorHeight-plan.clearance+EPS));
   if(!variants.length)return result("door");
