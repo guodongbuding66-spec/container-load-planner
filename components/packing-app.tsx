@@ -3,7 +3,7 @@ import Link from "next/link";
 import {getLanguageMeta} from "../lib/packing/translate-ui";
 import { BUILD_METADATA } from "../lib/packing/version-meta";
 import { TOOL_TRANSFER_CONSUMED_KEY, TOOL_TRANSFER_KEY, parseToolTransferDetailed } from "../lib/packing/tool-transfer";
-import { computePlanFingerprint, evaluateReleasePolicy } from "../lib/packing/release-policy";
+import { computePlanFingerprint } from "../lib/packing/release-policy";
 import { PUBLIC_WORKBENCH_CASES } from "../lib/packing/industry-cases";
 import { CenterOfGravityMap } from "./center-of-gravity-map";
 import { CommandPalette, type CommandItem } from "./command-palette";
@@ -175,7 +175,7 @@ import { PalletOrderConsolidationButton } from "./pallet-order-consolidation";
 import { PlacementManifest } from "./placement-manifest";
 import { LongSupportPanel } from "./long-support-panel";
 import { PlanReviewPanel, ResultAuditPanel, SecuringReviewSignoffPanel } from "./result-audit-panel";
-import {usePlanReview} from "./use-plan-review";
+import {usePlanReview,useWorkbenchReleasePolicy} from "./use-plan-review";
 import type { PlanReviewEvidence } from "../lib/packing/plan-review";
 import { TransportGapReview } from "./transport-gap-review";
 import { resolveReviewFocus, sharedSupports, type ReviewPick } from "../lib/packing/review-focus";
@@ -2462,14 +2462,7 @@ export function PackingApp() {
     setResultPane("view");setWorkflowStep(7);setAutoCalculate(false);setManualRun(v=>v+1);
     window.requestAnimationFrame(()=>document.getElementById("workflow-navigation")?.scrollIntoView({behavior:"smooth",block:"start"}));
   };
-  const releasePolicy = useMemo(()=>evaluateReleasePolicy({
-    result: result ?? null,
-    resultAudit: resultAudit ?? null,
-    planReview: planReview ?? null,
-    dirty,
-    hasPendingDimensionChanges,
-    importingOrder,
-  }),[result,resultAudit,planReview,dirty,hasPendingDimensionChanges,importingOrder]);
+  const releasePolicy = useWorkbenchReleasePolicy(result, resultAudit, planReview ?? null, dirty, hasPendingDimensionChanges, importingOrder);
   const canExport = releasePolicy.canExportDraft && !reviewPending && !reviewUnavailable;
   const canFormalRelease = releasePolicy.canFormalRelease;
   const printDraftStamp = result && releasePolicy.canExportDraft && !canFormalRelease && releasePolicy.tier === "draft-only"

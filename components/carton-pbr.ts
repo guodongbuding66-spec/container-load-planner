@@ -31,15 +31,54 @@ export function useKraftMaps(enabled:boolean){
   },[enabled]);
   return enabled?ready:undefined;
 }
+const DIRECT_TILE_QUAD_LIMIT=64;
+export function kraftTileLayout(w:number,h:number,widthMM:number,heightMM:number){
+  if(![w,h,widthMM,heightMM].every(v=>Number.isFinite(v)&&v>0))return null;
+  const stepX=KRAFT_TILE_MM*w/widthMM,stepY=KRAFT_TILE_MM*h/heightMM;
+  if(![stepX,stepY].every(v=>Number.isFinite(v)&&v>0))return null;
+  const columns=Math.ceil(w/stepX),rows=Math.ceil(h/stepY);
+  return {stepX,stepY,columns,rows,direct:columns*rows<=DIRECT_TILE_QUAD_LIMIT};
+}
 export function paintKraftTile(ctx:CanvasRenderingContext2D,image:HTMLImageElement,widthMM:number,heightMM:number){
-  const {width:w,height:h}=ctx.canvas;
-  const pattern=ctx.createPattern(image,"repeat");
-  if(!pattern)return;
-  // Use mm scale on both UV axes, not stretched repeat across a face.
-  const x=KRAFT_TILE_MM*w/(widthMM*image.naturalWidth),y=KRAFT_TILE_MM*h/(heightMM*image.naturalHeight);
-  pattern.setTransform(new DOMMatrix([x,0,0,y,0,0]));
-  ctx.fillStyle=pattern;
-  ctx.fillRect(0,0,w,h);
+  const {width:w,height:h}=ctx.canvas,iw=image.naturalWidth,ih=image.naturalHeight;
+  const layout=kraftTileLayout(w,h,widthMM,heightMM);
+  if(!layout||!iw||!ih)return;
+  const {stepX,stepY,columns,rows,direct}=layout;
+  // Physical repeat is 422 mm per tile on each axis at ordinary box sizes.
+  // Do not use a transformed CanvasPattern: some software/low-power drivers
+  // repeatedly rasterize it synchronously for every carton face.
+  if(direct){
+    for(let row=0;row<rows;row++){
+      const y=row*stepY,dh=Math.min(stepY,h-y);
+      if(dh<=0)continue;
+      for(let col=0;col<columns;col++){
+        const x=col*stepX,dw=Math.min(stepX,w-x);
+        if(dw<=0)continue;
+        ctx.drawImage(image,0,0,iw*(dw/stepX),ih*(dh/stepY),x,y,dw,dh);
+      }
+    }
+    return;
+  }
+  // For extreme faces, stamp the nearest output-pixel repeat and grow the
+  // tile exponentially. Edge crops remain bounded, and a physically tiny
+  // sub-pixel repeat is downsampled to the smallest representable pixel.
+  const stampW=Math.min(w,Math.max(1,Math.round(stepX)));
+  const stampH=Math.min(h,Math.max(1,Math.round(stepY)));
+  const tile=document.createElement("canvas");tile.width=w;tile.height=h;
+  const work=tile.getContext("2d");
+  if(!work)return;
+  work.drawImage(image,0,0,iw*Math.min(1,w/stepX),ih*Math.min(1,h/stepY),0,0,stampW,stampH);
+  for(let x=stampW;x<w;){
+    const copy=Math.min(x,w-x);
+    work.drawImage(tile,0,0,copy,stampH,x,0,copy,stampH);
+    x+=copy;
+  }
+  for(let y=stampH;y<h;){
+    const copy=Math.min(y,h-y);
+    work.drawImage(tile,0,0,w,copy,0,y,w,copy);
+    y+=copy;
+  }
+  ctx.drawImage(tile,0,0);
 }
 export type CartonTapeBand="horizontal"|"vertical";
 export function cartonTapeRect(widthMm:number,heightMm:number,w:number,h:number,band:CartonTapeBand){

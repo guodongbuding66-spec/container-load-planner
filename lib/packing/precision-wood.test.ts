@@ -57,7 +57,9 @@ describe("measured precision geometry reaches the packing solver",()=>{
    const local={...request,products:[carton],palletBuild:{...request.palletBuild!,config:unmeasured,maxPallets:1}};
    const plan=packLoadingWorkflow(local);
    expect(plan.metrics.loadedCount).toBe(8);
-   const legacy={...unmeasured,packaging:{...unmeasured.packaging,measurements:{...baseMeasurements(1000,800,100,unmeasured.packaging),deckThickness:18,deckBoardWidth:80,source:"Synthetic",revision:"old"}}};
+   // Historical solver records were canonicalized before being saved. A raw
+   // editor object has a different field order from the archived spatial spec.
+   const legacy=parseFloorPalletConfig({...unmeasured,packaging:{...unmeasured.packaging,measurements:{...baseMeasurements(1000,800,100,unmeasured.packaging),deckThickness:18,deckBoardWidth:80,source:"Synthetic",revision:"old"}}});
    const inputs:WorkspaceInputs={...local,mode:"mixed",strategy:"practical",palletBuild:{...local.palletBuild,config:legacy},practicalTargetPercent:95,customContainers:[],targetVolumePercent:85,targetWeightPercent:90,lengthUnit:"mm",weightUnit:"kg"};
    const historical={...plan,palletBuild:inputs.palletBuild,palletization:{...plan.palletization!,config:legacy},pallets:plan.pallets!.map(p=>({...p,packaging:legacy.packaging}))};
    const backup=serializeWorkspaceBackup(inputs,plan.engineVersion,historical);
@@ -69,6 +71,8 @@ describe("measured precision geometry reaches the packing solver",()=>{
    expect(recovered.plan).toBeNull();
    const malformed=JSON.parse(backup);malformed.coordinatePlan.placements[0].x=-50;
    expect(()=>restoreWorkspaceForEditing(JSON.stringify(malformed))).toThrow();
+   const tampered=JSON.parse(backup);tampered.coordinatePlan.pallets[0].packaging.measurements.deckBoardWidth=81;
+   expect(()=>restoreWorkspaceForEditing(JSON.stringify(tampered))).toThrow(/Packaging structure does not match its specification/);
  });
  it("spans both solid runners with every crosswise board and validates the length axis",()=>{
   const c=withBasePreset(base,BASE_PRESETS.find(p=>p.id==="skid-plank-2")!);

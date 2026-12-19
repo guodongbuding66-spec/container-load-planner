@@ -1,6 +1,7 @@
 "use client";
 import {useEffect, useMemo, useState} from "react";
 import {reviewPlan, type PlanReview, type PlanReviewEvidence} from "../lib/packing/plan-review";
+import {evaluateReleasePolicy} from "../lib/packing/release-policy";
 import type {ResultAudit} from "../lib/packing/result-audit";
 import type {PackingResult, ProductInput} from "../lib/packing/types";
 
@@ -38,4 +39,11 @@ export function usePlanReview(plan:PackingResult|null,products:ProductInput[],au
   const same=completed?.key===request;
   return {report:background?(same?completed?.report??null:null):immediate,
     pending:background&&!same,failed:background&&same&&!completed?.report};
+}
+
+/** Keep the formal release fingerprint memoized outside the large workbench render. */
+export function useWorkbenchReleasePolicy(result:PackingResult|null,resultAudit:ResultAudit|null,planReview:PlanReview|null,
+    dirty:boolean,hasPendingDimensionChanges:boolean,importingOrder:boolean){
+  return useMemo(()=>evaluateReleasePolicy({result,resultAudit,planReview,dirty,hasPendingDimensionChanges,importingOrder}),
+    [result,resultAudit,planReview,dirty,hasPendingDimensionChanges,importingOrder]);
 }
