@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
+import { createWizardViewportRenderer } from "../lib/packing/wizard-viewport-renderer";
 import type { ContainerSpec } from "../lib/packing/types";
 import { snapSiteRegionAxis, type SiteExclusion } from "../lib/packing/site-exclusions";
 import { tr } from "./language";
@@ -545,6 +546,7 @@ export function SiteExclusion3DViewport({
         <div>XYZ ({units.length(selected.x)} / {units.length(selected.y)} / {units.length(selected.z)}) {units.lengthUnit}</div>
       </div>}
       <Canvas
+        gl={createWizardViewportRenderer}
         orthographic
         camera={{
           position: [L / 2 + camDist * .62, H * .4 + camDist * .54, W / 2 + camDist],

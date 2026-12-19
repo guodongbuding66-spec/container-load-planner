@@ -14,6 +14,7 @@ function useIsDarkTheme() {
   return useSyncExternalStore(subscribeDarkTheme, getDarkThemeSnapshot, () => false);
 }
 import { Canvas } from "@react-three/fiber";
+import { createWizardViewportRenderer } from "../lib/packing/wizard-viewport-renderer";
 import * as THREE from "three";
 import { Layers3, PackageOpen, Box } from "lucide-react";
 import { deckSupportHeight, completePackagingTare } from "../lib/packing/deck-support";
@@ -51,7 +52,7 @@ function PackagingLighting({reduced}:{reduced:boolean}) {
   </>;
 }
 
-export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false, onPalletChange }: { onPalletChange?:(value:FloorPalletConfig)=>void;pallet?: FloorPalletConfig; space?: ContainerSpec; trial?:PalletRecipePreview; appearanceOnly?: boolean }) {
+export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false, wizardStepPreview = false, onPalletChange }: { onPalletChange?:(value:FloorPalletConfig)=>void;pallet?: FloorPalletConfig; space?: ContainerSpec; trial?:PalletRecipePreview; appearanceOnly?: boolean; wizardStepPreview?:boolean }) {
   useLanguage();
   const appearance = useTransportAppearance();
   const units = useDisplayMeasures();
@@ -60,6 +61,11 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
   const reportContextLoss=useCallback(()=>setContextLost(true),[]);
   const renderQuality=useRenderQuality({webglSupported,contextLost});
   const reduced=renderQuality.quality==="lite";
+  const glOptions = useMemo(() => ({
+    antialias: !reduced, powerPreference: reduced ? "low-power" as const : "high-performance" as const,
+  }), [reduced]);
+  const createWizardRenderer = useCallback((defaults:THREE.WebGLRendererParameters) =>
+    createWizardViewportRenderer({...defaults,...glOptions}),[glOptions]);
   const [wireframe,setWireframe]=useState(false);
   const [view, setView] = useState<CameraView>("perspective");
   const [inspection, setInspection] = useState<"model"|"base"|"interior">(trial?"interior":"model");
@@ -114,7 +120,7 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
     {contextLost&&<button type="button" className="button small" onClick={()=>setContextLost(false)}>{tr("重试 3D","Retry 3D")}</button>}
     <div style={air?{minHeight:"clamp(280px, 45dvh, 480px)"}:undefined} className={`space-model-preview fitted-model-preview${touchActive?" touch-active":""}`}>
       <ViewportRenderer key={fitVersion} resetKey={`${length}-${width}-${height}`} fallback={fallback} forceFallback={contextLost}>
-        <Canvas frameloop="demand" dpr={reduced?1:[1,1.5]} gl={{antialias:!reduced,powerPreference:reduced?"low-power":"high-performance"}} shadows={!!model&&!reduced}>
+        <Canvas frameloop="demand" dpr={reduced?1:[1,1.5]} gl={wizardStepPreview?createWizardRenderer:glOptions} shadows={!!model&&!reduced}>
           <RenderQualityProvider high={!reduced}>
           <RenderQualityContextLoss onLoss={reportContextLoss}/>
           <RenderQualityEnvironment/>

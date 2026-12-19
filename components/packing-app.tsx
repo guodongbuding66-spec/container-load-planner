@@ -2781,7 +2781,7 @@ export function PackingApp() {
             </div>
             <div className="panel space-stage-preview" hidden={workflow==="pallet-only"}>
               <div className="space-overview"><strong>{tr(container.name)}</strong><span>{showDims(container.length,container.width,container.height)}</span><span>{formatNumber(fromKilograms(container.maxWeight, weightUnit), 1)} {weightUnit} {tr("最大净载重","max. payload")}</span></div>
-              <SpaceModelPreview space={container}/>
+              <SpaceModelPreview space={container} wizardStepPreview/>
             </div>
           </div>
           {(workflow!=="pallet-only"||!!container.exclusions?.length)&&<SiteExclusionSettings
