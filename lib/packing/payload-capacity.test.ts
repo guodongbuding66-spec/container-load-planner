@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {calculateReverseCounts, pack} from "./engine";
+import {calculateReverseCounts, explainUnloaded, pack} from "./engine";
 import {payloadCapacity, payloadMass} from "./payload-capacity";
 import type {PackingRequest} from "./types";
 
@@ -37,3 +37,16 @@ describe("decimal payload bound", () => {
     expect(payloadCapacity(0.29999999999999993,0.1)).toBe(2);
   });
 });
+
+it.each([[243.499999,true],[243.5,false],[243.500001,false]] as const)(
+  "labels %.6f kg as a hard constraint only if the next carton exceeds it", (kg,expected) => {
+    const input=request(kg,24.35);
+    input.container.length=900;
+    input.mode="mixed";
+    const result=pack(input);
+    expect(result.validation.valid).toBe(true);
+    expect(result.metrics.loadedCount).toBe(9);
+    expect(result.metrics.grossWeight).toBe(219.15);
+    expect(explainUnloaded(result,input.products)[0].reasons.some(reason=>reason.includes("剩余载重不足"))).toBe(expected);
+  },
+);

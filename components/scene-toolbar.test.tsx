@@ -20,6 +20,16 @@ it("keeps the fullscreen toggle in the toolbar and the extra playback control in
   expect(html).toContain('aria-expanded="false"');
   expect(html).not.toContain("Fullscreen progress");
   expect(html).not.toContain('type="range"');
+  expect(html).not.toContain('data-testid="scene-skip-tools"');
+});
+
+it("places the inline result viewport before its controls in DOM and tab order", () => {
+  const html = renderToStaticMarkup(<SceneFullscreen viewportFirst toolbar={toggle => <>{toggle}<button>Labels</button></>}><button>Model</button></SceneFullscreen>);
+  expect(html).toContain("<button>Model</button>");
+  expect(html.indexOf('data-testid="scene-skip-tools"')).toBeGreaterThanOrEqual(0);
+  expect(html.indexOf('data-testid="scene-skip-tools"')).toBeLessThan(html.indexOf("<button>Model</button>"));
+  expect(html.indexOf("<button>Model</button>")).toBeLessThan(html.indexOf('class="scene-fullscreen-toggle"'));
+  expect(html.match(/scene-fullscreen-toggle/g)).toHaveLength(1);
 });
 
 it("exposes camera, display and ruler controls above the viewer without opening a disclosure", () => {

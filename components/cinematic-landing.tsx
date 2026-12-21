@@ -268,7 +268,6 @@ export function CinematicLanding() {
   const [progress, setProgress] = useState(100);
   const [nightShot,setNightShot]=useState<NightShot>(0);
   const [playbackRequested,setPlaybackRequested]=useState(false);
-  const playbackStarted=useRef(false);
   const playing=playbackRequested&&progress<100;
   useEffect(()=>{
     if(!playing)return;
@@ -278,8 +277,7 @@ export function CinematicLanding() {
   const playLoad=()=>{
     if(playing){setPlaybackRequested(false);return;}
     editMaterialScene();
-    if(!playbackStarted.current||progress>=100)setProgress(0);
-    playbackStarted.current=true;
+    if(progress>=100)setProgress(0);
     setPlaybackRequested(true);
   };
   const [doorOpen, setDoorOpen] = useState(CUTAWAY_DEFAULT_DOOR);
@@ -356,7 +354,7 @@ export function CinematicLanding() {
   const preparing=gpuState==="three"&&!gpuReady;
   // Use the still as a labeled cover until a real frame. Never pass it off as
   // the current slider state, and do not flash SVG while shaders/assets load.
-  const showPoster=!failedPosters.includes(photo.key)&&(preparing||gpuState==="projection"&&fullOverview);
+  const showPoster=!failedPosters.includes(photo.key)&&(fullOverview&&(preparing||gpuState==="projection"));
   const shownView=gpuState==="three"?(gpuReady?"interactive":"preparing"):showPoster?"studio":"projection";
   const nightRail=photo.night&&fullOverview&&gpuState!=="three";
   useEffect(()=>{
@@ -475,7 +473,7 @@ export function CinematicLanding() {
                     className="cargofit-hero-control"
                     aria-pressed={selectedCaseId === c.id}
                     data-testid={`hero-case-${c.id}`}
-                    onClick={() => {setSelectedCaseId(c.id);setNightShot(0);setPlaybackRequested(false);setProgress(100);playbackStarted.current=false;}}
+                    onClick={() => {setSelectedCaseId(c.id);setNightShot(0);setPlaybackRequested(false);setProgress(100);}}
                     style={{
                       padding: "6px 10px",
                       borderRadius: 8,

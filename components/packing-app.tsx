@@ -94,6 +94,7 @@ import {
   resultDisplayQuantity,
   selectStrategyResult,
 } from "../lib/packing/calculation-state";
+import { buildReadablePlacementCsv, readablePlacementLabels } from "../lib/packing/readable-placement-csv";
 import { buildPlacementCsv, buildOrderRowsCsv, parseOrderQuantityCsv, MAX_CSV_BYTES, MAX_CSV_ROWS, parseProductsCsv } from "../lib/packing/csv";
 import {
   calculateReverseCounts,
@@ -188,7 +189,8 @@ import { resolveReviewFocus, sharedSupports, type ReviewPick } from "../lib/pack
 import { ReviewFocusStrip } from "./review-focus-strip";
 import {SavedPalletTrial} from "./saved-pallet-trial";
 import {AutomaticPalletSummary} from "./automatic-pallet-summary";
-import {ResultOverview} from "./result-overview";
+import {ResultOverview,ViewportEngineeringReview} from "./result-overview";
+import {viewportGeometryText} from "../lib/packing/ui-viewport-review";
 import {hasBlockingInternalCargoGap, hasBlockingWallVoid, transportWallScreenDepths} from "../lib/packing/transport-gaps";
 import {SkuResultSummary} from "./sku-result-summary";
 import { withSetCode } from "../lib/packing/set-utils";
@@ -535,6 +537,8 @@ export function PackingApp() {
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
     if (hydrated && language === getAppLanguage() && document.documentElement.lang === numberLocale) {
+      // Next can replace the prerendered title as it hydrates the workbench.
+      document.title = getLanguageMeta(language).title;
       finishWorkbenchLocaleGate();
     }
   }, [hydrated, language, numberLocale]);
@@ -1920,6 +1924,17 @@ export function PackingApp() {
     );
   };
 
+  const exportReadableCsv = () => {
+    if (!canExport || !result) return;
+    const prefix = releasePolicy.canFormalRelease ? "" : `${releasePolicy.draftStamp}_`;
+    downloadFile(
+      `${prefix}cargo-coordinates-${language}-${result.container.id}.csv`,
+      `\uFEFF${buildReadablePlacementCsv(result, language, releasePolicy.draftStamp)}`,
+      "text/csv;charset=utf-8",
+    );
+  };
+  const [readableCsvLabel, fixedCsvLabel] = readablePlacementLabels(language);
+
   const downloadTemplate = () => {
     const lines = [
       "sku,name,length,width,height,lengthUnit,weight,weightUnit,quantity,priority,setCode,unitsPerSet,rotationPolicy,stackable,maxStackLayers,mustLoad,bottomOnly,color,maxTopLoadKg,topLoadLengthKg,topLoadWidthKg,topLoadHeightKg,allowedAboveSkus,cargoType,allowedOrientations,minimumSupportRatio,palletBaseHeight,cargoShape,shapeAxis,shapeTopRatio,shapeWallRatio,shapeWallHeightRatio,shapeStepLengthRatio,shapeStepHeightRatio,solidModel,protectionGap,longSupport,orderLineId,orderReference,orderLineReference,batch,customer,destination,unloadStop",
@@ -1990,7 +2005,7 @@ export function PackingApp() {
 
   const scrollTo = (id: string, focusDestination = false) => {
     if(id==="result"||id==="loading-diagnosis")setResultPane("view");
-    if(id==="plan-review"||id==="load-summary")setResultPane("review");
+    if(id==="plan-review"||id==="load-summary"||id==="review-heatmap")setResultPane("review");
     if(id==="coordinates"||id==="loaded-pallets")setResultPane("exports");
     const tradeDestination = id === "trade-dunnage-estimate" || id === "trade-special-container-screen" || id === "trade-freight-split";
     if (tradeDestination) setResultPane("optimize");
@@ -3242,7 +3257,7 @@ export function PackingApp() {
             <span>{tr("最大连续箱间空隙","Largest continuous gap between cartons")} {showLength(gapReport!.largestInternalMm)} {lengthUnit} · {tr("同一水平路径累计空隙","Cumulative gaps along one horizontal path")} {showLength(gapReport!.maxCumulativeMm)} {lengthUnit} · {tr("需重新排布并复核","Repack and review")}</span>
           </div>}
           {result&&(reviewPending||reviewUnavailable)&&<p role="status" data-plan-review-state={reviewPending?"pending":"error"}>{reviewPending?tr("正在后台复核此方案的路径、承托与空隙。复核完成前不能导出或签发。","Checking access, support and gaps in the background. Export and release are locked until review finishes."):tr("工程复核未完成。请重新计算后复核，当前不能导出或签发。","Engineering review did not complete. Recalculate before export or release.")}</p>}
-          {result&&<ResultOverview plan={result} searching={status==="working"} review={planReview} pending={hasPendingDimensionChanges} auditError={!!resultAudit?.hasErrors} onReview={()=>scrollTo("plan-review",true)} onSummary={()=>scrollTo("load-summary",true)}/>}
+          {result&&resultPane!=="view"&&<ResultOverview plan={result} searching={status==="working"} review={planReview} pending={hasPendingDimensionChanges} auditError={!!resultAudit?.hasErrors} onReview={()=>scrollTo("plan-review",true)} onSummary={()=>scrollTo("load-summary",true)}/>}
           {result && !dirty && !resultAudit?.hasErrors && canAutoQuantities && autoGroups.length > 0 && <section className="order-audit-banner" aria-label={tr("自动补装结果", "Auto-fill result")}>
             <div className="fill-order-heading">
               <strong>{tr("自动补装结果", "Auto-fill result")}</strong>
@@ -3263,23 +3278,7 @@ export function PackingApp() {
           {result&&<WorkbenchTabs label={tr("装柜结果","Loading results")} value={resultPane} onChange={setResultPane} items={[
             ["view",workflow==="pallet-only"?tr("打托预览","Pallet preview"):tr("装柜预览","Load preview")],["review",tr("装载明细与复核","Breakdown & review")],["optimize",tr("优化试算","Optimization")],["exports",tr("清单与导出","Manifests & exports")],
           ]}/>}
-          <div className="workbench-pane result-view-pane" hidden={!!result&&resultPane!=="view"}>
-          {result&&status!=="working"&&!hasPendingDimensionChanges&&!resultAudit?.hasErrors&&<LoadingShortfall plan={result} products={activeProducts} onDetails={openLoadDiagnosis} onGuide={setGuide}/>}
-          {result && <TransportGapReview auditError={!!resultAudit?.hasErrors} plan={result} report={gapReport} bridges={bridges} disabled={markerDisabled}
-            trial={!markerDisabled&&gapReport?.complete&&supportsRowTrial(result)&&!resultAudit?.hasErrors?
-              <>
-              {!hasAutoQuantities&&gapReport&&<ContinuousRefill key={"refill"+JSON.stringify([currentPlanFingerprint,result.id])}
-                backup={workspaceBackup} plan={result} products={activeProducts} gaps={gapReport.examples}
-                download={data=>downloadFile("CargoFit-refill-draft.json",data,"application/json")}/>}
-              <TopTrialPanel key={"top"+JSON.stringify([currentPlanFingerprint,result.id])} backup={workspaceBackup}
-                download={(n,data,joint,endComparison)=>downloadFile("CargoFit-top-"+n+(endComparison?"-end":joint?"-joint":"")+"-draft.json",data,"application/json")}/>
-              <RowTrial key={JSON.stringify([currentPlanFingerprint,result.id])} backup={workspaceBackup}
-                download={data=>downloadFile("CargoFit-row-trial.json",data,"application/json")}/></>:null}
-            onRatings={result.deliveryIdentity?undefined:()=>{
-              setToolGroup("loading");setToolsOpen(true);setToolsVisited(true);setMobileMenuOpen(false);
-              scrollTo("rating-entry",true);
-            }}
-            selected={reviewFocus?.ids[reviewFocus.index]} onSelect={locateReview}/>}
+          <div className="workbench-pane result-view-pane" data-has-result={Boolean(result)} hidden={!!result&&resultPane!=="view"}>
           <section id="result" className="viewer-column">
             <div className="viewer-head">
               <div><h3>{tr("装载视图","Loading views")}</h3></div>
@@ -3289,7 +3288,9 @@ export function PackingApp() {
                   {tr("实际箱层","Carton layers")} {result.placements.reduce((max,b)=>Math.max(max,b.layer),1)}
 
                 </span>}
-                <div className="validation-chip">{hasPendingDimensionChanges ? <LoaderCircle size={16} /> : result?.metrics.loadedCount === 0 ? <AlertTriangle size={16} /> : result?.validation.valid ? <CheckCircle2 size={16} /> : status === "working" ? <LoaderCircle className="spin" size={16} /> : <ShieldCheck size={16} />}{hasPendingDimensionChanges ? tr("尺寸录入中 · 已暂停计算") : result ? result.metrics.loadedCount === 0 ? tr("未装入货物，请查看原因", "No cargo loaded; review the causes") : result.validation.valid ? tr("布局校验通过") : tr("发现异常") : status === "working" ? tr("待重新计算") : tr("等待计算")}</div>
+                <div className="validation-chip">{hasPendingDimensionChanges ? <LoaderCircle size={16} /> : result?.metrics.loadedCount === 0 ? <AlertTriangle size={16} style={{color:"var(--status-warn-fg)"}} /> : result?.validation.valid ? <CheckCircle2 size={16} /> : status === "working" ? <LoaderCircle className="spin" size={16} /> : <AlertTriangle size={16} style={{color:"var(--status-fail-fg)"}} />}<span>{viewportGeometryText(language,{editing:hasPendingDimensionChanges,working:status==="working",plan:result?{loadedCount:result.metrics.loadedCount,valid:result.validation.valid}:undefined})}</span></div>
+                {result&&<ViewportEngineeringReview plan={result} review={planReview} pending={hasPendingDimensionChanges}
+                  auditError={!!resultAudit?.hasErrors} onReview={()=>scrollTo("plan-review",true)}/>}
               </div>
             </div>
             {reviewFocus&&<ReviewFocusStrip focus={reviewFocus} select={pick=>locateReview(pick,false)}/>}
@@ -3369,7 +3370,7 @@ export function PackingApp() {
               <>
                 <div className="legend-row">
                   {result.summaries.map((item) => (
-                    <button key={item.productId} className={visibleProducts.has(item.productId) ? "" : "muted"} onClick={() => toggleProductVisibility(item.productId)}>
+                    <button key={item.productId} className={visibleProducts.has(item.productId) ? "" : "muted"} aria-pressed={visibleProducts.has(item.productId)} onClick={() => toggleProductVisibility(item.productId)}>
                       <i style={{ background: item.color }} />
                       <span>{item.sku}</span>
                       <b>{formatNumber(item.loaded)}{tr(" 箱")}</b>
@@ -3400,6 +3401,26 @@ export function PackingApp() {
               </section>
             </details>
           </section>
+
+          {result&&<div className="result-side-overview">
+          {resultPane==="view"&&<ResultOverview plan={result} searching={status==="working"} review={planReview} pending={hasPendingDimensionChanges} auditError={!!resultAudit?.hasErrors} onReview={()=>scrollTo("plan-review",true)} onSummary={()=>scrollTo("load-summary",true)}/>}
+          {status!=="working"&&!hasPendingDimensionChanges&&!resultAudit?.hasErrors&&<LoadingShortfall plan={result} products={activeProducts} onDetails={openLoadDiagnosis} onGuide={setGuide}/>}
+          {result && <TransportGapReview auditError={!!resultAudit?.hasErrors} plan={result} report={gapReport} bridges={bridges} disabled={markerDisabled}
+            trial={!markerDisabled&&gapReport?.complete&&supportsRowTrial(result)&&!resultAudit?.hasErrors?
+              <>
+              {!hasAutoQuantities&&gapReport&&<ContinuousRefill key={"refill"+JSON.stringify([currentPlanFingerprint,result.id])}
+                backup={workspaceBackup} plan={result} products={activeProducts} gaps={gapReport.examples}
+                download={data=>downloadFile("CargoFit-refill-draft.json",data,"application/json")}/>}
+              <TopTrialPanel key={"top"+JSON.stringify([currentPlanFingerprint,result.id])} backup={workspaceBackup}
+                download={(n,data,joint,endComparison)=>downloadFile("CargoFit-top-"+n+(endComparison?"-end":joint?"-joint":"")+"-draft.json",data,"application/json")}/>
+              <RowTrial key={JSON.stringify([currentPlanFingerprint,result.id])} backup={workspaceBackup}
+                download={data=>downloadFile("CargoFit-row-trial.json",data,"application/json")}/></>:null}
+            onRatings={result.deliveryIdentity?undefined:()=>{
+              setToolGroup("loading");setToolsOpen(true);setToolsVisited(true);setMobileMenuOpen(false);
+              scrollTo("rating-entry",true);
+            }}
+            selected={reviewFocus?.ids[reviewFocus.index]} onSelect={locateReview}/>}
+          </div>}
 
           </div>
         {result ? (
@@ -3583,7 +3604,7 @@ export function PackingApp() {
                 {resultAudit && <ResultAuditPanel report={resultAudit}/>}
                 {result.container.engineering&&<VehicleEngineeringReview plan={result}/>}
                 {resultPane === "review" && (
-                  <section id="review-heatmap" data-testid="review-heatmap-section" style={{ marginTop: 16 }} aria-label={tr("工程热力图与安全分析", "Engineering Heatmap & Safety Analysis")}>
+                  <section data-testid="review-heatmap-section" style={{ marginTop: 16 }} aria-label={tr("工程热力图与安全分析", "Engineering Heatmap & Safety Analysis")}>
                     <EngineeringAnalyticsPanel
                       viewMode="heatmap"
                       controlledRole={rolePreset}
@@ -3669,10 +3690,7 @@ export function PackingApp() {
                   type="button"
                   className="button small ghost"
                   data-testid="export-jump-to-heatmap"
-                  onClick={() => {
-                    setResultPane("review");
-                    window.setTimeout(() => document.getElementById("review-heatmap")?.scrollIntoView({ behavior: "smooth" }), 60);
-                  }}
+                  onClick={()=>scrollTo("review-heatmap",true)}
                 >
                   {tr("查看工程热力图", "Open Engineering Heatmap")}
                 </button>
@@ -3685,7 +3703,8 @@ export function PackingApp() {
             <PlacementManifest result={result} printing={renderPrintViews} actions={<div className="panel-actions">
               <button className="button ghost small" onClick={printPlan} disabled={!canExport}><Printer size={15}/>{tr("打印指导书")}</button>
               <button className="button ghost small" onClick={exportJson} disabled={!canExport}><FileJson size={15}/>{tr("方案 JSON")}</button>
-              <button className="button primary small" onClick={exportCsv} disabled={!canExport}><FileSpreadsheet size={15}/>{tr("导出坐标 CSV")}</button>
+              <button className="button primary small" data-testid="export-readable-coordinate-csv" onClick={exportReadableCsv} disabled={!canExport}><FileSpreadsheet size={15}/>{readableCsvLabel}</button>
+              <button className="button ghost small" title={fixedCsvLabel} onClick={exportCsv} disabled={!canExport}>{tr("导出坐标 CSV")} · {fixedCsvLabel}</button>
             </div>}/></>}
             </div>
             )}

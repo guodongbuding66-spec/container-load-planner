@@ -1,3 +1,4 @@
+import { SUPPORTED_LANGUAGES, translateUi } from "../lib/packing/translate-ui";
 import {renderToStaticMarkup} from "react-dom/server";
 import {beforeEach,afterEach,expect,it,vi} from "vitest";
 import {setAppLanguage} from "./language";
@@ -35,4 +36,15 @@ it("shows individual unit scope and exports a report without an adopt control",(
  const product:ProductInput={id:"p",sku:"P",name:"P",length:400,width:400,height:200,weight:10,quantity:1,priority:50,rotationPolicy:"fixed",stackable:true,maxStackLayers:0,color:"#338877"};
  const plan=packLoadingWorkflow({workflow:"pallet-only",mode:"mixed",strategy:"maximum",container:{id:"c",name:"C",length:4000,width:2000,height:2000,doorWidth:2000,doorHeight:2000,maxWeight:20000},clearance:0,products:[product],palletBuild:{...DEFAULT_PALLET_BUILD,config:value}});
  const html=renderToStaticMarkup(<ForkUnitPreflight plan={plan} id={plan.pallets![0].id} onClose={()=>{}}/>);expect(html).toContain("编组区坐标不代表实际作业场地");expect(html).toContain("导出进叉预检 JSON");expect(html).toContain("完全抽叉扫掠包络");expect(html).not.toContain("采用");
+});
+
+for (const {code} of SUPPORTED_LANGUAGES) it("renders localized measured fields and leaves source data intact: "+code, () => {
+ setAppLanguage(code);
+ const html=renderToStaticMarkup(<ForkInterfaceSettings value={value} onChange={()=>{}} onValidityChange={()=>{}}/>);
+ for (const [zh,en] of [["实测面板厚","Measured deck thickness"],["底座实测来源","Base measurement source"],["静载额定 kg","Static payload rating kg"],["动载额定 kg","Dynamic payload rating kg"],["货架载荷额定 kg","Rack payload rating kg"]]) {
+   const label=translateUi(zh,code,en);
+   expect(html).toContain('aria-label="'+label+'"');
+   if(code!=="zh" && code!=="en") expect(html).not.toContain('aria-label="'+en+'"');
+ }
+ expect(html).toContain('value="Measured A"'); expect(html).toContain('value="v1"');
 });

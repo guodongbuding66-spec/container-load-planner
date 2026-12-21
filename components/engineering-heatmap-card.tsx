@@ -1,5 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
+import { useLanguage } from "./language";
+import { heatmapCellDisplay } from "../lib/packing/ui-heatmap-cell";
 import {
   computeEngineeringHeatmaps,
   type EngineeringHeatmapKind,
@@ -53,6 +55,7 @@ export function EngineeringHeatmapCard({
   products: readonly ProductInput[];
   tr: (zh: string, en?: string) => string;
 }) {
+  const language = useLanguage();
   const [kind, setKind] = useState<EngineeringHeatmapKind>("floorLoad");
   const [selectedCell, setSelectedCell] = useState<HeatmapCell | null>(null);
 
@@ -63,6 +66,7 @@ export function EngineeringHeatmapCard({
   return (
     <section
       className="v1-panel"
+      id="review-heatmap"
       data-testid="engineering-heatmap-card"
       aria-label={tr("工程热力图", "Engineering Heatmap")}
       style={{ marginTop: 0 }}
@@ -123,7 +127,9 @@ export function EngineeringHeatmapCard({
               key={`${cell.row}-${cell.col}`}
               type="button"
               onClick={() => setSelectedCell(cell)}
-              title={`[${cell.col + 1}, ${cell.row + 1}] ${cell.label}`}
+              title={heatmapCellDisplay(cell,language)}
+              aria-label={heatmapCellDisplay(cell,language)}
+              aria-pressed={isSelected}
               style={{
                 height: 36,
                 borderRadius: 5,
@@ -147,10 +153,7 @@ export function EngineeringHeatmapCard({
         <span>← {tr("柜头 (X=0)", "Nose (X=0)")}</span>
         <span>
           {selectedCell
-            ? tr(
-                `已选区域 [列 ${selectedCell.col + 1}, 行 ${selectedCell.row + 1}]：${selectedCell.label}（状态：${selectedCell.status}）`,
-                `Selected [Col ${selectedCell.col + 1}, Row ${selectedCell.row + 1}]: ${selectedCell.label} (${selectedCell.status})`,
-              )
+            ? <bdi>{heatmapCellDisplay(selectedCell,language)}</bdi>
             : tr("点击任意热力格查看该区数值与核验状态", "Click any cell to inspect zone value & verification status")}
         </span>
         <span>{tr("柜门 (X=L)", "Door (X=L)")} →</span>

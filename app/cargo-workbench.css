@@ -1748,3 +1748,83 @@ body:has(.cargo-workbench) { background:#f4f6f8; }
   .cargo-loading-allocation .allocation-table-wrap td:nth-child(4) { grid-column: 1 / -1; }
   .cargo-loading-allocation .allocation-table-wrap td:nth-child(5) { grid-row: 2; grid-column: 2; }
 }
+
+/* Match the dialog size to its confirmation content without promoting it to a mobile sheet. */
+@media (max-width:639px) {
+  .cargo-workbench .feature-dialog:has(.workspace-confirm-description) {
+    width:min(440px,calc(100vw - 24px)) !important;
+    max-width:calc(100vw - 24px) !important;
+    min-height:0;
+    max-height:calc(100dvh - 24px);
+    border-radius:var(--radius-card) !important;
+    padding-top:0;
+  }
+}
+
+/* On narrow layouts use the platform picker, leaving vertical scrolling to the dialog. */
+.transport-picker-mobile { display:none; }
+@media (max-width:768px) {
+  .transport-options { display:none; }
+  .transport-picker-mobile { display:grid;min-width:0;gap:6px; }
+  .transport-picker-mobile select {
+    width:100%;min-width:0;min-height:44px;padding-inline:10px;
+    border:1px solid var(--border-card);border-radius:var(--radius-control);
+    background:var(--bg-subtle);color:var(--text-primary);font-size:16px;
+  }
+}
+
+/* Hidden SKU chips are still actionable; retain readable text and distinguish the state by outline. */
+.cargo-workbench .legend-row button.muted { opacity:1;filter:none;border-style:dashed; }
+:root[data-theme="dark"] .cargo-workbench :is(.timeline-count strong,.timeline-current > strong,.legend-row button > b) {
+  color:var(--text-primary);
+}
+:root[data-theme="dark"] .cargo-workbench .legend-row button.muted > :is(span,b) {
+  color:var(--text-secondary) !important;
+}
+
+/* Keep the desktop cards and 3D model, but use one vertical scroll region. */
+.transport-preview .transport-preview-visual > .eyebrow { display:block;font-size:10px; }
+@media (min-width:769px) {
+  .feature-dialog:has(.transport-browser) { scroll-padding-block:100px 80px; }
+  .feature-dialog .transport-options { max-height:none;overflow:visible; }
+}
+@media (min-width:1040px) and (min-height:760px) {
+  .feature-dialog .transport-preview { align-self:stretch; }
+  .feature-dialog .transport-preview-visual {
+    position:sticky;top:96px;z-index:2;padding-block:5px;
+    background:var(--bg-subtle);
+  }
+  .feature-dialog .transport-preview:has(:focus-visible):not(:has(.transport-preview-visual :focus-visible)) .transport-preview-visual {
+    position:static;
+  }
+}
+
+/* Distinguish model-fit validation from engineering review in the existing viewer header. */
+/* Keep long localized geometry states inside the viewport status row. */
+.cargo-workbench .viewer-head .validation-chip {
+ flex:0 1 auto; min-inline-size:0; max-inline-size:100%; white-space:normal;
+}
+.cargo-workbench .viewer-head .validation-chip > svg { flex:none; }
+.cargo-workbench .viewer-head .validation-chip > span { min-inline-size:0; overflow-wrap:anywhere; }
+.viewport-engineering-review {
+ min-width:0; min-height:24px; padding:0; border:0; background:none; color:inherit; cursor:pointer; text-align:start;
+}
+.viewport-engineering-review .status-badge { max-inline-size:100%; white-space:normal; }
+.viewport-engineering-review .status-badge svg { flex-shrink:0; }
+.viewport-engineering-review:focus-visible,.scene-skip-tools:focus-visible {
+ outline:2px solid var(--brand-primary); outline-offset:2px;
+}
+
+/* Reach the existing toolbar without deleting any keyboard-selectable SVG carton. */
+.scene-skip-tools {
+ position:absolute; inset-block-start:8px; inset-inline-start:8px; z-index:15;
+ inline-size:1px; block-size:1px; padding:0; border:0; clip-path:inset(50%);
+ overflow:hidden; white-space:nowrap;
+}
+.scene-skip-tools:focus {
+ inline-size:auto; block-size:auto; max-inline-size:calc(100% - 16px);
+ min-block-size:36px; padding:6px 10px; clip-path:none; white-space:normal;
+ border:1px solid var(--border-card); border-radius:var(--radius-control);
+ background:var(--bg-surface); color:var(--text-primary);
+}
+@media print { .scene-skip-tools, .viewport-engineering-review { display:none!important; } }

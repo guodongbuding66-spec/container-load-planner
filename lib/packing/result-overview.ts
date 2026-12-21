@@ -21,3 +21,16 @@ export function skuCompletion(item:Pick<ProductSummary,'requested'|'loaded'>):nu
  if(!Number.isSafeInteger(item.requested)||!Number.isSafeInteger(item.loaded)||item.requested<=0||item.loaded<0)return null;
  return item.loaded/item.requested;
 }
+
+
+// Use the same cargo-volume numerator with the full internal dimensions.
+// The pallet-only view uses a virtual inspection envelope, not a vehicle interior.
+export function grossInteriorVolumeRatio(plan:Pick<PackingResult,"container"|"workflow"|"metrics">):number|null{
+ if(plan.workflow==="pallet-only"||plan.container.category==="pallet") return null;
+ const {length,width,height}=plan.container;
+ const loaded=plan.metrics.loadedVolume;
+ if(![length,width,height].every(n=>Number.isFinite(n)&&n>0)||!Number.isFinite(loaded)||loaded<0)return null;
+ const denominator=length*width*height;
+ const ratio=loaded/denominator;
+ return Number.isFinite(denominator)&&denominator>0&&Number.isFinite(ratio)?ratio:null;
+}

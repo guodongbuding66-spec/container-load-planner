@@ -8,6 +8,9 @@ import {SiteExclusionSettings} from "./site-exclusion-settings";
 import {TransportAppearanceProvider} from "./transport-appearance";
 import {RemainingCapacity} from "./remaining-capacity";
 import {setAppLanguage} from "./language";
+import {SUPPORTED_LANGUAGES} from "../lib/packing/translate-ui";
+import {readablePlacementLabels} from "../lib/packing/readable-placement-csv";
+import {readablePlacementScope} from "../lib/packing/readable-placement-scope";
 import {pack} from "../lib/packing/engine";
 import type {SiteExclusion} from "../lib/packing/site-exclusions";
 import type {ProductInput} from "../lib/packing/types";
@@ -29,9 +32,19 @@ it("exposes unsupported workflows, invalid references and bounds without hiding 
  }
 });
 it("shows planned mass and installation boundaries without a securing approval action",()=>{
- const plan=pack({workflow:"direct",mode:"mixed",strategy:"maximum",container:c,clearance:0,products:[p]});setAppLanguage("en");const html=renderToStaticMarkup(<ContainerAccessoryManifest result={plan}/>);expect(html).toContain("Container accessories and installation list");expect(html).toContain("10 kg");expect(html).toContain("Earliest after carton step");expect(html).toContain("Export accessory and installation CSV");expect(html).not.toContain("Adopt");expect(html).not.toMatch(/[\u3400-\u9fff]/u);
+ const plan=pack({workflow:"direct",mode:"mixed",strategy:"maximum",container:c,clearance:0,products:[p]});setAppLanguage("en");const html=renderToStaticMarkup(<ContainerAccessoryManifest result={plan}/>);expect(html).toContain("Container accessories and installation list");expect(html).toContain("10 kg");expect(html).toContain("Earliest after carton step");expect(html).toContain("Download localized accessories CSV");
+ expect(html).toContain(readablePlacementLabels("en")[1]);expect(html).not.toContain("Adopt");expect(html).not.toMatch(/[\u3400-\u9fff]/u);
  const securing=reviewPlan(plan,[p]).checks.find(c=>c.id==="securing")!;const reviewHtml=renderToStaticMarkup(<PlanReviewPanel report={{checks:[securing],state:"unverified",passed:0,failed:0,unverified:1}}/>);expect(reviewHtml).toContain("Transport securing");expect(reviewHtml).not.toMatch(/[\u3400-\u9fff]/u);
  expect(renderToStaticMarkup(<ContainerAccessoryManifest result={plan} disabled/>)).toContain('disabled=""');
+});
+it("renders both CSV button labels in all supported languages",()=>{
+ const plan=pack({workflow:"direct",mode:"mixed",strategy:"maximum",container:c,clearance:0,products:[p]});
+ for(const {code} of SUPPORTED_LANGUAGES){
+  setAppLanguage(code);
+  const html=renderToStaticMarkup(<ContainerAccessoryManifest result={plan}/>);
+  expect(html).toContain(`>${readablePlacementScope[code].accessory}</button>`);
+  expect(html).toContain(`>${readablePlacementLabels(code)[1]}</button>`);
+ }
 });
 it("reserves all accessory planned mass from playback step zero",()=>{
  const plan=pack({workflow:"direct",mode:"mixed",strategy:"maximum",container:c,clearance:0,products:[p]});setAppLanguage("en");const html=renderToStaticMarkup(<RemainingCapacity result={plan} visibleCount={0}/>);expect(html).toContain("90");expect(html).toContain("all container accessory planned mass");expect(html).toContain("does not confirm installation or weighing");

@@ -111,6 +111,13 @@ test.describe("CargoFit Full-Stack Browser Regression Suite", () => {
     const review = tabs.getByRole("button", { name: "装载明细与复核", exact: true });
     const tool = page.locator(".trade-pro-workbench");
     const choices = tool.getByRole("group", { name: "选择试算工具", exact: true });
+    await tabs.getByRole("button", {name:"清单与导出",exact:true}).click();
+    await page.getByTestId("export-jump-to-heatmap").press("Enter");
+    const heatmap = page.getByTestId("engineering-heatmap-card");
+    await expect(heatmap.locator("h2,h3").first()).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect.poll(()=>heatmap.evaluate(el=>el.contains(document.activeElement))).toBe(true);
+
     for (const [shortcut, choice, target] of [
       ["review-dunnage-shortcut", "限重与耗材", "#trade-dunnage-estimate"],
       ["review-oog-shortcut", "限重与耗材", "#trade-special-container-screen"],

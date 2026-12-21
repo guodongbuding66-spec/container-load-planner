@@ -30,6 +30,7 @@ import { closeLongitudinalCargoGaps } from "./compact-gap-priority";
 import { scanTransportGaps, addCartonRearHeightProfile, hasBlockingWallVoid, hasBlockingInternalCargoGap, TRANSPORT_GAP_REVIEW_MM } from "./transport-gaps";
 import { searchDualShoulder } from "./dual-shoulder-search";
 import { bearingErrors, bearingLimit, bearingLoads, hasBearingRules, bearingStatus, contactArea } from "./bearing";
+import { hardCuboidVolumeBound } from "./unloaded-volume-bound";
 import { nestedDeltaHeight, isPermittedNestedPair, findDirectNestedParent, parseNestingDeltaHeight } from "./nesting";
 import { solveOptimal2DLayer, solveOptimal3DMixedOrientation } from "./layer-2d-optimal";
 import { solveExactMultiSku2D } from "./multi-sku-exact-2d";
@@ -3314,13 +3315,23 @@ export function revisePackingResult(original: PackingResult, placements: PlacedB
 
 export function explainUnloaded(result: PackingResult, products: ProductInput[]) {
   products = applyTypeSupport(products, result.loadingRules);
-  return result.summaries.filter(s => s.unloaded > 0 || (result.mode === "single" && s.loaded === 0)).map(s => {
+  const pending = result.summaries.filter(s => s.unloaded > 0 || (result.mode === "single" && s.loaded === 0));
+  if (!pending.length) return [];
+  const volumeExceeds = hardCuboidVolumeBound(result,products);
+  const weights = new Map(products.map(p => [p.id,p.weight]));
+  const massCounts = new Map<number,number>();
+  for (const box of result.placements) {
+    const kg = weights.get(box.productId) ?? box.weight;
+    massCounts.set(kg,(massCounts.get(kg)??0)+1);
+  }
+  const plannedMass = [...massCounts.entries(), ...(result.pallets??[]).map(p => p.weight), ...accessoryMassTerms(result.container)];
+  return pending.map(s => {
     const p = products.find(p => p.id===s.productId);
     const reasons: string[] = [];
     if (!p) return { ...s, reasons: ["缺少箱规资料"] };
     reasons.push(...inspectCargoFit(p, result.container, result.clearance, result.strategy).reasons);
-    if (p.weight > result.container.maxWeight-result.metrics.grossWeight) reasons.push("剩余载重不足以再加入一箱（确定限制）");
-    if (p.length*p.width*p.height*bodyVolumeRatio(p) > result.metrics.effectiveVolume-result.metrics.loadedVolume) reasons.push("剩余总容积不足一箱（确定限制）");
+    if (payloadExceeds([...plannedMass,p.weight],result.container.maxWeight)) reasons.push("剩余载重不足以再加入一箱（确定限制）");
+    if (volumeExceeds(p.id)) reasons.push("剩余总容积不足一箱（确定限制）");
     if (p.setCode) reasons.push("必须整套装入；任一组件不足或放不下会整套回退");
     if (!reasons.length) reasons.push("搜索未找到满足当前约束的摆放位置；不能据此证明绝对装不下");
     if(hasLongSupportLimits(p))reasons.push("已启用长条箱支承带、悬跨与悬挑限制；未找到合格位置不证明绝对装不下 / Long-carton bands, spans and overhangs constrain placement; search failure is not an infeasibility proof");

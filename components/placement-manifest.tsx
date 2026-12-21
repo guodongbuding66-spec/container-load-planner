@@ -4,13 +4,14 @@ import {reportMeasures} from "../lib/packing/report-units";
 
 import {useMemo,useState,type ReactNode} from "react";
 import {RecordPageControls,useRecordPage} from "./record-page";
+import {readablePlacementScope} from "../lib/packing/readable-placement-scope";
 import {tr,tt,useLanguage} from "./language";
 import type {PackingResult} from "../lib/packing/types";
 
 const number=(value:number)=>value.toLocaleString("en-US",{maximumFractionDigits:1});
 
 export function PlacementManifest({result,actions,printing=false}:{result:PackingResult;actions:ReactNode;printing?:boolean}) {
-  useLanguage();
+  const language=useLanguage();
   const u=reportMeasures(useWorkbenchUnits());
   const records=useMemo(()=>result.placements.map((box,index)=>{
     const row=index+1,batch=result.cargoDetails?.[box.productId]?.orderLine?.batch??"";
@@ -28,7 +29,7 @@ export function PlacementManifest({result,actions,printing=false}:{result:Packin
         </table>
       </div>:null;
   return <article id="coordinates" className="panel coordinate-panel record-panel" tabIndex={-1} aria-labelledby="coordinates-heading">
-    <div className="panel-head"><div><h2 id="coordinates-heading">{tr("三维坐标与装载清单")}</h2><p>{number(records.length)} {tr("条箱位 · 导出包含完整方案","carton positions · exports include the full plan")} · {tr("坐标 CSV 与工作区 JSON 使用固定单位 mm / kg","Coordinate CSV and workspace JSON use fixed mm / kg")}</p></div>{actions}</div>
+    <div className="panel-head"><div><h2 id="coordinates-heading">{tr("三维坐标与装载清单")}</h2><p>{number(records.length)} {tr("条箱位","carton positions")} · {readablePlacementScope[language].note} · {tr("坐标 CSV 与工作区 JSON 使用固定单位 mm / kg","Coordinate CSV and workspace JSON use fixed mm / kg")}</p></div>{actions}</div>
     <details className="record-disclosure record-screen-only">
       <summary>{tr("查看箱位明细","View carton positions")}</summary>
       <RecordPageControls page={page} label={tr("搜索箱位","Search carton positions")} placeholder={tr("序号、SKU、托号、套装或批次","Row, SKU, pallet, kit or batch")}/>
