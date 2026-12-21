@@ -1,3 +1,6 @@
+import { translateWorkbenchResidual } from "./ui-workbench-residual-locales.ts";
+import { translateDeepWorkbench } from "./ui-workbench-deep-batch.ts";
+import { translateWorkbenchResultTab } from "./ui-workbench-result-tabs.ts";
 import { freightLabel } from "./annual-freight-labels.ts";
 import { translateResultOverview } from "./ui-result-overview-locales.ts";
 import { translatePublicRouteEntry } from "./ui-public-route-locales.ts";
@@ -1186,6 +1189,12 @@ export function translateLocaleFromEnglish(englishText: string, language: UiLang
   if (Object.hasOwn(QUICK_TOOL_REPORT_TRANSLATIONS, englishText)) return QUICK_TOOL_REPORT_TRANSLATIONS[englishText][language];
   const publicEntry = translatePublicRouteEntry(englishText, language);
   if (publicEntry !== undefined) return publicEntry;
+  const deepWorkbench = translateDeepWorkbench(englishText, language);
+  if (deepWorkbench !== undefined) return deepWorkbench;
+  const residual = translateWorkbenchResidual(englishText, language);
+  if (residual !== undefined) return residual;
+  const workbench = translateWorkbenchResultTab(englishText, language);
+  if (workbench !== undefined) return workbench;
   const resultOverview = translateResultOverview(englishText, language);
   if (resultOverview !== undefined) return resultOverview;
   if (language === "es" || language === "de" || language === "fr" || language === "ja" || language === "ko" || language === "pt") {

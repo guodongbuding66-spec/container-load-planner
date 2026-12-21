@@ -1,4 +1,5 @@
 "use client";
+import { getPublicResultFormatter } from "../lib/packing/public-result-formatter";
 import {fitsWorkspaceLine,MAX_WORKSPACE_LINE_CARTONS,workspaceLineLimitWarning} from "../lib/packing/order-quantity-limit";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -406,8 +407,7 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
   // Display drafts can be invalid. The physical dimensions never round-trip through display text on a unit switch.
   const [cbmMm,setCbmMm] = useState<Record<string,number>>(()=>Object.fromEntries(dimensions.map(f=>[f.key,f.initial])));
   const lang = useLanguage();
-  const numberFormat = new Intl.NumberFormat(lang,{maximumFractionDigits:5});
-  const format = (n:number)=>numberFormat.format(n);
+  const format = getPublicResultFormatter(lang);
   const [copied, setCopied] = useState(false);
   const [transferError, setTransferError] = useState(false);
   const cbm = tool.slug === "cbm-calculator";

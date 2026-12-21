@@ -1,3 +1,5 @@
+import {accessoryMassTerms} from "./container-accessories";
+import {payloadCapacity,payloadMass} from "./payload-capacity";
 import { analyzeEmptySpaces, type EmptySpace } from "./free-space";
 import type { PackingResult, ProductInput } from "./types";
 
@@ -95,10 +97,15 @@ export function recommendCatalogGapFill(
   const usableZones = emptyAnalysis.spaces.filter(
     (s) => s.dx >= 100 && s.dy >= 100 && s.dz >= 100,
   );
-  const remainingPayloadKg = Math.max(
-    0,
-    Number((plan.container.maxWeight - plan.metrics.grossWeight).toFixed(2)),
-  );
+  // Use quoted decimal masses, not a two-decimal presentation value or a
+  // binary subtraction. A clipped plan cannot witness disjoint free zones.
+  const complete=plan.validation.valid && plan.metrics.loadedCount===plan.placements.length;
+  const counts=new Map<number,number>();
+  for(const b of plan.placements) counts.set(b.weight,(counts.get(b.weight)??0)+1);
+  const remainingTerms=complete?[plan.container.maxWeight,...[...counts].map(([kg,n])=>[-kg,n] as const),
+    ...(plan.pallets??[]).map(p=>-p.weight),...accessoryMassTerms(plan.container).map(([kg,n])=>[-kg,n] as const)]
+    :[plan.container.maxWeight,-plan.metrics.grossWeight];
+  const remainingPayloadKg=Math.max(0,payloadMass(remainingTerms));
   const containerVolM3 =
     (plan.container.length * plan.container.width * plan.container.height) / 1e9;
   const remainingVolumeM3 = Number(
@@ -107,8 +114,11 @@ export function recommendCatalogGapFill(
 
   const recommendations: GapFillRecommendation[] = [];
 
+  if(!complete || !Number.isFinite(remainingPayloadKg)) return {usableZones:[],remainingPayloadKg,remainingVolumeM3:0,recommendations};
+  const weightLimits=new Map<number,number>();
   for (const item of catalog) {
     if (
+      !Number.isFinite(item.weight) || item.weight <= 0 ||
       !Number.isFinite(item.length) ||
       !Number.isFinite(item.width) ||
       !Number.isFinite(item.height) ||
@@ -125,7 +135,7 @@ export function recommendCatalogGapFill(
       length: item.length,
       width: item.width,
       height: item.height,
-      weight: Math.max(0.01, item.weight),
+      weight: item.weight,
       rotationPolicy: item.rotationPolicy ?? "any",
       unitValueUsd: "unitValueUsd" in item ? item.unitValueUsd : undefined,
     };
@@ -149,7 +159,8 @@ export function recommendCatalogGapFill(
 
     if (geometricTotal <= 0) continue;
 
-    const weightMax = Math.floor(remainingPayloadKg / spec.weight);
+    const weightMax = weightLimits.get(spec.weight) ?? payloadCapacity(remainingTerms,spec.weight);
+    weightLimits.set(spec.weight,weightMax);
     const maxAdditionalUnits = Math.min(geometricTotal, weightMax);
     if (maxAdditionalUnits <= 0) continue;
 
@@ -157,7 +168,7 @@ export function recommendCatalogGapFill(
       weightMax < geometricTotal ? "weight" : "geometry";
     const unitVolM3 = (spec.length * spec.width * spec.height) / 1e9;
     const addedVolumeM3 = Number((maxAdditionalUnits * unitVolM3).toFixed(3));
-    const addedWeightKg = Number((maxAdditionalUnits * spec.weight).toFixed(2));
+    const addedWeightKg = payloadMass([[spec.weight,maxAdditionalUnits]]);
     const utilizationGainPct =
       containerVolM3 > 0 ? Number(((addedVolumeM3 / containerVolM3) * 100).toFixed(2)) : 0;
     const estimatedAddedValueUsd = Number(

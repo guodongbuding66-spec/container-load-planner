@@ -1,3 +1,5 @@
+import { SUPPORTED_LANGUAGES } from "../lib/packing/ui-locales";
+
 const id = "cargo-workbench-locale-gate";
 const copies = {
   "zh-TW": ["正在開啟 CargoFit 工作台…", "重新載入"],
@@ -38,9 +40,14 @@ const style = `
 #${id} a { visibility: hidden; color: inherit; }
 #${id}[data-slow] a { visibility: visible; }
 `;
+const titles = Object.fromEntries(SUPPORTED_LANGUAGES.map(({code,title})=>[code,title]));
 const bootstrap = `(() => {
   try {
     const saved = localStorage.getItem("cargo-fit-language");
+    const titles = ${JSON.stringify(titles)};
+    const language = saved && Object.prototype.hasOwnProperty.call(titles, saved) ? saved : "zh";
+    // The static browser title is neutral until a supported saved language is read.
+    document.title = titles[language];
     const copy = ${JSON.stringify(copies)};
     const gate = document.getElementById(${JSON.stringify(id)});
     if (!gate || !Object.prototype.hasOwnProperty.call(copy, saved)) return;

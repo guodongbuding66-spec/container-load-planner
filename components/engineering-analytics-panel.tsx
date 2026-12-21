@@ -49,6 +49,7 @@ import {
   packagingBomToCsv,
   type PackagingBomConfig,
 } from "../lib/packing/packaging-bom";
+import {GAP_FILL_SCOPE} from "../lib/packing/ui-gap-fill-scope";
 import { recommendCatalogGapFill } from "../lib/packing/catalog-gap-recommender";
 import {
   DEFAULT_REVERSE_RANGE,
@@ -84,7 +85,7 @@ export function EngineeringAnalyticsPanel({
   onReplaceProducts?: (next: ProductInput[], note?: string) => void;
   onSelectContainerPreset?: (spec: ContainerSpec) => void;
 }) {
-  useLanguage();
+  const [gapFillTitle,gapFillScope] = GAP_FILL_SCOPE[useLanguage()];
 
   // Hoisted 6-Role Workbench Preset (controls ALL sections cleanly — zero duplicate panels)
   const [internalRole, setInternalRole] = useState<RoleWorkbenchPreset>(() => {
@@ -575,11 +576,11 @@ export function EngineeringAnalyticsPanel({
 
       {/* D10: 3D Residual Void Smart Gap-Fill Recommender (With One-Click Apply) */}
       {showGapFill && (
-        <section className="v1-panel" style={{ marginTop: 0 }} aria-label={tr("3D 残余空隙智能补货推荐", "3D Void Smart Gap-Fill Recommender")}>
+        <section className="v1-panel" style={{ marginTop: 0 }} aria-label={gapFillTitle}>
           <div className="v1-panel-head" style={{ flexWrap: "wrap", gap: 8 }}>
             <h3 style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <PackagePlus size={16} aria-hidden="true" />
-              {tr("3D 残余空隙智能补货推荐（精确几何匹配 + 一键补单）", "3D Residual Void Gap-Fill Recommender")}
+              {gapFillTitle}
             </h3>
             <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
               {tr(
@@ -588,6 +589,7 @@ export function EngineeringAnalyticsPanel({
               )}
             </span>
           </div>
+          <p className="v1-muted" data-gap-fill-scope="suggestion-only">{gapFillScope}</p>
           {gapFillReport.recommendations.length === 0 ? (
             <p style={{ fontSize: 12, color: "var(--text-muted)", margin: 0 }}>
               {tr("当前残余 3D 空隙块已无法装入候选整箱 SKU，或剩余载重已达上限。", "No candidate SKU fits cleanly inside the remaining 3D void cuboids or payload limit.")}

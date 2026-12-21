@@ -225,6 +225,25 @@ export function packAutomaticOrder(request: PackingRequest): PackingResult {
         }
       }
     }
+
+    // A blank-quantity order with one plain SKU can also use the same-policy
+    // single-specification arrangement. Keep the existing mixed search, only
+    // consider an improvement, and revalidate its coordinates in mixed mode.
+    const only = products[0];
+    if (request.strategy === "practical" && geometryTrial && !hasKits && fixed.length === 0
+      && products.length === 1 && only.autoQuantity && !only.longSupport && !only.dimensionAllowance
+      && bestAutomatic < maxCartons) {
+      const single = pack({
+        ...request,
+        mode: "single",
+        workflow: "single-capacity",
+        products: [{ ...only, autoQuantity: undefined, quantity: 0, mustLoad: false }],
+      });
+      if (single.validation.valid && single.metrics.loadedCount === single.placements.length
+        && single.metrics.loadedCount > bestAutomatic && single.metrics.loadedCount <= maxCartons) {
+        consider(single.placements);
+      }
+    }
   }
 
   if (!best) {

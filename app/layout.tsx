@@ -21,7 +21,8 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: {
-    default: "CargoFit · 外贸装柜智算 | 3D Container Load Planner",
+    // Keep the title neutral until the saved browser language is available.
+    default: "CargoFit",
     template: "%s | CargoFit",
   },
   description:

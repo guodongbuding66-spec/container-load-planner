@@ -3,7 +3,9 @@ import {Layers3,PackageOpen,ShieldCheck,Weight,ChevronRight} from 'lucide-react'
 import {useDisplayMeasures} from "./workbench-units";
 import {tr,useLanguage} from './language';
 import {StatusBadge} from './ui/status-badge';
-import {resultOverview,utilizationBar} from '../lib/packing/result-overview';
+import {volumeBasisLabels} from "../lib/packing/ui-volume-basis";
+import {viewportReviewLabels} from "../lib/packing/ui-viewport-review";
+import {grossInteriorVolumeRatio,resultOverview,utilizationBar} from '../lib/packing/result-overview';
 import type {PackingResult} from '../lib/packing/types';
 import type {PlanReview} from '../lib/packing/plan-review';
 import type {ReactNode} from 'react';
@@ -13,19 +15,39 @@ function Metric({icon,label,value,detail,ratio,tone='teal'}:{icon:ReactNode;labe
  const bar=ratio===undefined?null:utilizationBar(ratio);
  return <article className={`metric-card tone-${tone}`}><div className="metric-icon" aria-hidden="true">{icon}</div><div className="overview-metric-copy"><span>{label}</span><strong>{value}</strong><small>{detail}</small>{bar!==null&&<div className="overview-utilization" data-overlimit={ratio!==undefined&&ratio>1} aria-hidden="true"><i style={{width:`${bar}%`}}/></div>}</div></article>;
 }
-export function ResultOverview({plan,review,pending,auditError,onReview,onSummary,searching}:{searching?:boolean;plan:PackingResult;review:PlanReview|null;pending:boolean;auditError:boolean;onReview:()=>void;onSummary:()=>void}){
- useLanguage();
+type ReviewStatusProps = {plan:PackingResult;review:PlanReview|null;pending:boolean;auditError:boolean;onReview:()=>void};
+
+function reviewPresentation(state:ReturnType<typeof resultOverview>['state']){
+ const states={pending:[tr('尺寸待提交','Pending dimensions'),'warning'],fail:[tr('复核存在失败项','Review has failures'),'danger'],unknown:[tr('复核尚未生成','Review unavailable'),'warning'],empty:[tr('未装入货物','No cargo loaded'),'warning'],unverified:[tr('仍需复核','Review required'),'warning'],'not-applicable':[tr('无适用检查','No applicable checks'),'neutral'],pass:[tr('适用模型检查通过','Applicable model checks passed'),'success']} as const;
+ return states[state];
+}
+
+/** Align the glanceable state above the viewport with the detailed engineering review. */
+export function ViewportEngineeringReview({plan,review,pending,auditError,onReview}:ReviewStatusProps){
+ const language=useLanguage();
+ const [stateLabel,tone]=reviewPresentation(resultOverview(plan,review,pending,auditError).state);
+ const [,engineeringLabel]=viewportReviewLabels(language);
+ return <button type="button" className="viewport-engineering-review" data-testid="viewport-engineering-review" onClick={onReview}
+   aria-label={`${tr("查看复核","View review")}: ${engineeringLabel} · ${stateLabel}`}
+   title={tr('不替代现场安全验收','Not a field safety approval')}>
+  <StatusBadge tone={tone==="success"?"neutral":tone}>{engineeringLabel} · {stateLabel}<ChevronRight size={12} aria-hidden="true"/></StatusBadge>
+ </button>;
+}
+export function ResultOverview({plan,review,pending,auditError,onReview,onSummary,searching}:ReviewStatusProps & {searching?:boolean;onSummary:()=>void}){
+ const language=useLanguage();
  const {weight,weightUnit}=useDisplayMeasures();
  const info=resultOverview(plan,review,pending,auditError),m=plan.metrics;
- const states={pending:[tr('尺寸待提交','Pending dimensions'),'warning'],fail:[tr('复核存在失败项','Review has failures'),'danger'],unknown:[tr('复核尚未生成','Review unavailable'),'warning'],empty:[tr('未装入货物','No cargo loaded'),'warning'],unverified:[tr('仍需复核','Review required'),'warning'],'not-applicable':[tr('无适用检查','No applicable checks'),'neutral'],pass:[tr('适用模型检查通过','Applicable model checks passed'),'success']} as const;
- const [stateLabel,tone]=states[info.state];
+ const [stateLabel,tone]=reviewPresentation(info.state);
+ const grossInterior=grossInteriorVolumeRatio(plan);
+ const [netLabel,grossLabel]=volumeBasisLabels[language];
+ const approximation=info.volumeApproximate?'≈ ':'';
  const unit=info.unit==='set'?tr('套','sets'):tr('箱','cartons');
  const countLabel=info.quantityKind==='order'?tr('已装箱数','Loaded cartons'):info.quantityKind==='target'?tr('当前计划装载量','Current planned load'):tr('搜索所得装载量','Capacity found');
  const detail=info.quantityKind==='order'?`${tr('订单需求','Order demand')} ${n(m.requestedCount)} ${tr('箱','cartons')}`:info.unit==='set'?`${n(m.loadedCount)} ${tr('箱','cartons')} · ${tr('完整套装','Complete kits')}`:tr('当前坐标方案 · 非最优性证明','Current coordinates · not proof of optimality');
  return <section className="result-overview-shell" aria-label={tr('装载结果摘要','Load result summary')}>
   <div className="metrics-grid result-overview">
    <Metric icon={<PackageOpen size={20}/>} label={countLabel} value={`${n(info.quantity)} ${unit}`} detail={detail}/>
-   <Metric icon={<Layers3 size={20}/>} label={info.volumeApproximate?tr('体积利用率（估算）','Volume utilization (estimated)'):tr('体积利用率','Volume utilization')} value={pct(m.volumeUtilization)} detail={`${info.volumeApproximate?'≈ ':''}${n(m.loadedVolume/1e9,2)} CBM`} ratio={m.volumeUtilization} tone="blue"/>
+   <Metric icon={<Layers3 size={20}/>} label={grossInterior===null?(info.volumeApproximate?tr('体积利用率（估算）','Volume utilization (estimated)'):tr('体积利用率','Volume utilization')):netLabel} value={`${approximation}${pct(m.volumeUtilization)}`} detail={<>{approximation}{n(m.loadedVolume/1e9,2)} CBM{grossInterior!==null&&<span className="metric-volume-basis"> · {grossLabel} {approximation}<bdi>{pct(grossInterior)}</bdi></span>}</>} ratio={m.volumeUtilization} tone="blue"/>
    <Metric icon={<Weight size={20}/>} label={tr('已装毛重','Loaded gross weight')} value={`${weight(m.grossWeight)} ${weightUnit}`} detail={`${tr('载重利用','Payload utilization')} ${pct(m.weightUtilization)}`} ratio={m.weightUtilization} tone="amber"/>
    <Metric icon={<ShieldCheck size={20}/>} label={tr('方案复核','Plan review')} value={review?<bdi dir="ltr">{n(review.passed)} / {n(review.checks.length-info.notApplicable)}</bdi>:'—'} detail={tr('通过 / 适用模型检查','Passed / applicable model checks')} tone={tone==='danger'?'red':tone==='success'?'teal':'amber'}/>
   </div>

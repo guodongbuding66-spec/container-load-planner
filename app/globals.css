@@ -205,7 +205,7 @@ input:focus, select:focus { border-color: #75aeb4 !important; box-shadow: 0 0 0 
 .timeline-play { width: 32px; height: 32px; border: 1px solid #bdd8db; border-radius: 9px; display: grid; place-items: center; color: #26727b; background: #eaf5f5; }
 .timeline-count strong, .timeline-count span { display: block; }
 .timeline-count strong { color: #1e3d45; font-size: 12px; }
-.timeline-count span { margin-top: 2px; color: #7e9095; font-size: 8px; }
+.timeline-count span { margin-top: 2px; color: #526970; font-size: 8px; }
 .packing-timeline > input { width: 100%; accent-color: var(--teal); }
 .timeline-step-controls { display: flex; align-items: center; gap: 4px; }
 .timeline-step-controls button, .timeline-step-controls select { height: 30px; border: 1px solid #dbe5e7; color: #536f76; background: #fff; }
@@ -215,7 +215,7 @@ input:focus, select:focus { border-color: #75aeb4 !important; box-shadow: 0 0 0 
 .timeline-current { min-height: 34px; display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-bottom: 1px solid #e5ecee; color: #71868c; background: #fff; font-size: 8px; }
 .timeline-current span { border-radius: 999px; padding: 4px 7px; color: #2f737c; background: #eaf5f5; font-weight: 800; }
 .timeline-current strong { color: #29464e; font-size: 9px; }
-.timeline-current b { overflow: hidden; color: #829297; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.timeline-current b { overflow: hidden; color: #526970; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .viewer-projections { padding: 12px 13px 13px; border-bottom: 1px solid #dfe8e9; background: #f7fafb; }
 .viewer-projection-head { min-height: 44px; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 0 2px 9px; }
 .viewer-projection-head strong, .viewer-projection-head small { display: block; }

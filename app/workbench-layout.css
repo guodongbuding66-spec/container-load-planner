@@ -890,3 +890,33 @@
   .pallet-design .pallet-recipe .pallet-recipe-metrics > div:first-child { flex-basis: 100%; }
   .pallet-design .pallet-recipe-actions button { white-space: normal; height: auto; }
 }
+
+/* Before the desktop split, summary cards and transport diagnosis vertically displaced
+   the scene. Keep the review notices/tab bar in normal flow. The preview is first
+   in both DOM and visual order; supporting details sit beside it on wide screens. */
+.cargo-workbench .result-side-overview {
+ display:grid;
+ gap:10px;
+ min-inline-size:0;
+ align-content:start;
+}
+@media screen and (min-width:1100px) {
+ .cargo-workbench .result-view-pane[data-has-result="true"]:not([hidden]) {
+  grid-template-columns:minmax(0,1fr) minmax(255px,.30fr);
+  align-items:start;
+ }
+ .cargo-workbench .result-side-overview .result-overview-shell .result-overview {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+ }
+ .cargo-workbench :is(.result-side-overview,.result-view-pane > .viewer-column) {
+  min-inline-size:0;
+  overflow-wrap:anywhere;
+ }
+}
+.cargo-workbench .scene-empty {
+ box-sizing:border-box;
+ padding-inline:clamp(14px,4vw,28px);
+ text-align:center;
+}
+.cargo-workbench .scene-empty > span { max-inline-size:48ch; text-wrap:balance; }

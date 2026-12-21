@@ -571,7 +571,7 @@ export function ContainerScene({
   const containerSize = useMemo<SceneSize>(() => (result ? normalizedSceneSize(result) : [5.6, 1.25, 1.1]), [result]);
   const sceneBounds = useMemo(() => result ? transportSceneBounds(result.container,5.6/Math.max(result.container.length-result.clearance*2,result.container.width-result.clearance*2,result.container.height-result.clearance+(result.container.baseHeight??0)),appearance.mode) : undefined,[result,appearance.mode]);
   return (
-    <SceneFullscreen onEscape={() => {
+    <SceneFullscreen viewportFirst={Boolean(result) && !compactPreview && !presentation} onEscape={() => {
       if (isolated) { restoreView(); return true; }
       if (selected) { clearSelection(); return true; }
       return false;

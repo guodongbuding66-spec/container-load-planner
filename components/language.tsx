@@ -1,5 +1,6 @@
 "use client";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import { usePathname } from "next/navigation";
 import {
   getLanguageMeta,
   interpolateUi,
@@ -54,7 +55,26 @@ const subscribe = (fn: () => void) => { listeners.add(fn); initialize(); return 
 export const useLanguage = () => useSyncExternalStore(subscribe, getAppLanguage, () => "zh" as Language);
 export function AppLanguageTitle() {
   const language = useLanguage();
-  return <title>{getLanguageMeta(language).title}</title>;
+  const pathname = usePathname();
+  useEffect(() => {
+    if (!["/", "/app", "/landing"].includes(pathname)) return;
+    const sync = () => {
+      const title = getLanguageMeta(getAppLanguage()).title;
+      if (document.title !== title) document.title = title;
+    };
+    sync();
+    // Use Next's existing title rather than adding a second one during hydration.
+    const observer = new MutationObserver(records => {
+      if (records.some(record => {
+        const element = record.target instanceof Element ? record.target : record.target.parentElement;
+        return element?.tagName === "TITLE" ||
+          [...record.addedNodes].some(node => node instanceof Element && node.tagName === "TITLE");
+      })) sync();
+    });
+    observer.observe(document.head, {subtree:true, childList:true, characterData:true});
+    return () => observer.disconnect();
+  }, [language, pathname]);
+  return null;
 }
 export function tr(value: string, english?: string) { return translateUi(value, current, english); }
 export function tt(strings: TemplateStringsArray, ...values: unknown[]) { return interpolateUi(strings, values, current); }
