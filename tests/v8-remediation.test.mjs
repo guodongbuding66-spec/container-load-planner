@@ -378,3 +378,39 @@ test("Homepage camera chapter assets are view-only, cache-sized and independent 
  assert.match(src,/className="landing-demo-next"/u);
  assert.match(src,/Large voids need review/u);
 });
+
+
+const EPS = 1e-9;
+const seat = .002;
+const span = (part,axis)=>[part.pos[axis]-part.size[axis]/2,part.pos[axis]+part.size[axis]/2];
+const overlap = ([a,b],[c,d])=>Math.min(b,d)-Math.max(a,c);
+const samples=Object.keys(JSON.parse(readFileSync(new URL("../lib/packing/landing-snapshots.json",import.meta.url),"utf8")));
+for (const id of samples) {
+  for (const direction of ["x","z"]) {
+    test(id+" "+direction+" retained wall seats into both rails across the corrugation",async()=>{
+      const {makeCutaway,ribSurface}=await import("../lib/packing/landing-cutaway-scene.ts");
+      const {length,width,height}=PUBLIC_WORKBENCH_CASES[id].container;
+      const model=makeCutaway([length,width,height]);
+      const [across,along] = direction==="x" ? [2,0] : [0,2];
+      const rib=model.shell.find(p=>p.kind==="rib"&&p.direction===direction);
+      assert.ok(rib);
+      const rails=model.shell.filter(p=>p.kind==="box"&&p.mat==="frame"&&
+        p.pos[across]<0&&Math.abs(p.pos[along])<EPS&&p.size[along]>=rib.span&&p.size[1]<.2);
+      const lower=rails.find(p=>p.pos[1]<0), upper=rails.find(p=>p.pos[1]>model.h);
+      assert.ok(lower&&upper,"both physical rails must exist");
+      for (const rail of [lower,upper]) {
+        const total=overlap([rib.y0,rib.y1],span(rail,1));
+        assert.ok(total>=seat-EPS,
+          `wall and rail must overlap by at least 2 mm, observed ${(1000*total).toFixed(1)} mm`);
+        const [beginAlong,endAlong]=span(rail,along);
+        const [beginAcross,endAcross]=span(rail,across);
+        for(const point of ribSurface(rib).verts){
+          assert.ok(point[along]>=beginAlong-EPS && point[along]<=endAlong+EPS,"rail spans all sheet ends");
+          assert.ok(point[across]>=beginAcross-EPS && point[across]<=endAcross+EPS,"rail covers full corrugation depth");
+        }
+      }
+      assert.ok(rib.y0>=0,"sheet must not enter the rendered floor");
+      assert.equal(model.h,height/1000,"no changes to solver dimensional basis");
+    });
+  }
+}
