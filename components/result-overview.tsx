@@ -9,7 +9,7 @@ import type {PlanReview} from '../lib/packing/plan-review';
 import type {ReactNode} from 'react';
 const n=(v:number,digits=0)=>Number.isFinite(v)?v.toLocaleString('en-US',{maximumFractionDigits:digits}):'—';
 const pct=(v:number)=>utilizationBar(v)===null?'—':`${(v*100).toFixed(1)}%`;
-function Metric({icon,label,value,detail,ratio,tone='teal'}:{icon:ReactNode;label:string;value:string;detail:ReactNode;ratio?:number;tone?:string}){
+function Metric({icon,label,value,detail,ratio,tone='teal'}:{icon:ReactNode;label:string;value:ReactNode;detail:ReactNode;ratio?:number;tone?:string}){
  const bar=ratio===undefined?null:utilizationBar(ratio);
  return <article className={`metric-card tone-${tone}`}><div className="metric-icon" aria-hidden="true">{icon}</div><div className="overview-metric-copy"><span>{label}</span><strong>{value}</strong><small>{detail}</small>{bar!==null&&<div className="overview-utilization" data-overlimit={ratio!==undefined&&ratio>1} aria-hidden="true"><i style={{width:`${bar}%`}}/></div>}</div></article>;
 }
@@ -27,7 +27,7 @@ export function ResultOverview({plan,review,pending,auditError,onReview,onSummar
    <Metric icon={<PackageOpen size={20}/>} label={countLabel} value={`${n(info.quantity)} ${unit}`} detail={detail}/>
    <Metric icon={<Layers3 size={20}/>} label={info.volumeApproximate?tr('体积利用率（估算）','Volume utilization (estimated)'):tr('体积利用率','Volume utilization')} value={pct(m.volumeUtilization)} detail={`${info.volumeApproximate?'≈ ':''}${n(m.loadedVolume/1e9,2)} CBM`} ratio={m.volumeUtilization} tone="blue"/>
    <Metric icon={<Weight size={20}/>} label={tr('已装毛重','Loaded gross weight')} value={`${weight(m.grossWeight)} ${weightUnit}`} detail={`${tr('载重利用','Payload utilization')} ${pct(m.weightUtilization)}`} ratio={m.weightUtilization} tone="amber"/>
-   <Metric icon={<ShieldCheck size={20}/>} label={tr('方案复核','Plan review')} value={review?`${n(review.passed)} / ${n(review.checks.length-info.notApplicable)}`:'—'} detail={tr('通过 / 适用模型检查','Passed / applicable model checks')} tone={tone==='danger'?'red':tone==='success'?'teal':'amber'}/>
+   <Metric icon={<ShieldCheck size={20}/>} label={tr('方案复核','Plan review')} value={review?<bdi dir="ltr">{n(review.passed)} / {n(review.checks.length-info.notApplicable)}</bdi>:'—'} detail={tr('通过 / 适用模型检查','Passed / applicable model checks')} tone={tone==='danger'?'red':tone==='success'?'teal':'amber'}/>
   </div>
   <div className="overview-review-strip">
    <StatusBadge tone={tone}>{stateLabel}</StatusBadge>

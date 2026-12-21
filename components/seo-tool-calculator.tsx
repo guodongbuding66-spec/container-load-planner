@@ -1,6 +1,7 @@
 "use client";
+import {fitsWorkspaceLine,MAX_WORKSPACE_LINE_CARTONS,workspaceLineLimitWarning} from "../lib/packing/order-quantity-limit";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -9,8 +10,8 @@ import {
   type QuickContainerId,
   type SeoToolDefinition,
 } from "../lib/packing/seo-tools-engine";
-import { fromKilograms, toMillimeters, type LengthUnit } from "../lib/packing/units";
-import { TOOL_TRANSFER_KEY, type ToolTransfer } from "../lib/packing/tool-transfer";
+import { fromKilograms, fromMillimeters, editableUnitValue, toMillimeters, type LengthUnit } from "../lib/packing/units";
+import { TOOL_TRANSFER_KEY, createTransferToken, type ToolTransfer } from "../lib/packing/tool-transfer";
 import type { PackingRequest, ProductInput, WorkerResponse } from "../lib/packing/types";
 import { tr, useLanguage } from "./language";
 import { ShippingMarkEditor } from "./shipping-mark-editor";
@@ -19,6 +20,12 @@ import { CartonDesignStudio } from "./carton-design-studio";
 import { PackagingOptimizerStudio } from "./packaging-optimizer-studio";
 import type { ShippingMark } from "../lib/packing/shipping-mark";
 
+import {onePalletHandoff,onePalletLabel,onePalletProblem} from "../lib/packing/one-pallet-handoff";
+import {quickPalletLayer, quickFloorRatio, quickLayersAvailable} from "../lib/packing/quick-pallet-layer";
+// Invoked by the transfer click, not by calculation or render.
+function newTransferStamp() {
+  return {token:createTransferToken(),createdAt:Date.now()};
+}
 type Labels = readonly [string, string];
 type Field = { key: string; label: Labels; initial: number; min?: number; max?: number; integer?: boolean; requiresInput?: boolean };
 type Calculator = {
@@ -37,7 +44,7 @@ const weight: Field = { key: "kg", label: ["单箱毛重 (kg)", "Gross weight pe
 const quantity: Field = { key: "qty", label: ["箱数", "Cartons"], initial: 200, min: 1, integer: true };
 const items = [...dimensions, weight];
 const volume = (l: number, w: number, h: number) => (l * w * h) / 1e9;
-const format = (n: number) => new Intl.NumberFormat("en", { maximumFractionDigits: 5 }).format(n);
+
 const gridNote = [
   "按直立纸箱的两种整齐排法估算，考虑门洞和载重。混排及现场装卸请在工作台复核。",
   "Estimates two upright grid layouts with door and payload limits. Review mixed layouts and handling in the workbench.",
@@ -57,6 +64,7 @@ const calculators: Record<string, Calculator> = {
     note: gridNote,
     evaluate: ({ l, w, h, kg }, c) => {
       const fit = computeQuickContainerLoad(l, w, h, kg, c);
+      if (fit.geomMax === null) return [];
       return [
         [["可装箱数估计", "Estimated cartons"], fit.maxCartons, ""],
         [["几何上限（受门洞约束）", "Geometry max (door-checked)"], fit.geomMax, ""],
@@ -81,9 +89,9 @@ const calculators: Record<string, Calculator> = {
       "Grid estimate without compression/overhang certification. Returns 0 when no carton fits.",
     ],
     evaluate: ({ l, w, h, kg, pl, pw, ph, max, capacity, tare }) => {
-      const ti = Math.max(Math.floor(pl / l) * Math.floor(pw / w), Math.floor(pl / w) * Math.floor(pw / l));
-      const layersByH = Math.max(0, Math.floor((max - ph) / h));
-      const cartons = Math.min(ti * layersByH, Math.floor(capacity / kg));
+      const ti = quickPalletLayer(pl,pw,l,w).count;
+      const layersByH = quickLayersAvailable(max,ph,h);
+      const cartons = Math.min(ti * layersByH, quickFloorRatio(capacity,kg));
       const hi = cartons && ti ? Math.ceil(cartons / ti) : 0;
       return [
         [["整层箱数 (Ti)", "Cartons per layer (Ti)"], ti, ""],
@@ -267,8 +275,8 @@ function NumericFields({
       {dimensions.includes(f) ? " (" + (dimensionUnit ?? "mm") + ")" : ""}
       <input
         type="number"
-        min={f.min ?? 0}
-        max={f.max}
+        min={dimensionUnit && dimensions.includes(f) ? fromMillimeters(f.min ?? 0,dimensionUnit) : f.min ?? 0}
+        max={dimensionUnit && dimensions.includes(f) ? fromMillimeters(f.max ?? 1e9,dimensionUnit) : f.max}
         step={f.integer ? 1 : "any"}
         value={drafts[f.key] ?? initialDraft(f)}
         onChange={(e) => onChange(f.key, e.target.value)}
@@ -286,42 +294,59 @@ function validDraft(f: Field, input: string) {
   return input.trim() !== "" && Number.isFinite(n) && n >= (f.min ?? 0) && n <= (f.max ?? 1e9) && (!f.integer || Number.isInteger(n));
 }
 
+const LAYER_PREVIEW_LABELS={
+ zh:["首层摆放示意：绘制","满层几何容量"],"zh-TW":["首層擺放示意：繪製","滿層幾何容量"],en:["First-layer illustration: cartons shown","full-layer geometric capacity"],
+ de:["Beispiel für die erste Lage: gezeigte Kartons","geometrische Kapazität einer vollen Lage"],fr:["Exemple de première couche : cartons représentés","capacité géométrique d’une couche complète"],
+ es:["Ejemplo de primera capa: cajas mostradas","capacidad geométrica de una capa completa"],pt:["Exemplo da primeira camada: caixas exibidas","capacidade geométrica de uma camada completa"],
+ ja:["1段目の配置例：表示箱数","1段に収まる最大箱数（この配列）"],ko:["첫 단 배치 예시: 표시된 상자 수","이 배열에서 한 단에 들어가는 상자 수"],
+ ar:["مثال لترتيب الطبقة الأولى: عدد الصناديق المعروضة","السعة الهندسية للطبقة الكاملة"],ru:["Пример первого слоя: показано коробок","геометрическая вместимость полного слоя"],
+ it:["Esempio del primo strato: cartoni mostrati","capacità geometrica di uno strato completo"],pl:["Przykład pierwszej warstwy: pokazane kartony","geometryczna pojemność pełnej warstwy"],
+ nl:["Voorbeeld van de eerste laag: getoonde dozen","geometrische capaciteit van een volle laag"]
+} as const;
 /** Interactive visual diagram for Pallet Stacking & Truck Axle calculators */
 function CalculatorVisual({ slug, values }: { slug: string; values: Record<string, number> }) {
+  const previewLanguage = useLanguage();
+  const tileId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   if (slug === "pallet-stacking-calculator") {
     const { l, w, pl, pw } = values;
-    const colsA = Math.floor(pl / l);
-    const rowsA = Math.floor(pw / w);
-    const colsB = Math.floor(pl / w);
-    const rowsB = Math.floor(pw / l);
-    const useB = colsB * rowsB > colsA * rowsA;
-    const cols = useB ? colsB : colsA;
-    const rows = useB ? rowsB : rowsA;
-    const cw = useB ? w : l;
-    const ch = useB ? l : w;
+    const fullLayer = quickPalletLayer(pl,pw,l,w);
+    const count=fullLayer.count;
+    const loaded = quickLayersAvailable(values.max,values.ph,values.h)>0
+      ? Math.min(count, quickFloorRatio(values.capacity,values.kg)) : 0;
+    // A prefix of the solver's two rectangular blocks. Full rows and at most
+    // one partial row per block, never an element per carton. The occupied
+    // positions illustrate a valid arrangement, not a load-securing plan.
+    const groups=fullLayer.groups.flatMap((g,index,blocks)=>{
+      const before=blocks.slice(0,index).reduce((sum,block)=>sum+block.cols*block.rows,0);
+      const take=Math.min(Math.max(0,loaded-before),g.cols*g.rows);
+      const rows=Math.floor(take/g.cols), extra=take-rows*g.cols;
+      return [...(rows?[{...g,rows}]:[]),...(extra?[{...g,y:g.y+rows*g.dy,cols:extra,rows:1}]:[])];
+    });
+    const [shownText,capacityText]=LAYER_PREVIEW_LABELS[previewLanguage];
+    const nf=new Intl.NumberFormat(previewLanguage);
+    const title=shownText+" "+nf.format(loaded)+" / "+capacityText+" "+nf.format(count);
+
     const scale = Math.min(280 / Math.max(1, pl), 180 / Math.max(1, pw));
     return (
       <div style={{ marginTop: 16, padding: 14, borderRadius: 12, background: "#0f172a", color: "#e2e8f0" }}>
         <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, color: "#5eead4" }}>
-          {tr("单层托盘俯视排布图", "Single-Layer Pallet Top View")} ({cols}×{rows} = {cols * rows} {tr("箱/层", "ctns/layer")})
+          {title}
         </div>
-        <svg viewBox="0 0 340 210" width="100%" style={{ maxHeight: 200, display: "block" }}>
+        <svg role="img" aria-label={title} viewBox="0 0 340 210" width="100%" style={{ maxHeight: 200, display: "block" }}>
           <rect x={30} y={15} width={pl * scale} height={pw * scale} fill="#78350f" stroke="#d97706" strokeWidth={2} rx={3} />
-          {Array.from({ length: cols }).map((_, ix) =>
-            Array.from({ length: rows }).map((__, iy) => (
-              <rect
-                key={`${ix}-${iy}`}
-                x={30 + ix * cw * scale + 1}
-                y={15 + iy * ch * scale + 1}
-                width={Math.max(2, cw * scale - 2)}
-                height={Math.max(2, ch * scale - 2)}
-                fill="#14b8a6"
-                fillOpacity={0.82}
-                stroke="#042f2e"
-                strokeWidth={1}
-              />
-            )),
-          )}
+          <g transform="translate(30 15)">
+            {groups.map(({x,y,dx,dy,cols,rows},i)=>{
+              const w=dx*scale,h=dy*scale, gx=Math.min(1,w*.06),gy=Math.min(1,h*.06);
+              const id=`pallet-tile-${tileId}-${i}`;
+              return <g key={i} transform={`translate(${x*scale} ${y*scale})`}>
+                <defs><pattern id={id} width={w} height={h} patternUnits="userSpaceOnUse">
+                  <rect x={gx} y={gy} width={w-2*gx} height={h-2*gy} fill="#14b8a6" fillOpacity={0.82}
+                    stroke="#042f2e" strokeWidth={Math.min(1,gx,gy)} />
+                </pattern></defs>
+                <rect width={cols*w} height={rows*h} fill={`url(#${id})`}/>
+              </g>;
+            })}
+          </g>
         </svg>
       </div>
     );
@@ -331,40 +356,58 @@ function CalculatorVisual({ slug, values }: { slug: string; values: Record<strin
     const loadRear = (payload * cg) / Math.max(1, span);
     const fLoad = front + payload - loadRear;
     const rLoad = rear + loadRear;
-    const ratio = Math.max(0, Math.min(1, cg / Math.max(1, span)));
-    const cgX = 60 + ratio * 220;
+    const outside = cg > span;
+    const cgX = 60 + (cg / span) * 220;
+    const number = new Intl.NumberFormat(previewLanguage, {maximumFractionDigits:5});
     return (
-      <div style={{ marginTop: 16, padding: 14, borderRadius: 12, background: "#0f172a", color: "#e2e8f0" }}>
-        <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, color: "#5eead4" }}>
+      <figure style={{ margin: "16px 0 0", padding: 14, borderRadius: 12, background: "#0f172a", color: "#e2e8f0" }}>
+        <figcaption style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, color: "#5eead4" }}>
           {tr("双支点静力平衡示意图", "Two-Support Static Equilibrium Diagram")}
+        </figcaption>
+        <div data-axle-center style={{ color: "#fcd34d", overflowWrap:"anywhere" }}>
+          {tr("货物重心", "Cargo center of gravity")}: <bdi>{number.format(cg)} mm</bdi>
         </div>
-        <svg viewBox="0 0 340 120" width="100%" style={{ maxHeight: 130, display: "block" }}>
+        {outside && <p data-axle-marker-hidden>
+          {tr("货物重心在后轴组后方，不绘制在两个支点之间。", "The cargo center lies behind the rear axle group and is not shown between the supports.")}
+        </p>}
+        <svg aria-hidden="true" viewBox="0 0 340 92" width="100%" style={{ maxHeight: 105, display: "block" }}>
           <rect x={45} y={36} width={250} height={24} rx={4} fill="#1e293b" stroke="#94a3b8" strokeWidth={1.6} />
           <circle cx={60} cy={72} r={11} fill="#334155" stroke="#cbd5e1" strokeWidth={2} />
           <circle cx={280} cy={72} r={11} fill="#334155" stroke="#cbd5e1" strokeWidth={2} />
-          <line x1={cgX} y1={16} x2={cgX} y2={62} stroke="#f59e0b" strokeWidth={2} strokeDasharray="3 2" />
-          <circle cx={cgX} cy={48} r={6} fill="#f59e0b" />
-          <text x={cgX} y={12} textAnchor="middle" fill="#fcd34d" fontSize="10" fontWeight="700">
-            CoG ({cg} mm)
-          </text>
-          <text x={60} y={102} textAnchor="middle" fill="#5eead4" fontSize="10" fontWeight="700">
-            {tr("前轴", "Front")}: {Math.round(fLoad)} kg
-          </text>
-          <text x={280} y={102} textAnchor="middle" fill="#38bdf8" fontSize="10" fontWeight="700">
-            {tr("后轴", "Rear")}: {Math.round(rLoad)} kg
-          </text>
+          {!outside && <g data-axle-marker>
+            <line x1={cgX} y1={16} x2={cgX} y2={62} stroke="#f59e0b" strokeWidth={2} strokeDasharray="3 2" />
+            <circle cx={cgX} cy={48} r={6} fill="#f59e0b" />
+          </g>}
         </svg>
-      </div>
+        <div dir="ltr" style={{display:"grid",gridTemplateColumns:"repeat(2, minmax(0,1fr))",gap:8,overflowWrap:"anywhere"}}>
+          <span dir="auto" style={{color:"#5eead4"}}>{tr("前轴组", "Front axle group")}: <bdi>{number.format(fLoad)} kg</bdi></span>
+          <span dir="auto" style={{color:"#38bdf8"}}>{tr("后轴组", "Rear axle group")}: <bdi>{number.format(rLoad)} kg</bdi></span>
+        </div>
+      </figure>
     );
   }
   return null;
 }
 
+const COUNT_RANGE_ERROR = {
+  zh:"数量超出可精确表示的范围，未生成结果。","zh-TW":"數量超出可精確表示的範圍，未產生結果。",en:"The carton count exceeds the exact numeric range. No result was generated.",
+  de:"Die Stückzahl ist für eine exakte Berechnung zu groß. Es wurde kein Ergebnis erzeugt.",fr:"Le nombre de colis dépasse la plage exacte. Aucun résultat n’a été généré.",
+  es:"La cantidad de cajas supera el intervalo exacto. No se generó ningún resultado.",pt:"A quantidade de caixas excede o intervalo exato. Nenhum resultado foi gerado.",
+  ja:"箱数が正確に表示できる範囲を超えています。結果は生成されませんでした。",ko:"상자 수가 정확하게 표시할 수 있는 범위를 초과했습니다. 결과를 생성하지 않았습니다.",
+  ar:"يتجاوز عدد الصناديق نطاق التمثيل الدقيق. لم تُنشأ نتيجة.",ru:"Количество коробок превышает диапазон точного представления. Результат не сформирован.",
+  it:"Il numero di cartoni supera l’intervallo esatto. Nessun risultato generato.",pl:"Liczba kartonów przekracza zakres dokładnego zapisu. Nie wygenerowano wyniku.",
+  nl:"Het aantal dozen is te groot om exact weer te geven. Er is geen resultaat gegenereerd."
+} as const;
 function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; calculator: Calculator }) {
   const router = useRouter();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [container, setContainer] = useState<QuickContainerId>("40HQ");
   const [unit, setUnit] = useState<LengthUnit>("mm");
+  // Display drafts can be invalid. The physical dimensions never round-trip through display text on a unit switch.
+  const [cbmMm,setCbmMm] = useState<Record<string,number>>(()=>Object.fromEntries(dimensions.map(f=>[f.key,f.initial])));
+  const lang = useLanguage();
+  const numberFormat = new Intl.NumberFormat(lang,{maximumFractionDigits:5});
+  const format = (n:number)=>numberFormat.format(n);
   const [copied, setCopied] = useState(false);
   const [transferError, setTransferError] = useState(false);
   const cbm = tool.slug === "cbm-calculator";
@@ -377,29 +420,51 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
     [tr("柜皮重来源", "Container tare source"), sourceLabel, ""],
     [tr("结果性质", "Result status"), tr("估算，非正式 VGM 签发", "Estimate, not a certified VGM filing"), ""],
   ] : [];
-  const validNumbers = calculator.fields.every((f) => validDraft(f, drafts[f.key] ?? initialDraft(f)));
-  const valid = validNumbers && (!vgm || tareSource !== "");
-  const values = Object.fromEntries(calculator.fields.map((f) => [f.key, Number(drafts[f.key] ?? f.initial)]));
-  const results = valid ? calculator.evaluate(values, container, unit) : [];
+  const validField = (f: Field) => cbm && dimensions.includes(f)
+    ? (drafts[f.key] ?? initialDraft(f)).trim() !== "" && validDraft(f,String(cbmMm[f.key]))
+    : validDraft(f,drafts[f.key] ?? initialDraft(f));
+  const validNumbers = calculator.fields.every(validField);
+  const values = Object.fromEntries(calculator.fields.map(f=>[f.key, cbm && dimensions.includes(f) ? cbmMm[f.key] : Number(drafts[f.key] ?? f.initial)]));
+  const unsafeLayer = tool.slug === "pallet-stacking-calculator" && validNumbers && !quickPalletLayer(values.pl,values.pw,values.l,values.w).safeCount;
+  const inputsReady = validNumbers && !unsafeLayer && (!vgm || tareSource !== "");
+  const results = inputsReady ? calculator.evaluate(values, container, "mm") : [];
+  // The grid calculator returns no rows when its integer count is out of range.
+  const unsafeGrid = tool.slug === "container-load-calculator" && inputsReady && results.length === 0;
+  const valid = inputsReady && !unsafeGrid;
+  function switchDimensionUnit(next: LengthUnit) {
+    if(!dimensions.every(validField)) return;
+    const replaced=Object.fromEntries(dimensions.map(f=>{const mm=cbmMm[f.key];return [f.key,String(editableUnitValue(mm,fromMillimeters(mm,next),v=>toMillimeters(v,next)))];}));
+    setDrafts(d=>({...d,...replaced})); setUnit(next);
+  }
+  function editNumeric(key:string,raw:string){
+    setDrafts(d=>({...d,[key]:raw}));
+    if(cbm && dimensions.some(f=>f.key===key)) setCbmMm(d=>({...d,[key]:raw.trim()===""?NaN:toMillimeters(Number(raw),unit)}));
+  }
   const unstableAxles = tool.slug === "truck-axle-load-calculator" &&
     results.slice(0, 2).some(([, load]) => load < 0);
   const carton = {
-    length: toMillimeters(values.l, cbm ? unit : "mm") + (values.dl ?? 0),
-    width: toMillimeters(values.w, cbm ? unit : "mm") + (values.dw ?? 0),
-    height: toMillimeters(values.h, cbm ? unit : "mm") + (values.dh ?? 0),
+    length: values.l + (values.dl ?? 0),
+    width: values.w + (values.dw ?? 0),
+    height: values.h + (values.dh ?? 0),
   };
+  const onePallet = tool.slug==="pallet-stacking-calculator" ? {length:values.pl,width:values.pw,height:values.ph,taresKg:values.tare,netLimitKg:values.capacity,totalHeight:values.max} : undefined;
+  const transferCount = onePallet ? (results.find(([labels])=>labels[1]==="Cartons per pallet")?.[1]??0) : (values.qty??100);
+  const transferTooLarge=transferCount>MAX_WORKSPACE_LINE_CARTONS;
+  const supportedPallet = !onePallet || !!onePalletHandoff(onePallet,transferCount);
   const canTransfer = values.kg > 0 && Object.values(carton).every(value => Number.isFinite(value) && value > 0);
 
   const handleReset = () => {
     setDrafts({});
     setContainer("40HQ");
     setUnit("mm");
+    setCbmMm(Object.fromEntries(dimensions.map(f=>[f.key,f.initial])));
     setTareSource("");
+    setTransferError(false); setCopied(false);
   };
 
   const handleExportCsv = () => {
     const rows = [
-      ["Metric", "Value", "Unit"],
+      [tr("指标", "Metric"), tr("数值", "Value"), tr("单位", "Unit")],
       ...results.map(([label, val, u]) => [tr(...label), String(val), u]),
       ...vgmExportRows,
     ];
@@ -422,14 +487,15 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
   };
 
   const handleTransferToWorkbench = () => {
-    if (!valid || !canTransfer) return;
+    if (!valid || !canTransfer || !supportedPallet || !fitsWorkspaceLine(transferCount)) return;
     const payload: ToolTransfer = {
       version: 1,
       sourceTool: tool.slug,
       containerId: container.toLowerCase(),
       ...carton,
       weight: values.kg,
-      quantity: values.qty ?? 100,
+      quantity: transferCount,
+      ...(onePallet?{onePallet,...newTransferStamp()}:{}),
     };
     try {
       window.sessionStorage.setItem(TOOL_TRANSFER_KEY, JSON.stringify(payload));
@@ -437,7 +503,7 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
       setTransferError(true);
       return;
     }
-    router.push(`/app?transfer=${encodeURIComponent(tool.slug)}`);
+    router.push(`/app?transfer=${encodeURIComponent(tool.slug)}${payload.token?"&token="+encodeURIComponent(payload.token):""}`);
   };
 
   return (
@@ -449,7 +515,7 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
         {cbm && (
           <label>
             {tr("尺寸单位", "Dimension unit")}
-            <select value={unit} onChange={(e) => setUnit(e.target.value as LengthUnit)}>
+            <select value={unit} disabled={!dimensions.every(validField)} title={!dimensions.every(validField)?tr("请先完成数值输入再切换单位。","Complete numeric inputs before switching units."):undefined} onChange={(e) => switchDimensionUnit(e.target.value as LengthUnit)}>
               {["mm", "cm", "in"].map((u) => (
                 <option key={u}>{u}</option>
               ))}
@@ -460,7 +526,7 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
           fields={calculator.fields}
           drafts={drafts}
           dimensionUnit={cbm ? unit : undefined}
-          onChange={(key, value) => setDrafts((d) => ({ ...d, [key]: value }))}
+          onChange={editNumeric}
         />
         {vgm && (
           <label>
@@ -495,8 +561,8 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
             )}
           </p> : <CalculatorVisual slug={tool.slug} values={values} />}
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 18 }}>
-            {canTransfer && <button type="button" className="button primary" onClick={handleTransferToWorkbench}>
-              {tr("带以上参数进入 3D 装柜工作台 →", "Transfer Parameters to 3D Workbench →")}
+            {canTransfer && <button type="button" className="button primary" disabled={!supportedPallet || !fitsWorkspaceLine(transferCount)} aria-describedby={transferTooLarge?"tool-line-limit-note":undefined} onClick={handleTransferToWorkbench}>
+              {onePallet ? onePalletLabel[lang] : tr("带以上参数进入 3D 装柜工作台 →", "Transfer Parameters to 3D Workbench →")}
             </button>}
             {!unstableAxles && <button type="button" className="button" onClick={handleExportCsv}>
               {tr("导出 CSV", "Export CSV")}
@@ -508,14 +574,16 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
               {tr("重置默认", "Reset")}
             </button>
           </div>
+          {transferTooLarge && <p id="tool-line-limit-note" role="status">{workspaceLineLimitWarning(lang)}</p>}
+          {onePallet && !supportedPallet && !transferTooLarge && <p role="status">{onePalletProblem[lang]}</p>}
           {transferError && <p role="alert">{tr("浏览器无法保存本次导入参数。", "The browser could not save the parameters for this import.")}</p>}
         </>
       ) : (
-        <p role="alert" style={{ color: "#b91c1c", fontWeight: 600 }}>
-          {vgm && (!(values.tare > 0) || tareSource === "")
+        <><p role="alert" style={{ color: "#b91c1c", fontWeight: 600 }}>
+          {unsafeLayer || unsafeGrid ? COUNT_RANGE_ERROR[lang] : vgm && (!(values.tare > 0) || tareSource === "")
             ? tr("请填写大于 0 的柜皮重并选择其来源，才能估算或导出 VGM。", "Enter a positive container tare and choose its source before estimating or exporting VGM.")
             : tr("请填写大于 0 的有效数值并检查各项允许范围（负数或非法值已被拦截）。", "Check each numeric value and allowed range (negative or invalid inputs are blocked).")}
-        </p>
+        </p><button type="button" className="button ghost" onClick={handleReset}>{tr("重置默认", "Reset")}</button></>
       )}
       </section>
     </div>

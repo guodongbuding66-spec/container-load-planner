@@ -2214,7 +2214,7 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
     && activeProducts.every(p => cargoShapeOf(p) === "box" && !p.solidModel && !p.protectionGap
       && (!p.cargoType || p.cargoType === "carton"))) {
     let bestGaps = scanTransportGaps(best, request.container, request.clearance, { internalOnly: true });
-    const propose = (boxes: PlacedBox[] | null) => {
+    const assessCompactProposal = (boxes: PlacedBox[] | null) => {
       if (!boxes?.length || !retainsLoadedRows(boxes, best)) return;
       const candidateGaps = scanTransportGaps(boxes, request.container, request.clearance, { internalOnly: true });
       if (!bestGaps.complete || !candidateGaps.complete) return;
@@ -2223,9 +2223,14 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
       if (boxes.length === best.length && candidateGaps.internalExposedAreaMm2 >= bestGaps.internalExposedAreaMm2 - EPS) return;
       const ordered = orderForLoading(rebuildPlacementLayers(boxes, [], request.products, request.loadingRules), request.products);
       if (!validatePacking(ordered, request.container, request.clearance, request.products, strategy, request.mode).valid) return;
-      best = ordered;
-      bestGaps = candidateGaps;
+      return { ordered, candidateGaps };
     };
+    const adoptCompactProposal = (proposal: ReturnType<typeof assessCompactProposal>) => {
+      if (!proposal) return;
+      best = proposal.ordered;
+      bestGaps = proposal.candidateGaps;
+    };
+    const propose = (boxes: PlacedBox[] | null) => adoptCompactProposal(assessCompactProposal(boxes));
     const kits = collectSetGroups(request.products);
     if (kits.size && (best.length < requested || bestGaps.largestInternalMm > 0)
       && activeProducts.reduce((total,p)=>total+p.quantity*p.length*p.width*p.height,0)
@@ -2249,19 +2254,26 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
         loadingRules: { search: "smart", cargoOrder: "auto", ...request.loadingRules, layout: "compact-stacks" },
       };
       propose(packMixedWithStrategy(compactRequest, container, activeStrategies[0]));
-      propose(solveMultiSkuBlockPacking({
+      // Rank only candidates this practical workflow is able to adopt. A
+      // higher-volume block must not hide a valid alternative if it drops
+      // an already loaded row or fails the existing compact-layout checks.
+      const adoptable = new WeakMap<PlacedBox[], NonNullable<ReturnType<typeof assessCompactProposal>>>();
+      const chosen = solveMultiSkuBlockPacking({
         request, container, strategy, maxVisible: MAX_VISIBLE_PLACEMENTS,
         orientationsOf: p => orientationsForStrategy(p, container, strategy),
         maxStackLayersOf: maxStackLayers,
         makePlacement,
-        validate: boxes => validatePacking(
-          orderForLoading(rebuildPlacementLayers(boxes, [], request.products, request.loadingRules), request.products),
-          request.container, request.clearance, request.products, strategy, request.mode,
-        ).valid,
+        validate: boxes => {
+          const proposal = assessCompactProposal(boxes);
+          if (!proposal) return false;
+          adoptable.set(boxes, proposal);
+          return true;
+        },
         scorePlan: boxes => weightedScore(boxes, request.products),
         volumeCapMm3: availablePackingVolume(request.container, request.clearance) * practicalTarget(request),
         timeBudgetMs: 95,
-      }));
+      });
+      if (chosen) adoptCompactProposal(adoptable.get(chosen));
     }
     if(bestGaps.complete && (bestGaps.largestInternalMm>=TRANSPORT_GAP_REVIEW_MM ||
       (best.length===requested && request.container.length>3000 && bestGaps.largestInternalMm<=EPS)) &&

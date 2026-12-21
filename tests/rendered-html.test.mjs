@@ -329,8 +329,8 @@ test("uses sets as the primary visualization unit for a single multi-carton prod
   const views = await readFile(new URL("../components/orthographic-views.tsx", import.meta.url), "utf8");
   const progress = await readFile(new URL("../lib/packing/progress.ts", import.meta.url), "utf8");
 
-  assert.match(source, /tr\("整套 "\)\}\{formatNumber\(progressSummary\.completedSets\)\}/);
-  assert.match(source, /tr\("箱级进度 "\)\}\{formatNumber\(progressSummary\.visibleCartons\)\}/);
+  assert.match(source, /tr\("整套 "\)\}<bdi dir="ltr">\{formatNumber\(progressSummary\.completedSets\)\} \/ \{formatNumber\(progressSummary\.totalSets\)\}<\/bdi>/);
+  assert.match(source, /tr\("箱级进度 "\)\}<bdi dir="ltr">\{formatNumber\(progressSummary\.visibleCartons\)\} \/ \{formatNumber\(progressSummary\.totalCartons\)\}<\/bdi>/);
   assert.match(source, /柜内 → 箱门/);
   assert.match(source, /已完成 \$\{formatNumber\(progressSummary\.completedSets\)\}\/\$\{formatNumber\(progressSummary\.totalSets\)\} 套/);
   assert.match(source, /当前箱归属套号 \$\{formatNumber\(progressSummary\.currentSetNumber\)\}/);

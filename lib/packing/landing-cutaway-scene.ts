@@ -66,6 +66,15 @@ export function makeCutaway(d:[number,number,number]) {
   // Off-centre rib panel positions are applied by the consumer using the hinge-side middle.
   for(const z of [-.036*side,from+.029*side]){parts.push(box([.027,h/2,z],[.050,clear,.048],"frame"),box([-.019,h/2,z],[.015,clear,.018],"rubber"));}
   for(const y of [.059,h-.064])parts.push(box([.027,y,middle],[.063,.054,leaf-.012],"frame"),box([-.017,y,middle],[.017,.014,leaf],"rubber"));
+  // Flexible visual perimeter returns bridge the clearances at the header,
+  // threshold, hinge stile and meeting stile. The hard door panels, hinges
+  // and solved container aperture are intentionally unchanged.
+  parts.push(
+   box([-.001,.0225,middle],[.067,.035,leaf-.010],"rubber"),
+   box([-.001,h-.025,middle],[.067,.034,leaf-.010],"rubber"),
+   box([.004,h/2,-side*.007],[.027,h-.016,.018],"rubber"),
+   box([.004,h/2,from+side*.005],[.027,h-.016,.010],"rubber"),
+  );
   for(const fraction of [.28,.71]){
    const z=from*fraction;
    parts.push(cyl([.084,h/2,z],[.018,h-.074,.018],"bare"));

@@ -5,20 +5,22 @@ import { usePathname } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { BUILD_METADATA } from "../lib/packing/version-meta";
-import { setAppLanguage, SUPPORTED_LANGUAGES, tr, useLanguage, type UiLanguage } from "./language";
+import { setAppLanguage, SUPPORTED_LANGUAGES, useLanguage, type UiLanguage } from "./language";
+import { PUBLIC_SITE_COPY } from "./public-site-copy";
 
 const NAV_ITEMS = [
-  { href: "/", zh: "产品首页", en: "Overview" },
-  { href: "/cases", zh: "行业案例", en: "Cases" },
-  { href: "/tools", zh: "免费工具", en: "Free Tools" },
-  { href: "/integrations", zh: "企业集成", en: "Integrations" },
-  { href: "/pricing", zh: "服务方案", en: "Pricing" },
-  { href: "/benchmarks", zh: "公开基准", en: "Benchmarks" },
-  { href: "/help", zh: "教程帮助", en: "Help" },
+  { href: "/", label: "overview" },
+  { href: "/cases", label: "cases" },
+  { href: "/tools", label: "tools" },
+  { href: "/integrations", label: "integrations" },
+  { href: "/pricing", label: "pricing" },
+  { href: "/benchmarks", label: "benchmarks" },
+  { href: "/help", label: "help" },
 ] as const;
 
 export function PublicSiteHeader({ dark = false }: { dark?: boolean }) {
   const lang = useLanguage();
+  const text = PUBLIC_SITE_COPY[lang];
   const pathname = usePathname();
   const navId = useId();
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -114,14 +116,14 @@ export function PublicSiteHeader({ dark = false }: { dark?: boolean }) {
           onClick={() => setMenuOpen(open => !open)}
         >
           {menuOpen ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
-          {tr("导航", "Menu")}
+          {text.menu}
         </button>
 
         <nav
           id={navId}
           className="public-site-navigation"
           data-expanded={menuOpen}
-          aria-label={tr("主导航", "Primary navigation")}
+          aria-label={text.navigation}
           style={{
             display: "flex",
             alignItems: "center",
@@ -147,7 +149,7 @@ export function PublicSiteHeader({ dark = false }: { dark?: boolean }) {
                   paddingBottom: 2,
                 }}
               >
-                {tr(item.zh, item.en)}
+                {text[item.label]}
               </Link>
             );
           })}
@@ -155,7 +157,7 @@ export function PublicSiteHeader({ dark = false }: { dark?: boolean }) {
 
         <div className="public-site-header-actions" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <select
-            aria-label={tr("界面语言", "Interface language")}
+            aria-label={text.language}
             value={lang}
             onChange={(e) => setAppLanguage(e.target.value as UiLanguage)}
             style={{
@@ -187,7 +189,7 @@ export function PublicSiteHeader({ dark = false }: { dark?: boolean }) {
               whiteSpace: "nowrap",
             }}
           >
-            {tr("免费开始装柜 →", "Open Workbench →")}
+            {text.open}<span aria-hidden="true">{lang === "ar" ? " ←" : " →"}</span>
           </Link>
         </div>
       </div>
@@ -196,7 +198,7 @@ export function PublicSiteHeader({ dark = false }: { dark?: boolean }) {
 }
 
 export function PublicSiteFooter({ dark = false }: { dark?: boolean }) {
-  useLanguage();
+  const text = PUBLIC_SITE_COPY[useLanguage()];
   const bg = dark ? "#070b12" : "#f8fafc";
   const border = dark ? "rgba(148, 163, 184, 0.14)" : "#e2e8f0";
   const ink = dark ? "#f8fafc" : "#0f172a";
@@ -222,33 +224,30 @@ export function PublicSiteFooter({ dark = false }: { dark?: boolean }) {
         }}
       >
         <div>
-          <strong style={{ color: ink, fontSize: 15 }}>CargoFit · {tr("装柜智算", "Container Load Planner")}</strong>
+          <strong style={{ color: ink, fontSize: 15 }}>CargoFit · {text.productName}</strong>
           <p style={{ margin: "8px 0 0", lineHeight: 1.6 }}>
-            {tr(
-              "面向外贸业务、跟单、包装工程与仓库现场的 3D 装柜、打托、CAD 自由调整与单证协同平台。",
-              "3D container load planning, pallet engineering, CAD manual layout, and warehouse handover.",
-            )}
+            {text.tagline}
           </p>
           <p style={{ margin: "8px 0 0", fontSize: 12, color: dark ? "#b7c5d1" : "#4f6576" }}>
-            Version {BUILD_METADATA.appVersion} · Engine {BUILD_METADATA.engineVersion}
+            {text.version} <bdi dir="ltr">{BUILD_METADATA.appVersion}</bdi> · {text.engine} <bdi dir="ltr">{BUILD_METADATA.engineVersion}</bdi>
           </p>
         </div>
         <div>
-          <strong style={{ color: ink }}>{tr("产品与工作台", "Product")}</strong>
+          <strong style={{ color: ink }}>{text.product}</strong>
           <ul style={{ listStyle: "none", padding: 0, margin: "8px 0 0", display: "grid", gap: 6 }}>
-            <li><Link href="/app" style={{ color: muted, textDecoration: "none" }}>{tr("3D 装柜工作台", "3D Loading Workbench")}</Link></li>
-            <li><Link href="/tools" style={{ color: muted, textDecoration: "none" }}>{tr("12 个免费外贸工具", "12 Free Trade Calculators")}</Link></li>
-            <li><Link href="/crew" style={{ color: muted, textDecoration: "none" }}>{tr("现场扫码装柜页", "Field Crew Mobile")}</Link></li>
-            <li><Link href="/cases" style={{ color: muted, textDecoration: "none" }}>{tr("行业可复算案例", "Reproducible Industry Cases")}</Link></li>
+            <li><Link href="/app" style={{ color: muted, textDecoration: "none" }}>{text.workbench}</Link></li>
+            <li><Link href="/tools" style={{ color: muted, textDecoration: "none" }}>{text.calculators}</Link></li>
+            <li><Link href="/crew" style={{ color: muted, textDecoration: "none" }}>{text.crew}</Link></li>
+            <li><Link href="/cases" style={{ color: muted, textDecoration: "none" }}>{text.industry}</Link></li>
           </ul>
         </div>
         <div>
-          <strong style={{ color: ink }}>{tr("企业与验证", "Enterprise & Verification")}</strong>
+          <strong style={{ color: ink }}>{text.enterprise}</strong>
           <ul style={{ listStyle: "none", padding: 0, margin: "8px 0 0", display: "grid", gap: 6 }}>
-            <li><Link href="/pricing" style={{ color: muted, textDecoration: "none" }}>{tr("服务方案与隐私模式", "Pricing & Local Privacy")}</Link></li>
-            <li><Link href="/integrations" style={{ color: muted, textDecoration: "none" }}>{tr("企业集成 · API / SDK / MCP", "Enterprise Integrations")}</Link></li>
-            <li><Link href="/benchmarks" style={{ color: muted, textDecoration: "none" }}>{tr("公开基准与边界说明", "Public Benchmarks & Limits")}</Link></li>
-            <li><Link href="/help" style={{ color: muted, textDecoration: "none" }}>{tr("新手教程与常见问题", "Guides & FAQ")}</Link></li>
+            <li><Link href="/pricing" style={{ color: muted, textDecoration: "none" }}>{text.privacy}</Link></li>
+            <li><Link href="/integrations" style={{ color: muted, textDecoration: "none" }}>{text.api}</Link></li>
+            <li><Link href="/benchmarks" style={{ color: muted, textDecoration: "none" }}>{text.limits}</Link></li>
+            <li><Link href="/help" style={{ color: muted, textDecoration: "none" }}>{text.faq}</Link></li>
           </ul>
         </div>
       </div>

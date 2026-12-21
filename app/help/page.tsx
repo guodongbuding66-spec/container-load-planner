@@ -53,7 +53,7 @@ export default function HelpPage() {
             { step: "03", zh: "求解、CAD 调优与交付", en: "Solve, CAD Tune & Handover", descZh: "对比现场/高密度方案，按需 3D 自由拖移与多分支实验，导出装箱清单与现场扫码指引。", descEn: "Compare strategies, fine-tune with 3D CAD editing & branches, and export manifests plus mobile crew checklists." },
           ].map((s) => (
             <div key={s.step} style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: 12, padding: 20 }}>
-              <div style={{ fontSize: 12, fontWeight: 800, color: "#0f766e" }}>STEP {s.step}</div>
+              <div style={{ fontSize: 12, fontWeight: 800, color: "#0f766e" }}>{tr("步骤", "STEP")} {s.step}</div>
               <h2 style={{ margin: "6px 0 8px", fontSize: 17 }}>{tr(s.zh, s.en)}</h2>
               <p style={{ margin: 0, fontSize: 14, color: "#475569", lineHeight: 1.6 }}>{tr(s.descZh, s.descEn)}</p>
             </div>

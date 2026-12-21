@@ -96,7 +96,7 @@ export function TransportGapReview({ auditError, plan, report, selected, onSelec
       </button>}</>}
       {" · "}{tr("按接触面积分配，未验证抗倾覆能力。","Area-based estimate. Resistance to tipping is unverified.")}</p>}
     {support&&support.spanning>0&&<>
-      <p>{tr("按最小重叠占比排序，点选查看接触面","Smallest overlaps first. Select to inspect contact.")} · {Math.min(20,bridges.length)} / {bridges.length}</p>
+      <p>{tr("按最小重叠占比排序，点选查看接触面","Smallest overlaps first. Select to inspect contact.")} · <bdi dir="ltr">{Math.min(20,bridges.length)} / {bridges.length}</bdi></p>
       <p className="support-locations">{bridges.slice(0,20).map(b=><button type="button" className="button small ghost" key={b.box.id}
         disabled={disabled} aria-pressed={selected===b.box.id} onClick={()=>onSelect(selected===b.box.id?null:{kind:"support",id:b.box.id})}>
         #{b.number} · {b.box.sku} · {b.patches.length} {tr("个底箱","supports")} · {footprintLabel(b.patches[0].percent)}</button>)}</p>

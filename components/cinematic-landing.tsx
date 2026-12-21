@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ArrowDown, ArrowUpRight, Box, DoorOpen, Focus, Pause, Play, RotateCcw, ScanLine } from "lucide-react";
 import { PublicSiteFooter, PublicSiteHeader } from "./public-site-chrome";
 import { tr, useLanguage } from "./language";
+import { landingHeroText, type LandingHeroKey } from "../lib/packing/landing-hero-locales";
 import { CUTAWAY_DEFAULT_DOOR } from "../lib/packing/landing-cutaway-scene";
 import { demoBoxFaces, demoPoint, orderDemoBoxes } from "../lib/packing/landing-projection";
 import { supportsWebGL } from "../lib/packing/webgl-support";
@@ -242,26 +243,25 @@ function SevenActVisualStage({
 }
 
 export function CinematicLanding() {
-  useLanguage();
+  const language = useLanguage();
+  const hero = (zh: string, en: LandingHeroKey) => landingHeroText(language, zh, en);
   const [gpuState,setGpuState]=useState<"projection"|"three"|"unavailable">("projection");
   const [gpuReady,setGpuReady]=useState(false);
-  const [forceProjection,setForceProjection]=useState(false);
   const [failedPosters,setFailedPosters]=useState<string[]>([]);
   const [loadedPoster,setLoadedPoster]=useState("");
   const posterImage=useRef<HTMLImageElement>(null);
   const markPosterFailed=useCallback((key:string)=>setFailedPosters(rows=>rows.includes(key)?rows:[...rows,key]),[]);
   const gpuDidRender=useCallback(()=>setGpuReady(true),[]);
-  const restoreProjection=useCallback(()=>{setGpuReady(false);setGpuState("unavailable");setForceProjection(true);},[]);
+  const restoreProjection=useCallback(()=>{setGpuReady(false);setGpuState("unavailable");},[]);
   const activateMaterialScene=(inspect=false)=>{
     if(!supportsWebGL()){restoreProjection();return;}
-    setForceProjection(false);
     setGpuState("three");
     if(inspect){setInspectScene(true);setPaused(true);}
   };
   // The poster only depicts the fully loaded default. A real input should
   // continue in material 3D, not select the optional coordinate drawing.
   const editMaterialScene=()=>{
-    if(gpuState==="projection"&&!forceProjection)activateMaterialScene();
+    if(gpuState==="projection")activateMaterialScene();
   };
   const solvedCases=SOLVED_HERO_CASES;
   const [selectedCaseId, setSelectedCaseId] = useState<string>(HERO_CASE_CONFIGS[0].id);
@@ -353,13 +353,12 @@ export function CinematicLanding() {
   const posterKey=currentCase.presetKey;
   const photo=landingPhoto(posterKey,nightShot);
   const fullOverview=progress===100 && doorOpen===CUTAWAY_DEFAULT_DOOR && viewId==="overview";
-  const studioAvailable=fullOverview&&!failedPosters.includes(photo.key);
   const preparing=gpuState==="three"&&!gpuReady;
   // Use the still as a labeled cover until a real frame. Never pass it off as
   // the current slider state, and do not flash SVG while shaders/assets load.
-  const showPoster=!forceProjection&&!failedPosters.includes(photo.key)&&(preparing||gpuState==="projection"&&fullOverview);
+  const showPoster=!failedPosters.includes(photo.key)&&(preparing||gpuState==="projection"&&fullOverview);
   const shownView=gpuState==="three"?(gpuReady?"interactive":"preparing"):showPoster?"studio":"projection";
-  const nightRail=photo.night&&fullOverview&&!forceProjection&&gpuState!=="three";
+  const nightRail=photo.night&&fullOverview&&gpuState!=="three";
   useEffect(()=>{
     const img=posterImage.current;
     if(!showPoster||!img)return;
@@ -428,7 +427,7 @@ export function CinematicLanding() {
           pointerEvents: "none",
         }}
       />
-      <a className="landing-skip" href="#landing-main">{tr("跳到首页内容","Skip to main content")}</a>
+      <a className="landing-skip" href="#landing-main">{hero("跳到首页内容","Skip to main content")}</a>
       <PublicSiteHeader />
 
       <main id="landing-main" tabIndex={-1} className="cargofit-landing-content">
@@ -440,14 +439,14 @@ export function CinematicLanding() {
           className="cargofit-hero landing-hero-night"
         >
           <div className="cargofit-hero-copy">
-            <div className="landing-eyebrow"><span aria-hidden="true"/>CargoFit · {tr("外贸装柜工作台","Load planning workspace")}</div>
+            <div className="landing-eyebrow"><span aria-hidden="true"/>CargoFit · {hero("外贸装柜工作台","Load planning workspace")}</div>
             <h1 id="landing-main-title" className="cargofit-hero-title">
-              <span>{tr("一眼看清，","See the order.")}</span>
-              <span>{tr("这柜怎么装。","See how it fits.")}</span>
+              <span>{hero("一眼看清，","See the order.")}</span>
+              <span>{hero("这柜怎么装。","See how it fits.")}</span>
             </h1>
 
             <p>
-              {tr(
+              {hero(
                 "把订单里的散箱、整套和托盘放进同一份装柜方案：看能装多少、哪里有空隙，再把箱位和装柜顺序交给仓库。",
                 "Plan cartons, multi-box kits and pallets together. See what fits, inspect the gaps and give the warehouse a loading sequence.",
               )}
@@ -455,17 +454,17 @@ export function CinematicLanding() {
 
             <div className="cargofit-hero-actions">
               <Link href="/app" prefetch={false} className="cargofit-hero-cta" data-testid="hero-cta-app">
-                {tr("用自己的订单试算", "Plan my order")} <ArrowUpRight size={17} aria-hidden="true" />
+                {hero("用自己的订单试算", "Plan my order")} <ArrowUpRight size={17} aria-hidden="true" />
               </Link>
               <a href="#cargofit-live-demo" className="cargofit-hero-secondary">
-                {tr("先看装柜示例", "Explore the sample")} <ArrowDown size={16} aria-hidden="true" />
+                {hero("先看装柜示例", "Explore the sample")} <ArrowDown size={16} aria-hidden="true" />
               </a>
-              <a href="#feature-studio" className="cargofit-hero-secondary">{tr("按场景试功能","Explore workflows")} <ArrowDown size={15} aria-hidden="true"/></a>
+              <a href="#feature-studio" className="cargofit-hero-secondary">{hero("按场景试功能","Explore workflows")} <ArrowDown size={15} aria-hidden="true"/></a>
             </div>
           </div>
 
           <div className="cargofit-hero-stage" id="cargofit-live-demo" data-testid="hero-3d-stage">
-            <div className="landing-demo-title"><span>{tr("交互示例","Interactive sample")}</span><small>{tr("合成订单 · 已计算坐标","Synthetic order · precomputed coordinates")}</small></div>
+            <div className="landing-demo-title"><span>{hero("交互示例","Interactive sample")}</span><small>{hero("合成订单 · 已计算坐标","Synthetic order · precomputed coordinates")}</small></div>
             {/* Case Selector Tabs */}
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -488,7 +487,7 @@ export function CinematicLanding() {
                       color: selectedCaseId === c.id ? "#0f766e" : "var(--text-secondary)",
                     }}
                   >
-                    {tr(c.shortZh, c.shortEn)}
+                    {hero(c.shortZh, c.shortEn)}
                   </button>
                 ))}
               </div>
@@ -510,13 +509,13 @@ export function CinematicLanding() {
                 }}
               >
                 {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
-                {paused ? tr("自动旋转", "Auto-rotate") : tr("暂停旋转", "Pause")}
+                {paused ? hero("自动旋转", "Auto-rotate") : hero("暂停旋转", "Pause")}
               </button>
             </div>
 
             {/* Real WebGL 3D Container Canvas with Clean Poster Fallback */}
             <div
-              className="cargofit-hero-viewport landing-studio-viewport" aria-label={tr("示例装柜图","Sample loading diagram")}
+              className="cargofit-hero-viewport landing-studio-viewport" role="group" aria-label={hero("示例装柜图","Sample loading diagram")}
               data-demo-representation={shownView} data-night-art={photo.night&&showPoster&&!preparing}
               ref={demoRef}
               data-inspecting={inspectScene}
@@ -552,16 +551,16 @@ export function CinematicLanding() {
                   pointerEvents: "none",
                 }}
               >
-                {tr(currentCase.containerZh, currentCase.containerEn)}
+                <bdi dir="ltr">{currentCase.containerEn}</bdi>
               </div>
-              <span className="landing-studio-caption">{shownView==="projection"?tr("坐标投影","Coordinate projection"):
-                preparing?(showPoster?tr("静态预览 · 非当前进度","Still preview · not the current step"):tr("正在加载材质","Loading materials")):
-                tr("材质剖视 · 隐藏柜顶及近侧壁","Material cutaway · roof and near wall hidden")}</span>
+              <span className="landing-studio-caption">{shownView==="projection"?hero("坐标投影","Coordinate projection"):
+                preparing?(showPoster?hero("静态预览 · 非当前进度","Still preview · not the current step"):hero("正在加载材质","Loading materials")):
+                hero("材质剖视 · 隐藏柜顶及近侧壁","Material cutaway · roof and near wall hidden")}</span>
               {showPoster&&<picture className="landing-studio-poster" key={photo.key}>
                 <source media="(max-width: 600px)" srcSet={photo.small}/>
                 {/* Native picture selects the original responsive WebP on either static export host. */}
                 <img ref={posterImage} data-testid="landing-pbr-poster" src={photo.src} width={photo.width} height={photo.height}
-                  alt={tr("按计算箱位渲染的剖视图，柜顶和近侧壁已隐藏。","Rendered from the calculated placements; roof and near wall removed for the cutaway.")}
+                  alt={hero("按计算箱位渲染的剖视图，柜顶和近侧壁已隐藏。","Rendered from the calculated placements; roof and near wall removed for the cutaway.")}
                   fetchPriority={photo.night&&nightShot===0?"high":"auto"} loading="eager" decoding="async"
                   onLoad={()=>setLoadedPoster(photo.key)} onError={()=>markPosterFailed(photo.key)}/>
               </picture>}
@@ -577,7 +576,7 @@ export function CinematicLanding() {
               )}
               {shownView==="projection"&&(
                 <div style={{ height: "100%", display: "flex", flexDirection: "column", justifyContent: "center", padding: "28px 16px 12px" }}>
-                  <svg viewBox={view.viewBox} width="100%" height="100%" role="img" data-testid="landing-projected-load" aria-label={tr(currentCase.containerZh, currentCase.containerEn)}>
+                  <svg viewBox={view.viewBox} width="100%" height="100%" role="img" data-testid="landing-projected-load" aria-label={currentCase.containerEn}>
                     <defs>
                       <linearGradient id="cfSteel" x1="0" y1="0" x2="1" y2="1">
                         <stop offset="0%" stopColor="#e4eff4" />
@@ -631,68 +630,70 @@ export function CinematicLanding() {
                       return <>{cartons}{doors}</>;
                     })()}
                     <text x="52" y="214" fill="#526578" fontSize="11">
-                      L {currentCase.dimsMm[0]} × W {currentCase.dimsMm[1]} × H {currentCase.dimsMm[2]} mm · {progress}% {tr("进度", "loaded")}
+                      L {currentCase.dimsMm[0]} × W {currentCase.dimsMm[1]} × H {currentCase.dimsMm[2]} mm · {progress}% {hero("进度", "loaded")}
                     </text>
                   </svg>
                 </div>
               )}
               {gpuState!=="three" && <div className="cargofit-viewport-help">
-                {gpuState==="unavailable"?<span className="landing-gpu-notice" role="status">{tr("此设备的三维不可用；仍可操作坐标投影。","3D is unavailable on this device. The coordinate projection still works.")}</span>:
-                  <button className="cargofit-hero-control" type="button" onClick={()=>activateMaterialScene(true)}><ScanLine size={15} aria-hidden="true"/>{tr("开启三维旋转","Enable 3D rotation")}</button>}
+                {gpuState==="unavailable"?<span className="landing-gpu-notice" role="status">{hero("此设备的三维不可用；仍可操作坐标投影。","3D is unavailable on this device. The coordinate projection still works.")}</span>:
+                  <button className="cargofit-hero-control" type="button" onClick={()=>activateMaterialScene(true)}><ScanLine size={15} aria-hidden="true"/>{hero("开启三维旋转","Enable 3D rotation")}</button>}
                 {gpuState!=="unavailable"&&failedPosters.includes(photo.key)&&<span role="status" className="landing-gpu-notice">
-                  {tr("材质图暂不可用，已显示坐标投影。","The material image could not load. Showing the coordinate projection.")}
+                  {hero("材质图暂不可用，已显示坐标投影。","The material image could not load. Showing the coordinate projection.")}
                 </span>}
-                {studioAvailable&&<button className="cargofit-hero-control landing-studio-view-toggle" type="button"
-                  onClick={()=>setForceProjection(b=>!b)}>{showPoster?tr("查看坐标投影","Show coordinate projection"):tr("查看材质剖视","Show material cutaway")}</button>}
                 </div>}
               {gpuState==="three"&&<div className="cargofit-viewport-help">
-                {!gpuReady&&<span className="landing-gpu-notice" role="status">{tr("正在准备实时材质，已记录你的操作…","Preparing live materials. Your input is saved…")}</span>}
-                <button type="button" className="cargofit-hero-control" onClick={()=>{setForceProjection(!studioAvailable);setGpuReady(false);setGpuState("projection");setInspectScene(false);setPaused(true);}}>
-                  {studioAvailable?tr("回到静态材质剖视","Return to still cutaway"):tr("查看坐标投影","Show coordinate projection")}
+                {!gpuReady&&<span className="landing-gpu-notice" role="status">{hero("正在准备实时材质，已记录你的操作…","Preparing live materials. Your input is saved…")}</span>}
+                <button type="button" className="cargofit-hero-control" onClick={()=>{
+                  setGpuReady(false);setGpuState("projection");setInspectScene(false);setPaused(true);
+                  setPlaybackRequested(false);setProgress(100);setDoorOpen(CUTAWAY_DEFAULT_DOOR);
+                  setViewId("overview");setCursorParallax({x:0,y:0});
+                }}>
+                  {hero("回到静态材质剖视","Return to still cutaway")}
                 </button>
                 {gpuReady&&<button type="button" className="cargofit-hero-control" aria-pressed={inspectScene}
                   onClick={()=>inspectScene?setInspectScene(false):inspect()}>
                   <ScanLine size={15} aria-hidden="true"/>
-                  {inspectScene?tr("退出交互","Exit interaction"):tr("操作三维模型","Explore 3D")}
+                  {inspectScene?hero("退出交互","Exit interaction"):hero("操作三维模型","Explore 3D")}
                 </button>}
-                {gpuReady&&inspectScene&&<span>{tr("拖动旋转 · 滚轮缩放 · 双指捏合","Drag to orbit · scroll or pinch to zoom")}</span>}
+                {gpuReady&&inspectScene&&<span>{hero("拖动旋转 · 滚轮缩放 · 双指捏合","Drag to orbit · scroll or pinch to zoom")}</span>}
               </div>}
             </div>
 
             {posterKey==="shed-kit"&&<LandingPalletSpecimen/>}
             {nightRail&&<LandingNightRail shot={nightShot} onShot={setNightShot} reduced={reducedMotion} photoVisible={showPoster} photoReady={loadedPoster===photo.key}/>}
-            <div className="cargofit-hero-views" role="group" aria-label={tr("演示视角", "Demo viewpoints")}>
+            <div className="cargofit-hero-views" role="group" aria-label={hero("演示视角", "Demo viewpoints")}>
               {HERO_VIEWS.map(({ id, icon: Icon, zh, en }) => (
                 <button key={id} type="button" className="cargofit-hero-control" data-testid={`hero-view-${id}`}
                   aria-pressed={id === (projected?"overview":viewId)} disabled={projected&&id!=="overview"}
-                  title={projected&&id!=="overview"?tr("切换此角度需开启实时三维","This angle requires live 3D"):undefined} onClick={() => fit(id)}>
-                  <Icon size={15} aria-hidden="true" />{tr(zh, en)}
+                  title={projected&&id!=="overview"?hero("切换此角度需开启实时三维","This angle requires live 3D"):undefined} onClick={() => fit(id)}>
+                  <Icon size={15} aria-hidden="true" />{hero(zh, en)}
                 </button>
               ))}
               {gpuState==="three"&&<button type="button" className="cargofit-hero-control" onClick={()=>fit("overview")}>
-                <RotateCcw size={15} aria-hidden="true"/>{tr("适配视图","Fit view")}
+                <RotateCcw size={15} aria-hidden="true"/>{hero("适配视图","Fit view")}
               </button>}
               <Link prefetch={false} href="/cases" className="cargofit-hero-case-link" data-testid="hero-cta-cases">
-                {tr("全部案例", "All cases")} <ArrowUpRight size={14} aria-hidden="true" />
+                {hero("全部案例", "All cases")} <ArrowUpRight size={14} aria-hidden="true" />
               </Link>
             </div>
 
             <div className="cargofit-playback-controls">
               <button type="button" className="cargofit-hero-control button small" onClick={()=>{if(reducedMotion){editMaterialScene();setPlaybackRequested(false);setProgress(n=>n>=100?0:Math.min(100,n+10));}else playLoad();}}>
                 {playing?<Pause size={14} aria-hidden="true"/>:<Play size={14} aria-hidden="true"/>}
-                {reducedMotion?tr("逐步查看","Step through load"):playing?tr("暂停装柜","Pause loading"):tr("播放装柜","Play loading")}
+                {reducedMotion?hero("逐步查看","Step through load"):playing?hero("暂停装柜","Pause loading"):hero("播放装柜","Play loading")}
               </button>
               <div className="cargofit-hero-scrubbers">
               <label style={{ display: "grid", gap: 4 }}>
                 <span style={{ display: "flex", justifyContent: "space-between", color: "#526578" }}>
-                  <span>{tr("装柜进度", "Load Progress")}</span>
+                  <span>{hero("装柜进度", "Load Progress")}</span>
                   <strong style={{ color: "#164f5d", fontVariantNumeric: "tabular-nums" }}>{progress}%</strong>
                 </span>
                 <input type="range" min={0} max={100} value={progress} onChange={(e) => {editMaterialScene();setPlaybackRequested(false);setProgress(Number(e.target.value));}} />
               </label>
               <label style={{ display: "grid", gap: 4 }}>
                 <span style={{ display: "flex", justifyContent: "space-between", color: "#526578" }}>
-                  <span>{tr("集装箱门开合", "Container Doors")}</span>
+                  <span>{hero("集装箱门开合", "Container Doors")}</span>
                   <strong style={{ color: "#164f5d", fontVariantNumeric: "tabular-nums" }}>{Math.round(doorOpen * 100)}%</strong>
                 </span>
                 <input type="range" min={0} max={100} value={Math.round(doorOpen * 100)} onChange={(e) => {editMaterialScene();setDoorOpen(Number(e.target.value) / 100);}} />
@@ -712,36 +713,36 @@ export function CinematicLanding() {
               }}
             >
               <div>
-                <div style={{ fontSize: 11, color: "#526578" }}>{tr("已显示 / 订单", "Shown / ordered")}</div>
+                <div style={{ fontSize: 11, color: "#526578" }}>{hero("已显示 / 订单", "Shown / ordered")}</div>
                 <strong style={{ fontSize: 13 }}>
-                  {stepPlacements.length} / {currentCase.plan.metrics.requestedCount} {tr("箱", "pcs")}
+                  <bdi dir="ltr">{stepPlacements.length} / {currentCase.plan.metrics.requestedCount}</bdi> {hero("箱", "pcs")}
                 </strong>
               </div>
               <div>
-                <div style={{ fontSize: 11, color: "#526578" }}>{tr("已显示容积率", "Shown volume")}</div>
+                <div style={{ fontSize: 11, color: "#526578" }}>{hero("已显示容积率", "Shown volume")}</div>
                 <strong style={{ fontSize: 14, color: "#0f766e" }}>
                   {stepUtilization.toFixed(1)}%
                 </strong>
               </div>
               <div>
-                <div style={{ fontSize: 11, color: "#526578" }}>{tr("已显示货重", "Shown cargo mass")}</div>
+                <div style={{ fontSize: 11, color: "#526578" }}>{hero("已显示货重", "Shown cargo mass")}</div>
                 <strong style={{ fontSize: 13 }}>
                   {stepTotals.kg.toLocaleString("en-US", { maximumFractionDigits: 1 })} kg
                 </strong>
               </div>
             </div>
             <div className="landing-sample-screen" aria-live="polite" data-testid="hero-gap-readout">
-              <strong>{tr("完整方案的余距","Full-layout clearances")}</strong>
-              <span>{tr("柜头 / 柜门端","Front / door end")}: {currentCase.geometryScreen.relativeToEnvelope.startFreeMm} / {currentCase.geometryScreen.relativeToEnvelope.endFreeMm} mm</span>
-              <span>{tr("两侧","Sides")}: {currentCase.geometryScreen.relativeToEnvelope.otherSideFreeMm} / {currentCase.geometryScreen.relativeToEnvelope.sideFreeMm} mm</span>
-              <span>{tr("纵向重心","Longitudinal centre of mass")}: {(currentCase.plan.metrics.centerOfGravity.longitudinalRatio*100).toFixed(1)}%</span>
-              <small>{!currentCase.geometryScreen.complete ? tr("空隙未完整核查，先人工复核。","Gap scan incomplete; review manually.") :
-                currentCase.geometryScreen.wall || currentCase.geometryScreen.internal ? tr("该示例有大空隙需复核；不要作为发运方案。","Large voids need review. Do not use this example as a shipping plan.") :
-                currentCase.presetKey==="pallet-crate" ? tr("此例未全装，不能因柜底排满就忽略余货或实际系固。","Some crates did not fit. Full floor coverage does not account for leftovers or securing.") :
-                tr("示例采用规则箱型。余距按货物外沿到柜壁计算，不能代替抗压与系固确认。","Regular-carton example. Clearances are measured from the cargo envelope to the walls; verify strength and securing separately.")}</small>
+              <strong>{hero("完整方案的余距","Full-layout clearances")}</strong>
+              <span>{hero("柜头 / 柜门端","Front / door end")}: <bdi dir="ltr">{currentCase.geometryScreen.relativeToEnvelope.startFreeMm} / {currentCase.geometryScreen.relativeToEnvelope.endFreeMm} mm</bdi></span>
+              <span>{hero("两侧","Sides")}: <bdi dir="ltr">{currentCase.geometryScreen.relativeToEnvelope.otherSideFreeMm} / {currentCase.geometryScreen.relativeToEnvelope.sideFreeMm} mm</bdi></span>
+              <span>{hero("纵向重心","Longitudinal centre of mass")}: {(currentCase.plan.metrics.centerOfGravity.longitudinalRatio*100).toFixed(1)}%</span>
+              <small>{!currentCase.geometryScreen.complete ? hero("空隙未完整核查，先人工复核。","Gap scan incomplete; review manually.") :
+                currentCase.geometryScreen.wall || currentCase.geometryScreen.internal ? hero("该示例有大空隙需复核；不要作为发运方案。","Large voids need review. Do not use this example as a shipping plan.") :
+                currentCase.presetKey==="pallet-crate" ? hero("此例未全装，不能因柜底排满就忽略余货或实际系固。","Some crates did not fit. Full floor coverage does not account for leftovers or securing.") :
+                hero("示例采用规则箱型。余距按货物外沿到柜壁计算，不能代替抗压与系固确认。","Regular-carton example. Clearances are measured from the cargo envelope to the walls; verify strength and securing separately.")}</small>
             </div>
-            <div className="landing-demo-next"><div><strong>{tr(currentCase.labelZh,currentCase.labelEn)}</strong><p>{tr(currentCase.purposeZh,currentCase.purposeEn)}</p></div>
-              <Link href={currentCase.appQuery} prefetch={false}>{tr("在工作台试算此例","Try this order in the planner")} <ArrowUpRight size={15} aria-hidden="true"/></Link></div>
+            <div className="landing-demo-next"><div><strong>{hero(currentCase.labelZh,currentCase.labelEn)}</strong><p>{hero(currentCase.purposeZh,currentCase.purposeEn)}</p></div>
+              <Link href={currentCase.appQuery} prefetch={false}>{hero("在工作台试算此例","Try this order in the planner")} <ArrowUpRight size={15} aria-hidden="true"/></Link></div>
           </div>
         </section>
         <LandingCapabilityMap/>
@@ -776,10 +777,10 @@ export function CinematicLanding() {
         <section id="replayable-cases" style={{ maxWidth: 1200, margin: "0 auto", padding: "56px 20px" }}>
           <div style={{ marginBottom: 24 }}>
             <h2 style={{ margin: "0 0 8px", fontSize: "clamp(24px, 3vw, 34px)" }}>
-              {tr("用四份示例清单试算","Try four sample manifests")}
+              {hero("用四份示例清单试算","Try four sample manifests")}
             </h2>
             <p style={{ margin: 0, color: "#526578", fontSize: 14 }}>
-              {tr("下列结果来自四个合成示例，不是客户实单或实装记录。打开示例后先确认，再替换当前草稿；改动规则需重新计算。", "These four inputs are synthetic examples, not customer orders or field validation. The planner asks before replacing your draft. Recalculate after changing the rules.")}
+              {hero("下列结果来自四个合成示例，不是客户实单或实装记录。打开示例后先确认，再替换当前草稿；改动规则需重新计算。", "These four inputs are synthetic examples, not customer orders or field validation. The planner asks before replacing your draft. Recalculate after changing the rules.")}
             </p>
           </div>
 
@@ -800,18 +801,18 @@ export function CinematicLanding() {
               >
                 <div>
                   <div style={{ fontSize: 12, color: "#0f766e", fontWeight: 700, marginBottom: 6 }}>
-                    {tr(c.containerZh, c.containerEn)}
+                    <bdi dir="ltr">{c.containerEn}</bdi>
                   </div>
-                  <h3 style={{ margin: "0 0 8px", fontSize: 18 }}>{tr(c.labelZh, c.labelEn)}</h3>
-                  <p style={{margin:"0 0 10px",color:"var(--text-secondary)",fontSize:14,lineHeight:1.6}}>{tr(c.purposeZh,c.purposeEn)}</p>
+                  <h3 style={{ margin: "0 0 8px", fontSize: 18 }}>{hero(c.labelZh, c.labelEn)}</h3>
+                  <p style={{margin:"0 0 10px",color:"var(--text-secondary)",fontSize:14,lineHeight:1.6}}>{hero(c.purposeZh,c.purposeEn)}</p>
                   <div style={{ display: "grid", gap: 6, fontSize: 13, color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>
-                    <div>• {tr("已装 / 订单","Loaded / ordered")}：{c.plan.metrics.loadedCount} / {c.plan.metrics.requestedCount}</div>
-                    <div>• {tr("容积利用率", "Volume Utilization")}: <strong>{(c.plan.metrics.volumeUtilization*100).toFixed(1)}%</strong></div>
-                    <div>• {tr("已装货重（不含柜重）", "Cargo mass (excluding tare)")}: <strong>{c.plan.metrics.grossWeight.toLocaleString("en-US")} kg</strong></div>
+                    <div>• {hero("已装 / 订单","Loaded / ordered")}：<bdi dir="ltr">{c.plan.metrics.loadedCount} / {c.plan.metrics.requestedCount}</bdi></div>
+                    <div>• {hero("容积利用率", "Volume Utilization")}: <strong>{(c.plan.metrics.volumeUtilization*100).toFixed(1)}%</strong></div>
+                    <div>• {hero("已装货重（不含柜重）", "Cargo mass (excluding tare)")}: <strong>{c.plan.metrics.grossWeight.toLocaleString("en-US")} kg</strong></div>
                   </div>
                 </div>
                 <Link prefetch={false} href={c.appQuery} className="button primary" style={{ textAlign: "center", justifyContent: "center" }}>
-                  {tr("载入示例订单 →", "Load sample order →")}
+                  {hero("载入示例订单 →", "Load sample order →")}
                 </Link>
               </article>
             ))}

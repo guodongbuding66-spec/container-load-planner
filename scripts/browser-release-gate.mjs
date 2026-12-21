@@ -64,7 +64,9 @@ try{
      await poster.waitFor({state:'visible'});
      await poster.evaluate(img=>img.decode());
      assert.ok(await poster.evaluate(img=>img.complete&&img.naturalWidth>0),'Original cutaway poster must load before GPU opt-in');
-     await page.getByRole('button',{name:/查看坐标投影|Show coordinate projection/}).click();
+     // No manual homepage projection toggle; test graphics fallback by requesting 3D with WebGL blocked.
+     assert.equal(await page.getByRole('button',{name:/查看坐标投影|Show coordinate projection/}).count(),0);
+     await page.getByRole('button',{name:/开启三维旋转|Enable 3D rotation/}).click();
      const projected=page.getByTestId('landing-projected-load');
      const mark=projected.getByTestId('landing-carton-mark').first();
      await mark.locator('text').waitFor({state:'visible'});

@@ -61,3 +61,36 @@ describe("render quality (no solver or cargo inputs)",()=>{
     expect(state.shouldReduce).toBe(true);
   });
 });
+
+describe("extreme foreground frame intervals",()=>{
+  it("does not treat repeatedly queued 0.8–3.2s frames as idle",()=>{
+    for(const sequence of [[800],[1200],[3200],[1200,690,820,720]]){
+      let s=initialFrameQualitySample();
+      for(let i=0;i<14;i++)s=sampleRenderFrame(s,sequence[i%sequence.length],true);
+      expect(s.shouldReduce).toBe(false);
+      expect(sampleRenderFrame(s,sequence[0],true).shouldReduce).toBe(true);
+    }
+  });
+  it("ignores isolated post-idle intervals and allows manual High",()=>{
+    for(const [ms,active] of [[1500,false],[NaN,true],[0,true]] as const){
+      let s=initialFrameQualitySample();
+      for(let k=0;k<10;k++){
+        s=sampleRenderFrame(s,ms,active);
+        s=sampleRenderFrame(s,1600,true);
+        s=sampleRenderFrame(s,17,true);
+      }
+      expect(s.shouldReduce).toBe(false);
+    }
+    expect(resolveRenderQuality("high",true,false,true).quality).toBe("high");
+  });
+});
+
+it("retains foreground continuity across quiet 24/48-frame windows",()=>{
+  let s=initialFrameQualitySample();
+  for(let i=0;i<6+48;i++)s=sampleRenderFrame(s,16,true);
+  expect(s.total).toBe(0);
+  expect(s.priorContinuous).toBe(true);
+  expect(s.shouldReduce).toBe(false);
+  for(let i=0;i<8;i++)s=sampleRenderFrame(s,1200,true);
+  expect(s.shouldReduce).toBe(true);
+});

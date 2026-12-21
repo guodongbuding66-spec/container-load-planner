@@ -1,11 +1,15 @@
 "use client";
+import {MAX_WORKSPACE_LINE_CARTONS,workspaceLineLimitWarning} from "../lib/packing/order-quantity-limit";
 import Link from "next/link";
 import {getLanguageMeta} from "../lib/packing/translate-ui";
 import { BUILD_METADATA } from "../lib/packing/version-meta";
+import {onePalletHandoff,onePalletSummary} from "../lib/packing/one-pallet-handoff";
+import {quickTransferSummary} from "../lib/packing/quick-transfer-summary";
 import { TOOL_TRANSFER_CONSUMED_KEY, TOOL_TRANSFER_KEY, parseToolTransferDetailed } from "../lib/packing/tool-transfer";
 import { computePlanFingerprint } from "../lib/packing/release-policy";
 import { PUBLIC_WORKBENCH_CASES } from "../lib/packing/industry-cases";
 import { CenterOfGravityMap } from "./center-of-gravity-map";
+import { wrapOrderedNumerals } from "./ordered-numerals";
 import { CommandPalette, type CommandItem } from "./command-palette";
 import { isCommandShortcut } from "../lib/packing/command-search";
 import { auditOrderInputs } from "../lib/packing/order-data-auditor";
@@ -144,6 +148,7 @@ import {
   type WeightUnit,
 } from "../lib/packing/units";
 import { NumericInput } from "./numeric-input";
+import { finishWorkbenchLocaleGate } from "./workbench-locale-gate";
 import { ProductCatalog, CustomerReportPanel } from "./product-catalog";
 import { CrateStackPreflight } from "./crate-stack-preflight";
 import { DimensionScenarios } from "./dimension-scenarios";
@@ -191,6 +196,7 @@ import { automaticGroups, placedQuantities, resolveKitQuantities, resolvePlacedQ
 import { assertPlanAdoption } from "../lib/packing/optimization-source";
 import { auditPackingResult } from "../lib/packing/result-audit";
 import { WorkflowSteps, type WorkflowStep } from "./workflow-steps";
+import { focusResultReviewFinding } from "./review-navigation";
 import { isSimpleStep, modeSwitchTarget, navigationMode } from "../lib/packing/workflow-navigation";
 import { palletOnlyDefaults } from "../lib/packing/packaging-presets";
 import { MAX_WORKSPACE_BYTES, parseWorkspaceBackup, restoreWorkspaceForEditing, serializeWorkspaceBackup, type WorkspaceInputs } from "../lib/packing/workspace-file";
@@ -204,7 +210,7 @@ import { CargoSettings } from "./cargo-settings";
 import { ZeroLoadNotice } from "./cargo-fit-notice";
 import { LoadingShortfall } from "./loading-shortfall";
 import { LoadingRuleSettings } from "./loading-rule-settings";
-import { TransportPicker } from "./transport-picker";
+import { TransportPicker, transportSpaceName } from "./transport-picker";
 import { LearningHub } from "./learning-hub";
 import { CloudAccount } from "./cloud-account";
 import { PlanViewer } from "./plan-viewer";
@@ -356,7 +362,7 @@ function normalizeProductDraft(product: Partial<ProductInput>, index: number): P
     width,
     height,
     weight: clampNumber(product.weight, 0, 0),
-    quantity: clampInteger(product.quantity, 0, 0, 1_000_000),
+    quantity: clampInteger(product.quantity, 0, 0, MAX_WORKSPACE_LINE_CARTONS),
     autoQuantity: product.autoQuantity === true ? true : undefined,
     priority: clampInteger(product.priority, 50, 0, 100),
     rotationPolicy,
@@ -418,7 +424,8 @@ function Field({ label, unit, children }: { label: string; unit?: string; childr
 }
 
 export function PackingApp() {
-  const numberLocale=getLanguageMeta(useLanguage()).htmlLang;
+  const language = useLanguage();
+  const numberLocale = getLanguageMeta(language).htmlLang;
   const [floorPallets, setFloorPallets] = useState<FloorPalletConfig | undefined>();
   const [pendingFleetTail,setPendingFleetTail]=useState<FleetSnapshot|null>(null);
   const consumeFleetTail=useCallback((value:FleetSnapshot)=>setPendingFleetTail(current=>current===value?null:current),[]);
@@ -489,6 +496,7 @@ export function PackingApp() {
   const simpleMode=navigationMode(simpleModePreference,workflowStep);
   const [rolePreset,setRolePreset]=useState<"quick"|"pro"|"packaging"|"field"|"enterprise"|"developer">("pro");
   const [resultDrawer,setResultDrawer]=useState<null|"ai"|"calibration">(null);
+  const [tradeEntryTab,setTradeEntryTab]=useState<"gapfill"|"compliance"|"freight">("gapfill");
   const [mobileMenuOpen,setMobileMenuOpen]=useState(false);
   const [commandOpen,setCommandOpen]=useState(false);
   useEffect(() => {
@@ -520,11 +528,16 @@ export function PackingApp() {
   const setMessage = useCallback((text: string, status?: "done" | "error") => setNotice({text, status}), []);
   const [workspaceConfirmation, setWorkspaceConfirmation] = useState<(
     | { kind: "sample" | "restore"; description: string; fileName?: string; apply: () => void }
-    | { kind: "tool" | "case"; description: string; fileName?: never; input: Pick<IndustryCase, "container" | "products"> }
+    | { kind: "tool" | "case"; description: string; fileName?: never; input: Pick<IndustryCase, "container" | "products"> & {onePallet?:PalletBuildOptions} }
   ) | null>(null);
   const restoreAttempt = useRef(0);
   const [dirty, setDirty] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    if (hydrated && language === getAppLanguage() && document.documentElement.lang === numberLocale) {
+      finishWorkbenchLocaleGate();
+    }
+  }, [hydrated, language, numberLocale]);
   const [restoredLocalDraft,setRestoredLocalDraft] = useState(false);
   const [visibleProducts, setVisibleProducts] = useState<Set<string>>(new Set());
   const [customContainers, setCustomContainers] = useState<ContainerSpec[]>([]);
@@ -1077,7 +1090,7 @@ export function PackingApp() {
           if (["length", "width", "height", "weight"].includes(field)) {
             nextValue = clampNumber(value, 0, 0);
           } else if (field === "quantity") {
-            nextValue = clampInteger(value, 0, 0, 1_000_000);
+            nextValue = clampInteger(value, 0, 0, MAX_WORKSPACE_LINE_CARTONS);
           } else if (field === "priority") {
             nextValue = clampInteger(value, 50, 0, 100);
           } else if (field === "maxStackLayers") {
@@ -1109,7 +1122,7 @@ export function PackingApp() {
 
   const quantityInput = (product: ProductInput, label: string) => <NumericInput
     showError resetToken={numericResetVersion} ariaLabel={label} value={product.quantity}
-    integer max={1_000_000} empty={product.autoQuantity === true}
+    integer max={MAX_WORKSPACE_LINE_CARTONS} empty={product.autoQuantity === true}
     placeholder={canAutoQuantities ? tr("自动", "Auto") : undefined}
     onEmpty={canAutoQuantities ? () => updateAutomaticQuantity(product.id) : undefined}
     onValueChange={value => updateProduct(product.id, "quantity", value)}
@@ -1504,7 +1517,7 @@ export function PackingApp() {
         !Number.isInteger(item.priority) || item.priority < 0 || item.priority > 100 ||
         !["fixed", "upright", "any"].includes(item.rotationPolicy) ||
         (Boolean(item.setCode?.trim()) && (!Number.isInteger(item.unitsPerSet) || !item.unitsPerSet || item.unitsPerSet < 1 || item.unitsPerSet > 99)) ||
-        (mode === "mixed" && (!Number.isInteger(item.quantity) || item.quantity < 0 || item.quantity > 1_000_000)),
+        (mode === "mixed" && (!Number.isInteger(item.quantity) || item.quantity < 0 || item.quantity > MAX_WORKSPACE_LINE_CARTONS)),
     );
     return invalid ? tt`${invalid.sku || tr("未命名产品")} 的尺寸、重量或数量不完整。` : null;
   }, [workflow, enteredProducts, canAutoQuantities, hasAutoQuantities, clearance, container, invalidNumericFields, mode]);
@@ -1979,6 +1992,8 @@ export function PackingApp() {
     if(id==="result"||id==="loading-diagnosis")setResultPane("view");
     if(id==="plan-review"||id==="load-summary")setResultPane("review");
     if(id==="coordinates"||id==="loaded-pallets")setResultPane("exports");
+    const tradeDestination = id === "trade-dunnage-estimate" || id === "trade-special-container-screen" || id === "trade-freight-split";
+    if (tradeDestination) setResultPane("optimize");
     window.requestAnimationFrame(()=>{
       const target=document.getElementById(id);
       if(!target)return;
@@ -1987,7 +2002,7 @@ export function PackingApp() {
       if(records)records.open=true;
       const focus = id === "pallet-recipe" ? document.getElementById("pallet-recipe-count")
         : id === "coordinates" ? target
-        : focusDestination ? target.querySelector<HTMLElement>("h2,h3") ?? target : null;
+        : focusDestination ? target.querySelector<HTMLElement>(tradeDestination ? "h4" : "h2,h3") ?? target : null;
       if (focus) {
         if (focus.tabIndex < 0) {
           focus.tabIndex = -1;
@@ -1995,7 +2010,7 @@ export function PackingApp() {
         }
         focus.focus({ preventScroll: true });
       }
-      target.scrollIntoView({behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth",block:"start"});
+      (tradeDestination ? focus ?? target : target).scrollIntoView({behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth",block:tradeDestination?"center":"start"});
     });
   };
   useEffect(() => {
@@ -2187,8 +2202,8 @@ export function PackingApp() {
     }
   };
   const downloadPdf = async () => { if(!canExport||!result)return;setExportingPdf(true);try{const {downloadPdfGuide}=await import("../lib/packing/pdf-guide");await downloadPdfGuide(result,getAppLanguage(),activeProducts,{draftStamp:releasePolicy.draftStamp,reasonZh:releasePolicy.formalBlockReasonZh,reasonEn:releasePolicy.formalBlockReasonEn},{lengthUnit,weightUnit});}catch(e){setMessage(e instanceof Error?e.message:tr("PDF 导出失败。","The PDF could not be exported."), "error");}finally{setExportingPdf(false);} };
-  const loadIndustryCase = (example: Pick<IndustryCase, "container" | "products">, step: WorkflowStep = 1) => {
-    setRestoredLocalDraft(false);setToolsOpen(false);setPreparedPalletLayout(undefined);setWorkflowStep(step);modePackagingDrafts.current={};setPalletSetupSpec("primary");palletDraftRef.current=null;rulesDraftRef.current=null;clearNumericDraftErrors();setMode("mixed");setLoadingWorkflow("direct");setContainer({...example.container});setProducts(example.products.map(p=>({...p})));setFloorPallets(undefined);setLoadingRules({...DEFAULT_LOADING_RULES});setClearance(10);setProductPage(0);setAutoCalculate(false);setPracticalTargetPercent(recommendedPracticalTarget(example.container)*100);markDirty();scrollTo("workspace");
+  const loadIndustryCase = (example: Pick<IndustryCase, "container" | "products"> & {onePallet?:PalletBuildOptions}, step: WorkflowStep = 1) => {
+    setRestoredLocalDraft(false);setToolsOpen(false);setPreparedPalletLayout(undefined);setWorkflowStep(step);modePackagingDrafts.current={};setPalletSetupSpec("primary");palletDraftRef.current=null;rulesDraftRef.current=null;clearNumericDraftErrors();setMode("mixed");setLoadingWorkflow(example.onePallet?"pallet-only":"direct");if(example.onePallet)setPalletBuild(example.onePallet);setContainer({...example.container});setProducts(example.products.map(p=>({...p})));setFloorPallets(undefined);setLoadingRules({...DEFAULT_LOADING_RULES});setClearance(example.onePallet?0:10);setProductPage(0);setAutoCalculate(false);setPracticalTargetPercent(recommendedPracticalTarget(example.container)*100);markDirty();scrollTo("workspace");
   };
 
   // Both the public demo link and the in-app case library replace a persisted draft.
@@ -2228,7 +2243,7 @@ export function PackingApp() {
         const stored = sessionStorage.getItem(TOOL_TRANSFER_KEY);
         const parsed = parseToolTransferDetailed(stored, source, token, consumed);
         if (!parsed.ok) {
-          setMessage(parsed.message, "error");
+          setMessage(parsed.reason==="quantity_limit"?workspaceLineLimitWarning(getAppLanguage()):parsed.message, "error");
           return;
         }
         sessionStorage.removeItem(TOOL_TRANSFER_KEY);
@@ -2241,8 +2256,12 @@ export function PackingApp() {
         const target = TRANSPORT_PRESETS.find((preset) => preset.id === transfer.containerId) ?? TRANSPORT_PRESETS[0];
         if (!target) throw new Error("Invalid container preset");
         const boxMeta = transfer.boxType ? ` [${transfer.boxType}]` : "";
+        const isPallet=source==="pallet-stacking-calculator";
+        const onePallet=isPallet?onePalletHandoff(transfer.onePallet,transfer.quantity):null;
+        if(isPallet&&!onePallet)throw Error("Pallet parameters unavailable");
         const product = {
           ...createProduct(0),
+          ...(onePallet?{rotationPolicy:"upright" as const, stackable:true, maxStackLayers:0}:{}),
           sku: transfer.sku || createProduct(0).sku,
           name: (transfer.name || tr("计算器导入纸箱", "Carton from calculator")) + boxMeta,
           length: transfer.length,
@@ -2254,11 +2273,8 @@ export function PackingApp() {
         };
         setWorkspaceConfirmation({
           kind: "tool",
-          description: tr(
-            `即将导入 ${product.sku}（${transfer.length}×${transfer.width}×${transfer.height} mm · ${transfer.weight} kg × ${transfer.quantity} 箱）至 ${target.name}。确认将替换当前草稿，取消可保留原草稿。`,
-            `Import ${product.sku} (${transfer.length}×${transfer.width}×${transfer.height} mm · ${transfer.weight} kg × ${transfer.quantity}) into ${target.name}? Cancel to keep current draft.`,
-          ),
-          input: { container: target, products: [product] },
+          description: onePallet && transfer.onePallet ? onePalletSummary(getAppLanguage(),transfer.onePallet,product.sku,[transfer.length,transfer.width,transfer.height].join(" × "),transfer.weight,transfer.quantity) : quickTransferSummary(getAppLanguage(),target,product),
+          input: { container: target, products: [product], ...(onePallet?{onePallet}:{}) },
         });
       } catch {
         setMessage(tr("计算器导入参数已失效，请返回工具重新导入。", "Calculator parameters are unavailable. Open the calculator to import again."), "error");
@@ -2647,7 +2663,7 @@ export function PackingApp() {
           { id: "cmd-role-pro", group: tr("角色工作台","Workbench"), label: tr("切换角色：专业装柜（专家 7 步 + 托盘）","Role: Pro Loading (Expert 7-Step)"), keywords: "role pro expert pallet 角色 专业", run: ()=>applyRoleWorkbench("pro") },
           { id: "cmd-role-packaging", group: tr("角色工作台","Workbench"), label: tr("切换角色：包装工程（直达包装与打托）","Role: Packaging Engineering (Step 2)"), keywords: "role packaging carton 角色 包装", run: ()=>applyRoleWorkbench("packaging") },
           { id: "cmd-role-field", group: tr("角色工作台","Workbench"), label: tr("切换角色：现场执行（装柜指导与交付）","Role: Field Execution (Step 7 Guide)"), keywords: "role field warehouse guide 角色 现场", run: ()=>applyRoleWorkbench("field") },
-          { id: "cmd-role-enterprise", group: tr("角色工作台","Workbench"), label: tr("切换角色：企业管理（成本 ROI 与历史交付审计）","Role: Enterprise Mgmt (ROI & Cost Audit)"), keywords: "role enterprise cost roi manager 角色 企业 管理", run: ()=>applyRoleWorkbench("enterprise") },
+          { id: "cmd-role-enterprise", group: tr("角色工作台","Workbench"), label: tr("切换角色：企业管理", "Role: Enterprise Management"), keywords: "role enterprise manager 角色 企业 管理", run: ()=>applyRoleWorkbench("enterprise") },
           { id: "cmd-role-developer", group: tr("角色工作台","Workbench"), label: tr("切换角色：开发者中心（API / MCP / 自动化集成）","Role: Developer Center (API / MCP / Integration)"), keywords: "role developer api mcp integration 角色 开发", run: ()=>applyRoleWorkbench("developer") },
           { id: "cmd-demo", group: tr("快捷操作","Quick"), label: tr("一键示例出 3D 图","1-Click Demo 3D Plan"), keywords: "demo 3d example 示例 演示", disabled: !hydrated, run: requestDemoCalculation },
           { id: "cmd-step1", group: tr("向导步骤","Steps"), label: tr("前往步骤 1：选柜型","Go to Step 1: Container"), keywords: "container step 1 柜型 选柜", run: ()=>goToStep(1) },
@@ -2685,7 +2701,7 @@ export function PackingApp() {
         {result ? (
           <header className="print-report-title">
             <div><span>LOADING INSTRUCTION</span><h1>{tr("集装箱装柜作业指导书")}</h1></div>
-            <dl><div><dt>{tr("方案编号")}</dt><dd>{result.id}</dd></div><div><dt>{tr("柜型")}</dt><dd>{tr(result.container.name)}</dd></div><div><dt>{tr("生成时间")}</dt><dd>{new Date(result.createdAt).toLocaleString("zh-CN")}</dd></div></dl>
+            <dl><div><dt>{tr("方案编号")}</dt><dd>{result.id}</dd></div><div><dt>{tr("柜型")}</dt><dd>{transportSpaceName(result.container)}</dd></div><div><dt>{tr("生成时间")}</dt><dd>{new Date(result.createdAt).toLocaleString("zh-CN")}</dd></div></dl>
           </header>
         ) : null}
 
@@ -2719,7 +2735,7 @@ export function PackingApp() {
                   </optgroup>)}
                   {customContainers.length ? (
                     <optgroup label={tr("我的自定义柜型")}>
-                      {customContainers.map((item) => <option key={item.id} value={item.id}>{tr(item.name)}</option>)}
+                      {customContainers.map((item) => <option key={item.id} value={item.id}>{transportSpaceName(item)}</option>)}
                     </optgroup>
                   ) : null}
                   {!hasKnownContainer ? <option value="custom-draft">{tr("自定义柜型（未保存）")}</option> : null}
@@ -2756,7 +2772,7 @@ export function PackingApp() {
                 </select>
               </div>
               <div className="container-save-actions">
-                <button className="button ghost small" onClick={() => { setShowContainerSave((current) => !current); setCustomContainerName(container.name.includes("未保存") ? "" : tr(container.name)); }}><Save size={14} />{tr("另存为自定义柜型")}</button>
+                <button className="button ghost small" onClick={() => { setShowContainerSave((current) => !current); setCustomContainerName(container.id === "custom-draft" ? "" : transportSpaceName(container)); }}><Save size={14} />{tr("另存为自定义柜型")}</button>
                 {container.id.startsWith("custom-") && container.id !== "custom-draft" ? <button className="button text-danger small" onClick={removeSelectedCustomContainer}><Trash2 size={14} />{tr("删除当前柜型")}</button> : null}
               </div>
               {showContainerSave ? (
@@ -2782,7 +2798,7 @@ export function PackingApp() {
           </article>
             </div>
             <div className="panel space-stage-preview" hidden={workflow==="pallet-only"}>
-              <div className="space-overview"><strong>{tr(container.name)}</strong><span>{showDims(container.length,container.width,container.height)}</span><span>{formatNumber(fromKilograms(container.maxWeight, weightUnit), 1)} {weightUnit} {tr("最大净载重","max. payload")}</span></div>
+              <div className="space-overview"><strong>{transportSpaceName(container)}</strong><span>{showDims(container.length,container.width,container.height)}</span><span>{formatNumber(fromKilograms(container.maxWeight, weightUnit), 1)} {weightUnit} {tr("最大净载重","max. payload")}</span></div>
               <WizardGpuSlot id="space"><SpaceModelPreview space={container} wizardStepPreview/></WizardGpuSlot>
             </div>
           </div>
@@ -2799,7 +2815,7 @@ export function PackingApp() {
           {workflow!=="pallet-only"&&<VehicleEngineeringSettings key={JSON.stringify([container.id,container.engineering])} container={container} onChange={next=>{setContainer(next);markDirty();}}/>}
         </section>}
         {workflowStep===2 && <section className="wizard-page" aria-label={tr("第二步：打托包装","Step 2: Packaging")}>
-          <div className="wizard-page-heading"><div><h2>{isPalletWorkflow?tr("选择打托包装","Choose pallet packaging"):tr("选用底层托盘","Optional floor pallets")}</h2><p>{workflow==="pallet-only"?tr("只打托","Palletize only"):tr(container.name)}</p></div>
+          <div className="wizard-page-heading"><div><h2>{isPalletWorkflow?tr("选择打托包装","Choose pallet packaging"):tr("选用底层托盘","Optional floor pallets")}</h2><p>{workflow==="pallet-only"?tr("只打托","Palletize only"):transportSpaceName(container)}</p></div>
           </div>
 
           {isPalletWorkflow
@@ -2889,7 +2905,7 @@ export function PackingApp() {
             return (
               <section className="live-capacity-bar" aria-label={tr("实时装柜预估", "Live capacity estimate")}>
                 <div className="live-cap-head">
-                  <strong><Gauge size={15} aria-hidden="true"/>{tr("实时装柜预估", "Live capacity estimate")} · {tr(container.name)}</strong>
+                  <strong><Gauge size={15} aria-hidden="true"/>{tr("实时装柜预估", "Live capacity estimate")} · {transportSpaceName(container)}</strong>
                   <span className={`live-cap-badge${over ? " is-warn" : ""}`}>{hint}</span>
                 </div>
                 <div className="live-cap-metrics">
@@ -3164,7 +3180,7 @@ export function PackingApp() {
           <div className="wizard-page-heading"><div><h2>{tr("核对后开始计算","Review and calculate")}</h2><p>{tr("确认柜型、包装、订单数量和装载规则。","Confirm the container, packaging, order quantities and loading rules.")}</p></div></div>
           <div className="workflow-review-grid">
             <article className="panel"><h3>{tr("柜型与装载方式","Container and method")}</h3>
-              <strong>{workflow==="pallet-only"?tr("只打托","Palletize only"):tr(container.name)}</strong>
+              <strong>{workflow==="pallet-only"?tr("只打托","Palletize only"):transportSpaceName(container)}</strong>
               {workflow!=="pallet-only"&&<p>{showDims(container.length,container.width,container.height)} · {showWeight(container.maxWeight)} {weightUnit}</p>}
               <button type="button" className="button small" onClick={()=>goToStep(1)}>{tr("修改柜型","Edit container")}</button></article>
             <article className="panel"><h3>{tr("包装与托内布置","Packaging and layout")}</h3>
@@ -3183,7 +3199,7 @@ export function PackingApp() {
           </div>
         </section>}
         {workflowStep===7 && <section className="wizard-page" aria-label={tr("第七步：查看方案","Step 7: Results")}>
-          <div className="wizard-page-heading"><div><h2>{tr(workflow === "pallet-only" ? "打托方案" : "装箱方案", workflow === "pallet-only" ? "Pallet plan" : "Loading plan")}</h2><p>{workflow==="pallet-only"?tr("独立托盘编组","Independent pallet layout"): <>{tr(result?.container.name ?? container.name)} · {isPalletWorkflow?tr("先打托，再装柜","Palletize first, then load"):floorPallets?tt`使用托盘 ${showDims(floorPallets.length,floorPallets.width,floorPallets.height)}`:tr("直接装柜，无底层托盘")}</>}</p></div><button className="button" onClick={()=>goToStep(3)}><ChevronLeft size={16}/>{tr("修改货物或布置","Edit cargo or layout")}</button></div>
+          <div className="wizard-page-heading"><div><h2>{tr(workflow === "pallet-only" ? "打托方案" : "装箱方案", workflow === "pallet-only" ? "Pallet plan" : "Loading plan")}</h2><p>{workflow==="pallet-only"?tr("独立托盘编组","Independent pallet layout"): <>{transportSpaceName(result?.container ?? container)} · {isPalletWorkflow?tr("先打托，再装柜","Palletize first, then load"):floorPallets?tt`使用托盘 ${showDims(floorPallets.length,floorPallets.width,floorPallets.height)}`:tr("直接装柜，无底层托盘")}</>}</p></div><button className="button" onClick={()=>goToStep(3)}><ChevronLeft size={16}/>{tr("修改货物或布置","Edit cargo or layout")}</button></div>
           <div className="plan-command-bar">
           <div className="result-strategy-switch" role="group" aria-label={tr("方案算法切换")}><button className={strategy==="practical"?"selected":""} aria-pressed={strategy==="practical"} disabled={!!layoutTrial} onClick={()=>switchStrategy("practical")}><ShieldCheck size={18}/><span><strong>{strategy==="practical"&&blockingCargoGap?tr("现场方案 · 不通过","Practical candidate · failed"):tr("现场易执行")}</strong><small>{strategyLabel("practical", cachedPracticalPlan)}</small></span></button><button className={strategy==="maximum"?"selected":""} aria-pressed={strategy==="maximum"} disabled={!!layoutTrial} onClick={()=>switchStrategy("maximum")}><Gauge size={18}/><span><strong>{maximumResultTitle}</strong><small>{strategyLabel("maximum", cachedMaximumPlan)}</small></span></button></div>
           <div className="plan-command-actions"><details className="plan-calculation-menu"><summary className="button"><Settings2 size={15}/>{tr("计算设置", "Calculation settings")}</summary><div className="plan-calculation-panel">          <section className="calculation-controls" aria-label={tr("计算控制")}><label><input type="checkbox" checked={autoCalculate} onChange={e=>setAutoCalculate(e.target.checked)}/>{tr("方案阶段自动更新")}</label><label>{tr("计算时限")}<select aria-label={tr("计算时限")} value={calculationBudget} onChange={e=>setCalculationBudget(Number(e.target.value))}><option value={0}>{tr("按设备自动")}</option><option value={15}>{tr("15 秒")}</option><option value={35}>{tr("35 秒")}</option><option value={60}>{tr("60 秒")}</option><option value={120}>{tr("120 秒")}</option></select></label></section></div></details><button className="button primary" disabled={status==="working"||hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={recalculatePlan}>{tr("重新计算方案")}</button>{status==="working"&&<button className="button" onClick={stopCalculation}>{layoutTrial?tr("停止布局试算","Stop layout trial"):tr("停止并保留已完成方案")}</button>}</div>
@@ -3316,10 +3332,10 @@ export function PackingApp() {
                 <div className="packing-timeline">
                   <button className="timeline-play" onClick={togglePackingPlayback} disabled={!result.placements.length} aria-label={isPlaying ? tr("暂停码垛动画") : tr("播放码垛动画")}>{isPlaying ? <Pause size={15} /> : <Play size={15} />}</button>
                   <div className="timeline-count">{palletPlayback.isPalletMode
-                    ? <><strong>{tt`整托 ${formatNumber(loadedPalletsCount)} / ${formatNumber(palletPlayback.totalPallets)} 托`}</strong><span>{tt`逐托装柜 · 含 ${formatNumber(packingProgress)} / ${formatNumber(result.placements.length)} 箱 · ${palletPlayback.steps.length ? Math.round((currentPalletStepIndex / palletPlayback.steps.length) * 100) : 0}% · 柜内 → 箱门`}</span></>
+                    ? <><strong>{wrapOrderedNumerals(tt`整托 ${formatNumber(loadedPalletsCount)} / ${formatNumber(palletPlayback.totalPallets)} 托`)}</strong><span>{wrapOrderedNumerals(tt`逐托装柜 · 含 ${formatNumber(packingProgress)} / ${formatNumber(result.placements.length)} 箱 · ${palletPlayback.steps.length ? Math.round((currentPalletStepIndex / palletPlayback.steps.length) * 100) : 0}% · 柜内 → 箱门`)}</span></>
                     : progressSummary?.isSetMode
-                    ? <><strong>{tr("整套 ")}{formatNumber(progressSummary.completedSets)} / {formatNumber(progressSummary.totalSets)}{tr(" 套")}</strong><span>{tr("箱级进度 ")}{formatNumber(progressSummary.visibleCartons)} / {formatNumber(progressSummary.totalCartons)}{tr(" 箱 · ")}{result.placements.length ? Math.round((packingProgress / result.placements.length) * 100) : 0}{tr("% · 柜内 → 箱门")}</span></>
-                    : <><strong>{formatNumber(packingProgress)} / {formatNumber(result.placements.length)}{tr(" 箱")}</strong><span>{tr("动画进度，非整柜容量 · ","Playback, not container capacity · ")}{result.placements.length ? Math.round((packingProgress / result.placements.length) * 100) : 0}{tr("% · 柜内 → 箱门")}</span></>}</div>
+                    ? <><strong>{tr("整套 ")}<bdi dir="ltr">{formatNumber(progressSummary.completedSets)} / {formatNumber(progressSummary.totalSets)}</bdi>{tr(" 套")}</strong><span>{tr("箱级进度 ")}<bdi dir="ltr">{formatNumber(progressSummary.visibleCartons)} / {formatNumber(progressSummary.totalCartons)}</bdi>{tr(" 箱 · ")}{result.placements.length ? Math.round((packingProgress / result.placements.length) * 100) : 0}{tr("% · 柜内 → 箱门")}</span></>
+                    : <><strong><bdi dir="ltr">{formatNumber(packingProgress)} / {formatNumber(result.placements.length)}</bdi>{tr(" 箱")}</strong><span>{tr("动画进度，非整柜容量 · ","Playback, not container capacity · ")}{result.placements.length ? Math.round((packingProgress / result.placements.length) * 100) : 0}{tr("% · 柜内 → 箱门")}</span></>}</div>
                   <input aria-label={palletPlayback.isPalletMode ? tr("逐托装柜进度", "Pallet-by-pallet loading progress") : progressSummary?.isSetMode ? tr("套装箱级码垛进度") : tr("码垛进度")} type="range" min="0" max={timelineProgress.max} value={timelineProgress.value} disabled={!timelineProgress.max} onChange={(event) => {
                     setIsPlaying(false);
                     setPackingProgress(timelineProgress.toCartonCount(numberValue(event.target.value)));
@@ -3338,12 +3354,12 @@ export function PackingApp() {
                 <div className="timeline-current" aria-live="polite">
                   {palletPlayback.isPalletMode && currentPalletStep
                     ? currentPalletStep.kind === "pallet"
-                      ? <><span>{tt`当前第 ${formatNumber(currentPalletStep.palletNumber ?? 1)} / ${formatNumber(palletPlayback.totalPallets)} 托`}</span><strong>{currentPalletStep.palletName} · {tt`本托 ${formatNumber(currentPalletStep.cartonCount)} 箱`}</strong><b>{tt`托盘坐标 ${showLength(currentPalletStep.x)} / ${showLength(currentPalletStep.y)} / ${showLength(currentPalletStep.z)} ${lengthUnit} · 累计 ${formatNumber(currentPalletStep.visibleCount)} 箱`}</b></>
-                      : <><span>{tt`散箱补装 · 第 ${formatNumber(currentPalletStep.visibleCount)} 箱`}</span><strong>{currentPalletStep.sku ?? ""}</strong><b>{tt`坐标 ${showLength(currentPalletStep.x)} / ${showLength(currentPalletStep.y)} / ${showLength(currentPalletStep.z)} ${lengthUnit}`}</b></>
+                      ? <><span>{wrapOrderedNumerals(tt`当前第 ${formatNumber(currentPalletStep.palletNumber ?? 1)} / ${formatNumber(palletPlayback.totalPallets)} 托`)}</span><strong>{currentPalletStep.palletName} · {tt`本托 ${formatNumber(currentPalletStep.cartonCount)} 箱`}</strong><b>{wrapOrderedNumerals(tt`托盘坐标 ${showLength(currentPalletStep.x)} / ${showLength(currentPalletStep.y)} / ${showLength(currentPalletStep.z)} ${lengthUnit} · 累计 ${formatNumber(currentPalletStep.visibleCount)} 箱`)}</b></>
+                      : <><span>{tt`散箱补装 · 第 ${formatNumber(currentPalletStep.visibleCount)} 箱`}</span><strong>{currentPalletStep.sku ?? ""}</strong><b>{wrapOrderedNumerals(tt`坐标 ${showLength(currentPalletStep.x)} / ${showLength(currentPalletStep.y)} / ${showLength(currentPalletStep.z)} ${lengthUnit}`)}</b></>
                     : progressSummary?.currentPlacement
                     ? <><span>{progressSummary.isSetMode && progressSummary.currentSetNumber
-                      ? tt`已完成 ${formatNumber(progressSummary.completedSets)}/${formatNumber(progressSummary.totalSets)} 套 · 当前箱归属套号 ${formatNumber(progressSummary.currentSetNumber)} · 套内 ${formatNumber(progressSummary.currentSetItemNumber ?? 1)}/${formatNumber(progressSummary.currentSetCartons ?? 1)} 箱`
-                      : tt`当前第 ${formatNumber(progressSummary.visibleCartons)} 箱`}</span><strong>{progressSummary.currentPlacement.sku}{progressSummary.currentPlacement.setCode ? ` · ${progressSummary.currentPlacement.setCode}` : ""}</strong><b>{tt`坐标 ${showLength(progressSummary.currentPlacement.x)} / ${showLength(progressSummary.currentPlacement.y)} / ${showLength(progressSummary.currentPlacement.z)} ${lengthUnit} · 第 ${progressSummary.currentPlacement.layer} 层`}</b></>
+                      ? wrapOrderedNumerals(tt`已完成 ${formatNumber(progressSummary.completedSets)}/${formatNumber(progressSummary.totalSets)} 套 · 当前箱归属套号 ${formatNumber(progressSummary.currentSetNumber)} · 套内 ${formatNumber(progressSummary.currentSetItemNumber ?? 1)}/${formatNumber(progressSummary.currentSetCartons ?? 1)} 箱`)
+                      : tt`当前第 ${formatNumber(progressSummary.visibleCartons)} 箱`}</span><strong>{progressSummary.currentPlacement.sku}{progressSummary.currentPlacement.setCode ? ` · ${progressSummary.currentPlacement.setCode}` : ""}</strong><b>{wrapOrderedNumerals(tt`坐标 ${showLength(progressSummary.currentPlacement.x)} / ${showLength(progressSummary.currentPlacement.y)} / ${showLength(progressSummary.currentPlacement.z)} ${lengthUnit} · 第 ${progressSummary.currentPlacement.layer} 层`)}</b></>
                     : <><span>{result.metrics.loadedCount === 0 ? tr("装载为空", "Empty load") : tr("准备开始")}</span><strong>{palletPlayback.isPalletMode ? tr("尚未装入托盘", "No pallets loaded yet") : tr("尚未装入箱体")}</strong><b>{result.metrics.loadedCount === 0 ? tr("请查看上方零装载原因。", "Review the zero-load diagnosis above.") : palletPlayback.isPalletMode ? tr("点击播放或下一步逐托查看装柜顺序", "Press play or step forward to load pallet by pallet") : tr("点击播放或下一步查看装柜顺序")}</b></>}
                 </div>
 
@@ -3371,7 +3387,7 @@ export function PackingApp() {
               </>
             ) : null}
             {capacityTrial&&<section data-flat-group="" id="loading-diagnosis" aria-labelledby="diagnosis-title" className="result-capacity-details">
-              <h4 id="diagnosis-title">{tr("装载诊断与补货试算", "Loading diagnosis and replenishment trials")}{result&&<small>{formatNumber(result.metrics.loadedCount)} / {formatNumber(result.metrics.requestedCount)} {tr("箱", "cartons")}</small>}</h4>
+              <h4 id="diagnosis-title">{tr("装载诊断与补货试算", "Loading diagnosis and replenishment trials")}{result&&<small><bdi dir="ltr">{formatNumber(result.metrics.loadedCount)} / {formatNumber(result.metrics.requestedCount)}</bdi> {tr("箱", "cartons")}</small>}</h4>
               {capacityTrial}
             </section>}
             <details className="viewer-input-details">
@@ -3380,7 +3396,7 @@ export function PackingApp() {
                 <article><span>{isSingleProductSet ? tr("包装箱型") : tr("SKU 数量")}</span><strong>{activeProducts.length}</strong><small>{mode === "single" ? tr("单品完整套装") : tr("按订单比例拼柜")}</small></article>
                 <article><span>{mode === "single" ? isSingleProductSet ? tr("每套 CBM") : tr("单件 CBM") : tr("需求 CBM")}</span><strong>{inputVolume.toFixed(2)}</strong><small>{tr("由外箱尺寸自动计算")}</small></article>
                 <article><span>{mode === "single" ? isSingleProductSet ? tr("每套毛重") : tr("单件毛重") : tr("需求毛重")}</span><strong>{showWeight(inputWeight)} {weightUnit}</strong><small>{tr("柜型上限 ")}{showWeight(result?.container.maxWeight ?? container.maxWeight)} {weightUnit}</small></article>
-                <article><span>{tr("当前约束")}</span><strong>{showLength(clearance)} {lengthUnit}</strong><small>{tr("安全间隙 · 目标 ")}{targetVolumePercent}% / {targetWeightPercent}%</small></article>
+                <article><span>{tr("当前约束")}</span><strong>{showLength(clearance)} {lengthUnit}</strong><small>{tr("安全间隙 · 目标 ")}<bdi dir="ltr">{targetVolumePercent}% / {targetWeightPercent}%</bdi></small></article>
               </section>
             </details>
           </section>
@@ -3395,6 +3411,11 @@ export function PackingApp() {
                   ["summary",tr("复核总览","Review summary")],["ai",tr("装载诊断","Loading diagnosis")],
                   ["calibration",tr("实装校准","Field calibration")],
                 ]}/>
+                <div className="feature-action-bar" role="group" aria-label={tr("估算快捷入口","Planning estimate shortcuts")}>
+                  <button type="button" className="button small" data-testid="review-dunnage-shortcut" onClick={()=>{setTradeEntryTab("compliance");scrollTo("trade-dunnage-estimate",true);}}>{tr("耗材估算","Dunnage estimate")}</button>
+                  <button type="button" className="button small" data-testid="review-oog-shortcut" onClick={()=>{setTradeEntryTab("compliance");scrollTo("trade-special-container-screen",true);}}>{tr("特种柜尺寸筛查","Special container size screen")}</button>
+                  <button type="button" className="button small" data-testid="review-freight-shortcut" onClick={()=>{setTradeEntryTab("freight");scrollTo("trade-freight-split",true);}}>{tr("运费分摊","Freight split")}</button>
+                </div>
                 {resultDrawer && <EngineeringAnalyticsPanel key={resultDrawer} viewMode={resultDrawer}
                   controlledRole={rolePreset}
                   onRoleChange={setRolePreset}
@@ -3631,7 +3652,13 @@ export function PackingApp() {
                     type="button"
                     className="button small"
                     data-testid="export-jump-to-review"
-                    onClick={() => setResultPane("review")}
+                    onClick={() => {
+                      setResultPane("review");
+                      window.requestAnimationFrame(() => {
+                        const section = document.getElementById("plan-review");
+                        if (section) focusResultReviewFinding(section, releasePolicy.draftStamp === "DRAFT_REVIEW_FAILED");
+                      });
+                    }}
                   >
                     {releasePolicy.draftStamp==="DRAFT_REVIEW_FAILED"
                       ? tr("定位复核失败项", "Locate failed checks")
@@ -3668,7 +3695,7 @@ export function PackingApp() {
                     !dirty && !upgradesDisabled && canExport && !resultAudit?.hasErrors && result.validation.valid &&
                     <SavedPalletTrial key={result.id} plan={result} backup={workspaceBackup}
                       download={contents=>downloadFile("CargoFit-added-pallets.json",contents,"application/json")}/>}
-                  <TradeProWorkbench plan={result} products={activeProducts} disabled={!canExport}
+                  <TradeProWorkbench initialTab={tradeEntryTab} plan={result} products={activeProducts} disabled={!canExport}
                     onAdoptPlan={adoptManualPlan}
                     onApplyQuantities={result.deliveryIdentity||hasManualPreparation?undefined:updates=>{
                       applyCapacityStock(products.map(p=>updates[p.id]===undefined?p:{...p,quantity:updates[p.id],autoQuantity:undefined}));
@@ -3691,7 +3718,7 @@ export function PackingApp() {
 
         {workflowStep<7&&<div className="stage-action-bar">
           {workflowStep>1&&<button type="button" className="button ghost" onClick={()=>goToStep((simpleMode&&workflowStep===3?1:workflowStep-1) as WorkflowStep)}><ChevronLeft size={17}/>{tr("上一步","Back")}</button>}
-          <span className="stage-context">{workflow==="pallet-only"?tr("只打托","Palletize only"):tr(container.name)}
+          <span className="stage-context">{workflow==="pallet-only"?tr("只打托","Palletize only"):transportSpaceName(container)}
             {workflowStep===3&&` · ${formatNumber(activeProducts.length)} ${tr("个箱型","carton types")}`}</span>
           {workflowStep===6?
             <button type="button" className="button primary" disabled={importingOrder||setupInvalid||invalidNumericFields.size>0||hasPendingDimensionChanges||palletRecipePending} onClick={startConfiguredCalculation}>

@@ -3,6 +3,7 @@ import {createContext,useContext,type ComponentProps} from "react";
 import {useLanguage} from "./language";
 import {getLanguageMeta} from "../lib/packing/translate-ui";
 import {UnitInput} from "./ui/unit-input";
+import {formatEditableNumber} from "../lib/packing/numeric-draft";
 import {fromKilograms,fromMillimeters,toKilograms,toMillimeters,lengthUnitPrecision,weightUnitPrecision,type LengthUnit,type WeightUnit} from "../lib/packing/units";
 export const WorkbenchUnits=createContext<{lengthUnit:LengthUnit;weightUnit:WeightUnit}|null>(null);
 export const useWorkbenchUnits=()=>useContext(WorkbenchUnits);
@@ -22,8 +23,18 @@ export function WorkbenchMeasureInput({unit,value,min,max,onValueChange,ariaLabe
   const canonical=unit==="mm"?(n:number)=>toMillimeters(n,lengthUnit):(n:number)=>toKilograms(n,weightUnit);
   const defaultPrecision=unit==="mm"?lengthUnitPrecision(lengthUnit):weightUnitPrecision(weightUnit);
   const physicalPrecision=canonicalPrecision===undefined?defaultPrecision:Math.max(defaultPrecision,Math.ceil(canonicalPrecision+Math.log10(canonical(1))));
+  const shown=display(value), shownMin=min===undefined?undefined:display(min), shownMax=max===undefined?undefined:display(max);
+  const requestedPrecision=precision??physicalPrecision;
+  const rounded=Number(formatEditableNumber(shown,requestedPrecision));
+  // The displayed string must remain valid when pasted back. At a physical
+  // limit use the exact converted value so re-entry cannot change the limit.
+  const preserveBoundary=(shown===shownMin||shown===shownMax)&&shown!==rounded;
+  const roundedOutOfRange=rounded<(shownMin??-Infinity)||rounded>(shownMax??Infinity);
   return <UnitInput {...props} key={displayedUnit} unit={displayedUnit} ariaLabel={ariaLabel} numberLocale={locale}
-    value={display(value)} min={min===undefined?undefined:display(min)} max={max===undefined?undefined:display(max)}
-    precision={precision??physicalPrecision}
-    onValueChange={n=>onValueChange(Math.min(max??Infinity,Math.max(min??-Infinity,canonical(n))))}/>;
+    value={shown} min={shownMin} max={shownMax}
+    precision={preserveBoundary||roundedOutOfRange?"full":requestedPrecision}
+    onValueChange={n=>{
+      const exact=n===shownMin&&min!==undefined?min:n===shownMax&&max!==undefined?max:canonical(n);
+      onValueChange(Math.min(max??Infinity,Math.max(min??-Infinity,exact)));
+    }}/>;
 }

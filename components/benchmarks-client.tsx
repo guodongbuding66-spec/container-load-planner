@@ -10,6 +10,8 @@ import {
 } from "../lib/packing/competitor-benchmark-harness";
 import { BUILD_METADATA } from "../lib/packing/version-meta";
 import { FieldHoldoutPanel } from "./field-holdout-panel";
+import { BENCHMARK_TOP_COPY } from "./benchmark-top-copy";
+import { PUBLIC_SITE_COPY } from "./public-site-copy";
 
 function downloadJson(filename: string, obj: unknown) {
   if (typeof window === "undefined") return;
@@ -24,6 +26,8 @@ function downloadJson(filename: string, obj: unknown) {
 
 export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitorScenario, cargoFitScorecard }: ReturnType<typeof buildBenchmarkBaseline>) {
   const language = useLanguage();
+  const top = BENCHMARK_TOP_COPY[language];
+  const site = PUBLIC_SITE_COPY[language];
   const [stressCount, setStressCount] = useState(500);
   const [stressSummary, setStressSummary] = useState<BenchmarkSuiteSummary | null>(null);
   const [isRunningStress, setIsRunningStress] = useState(false);
@@ -65,11 +69,11 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
         <div style={{ maxWidth: 1180, margin: "0 auto", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <strong style={{ fontSize: 18, color: "#0f766e" }}>CargoFit v{BUILD_METADATA.appVersion}</strong>
-            <span style={{ fontSize: 13, color: "#475569" }}>{tr("公开基准与压测中心", "Public Benchmark & Stress Center")}</span>
+            <span style={{ fontSize: 13, color: "#475569" }}>{top.header}</span>
           </div>
           <nav style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <select
-              aria-label="Language"
+              aria-label={site.language}
               value={language}
               onChange={(e) => setAppLanguage(e.target.value as UiLanguage)}
               style={{ padding: "5px 8px", border: "1px solid #cbd5e1", borderRadius: 6, fontSize: 12 }}
@@ -79,13 +83,13 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
               ))}
             </select>
             <Link href="/app" style={{ fontSize: 13, color: "#0f766e", fontWeight: 600, textDecoration: "none" }}>
-              {tr("返回装柜工作台", "Load Planner")}
+              {site.workbench}
             </Link>
             <Link href="/tools" style={{ fontSize: 13, color: "#334155", textDecoration: "none" }}>
-              {tr("12 免费工具", "12 Free Tools")}
+              {site.calculators}
             </Link>
             <Link href="/landing" style={{ fontSize: 13, color: "#334155", textDecoration: "none" }}>
-              {tr("产品首页", "Overview")}
+              {site.overview}
             </Link>
           </nav>
         </div>
@@ -95,34 +99,31 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
         {/* KPI Banner */}
         <section style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: 18 }}>
           <h1 style={{ margin: "0 0 6px", fontSize: 22 }}>
-            {tr("CargoFit 算法基准中心（BR 风格合成样本 · 随机压测 · 行业示例）", "CargoFit Benchmark Center (BR-style synthetic cases · Stress · Industry examples)")}
+            {top.title}
           </h1>
           <p style={{ margin: "0 0 14px", fontSize: 13, color: "#475569" }}>
-            {tr(
-              "运行求解器并记录基础几何、支撑及数量核验结果。BR 风格样本为合成数据，并非原始 OR-Library 数据集；校验通过不代表运输安全认证。",
-              "Solver outputs are checked for basic geometry, support and quantity. BR-style samples are generated, not the original OR-Library dataset; passing is not transport safety certification."
-            )}
+            {top.intro}
           </p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
             <div style={{ padding: 12, borderRadius: 8, background: "#f0fdf4", border: "1px solid #bbf7d0" }}>
-              <div style={{ fontSize: 11, color: "#166534" }}>{tr("基准通过率", "Oracle Pass Rate")}</div>
+              <div style={{ fontSize: 11, color: "#166534" }}>{top.passed}</div>
               <strong style={{ fontSize: 22, color: "#15803d" }}>
-                {brAndExtremeSummary.passedRuns} / {brAndExtremeSummary.totalRuns}
+                <bdi dir="ltr">{brAndExtremeSummary.passedRuns} / {brAndExtremeSummary.totalRuns}</bdi>
               </strong>
             </div>
             <div style={{ padding: 12, borderRadius: 8, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
-              <div style={{ fontSize: 11, color: "#475569" }}>{tr("平均空间利用率", "Mean Volume Util")}</div>
+              <div style={{ fontSize: 11, color: "#475569" }}>{top.volume}</div>
               <strong style={{ fontSize: 22 }}>{brAndExtremeSummary.meanVolumeUtilPct.toFixed(1)}%</strong>
             </div>
             <div style={{ padding: 12, borderRadius: 8, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
-              <div style={{ fontSize: 11, color: "#475569" }}>{tr("碰撞 / 越界 / 悬空", "Coll / OOB / Float")}</div>
+              <div style={{ fontSize: 11, color: "#475569" }}>{top.defects}</div>
               <strong style={{ fontSize: 22, color: brAndExtremeSummary.totalCollisions + brAndExtremeSummary.totalOob + brAndExtremeSummary.totalFloating === 0 ? "#16a34a" : "#dc2626" }}>
-                {brAndExtremeSummary.totalCollisions} / {brAndExtremeSummary.totalOob} / {brAndExtremeSummary.totalFloating}
+                <bdi dir="ltr">{brAndExtremeSummary.totalCollisions} / {brAndExtremeSummary.totalOob} / {brAndExtremeSummary.totalFloating}</bdi>
               </strong>
             </div>
             <div style={{ padding: 12, borderRadius: 8, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
-              <div style={{ fontSize: 11, color: "#475569" }}>{tr("构建时延迟 P50 / P95", "Build-time latency P50 / P95")}</div>
-              <strong style={{ fontSize: 22 }}>{brAndExtremeSummary.p50Ms} / {brAndExtremeSummary.p95Ms} ms</strong>
+              <div style={{ fontSize: 11, color: "#475569" }}>{top.timing}</div>
+              <strong style={{ fontSize: 22 }}><bdi dir="ltr">{brAndExtremeSummary.p50Ms} / {brAndExtremeSummary.p95Ms} ms</bdi></strong>
             </div>
           </div>
         </section>
@@ -131,14 +132,14 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
         <section style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: 18 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 10 }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: 16 }}>{tr("500+ 随机订单压测与物理零违规审计", "500+ Seeded Random Stress Test & Zero-Violation Audit")}</h2>
+              <h2 style={{ margin: 0, fontSize: 16 }}>{top.stressTitle}</h2>
               <p style={{ margin: "2px 0 0", fontSize: 12, color: "#64748b" }}>
-                {tr("使用确定性 Mulberry32 种子批量生成随机多 SKU 装箱订单并逐一执行 Oracle 碰撞/越界/悬空/守恒核验", "Generates deterministic seeded multi-SKU orders and verifies every single run through the physics oracle.")}
+                {top.stressDescription}
               </p>
             </div>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <label style={{ fontSize: 12 }}>
-                {tr("样本数", "Cases")}:{" "}
+                {top.caseCount}:{" "}
                 <input
                   type="number"
                   min={50}
@@ -155,7 +156,7 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
                 onClick={runStress}
                 style={{ padding: "7px 14px", borderRadius: 8, border: "none", background: "#0f766e", color: "#fff", fontWeight: 600, fontSize: 12, cursor: "pointer" }}
               >
-                {isRunningStress ? tr("压测运行中...", "Running Stress Test...") : tr(`运行 ${stressCount}+ 案例压测`, `Run ${stressCount}+ Stress Suite`)}
+                {isRunningStress ? top.running : top.run}
               </button>
               {stressSummary && (
                 <button
@@ -163,20 +164,20 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
                   onClick={() => downloadJson("cargofit-500-stress-report.json", stressSummary)}
                   style={{ padding: "7px 12px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", fontSize: 12, cursor: "pointer" }}
                 >
-                  {tr("导出压测 JSON", "Export JSON")}
+                  {top.export}
                 </button>
               )}
             </div>
           </div>
 
-          {stressError && <p role="alert">{tr("压测失败，未生成有效报告，请重试。", "Stress run failed; no valid report was generated. Please retry.")}</p>}
+          {stressError && <p role="alert">{top.failure}</p>}
           {stressSummary && (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, padding: 12, borderRadius: 8, background: "#f0fdf4", border: "1px solid #86efac", fontSize: 12 }}>
-              <div>{tr("总运行数", "Total Runs")}: <strong>{stressSummary.totalRuns}</strong></div>
-              <div>{tr("Oracle 通过", "Oracle Passed")}: <strong style={{ color: "#15803d" }}>{stressSummary.passedRuns}</strong></div>
-              <div>{tr("碰撞/越界/悬空", "Coll/OOB/Float")}: <strong>{stressSummary.totalCollisions}/{stressSummary.totalOob}/{stressSummary.totalFloating}</strong></div>
-              <div>{tr("平均利用率", "Mean Util")}: <strong>{stressSummary.meanVolumeUtilPct.toFixed(1)}%</strong></div>
-              <div>{tr("P50 / P95 / P99", "P50 / P95 / P99")}: <strong>{stressSummary.p50Ms}/{stressSummary.p95Ms}/{stressSummary.p99Ms} ms</strong></div>
+              <div>{top.runs}: <strong>{stressSummary.totalRuns}</strong></div>
+              <div>{top.passed}: <strong style={{ color: "#15803d" }}><bdi dir="ltr">{stressSummary.passedRuns} / {stressSummary.totalRuns}</bdi></strong></div>
+              <div>{top.defects}: <strong><bdi dir="ltr">{stressSummary.totalCollisions}/{stressSummary.totalOob}/{stressSummary.totalFloating}</bdi></strong></div>
+              <div>{top.volume}: <strong>{stressSummary.meanVolumeUtilPct.toFixed(1)}%</strong></div>
+              <div>{tr("P50 / P95 / P99", "P50 / P95 / P99")}: <strong><bdi dir="ltr">{stressSummary.p50Ms}/{stressSummary.p95Ms}/{stressSummary.p99Ms} ms</bdi></strong></div>
             </div>
           )}
         </section>
@@ -184,7 +185,7 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
         {/* Section 2: Bischoff–Ratcliff & Extreme Boundary Table */}
         <section style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: 18 }}>
           <h2 style={{ margin: "0 0 10px", fontSize: 16 }}>
-            {tr("BR 风格合成样本与极端边界用例", "BR-style synthetic samples & extreme edge cases")}
+            {top.edgeTitle}
           </h2>
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>

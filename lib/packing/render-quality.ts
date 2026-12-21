@@ -39,15 +39,23 @@ export type FrameQualitySample = {
   slow: number;
   slowWindows: number;
   severe: number;
+  priorContinuous: boolean;
   shouldReduce: boolean;
 };
 export function initialFrameQualitySample(): FrameQualitySample {
-  return {warmup:6,total:0,slow:0,slowWindows:0,severe:0,shouldReduce:false};
+  return {warmup:6,total:0,slow:0,slowWindows:0,severe:0,priorContinuous:false,shouldReduce:false};
 }
 export function sampleRenderFrame(state:FrameQualitySample, frameMs:number, continuouslyRequested:boolean):FrameQualitySample {
   if (state.shouldReduce) return state;
-  if (!continuouslyRequested || !Number.isFinite(frameMs) || frameMs <= 0 || frameMs >= 800) {
-    return {...state,total:0,slow:0,slowWindows:0,severe:0};
+  if (!continuouslyRequested || !Number.isFinite(frameMs) || frameMs <= 0) {
+    return {...state,total:0,slow:0,slowWindows:0,severe:0,priorContinuous:false};
+  }
+  // The interval ending at the first requested frame can include time
+  // spent idle. Subsequent queued, visible frames include actual draw time,
+  // even if the software renderer takes a full second per frame.
+  if (!state.priorContinuous) {
+    state={...state,priorContinuous:true};
+    if(frameMs>=800)return state;
   }
   // Do not score shader warm-up, idle demand gaps, occluded tabs, or one hitch.
   if (state.warmup > 0) return {...state,warmup:state.warmup-1};
@@ -56,5 +64,5 @@ export function sampleRenderFrame(state:FrameQualitySample, frameMs:number, cont
   if (severe>=8) return {...state,shouldReduce:true};
   if (total<24) return {...state,total,slow,severe};
   const slowWindows=slow>=18?state.slowWindows+1:0;
-  return {warmup:0,total:0,slow:0,severe,slowWindows,shouldReduce:slowWindows>=2};
+  return {...state,warmup:0,total:0,slow:0,severe,slowWindows,shouldReduce:slowWindows>=2};
 }

@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { writeToolTransfer } from "../lib/packing/tool-transfer";
 import { CONTAINER_PRESETS } from "../lib/packing/presets";
 import { pack } from "../lib/packing/engine";
-import { tr, useLanguage } from "./language";
+import { tr, useLanguage, type UiLanguage } from "./language";
 
 interface CandidateResult {
   id: string;
@@ -17,16 +17,89 @@ interface CandidateResult {
   dH: number;
   loadedPerContainer: number;
   volumeUtilPct: number;
-  annualContainers: number;
-  annualFreightUsd: number;
+  annualContainers: number | null;
+  annualFreightUsd: number | null;
   annualBoardCostUsd: number;
-  totalAnnualCostUsd: number;
-  savingsVsBaselineUsd: number;
+  totalAnnualCostUsd: number | null;
+  savingsVsBaselineUsd: number | null;
   isBaseline: boolean;
 }
 
+const availability: Record<UiLanguage, readonly [string,string,string]> = {
+  "zh": [
+    "选中的外箱无法装入当前柜型，不能估算运输成本或转入工作台。",
+    "基线无法装入，不比较节省额。可选择能装入的方案复核。",
+    "本轮已测试的方案里，没有比基线更省的。"
+  ],
+  "zh-TW": [
+    "選中的外箱無法裝入目前櫃型，無法估算運輸成本或轉入工作區。",
+    "基線無法裝入，不能比較節省額。可選擇能裝入的方案複核。",
+    "這次測試的方案中，沒有比基線更省的。"
+  ],
+  "en": [
+    "The selected carton does not fit this container. Shipping cost and workbench transfer are unavailable.",
+    "The baseline does not fit, so savings cannot be compared. Select a feasible option to review.",
+    "No cheaper option was found among the layouts tested."
+  ],
+  "de": [
+    "Der gewählte Karton passt nicht in diesen Container. Frachtkosten und Übernahme sind nicht verfügbar.",
+    "Die Ausgangsgröße passt nicht. Daher sind Einsparungen nicht vergleichbar. Wählen Sie eine passende Option.",
+    "Unter den geprüften Varianten war keine günstiger."
+  ],
+  "fr": [
+    "Le carton sélectionné n’entre pas dans ce conteneur. Le coût de transport et le transfert ne sont pas disponibles.",
+    "Le carton de référence n’entre pas. Impossible de comparer les économies. Sélectionnez une option réalisable.",
+    "Aucune des variantes testées n’est moins coûteuse."
+  ],
+  "es": [
+    "La caja seleccionada no cabe en el contenedor. No es posible calcular el flete ni transferirla.",
+    "La caja de referencia no cabe. No se pueden comparar ahorros. Seleccione una opción viable.",
+    "Ninguna de las opciones probadas resultó más económica."
+  ],
+  "pt": [
+    "A caixa selecionada não cabe no contêiner. O custo de frete e a transferência não estão disponíveis.",
+    "A referência não cabe. Não é possível comparar a economia. Selecione uma opção viável.",
+    "Nenhuma das opções testadas teve custo menor."
+  ],
+  "ja": [
+    "選択した箱はこのコンテナに入りません。輸送費の見積もりや転送はできません。",
+    "基準の箱が入らないため、削減額は比較できません。積載できる案を選んで確認してください。",
+    "検証した案の中に、基準より安いものはありません。"
+  ],
+  "ko": [
+    "선택한 상자가 이 컨테이너에 들어가지 않습니다. 운송비를 계산하거나 전송할 수 없습니다.",
+    "기준 상자가 들어가지 않아 절감액을 비교할 수 없습니다. 가능한 안을 선택하세요.",
+    "시험한 배치 중 기준보다 저렴한 안이 없습니다."
+  ],
+  "ar": [
+    "الصندوق المحدد لا يتسع في هذه الحاوية. لا يمكن حساب تكلفة الشحن أو إجراء النقل.",
+    "الصندوق المرجعي لا يتسع، لذا لا يمكن مقارنة الوفر. اختر خيارًا قابلًا للتحميل.",
+    "لم يظهر خيار أقل تكلفة بين الترتيبات التي تم اختبارها."
+  ],
+  "ru": [
+    "Выбранная коробка не помещается в контейнер. Расчёт доставки и перенос недоступны.",
+    "Исходная коробка не помещается, поэтому сравнить экономию нельзя. Выберите допустимый вариант.",
+    "Среди проверенных вариантов более дешёвых не найдено."
+  ],
+  "it": [
+    "Il cartone selezionato non entra nel container. Il costo di trasporto e il trasferimento non sono disponibili.",
+    "Il cartone di riferimento non entra, quindi non è possibile confrontare i risparmi. Seleziona un’opzione fattibile.",
+    "Nessuna delle opzioni provate ha costi inferiori."
+  ],
+  "pl": [
+    "Wybrany karton nie mieści się w kontenerze. Nie można obliczyć frachtu ani przesłać danych.",
+    "Karton bazowy się nie mieści, więc nie można porównać oszczędności. Wybierz możliwy wariant.",
+    "Żaden z przetestowanych wariantów nie był tańszy."
+  ],
+  "nl": [
+    "De gekozen doos past niet in deze container. Vrachtkosten berekenen en overzetten zijn niet mogelijk.",
+    "De uitgangsdoos past niet. Besparingen zijn niet vergelijkbaar. Kies een haalbare optie.",
+    "De geteste varianten bevatten geen goedkopere optie."
+  ]
+};
+
 export function PackagingOptimizerStudio() {
-  useLanguage();
+  const language=useLanguage();
   const [netL, setNetL] = useState(460);
   const [netW, setNetW] = useState(320);
   const [netH, setNetH] = useState(270);
@@ -100,9 +173,9 @@ export function PackagingOptimizerStudio() {
           },
         ],
       });
-      const loaded = Math.max(1, res.metrics.loadedCount);
-      const annualContainers = Math.ceil(Math.max(1, annualQty) / loaded);
-      const annualFreightUsd = annualContainers * Math.max(0, freightPerContainer);
+      const loaded = res.validation.valid && Number.isSafeInteger(res.metrics.loadedCount) ? res.metrics.loadedCount : 0;
+      const annualContainers = loaded>0 && Number.isFinite(annualQty) ? Math.ceil(Math.max(1, annualQty) / loaded) : null;
+      const annualFreightUsd = annualContainers===null ? null : annualContainers * Math.max(0, freightPerContainer);
       // RSC blank area approximation: (2*(L+W)+40) * (W+H) in m²
       const blankAreaM2 = ((2 * (spec.l + spec.w) + 40) * (spec.w + spec.h)) / 1e6;
       const annualBoardCostUsd = Math.round(blankAreaM2 * Math.max(0, boardPricePerM2) * Math.max(1, annualQty));
@@ -116,13 +189,13 @@ export function PackagingOptimizerStudio() {
         dL: spec.l - safeCurL,
         dW: spec.w - safeCurW,
         dH: spec.h - safeCurH,
-        loadedPerContainer: res.metrics.loadedCount,
+        loadedPerContainer: loaded,
         volumeUtilPct: Number((res.metrics.volumeUtilization * 100).toFixed(1)),
         annualContainers,
         annualFreightUsd,
         annualBoardCostUsd,
-        totalAnnualCostUsd: annualFreightUsd + annualBoardCostUsd,
-        savingsVsBaselineUsd: 0,
+        totalAnnualCostUsd: annualFreightUsd===null || !Number.isFinite(annualFreightUsd+annualBoardCostUsd) ? null : annualFreightUsd + annualBoardCostUsd,
+        savingsVsBaselineUsd: null,
         isBaseline: spec.isBaseline,
       };
     };
@@ -130,12 +203,14 @@ export function PackagingOptimizerStudio() {
     const evaluated = unique.map(evalOne);
     const baseline = evaluated.find((c) => c.isBaseline) ?? evaluated[0];
     return evaluated
-      .map((c) => ({ ...c, savingsVsBaselineUsd: baseline.totalAnnualCostUsd - c.totalAnnualCostUsd }))
-      .sort((a, b) => (a.isBaseline ? -1 : b.isBaseline ? 1 : b.savingsVsBaselineUsd - a.savingsVsBaselineUsd));
+      .map((c) => ({ ...c, savingsVsBaselineUsd: baseline.totalAnnualCostUsd===null || c.totalAnnualCostUsd===null ? null : baseline.totalAnnualCostUsd - c.totalAnnualCostUsd }))
+      .sort((a, b) => a.isBaseline ? -1 : b.isBaseline ? 1 : (a.totalAnnualCostUsd??Number.MAX_VALUE)-(b.totalAnnualCostUsd??Number.MAX_VALUE));
   }, [minL, minW, minH, curL, curW, curH, stepMm, container, weightKg, annualQty, freightPerContainer, boardPricePerM2]);
 
-  const bestCandidate = candidates.find((c) => !c.isBaseline && c.savingsVsBaselineUsd > 0) ?? null;
+  const bestCandidate = candidates.find((c) => !c.isBaseline && c.savingsVsBaselineUsd!==null && c.savingsVsBaselineUsd > 0) ?? null;
   const chosen = candidates.find((c) => c.id === selectedId) ?? candidates[0];
+  const [unavailable, baselineUnavailable, noCheaper] = availability[language];
+  const savings = bestCandidate?.savingsVsBaselineUsd;
 
   return (
     <div data-testid="packaging-optimizer-studio" style={{ display: "grid", gap: 16 }}>
@@ -186,7 +261,7 @@ export function PackagingOptimizerStudio() {
           <select value={containerId} onChange={(e) => setContainerId(e.target.value)} style={{ height: 32 }}>
             {CONTAINER_PRESETS.filter((c) => ["20gp", "40gp", "40hq", "45hq"].includes(c.id)).map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name} ({c.length}×{c.width}×{c.height} mm)
+                {c.id.toUpperCase()} ({c.length}×{c.width}×{c.height} mm)
               </option>
             ))}
           </select>
@@ -214,21 +289,24 @@ export function PackagingOptimizerStudio() {
         }}
       >
         <div>
-          {bestCandidate ? (
+          {bestCandidate && savings != null ? (
             <>
               <strong>{tr("真实 3D 求解推荐候选", "Recommended 3D-Solved Candidate")}:</strong>{" "}
               {bestCandidate.length}×{bestCandidate.width}×{bestCandidate.height} mm ·{" "}
-              {tr(`单柜 ${bestCandidate.loadedPerContainer} 箱 · 预计年省 $${bestCandidate.savingsVsBaselineUsd.toLocaleString()}`, `${bestCandidate.loadedPerContainer} ctns/container · Est. $${bestCandidate.savingsVsBaselineUsd.toLocaleString()}/yr saved`)}
+              {tr(`单柜 ${bestCandidate.loadedPerContainer} 箱 · 预计年省 $${savings.toLocaleString(language)}`, `${bestCandidate.loadedPerContainer} ctns/container · Est. $${savings.toLocaleString(language)}/yr saved`)}
             </>
           ) : (
-            <strong>{tr("当前基线已达可制造下限或无更优整柜降本候选。", "Current baseline is already optimal within manufacturable bounds.")}</strong>
+            <strong>{candidates[0].loadedPerContainer===0 && candidates.some(candidate=>candidate.loadedPerContainer>0) ? baselineUnavailable : chosen.loadedPerContainer>0 ? noCheaper : null}</strong>
           )}
         </div>
         <button
           type="button"
           className="button small primary"
           data-testid="apply-opt-candidate-to-app"
+          disabled={chosen.loadedPerContainer<=0}
+          aria-describedby={chosen.loadedPerContainer<=0?"optimizer-fit-warning":undefined}
           onClick={() => {
+            if (chosen.loadedPerContainer<=0) return;
             const { url } = writeToolTransfer({
               sourceTool: "packaging-size-optimizer",
               containerId,
@@ -236,7 +314,7 @@ export function PackagingOptimizerStudio() {
               width: chosen.width,
               height: chosen.height,
               weight: Math.max(0.01, weightKg),
-              quantity: Math.max(1, Math.round(chosen.loadedPerContainer || 100)),
+              quantity: chosen.loadedPerContainer,
               sku: `OPT-${chosen.id.toUpperCase()}`,
               name: tr(`优化外箱 (${chosen.labelZh})`, `Optimized Carton (${chosen.labelEn})`),
             });
@@ -246,6 +324,8 @@ export function PackagingOptimizerStudio() {
           {tr(`选用 ${chosen.length}×${chosen.width}×${chosen.height} 进入 3D 装柜 →`, `Open ${chosen.length}×${chosen.width}×${chosen.height} in 3D Planner →`)}
         </button>
       </div>
+
+      {chosen.loadedPerContainer<=0 && <p id="optimizer-fit-warning" role="status">{unavailable}</p>}
 
       {/* Candidate Comparison Table */}
       <div style={{ overflowX: "auto" }}>
@@ -281,10 +361,10 @@ export function PackagingOptimizerStudio() {
                 <td style={{ padding: "8px 10px" }}>{c.dL}/{c.dW}/{c.dH}</td>
                 <td style={{ padding: "8px 10px", fontWeight: 700 }}>{c.loadedPerContainer}</td>
                 <td style={{ padding: "8px 10px" }}>{c.volumeUtilPct}%</td>
-                <td style={{ padding: "8px 10px" }}>{c.annualContainers}</td>
-                <td style={{ padding: "8px 10px" }}>${c.totalAnnualCostUsd.toLocaleString()}</td>
-                <td style={{ padding: "8px 10px", fontWeight: 700, color: c.savingsVsBaselineUsd > 0 ? "#047857" : "#475569" }}>
-                  {c.isBaseline ? "—" : c.savingsVsBaselineUsd > 0 ? `+$${c.savingsVsBaselineUsd.toLocaleString()}` : `$${c.savingsVsBaselineUsd.toLocaleString()}`}
+                <td style={{ padding: "8px 10px" }}>{c.annualContainers??"—"}</td>
+                <td style={{ padding: "8px 10px" }}>{c.totalAnnualCostUsd===null ? "—" : "$"+c.totalAnnualCostUsd.toLocaleString(language)}</td>
+                <td style={{ padding: "8px 10px", fontWeight: 700, color: (c.savingsVsBaselineUsd??0) > 0 ? "#047857" : "#475569" }}>
+                  {c.isBaseline || c.savingsVsBaselineUsd===null ? "—" : c.savingsVsBaselineUsd > 0 ? `+$${c.savingsVsBaselineUsd.toLocaleString()}` : `$${c.savingsVsBaselineUsd.toLocaleString()}`}
                 </td>
               </tr>
             ))}

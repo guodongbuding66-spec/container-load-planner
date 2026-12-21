@@ -63,7 +63,14 @@ export function WorkflowSteps({
 
   return (
     <div className="wizard-steps-shell" id="workflow-navigation">
-      <div className="mobile-step-capsule">
+      <div className="mobile-step-capsule" onKeyDown={event => {
+        if (mobileOpen && event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          setMobileOpen(false);
+          triggerRef.current?.focus({ preventScroll: true });
+        }
+      }}>
         <button
           type="button"
           className="mobile-step-trigger"
@@ -79,8 +86,7 @@ export function WorkflowSteps({
           <ChevronDown size={16} aria-hidden="true" />
         </button>
         {modeToggle()}
-          <nav id={drawerId} className="mobile-step-drawer" aria-label={tr("装柜计算步骤", "Loading workflow")} hidden={!mobileOpen}
-            onKeyDown={event => {if(event.key === "Escape"){setMobileOpen(false);triggerRef.current?.focus();}}}>
+          <nav id={drawerId} className="mobile-step-drawer" aria-label={tr("装柜计算步骤", "Loading workflow")} hidden={!mobileOpen}>
             {visibleSteps.map((id, idx) => (
               <button
                 type="button"

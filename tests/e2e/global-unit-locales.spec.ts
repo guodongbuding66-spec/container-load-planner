@@ -61,7 +61,7 @@ test("all 14 interface languages preserve physical units, locale entry and canon
       await expect(units).toHaveValue("ft_lb"); // language switching never chooses a different physical unit
       const length=page.getByRole("textbox",{name:tr("托盘长","Pallet length"),exact:true});
       const weight=page.getByRole("textbox",{name:tr("包装总自重","Complete packaging tare"),exact:true});
-      await expect(length).toHaveValue("3.4777");
+      await expect(length).toHaveValue("3.47769");
       await expect(weight).toHaveValue("55.116");
       await expect(length).toHaveAccessibleDescription("ft");
       await expect(weight).toHaveAccessibleDescription("lb");

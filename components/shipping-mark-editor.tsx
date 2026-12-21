@@ -507,6 +507,9 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
     finally{setBusy(false);}
   };
   const exportAs=async(format:"svg"|"png"|"json")=>{
+    // A rejected draft leaves the last valid artwork in history. Never export that
+    // snapshot as if the invalid dimensions currently shown had been accepted.
+    if(busy||invalidFields.size>0)return;
     const name=product.sku.replace(/[^\p{L}\p{N}_.-]+/gu,"-").slice(0,75)||"carton";
     const stem=`${name}-${face}`;
     setBusy(true);setError("");
@@ -545,7 +548,7 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
           {(face==="back"||face==="oppositeSide")&&history.current[face]!==undefined&&<button type="button" className="button small" disabled={busy||invalidFields.size>0} onClick={()=>{const next={...history.current};delete next[face];if(record(next))setSelected("");}}>{tr("恢复相对面继承","Restore opposite-face inheritance")}</button>}
           <button type="button" className="button small" disabled={busy} onClick={()=>projectInput.current?.click()}><Upload size={14}/>{tr("载入 JSON","Import JSON")}</button>
           <details className="mark-export"><summary className="button small"><Download size={14}/>{tr("导出","Export")}</summary>
-            <div>{(["svg","png","json"] as const).map(format=><button key={format} type="button" className="button small" disabled={busy} onClick={event=>{event.currentTarget.closest("details")!.open=false;void exportAs(format);}}>{format.toUpperCase()} · {format==="json"?tr("全部画板","All artboards"):faceLabel(face)}</button>)}</div>
+            <div>{(["svg","png","json"] as const).map(format=><button key={format} type="button" className="button small" disabled={busy||invalidFields.size>0} onClick={event=>{event.currentTarget.closest("details")!.open=false;void exportAs(format);}}>{format.toUpperCase()} · {format==="json"?tr("全部画板","All artboards"):faceLabel(face)}</button>)}</div>
           </details>
         </div>
       </div>

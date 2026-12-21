@@ -154,7 +154,10 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
   });
   const labelBoxes=appearance.labels?footprints.filter(b=>!faceArtwork.has(b.id)):appearance.skuSummaries?footprints.filter(b=>{if(seen.has(b.productId))return false;seen.add(b.productId);return true;}):[];
   const labelLimit=Math.max(16,Math.floor(viewport.width*viewport.height/(108*30)));
-  const labels = [...labelBoxes].sort((a, b) => Number(b.id === selected?.id) - Number(a.id === selected?.id)).slice(0, labelLimit).flatMap(box => {
+  const selectedFirst = (a:PlacedBox,b:PlacedBox) => Number(b.id === selected?.id) - Number(a.id === selected?.id);
+  const nearerTopFirst = (a:PlacedBox,b:PlacedBox) => (b.z+b.dz)-(a.z+a.dz);
+  const labels = [...labelBoxes].sort((a, b) => appearance.labels
+    ? nearerTopFirst(a,b) || selectedFirst(a,b) : selectedFirst(a,b)).slice(0, labelLimit).flatMap(box => {
     const rect = rectFor(box);
     // An empty real top may show the SKU overlay, never art from a hidden face.
     const mark = appearance.labels && !physicalArt(box) ? result.cargoDetails?.[box.productId]?.shippingMark : undefined;
@@ -169,31 +172,50 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
     occupied.push(label);
     return [{ id: box.id, lines, image, label }];
   });
+  // Compose each carton, silhouette and physical mark as one depth-sorted
+  // surface. A higher opaque footprint must cover an earlier lower badge;
+  // grouped screen-space SKU summaries are a separate explicit overlay mode.
+  const labelsById = new Map(labels.map(label => [label.id, label]));
+  const drawBadge = ({id,lines,image,label}:typeof labels[number])=>{
+    const imageHeight = image ? label.height * (lines.length ? .48 : .92) : 0;
+    const textHeight = (label.height - imageHeight) / Math.max(1, lines.length);
+    return <g key={id} className="fallback-sku-labels" pointerEvents="none" transform={dragTransform(id)}>
+      <rect {...label} rx={Math.min(3,label.height/8)} fill="#fffffa"/>
+      {image && <image href={image} x={label.x+label.width*.04} y={label.y+label.height*.04} width={label.width*.92} height={imageHeight} preserveAspectRatio="xMidYMid meet"/>}
+      {lines.map((line,index)=><text key={index} x={label.x+label.width/2} y={label.y+imageHeight+textHeight*(index+.72)} textAnchor="middle" fill="#376272" fontSize={Math.min(textHeight*.68,label.width/Math.max(1,line.length*.7))} fontFamily="Arial, sans-serif">{line}</text>)}
+    </g>;
+  };
+  const drawSilhouette=(b:PlacedBox,i:number)=>{
+    const source=originalBoxes.get(b.id)??b,meta=result.cargoDetails?.[b.productId]??{},shape=cargoShapeOf(meta);
+    const points=silhouettes.get(`${b.productId}/${b.orientation}/${b.orientationSigns?.join("/")??""}`);
+    if((shape==="box"||shape==="irregular")&&!meta.solidModel||!points)return null;
+    const id=`${clipId}-${i}`,polygons=points.map(outline=>outline.map(([x,y])=>{
+      const p=project([(source.x+(x+.5)*source.dx)*scale+offset[0],source.z*scale+offset[1],(source.y+(y+.5)*source.dy)*scale+offset[2]]);
+      return `${p.x},${p.y}`;
+    }).join(" "));
+    return <g className="fallback-cargo-shapes" pointerEvents="none" transform={dragTransform(b.id)} data-cargo-shape={shape}>
+      <defs><clipPath id={id}><rect {...rectFor(b)}/></clipPath></defs>
+      <path clipPath={`url(#${id})`} d={polygons.map(polygon=>`M${polygon.split(" ").join("L")}Z`).join(" ")} fillRule="nonzero" fill={heatColors?.get(b.id)??b.color}/>
+    </g>;
+  };
   return <div className="scene-fallback">{editor?.previewDiagnostic && editor.previewDiagnostic.type!=="none" && <div className="cad-move-feedback" role="status">{tr(editor.previewDiagnostic.messageZh,editor.previewDiagnostic.messageEn)}</div>}<div ref={host} className="fallback-model-stage"><svg viewBox={`0 0 ${viewport.width} ${viewport.height}`} style={editor?.enabled ? { touchAction: "none" } : undefined} role="img" aria-label={tr("真实坐标俯视图", "Actual-coordinate top view")} onPointerDown={e=>begin(e)} onPointerMove={e=>updateDrag(e)} onPointerUp={e=>updateDrag(e,true)} onPointerCancel={()=>{drag.current=null;editor?.setDragPreview(null);}} onLostPointerCapture={()=>{if(drag.current){drag.current=null;editor?.setDragPreview(null);}}} onClick={event=>{if(suppressClick.current){suppressClick.current=false;return;}if(event.target===event.currentTarget&&!editor?.rectangle)onClearSelection?.();}}>
     {!isolated&&<rect className="fallback-container-outline" x={Math.min(corners[0].x,corners[1].x)} y={Math.min(corners[0].y,corners[1].y)} width={Math.abs(corners[1].x-corners[0].x)} height={Math.abs(corners[1].y-corners[0].y)} fill={result.workflow!=="pallet-only"&&appearance.mode==="model"?TRANSPORT_COLORS.body:"none"} fillOpacity={transportOpacity(appearance.transparency)} stroke="#70939d" strokeWidth={2} pointerEvents="none"/>}
     {pallets.flatMap(p=>{const display=sectionBox(p,result,section);return display?[{original:p,display}]:[];}).map(({original:p,display})=><rect key={p.id} {...rectFor(display)} transform={dragTransform(p.id)} fill="#dbc099" stroke={selected?.id===p.id?"#da8c2e":"#b39670"} strokeWidth={selected?.id===p.id?3:1} role={palletPicking?"button":undefined} tabIndex={palletPicking?0:undefined} pointerEvents={palletPicking?"auto":"none"} aria-label={palletPicking?`${tr("托盘", "Pallet")} ${p.id}`:undefined} onPointerDown={e=>begin(e,{...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true})} onClick={event=>{if(suppressClick.current){suppressClick.current=false;return;}onSelect({...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true},undefined,event.shiftKey);}} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onSelect({...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true});}}}/>)}
     {markSources.size>0&&<defs>{[...markSources].map(([board,id])=><image key={id} id={id} href={markArtworkUrl(board)} width={1} height={1} preserveAspectRatio="none"/>)}</defs>}
-    {footprints.map(b=>{const art=faceArtwork.get(b.id),transform=dragTransform(b.id);return <Fragment key={b.id}>
+    {footprints.map((b,i)=>{const art=faceArtwork.get(b.id),badge=labelsById.get(b.id),transform=dragTransform(b.id);return <Fragment key={b.id}>
       <rect {...rectFor(b)} fill={heatColors?.get(b.id)??b.color} fillOpacity={cargoShapeOf(result.cargoDetails?.[b.productId]??{})==="box"&&!result.cargoDetails?.[b.productId]?.solidModel?1:0} stroke={(editor?.enabled?editor.selected.some(s=>s.id===b.id):selected?.id===b.id)?"#da8c2e":"#ffffffaa"} strokeWidth={(editor?.enabled?editor.selected.some(s=>s.id===b.id):selected?.id===b.id)?3:1} role="button" tabIndex={0} aria-label={`${b.sku} ${b.id}`} transform={transform} onPointerDown={e=>begin(e,b)} onClick={e=>{if(editor?.enabled){if(suppressClick.current){suppressClick.current=false;return;}onSelect(b,undefined,e.shiftKey);return;}const r=rectFor(b),svg=e.currentTarget.ownerSVGElement!,matrix=svg.getScreenCTM(),p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const local=matrix?p.matrixTransform(matrix.inverse()):{x:r.x+r.width/2,y:r.y+r.height/2};onSelect(b,[b.x+(local.x-r.x)/r.width*b.dx,b.y+(local.y-r.y)/r.height*b.dy,b.z+b.dz]);}} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onSelect(b,[b.x+b.dx/2,b.y+b.dy/2,b.z+b.dz],e.shiftKey);}}}/>
+      {drawSilhouette(b,i)}
       {art&&<g transform={transform} pointerEvents="none" data-mark-face={art.face}>
         <defs><clipPath id={art.clip}><rect {...art.rect}/></clipPath></defs>
         <g clipPath={`url(#${art.clip})`}><use href={`#${art.asset}`} transform={`matrix(${art.matrix.join(" ")}) translate(${-art.width/2} ${-art.height/2}) scale(${art.width} ${art.height})`}/></g>
       </g>}
+      {appearance.labels&&badge&&drawBadge(badge)}
     </Fragment>;})}
-    <g className="fallback-cargo-shapes" pointerEvents="none">{footprints.map((b,i)=>{const source=originalBoxes.get(b.id)??b,meta=result.cargoDetails?.[b.productId]??{},shape=cargoShapeOf(meta),points=silhouettes.get(`${b.productId}/${b.orientation}/${b.orientationSigns?.join("/")??""}`);if((shape==="box"||shape==="irregular")&&!meta.solidModel||!points)return null;const id=`${clipId}-${i}`,polygons=points.map(outline=>outline.map(([x,y])=>{const p=project([(source.x+(x+.5)*source.dx)*scale+offset[0],source.z*scale+offset[1],(source.y+(y+.5)*source.dy)*scale+offset[2]]);return `${p.x},${p.y}`;}).join(" "));return <g key={b.id} transform={dragTransform(b.id)} data-cargo-shape={shape}><defs><clipPath id={id}><rect {...rectFor(b)}/></clipPath></defs><path clipPath={`url(#${id})`} d={polygons.map(polygon=>`M${polygon.split(" ").join("L")}Z`).join(" ")} fillRule="nonzero" fill={heatColors?.get(b.id)??b.color}/></g>;})}</g>
     <g className="fallback-site-regions" pointerEvents="none">{!isolated&&siteExclusionBoxes(result.container,result.clearance).flatMap(b=>{const display=sectionBox(b,result,section);return display?[<rect key={b.id} {...rectFor(display)} fill={b.color} fillOpacity={.4} stroke={b.color} strokeDasharray="6 3"><title>{`${tr("柜内障碍或禁占区","Site exclusion")} · ${b.name}`}</title></rect>]:[];})}</g>
     <g className="fallback-packaging-walls" pointerEvents="none">{pallets.filter(p=>p.enclosureHeight).flatMap(p=>packagingReservations(p).filter(b=>b.kind==="wall").map((b,i)=><rect key={p.id+"-wall-"+i} {...rectFor(b)} transform={dragTransform(p.id)} fill={p.packaging?.color} fillOpacity={p.packaging?.opacity??.65} stroke={p.packaging?.color} strokeWidth={1}/>))}</g>
     <g className="fallback-measured-envelopes" pointerEvents="none">{pallets.filter(p=>p.measuredEnvelope).flatMap(p=>{const e=sectionBox(palletLoadEnvelope(p,palletCargo.get(p.id)??[]),result,section);return e?[<rect key={p.id} {...rectFor(e)} transform={dragTransform(p.id)} fill="none" stroke="#b87522" strokeWidth={2} strokeDasharray="7 4"><title>{`${tr("实测保守装载包络","Measured conservative loading envelope")} · ${p.id}`}</title></rect>]:[];})}</g>
     <g className="fallback-analysis-overlay" pointerEvents="none">{!isolated&&regions.map(b=><rect key={b.id} data-region={b.id} {...rectFor(b)} fill={b.color} fillOpacity={b.surface?.9:.16} stroke={b.color} strokeDasharray={b.surface?undefined:"6 4"} strokeWidth={2}><title>{b.caption??`${b.id} · ${b.dx.toFixed(1)} × ${b.dy.toFixed(1)} × ${b.dz.toFixed(1)} mm · Z ${b.z.toFixed(1)}`}</title></rect>)}</g>
-    <g className="fallback-sku-labels" pointerEvents="none">{labels.map(({id,lines,image,label})=>{
-      const imageHeight = image ? label.height * (lines.length ? .48 : .92) : 0;
-      const textHeight = (label.height - imageHeight) / Math.max(1, lines.length);
-      return <g key={id} transform={dragTransform(id)}>
-        <rect {...label} rx={Math.min(3,label.height/8)} fill="#fffffa"/>
-        {image && <image href={image} x={label.x+label.width*.04} y={label.y+label.height*.04} width={label.width*.92} height={imageHeight} preserveAspectRatio="xMidYMid meet"/>}
-        {lines.map((line,index)=><text key={index} x={label.x+label.width/2} y={label.y+imageHeight+textHeight*(index+.72)} textAnchor="middle" fill="#376272" fontSize={Math.min(textHeight*.68,label.width/Math.max(1,line.length*.7))} fontFamily="Arial, sans-serif">{line}</text>)}
-      </g>;
-    })}</g>
+    {!appearance.labels&&labels.map(drawBadge)}
     {!!outerDimensions.length&&<DimensionSvg dimensions={outerDimensions} fontSize={appearance.dimensionFontSize} lineColor={appearance.dimensionLineColor} textColor={appearance.dimensionTextColor}/>}
     {appearance.dimensions&&<DimensionSvg dimensions={dimensions} fontSize={appearance.dimensionFontSize} lineColor={outerDimensions.length?"#b57925":appearance.dimensionLineColor} textColor={outerDimensions.length?"#825515":appearance.dimensionTextColor}/>}
     {appearance.dimensions&&measuredItems.map(({measured,text,rect},i)=><g key={i} className="manual-measurement" pointerEvents="none"><title>{text}</title><line x1={measured.a.x} y1={measured.a.y} x2={measured.b.x} y2={measured.b.y} stroke={appearance.dimensionLineColor} strokeWidth={2}/>{[measured.a,measured.b].map((p,i)=><circle key={i} cx={p.x} cy={p.y} r={4} fill={appearance.dimensionLineColor}/>)}{rect&&<><rect {...rect} rx={4} fill="#f7fbfbef"/><text x={rect.x+rect.width/2} y={rect.y+rect.height*.7} fontSize={Math.min(16,rect.height*.67,rect.width/Math.max(1,text.length*.65))} textAnchor="middle" fill={appearance.dimensionTextColor}>{text}</text></>}</g>)}

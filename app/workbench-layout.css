@@ -315,6 +315,8 @@
  padding:clamp(24px,4vw,56px) clamp(14px,4vw,32px) 66px;
 }
 .public-tools-heading { display:flex; justify-content:space-between; align-items:end; gap:16px; flex-wrap:wrap; margin-block-end:24px; }
+.public-tool-page .public-tools-heading > div { min-width:0; max-width:100%; }
+.public-tool-page .public-tools-heading h1 { overflow-wrap:anywhere; hyphens:auto; }
 .public-tools-heading h1 { margin:0 0 8px; font-size:clamp(27px,4.4vw,44px); line-height:1.15; }
 .public-tools-heading p,.public-tool-note,.public-tool-card p { color:var(--text-secondary); margin:0; line-height:1.65; }
 .public-tool-breadcrumb a { color:var(--brand-primary); font-weight:650; }

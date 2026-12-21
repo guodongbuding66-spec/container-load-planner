@@ -1,4 +1,6 @@
 import { TRANSPORT_PRESETS } from "./transport-library";
+import { payloadCapacity, payloadMass } from "./payload-capacity";
+import { quickFloorRatio } from "./quick-pallet-layer";
 
 export interface SeoToolDefinition {
   slug: string;
@@ -183,14 +185,15 @@ export function computeQuickContainerLoad(
   const valid = [cartonL, cartonW, cartonH, cartonWeightKg].every(value => Number.isFinite(value) && value > 0);
   const verticalFits = valid && cartonH <= (doorHeight ?? height);
   const countGrid = (l: number, w: number) => verticalFits && w <= (doorWidth ?? width)
-    ? Math.floor(length / l) * Math.floor(width / w) * Math.floor(height / cartonH)
+    ? quickFloorRatio(length, l) * quickFloorRatio(width, w) * quickFloorRatio(height, cartonH)
     : 0;
   const geomMax = Math.max(countGrid(cartonL, cartonW), countGrid(cartonW, cartonL));
-  const weightMax = valid ? Math.floor(maxWeight / cartonWeightKg) : 0;
+  const weightMax = valid ? payloadCapacity(maxWeight, cartonWeightKg) : 0;
+  const geometryCountExact = Number.isSafeInteger(geomMax);
   const maxCartons = Math.min(geomMax, weightMax);
   const usedCbm = maxCartons ? maxCartons * cartonL * cartonW * cartonH / 1e9 : 0;
   const contCbm = length * width * height / 1e9;
-  const grossKg = maxCartons ? maxCartons * cartonWeightKg : 0;
-  return { containerId, maxCartons, geomMax, weightMax, usedCbm, contCbm, utilPct: usedCbm / contCbm * 100,
+  const grossKg = maxCartons ? payloadMass([[cartonWeightKg, maxCartons]]) : 0;
+  return { containerId, maxCartons, geomMax: geometryCountExact ? geomMax : null, weightMax, usedCbm, contCbm, utilPct: usedCbm / contCbm * 100,
     grossKg, weightUtilPct: grossKg / maxWeight * 100 };
 }

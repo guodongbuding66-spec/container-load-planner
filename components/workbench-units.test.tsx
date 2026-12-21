@@ -12,3 +12,13 @@ it('renders inputs and summaries using the same display preference',()=>{
   const describedBy=html.match(/aria-label="Deck"[^>]*aria-describedby="([^"]+)"/)?.[1];
   expect(describedBy).toBeTruthy();expect(html).toContain(`id="${describedBy}" class="unit-input-suffix"`);
 });
+it('keeps converted min and max boundaries editable without rounding away the entered limit',()=>{
+  const html=renderToStaticMarkup(<WorkbenchUnits.Provider value={{lengthUnit:'in',weightUnit:'lb'}}>
+    <WorkbenchMeasureInput unit="mm" value={1} min={1} max={200} canonicalPrecision={3} onValueChange={()=>{}} ariaLabel="Minimum wall"/>
+    <WorkbenchMeasureInput unit="mm" value={200} min={1} max={200} canonicalPrecision={3} onValueChange={()=>{}} ariaLabel="Maximum wall"/>
+    <WorkbenchMeasureInput unit="kg" value={200} min={1} max={200} onValueChange={()=>{}} ariaLabel="Maximum load"/>
+  </WorkbenchUnits.Provider>);
+  for(const [label,exact] of [["Minimum wall",1/25.4],["Maximum wall",200/25.4],["Maximum load",200/0.45359237]]) {
+    expect(html).toMatch(new RegExp('aria-label="'+label+'"[^>]*value="'+exact+'"'));
+  }
+});

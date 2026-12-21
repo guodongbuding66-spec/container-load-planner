@@ -33,6 +33,15 @@ describe('stable commercial order rows',()=>{
  it.each(['orderLineId,quantity\nmissing,2','orderLineId,quantity\norder-a,2\norder-a,3','sku,quantity\nSAME-SKU,3','orderLineId,quantity\norder-a,-1','orderLineId,quantity\norder-a,1.5'])('rejects ambiguous or invalid quantity updates %s',text=>expect(()=>updateOrderQuantities([p,q],parseOrderQuantityCsv(text))).toThrow());
  it('blocks replacement that orphans packaging or physical accessory references',()=>{const build={...DEFAULT_PALLET_BUILD,primaryRule:{maxPallets:1,productIds:[p.id]}};expect(()=>assertOrderReferences([q],build,c)).toThrow(/关联/);expect(()=>assertOrderReferences([p],{...build,looseQuantities:{[p.id]:3}},c)).toThrow(/散装/);});
  it('preserves stable IDs and entered metadata through an order CSV roundtrip',()=>{const rows=parseProductsCsv(buildOrderRowsCsv([p,q]),[]);expect(rows.map(p=>({id:p.id,line:p.orderLine}))).toEqual([p,q].map(p=>({id:p.id,line:p.orderLine})));expect(rows.map(p=>p.maxTopLoadKg)).toEqual([100,100]);});
+ it('keeps order CSV byte-stable when restore makes implicit defaults explicit',()=>{
+   const draft={...p};
+   const restored={...draft,unitsPerSet:1,mustLoad:true,bottomOnly:false};
+   expect(buildOrderRowsCsv([draft])).toBe(buildOrderRowsCsv([restored]));
+   const optional={...q,unitsPerSet:2,mustLoad:false,bottomOnly:true,autoQuantity:true,quantity:0};
+   const [header,row]=parseCsvRecords(buildOrderRowsCsv([optional]));
+   expect(Object.fromEntries(header.map((key,i)=>[key,row[i]]))).toMatchObject({orderLineId:q.id,unitsPerSet:"2",mustLoad:"false",bottomOnly:"true",quantity:""});
+   expect(parseProductsCsv(buildOrderRowsCsv([draft]),[])[0]).toMatchObject({id:p.id,quantity:p.quantity,unitsPerSet:1,mustLoad:true,bottomOnly:false});
+ });
  it('reads Excel order rows and uses the same ID-only quantity path',async()=>{const book=new ExcelJS.Workbook(),sheet=book.addWorksheet('Products');for(const row of parseCsvRecords(body))sheet.addRow(row);const bytes=new Uint8Array(await book.xlsx.writeBuffer());expect((await parseSpreadsheet(bytes,[])).map(p=>p.id)).toEqual([p.id,q.id]);expect(await parseSpreadsheetQuantities(bytes)).toEqual([{id:p.id,quantity:2},{id:q.id,quantity:3}]);});
  it.each(['practical','maximum'] as const)('keeps same-SKU customer quantities and source stops separate with %s',strategy=>{const plan=pack({...req,strategy});expect(plan.validation.valid).toBe(true);expect(plan.summaries.map(s=>[s.productId,s.loaded])).toEqual([[p.id,2],[q.id,3]]);expect(plan.delivery).toEqual(orderDelivery([p,q]));expect(auditPackingResult(plan,[p,q]).hasErrors).toBe(false);});
  it('rejects contradictory saved delivery while accepting source-only restoration',()=>{const plan=pack(req),changed=structuredClone(plan);changed.delivery![p.id].stop=9;expect(()=>restorePackingSnapshot(req,changed)).toThrow(/源订单行/);expect(restorePackingSnapshot(req,{...plan,delivery:undefined}).delivery).toEqual(plan.delivery);});

@@ -25,18 +25,20 @@ import {
   type RoadWeightPreset,
 } from "../lib/packing/trade-compliance";
 import {
-  auditHazmatSegregation,
   buildClientSummaryEmail,
   compareFclVsLcl,
-  inspectIppmCompliance,
-  type HazmatClass,
 } from "../lib/packing/trade-advisory";
 import { tr, useLanguage } from "./language";
 import { CenterOfGravityMap } from "./center-of-gravity-map";
 import { rebalancePackingPlan } from "../lib/packing/rebalance-plan";
 import { UnitInput } from "./ui/unit-input";
+import { TradeSafetyScreen, setTradeScreenCategory, type TradeScreenCategory } from "./trade-safety-screen";
 
-type TabId = "gapfill" | "carton" | "freight" | "compliance" | "advisory" | "vgm";
+import { AnnualFreightComparison } from "./annual-freight-comparison";
+import { canCopyCurrentContainerCartons, comparisonCartonsFromPlan } from "../lib/packing/annual-freight-comparison";
+import { freightLabel } from "../lib/packing/annual-freight-labels";
+
+type TabId = "gapfill" | "carton" | "freight" | "compliance" | "advisory" | "vgm" | "annual-freight";
 
 export function TradeProWorkbench({
   plan,
@@ -45,6 +47,7 @@ export function TradeProWorkbench({
   onApplyPayloadLimit,
   onAdoptPlan,
   onTryCartonDimensions,
+  initialTab = "gapfill",
   disabled = false,
 }: {
   plan: PackingResult;
@@ -53,10 +56,11 @@ export function TradeProWorkbench({
   onApplyPayloadLimit?: (maxWeightKg: number) => void;
   onAdoptPlan?: (next: PackingResult) => void;
   onTryCartonDimensions?: (skuId:string, dims:Pick<ProductInput,"length"|"width"|"height">)=>void;
+  initialTab?: TabId;
   disabled?: boolean;
 }) {
-  useLanguage();
-  const [tab, setTab] = useState<TabId>("gapfill");
+  const language = useLanguage();
+  const [tab, setTab] = useState<TabId>(initialTab);
   const [strategy, setStrategy] = useState<"max_volume" | "max_value" | "balanced_ratio">("max_volume");
   const [targetPct, setTargetPct] = useState(94);
   const [skuPrices, setSkuPrices] = useState<Record<string, number>>({});
@@ -84,7 +88,7 @@ export function TradeProWorkbench({
   const [fcl20, setFcl20] = useState(1850);
   const [fcl40, setFcl40] = useState(2600);
   const [fcl40h, setFcl40h] = useState(2750);
-  const [hazmatSelected, setHazmatSelected] = useState<HazmatClass[]>(["general"]);
+  const [hazmatSelected, setHazmatSelected] = useState<TradeScreenCategory[]>([]);
   const [emailLang, setEmailLang] = useState<UiLanguage>("en");
   const [copiedMail, setCopiedMail] = useState(false);
   const [deliveryUnit, setDeliveryUnit] = useState<"metric" | "imperial">("metric");
@@ -206,11 +210,6 @@ export function TradeProWorkbench({
     () => compareFclVsLcl(plan.metrics.loadedVolume / 1e9, plan.metrics.grossWeight, { lclRatePerWm: lclRate, lclFixedFees: lclFixed, fcl20gpAllIn: fcl20, fcl40gpAllIn: fcl40, fcl40hqAllIn: fcl40h, currency: freightCurrency }),
     [plan.metrics.loadedVolume, plan.metrics.grossWeight, lclRate, lclFixed, fcl20, fcl40, fcl40h, freightCurrency],
   );
-  const hazmatReport = useMemo(() => auditHazmatSegregation(hazmatSelected), [hazmatSelected]);
-  const ippcReport = useMemo(
-    () => inspectIppmCompliance(plan, products.map((pr) => pr.orderLine?.destination ?? "").filter(Boolean)),
-    [plan, products],
-  );
   const clientEmail = useMemo(
     () => buildClientSummaryEmail(plan, products, { lang: emailLang, containerFreight: freightTotal, currency: freightCurrency }),
     [plan, products, emailLang, freightTotal, freightCurrency],
@@ -268,6 +267,7 @@ export function TradeProWorkbench({
         <WorkbenchTabs<TabId> label={tr("选择试算工具","Choose a planning tool")} value={tab} onChange={setTab} items={[
           ["gapfill",tr("补单试算","Gap-fill")],["carton",tr("改箱增容","Carton sizing")],["freight",tr("运费分摊","Freight split")],
           ["compliance",tr("限重与耗材","Limits and supplies")],["advisory",tr("整拼与外贸单据","FCL/LCL and documents")],["vgm",tr("重心、VGM 与箱唛","CoG, VGM and marks")],
+          ["annual-freight",freightLabel(language, "tab")],
         ]}/>
       </div>
 
@@ -493,8 +493,17 @@ export function TradeProWorkbench({
         </div>
       )}
 
+      {tab === "annual-freight" && (
+        <AnnualFreightComparison key={plan.id} currentCartons={comparisonCartonsFromPlan(
+          canCopyCurrentContainerCartons(plan.validation.valid, plan.container, products),
+          plan.metrics.loadedCount,
+        )} />
+      )}
+
       {tab === "freight" && (
-        <div>
+        <div id="trade-freight-split">
+          <h4>{tr("运费分摊","Freight split")}</h4>
+          <p className="helper-text">{tr("请用实际报价替换示例费用。这是成本分摊估算，不是承运人报价或投资回报计算。","Replace the example charges with your quote. This is a cost allocation estimate, not a carrier quote or ROI calculation.")}</p>
           <div className="v1-actions" style={{ marginTop: 0 }}>
             <label style={{ fontSize: 13 }}>
               {tr("整柜总运费：", "Total freight: ")}
@@ -586,8 +595,9 @@ export function TradeProWorkbench({
 
       {tab === "compliance" && (
         <div className="v1-grid-2">
-          <div>
+          <div id="trade-dunnage-estimate">
             <h4 style={{ margin: "0 0 8px", fontSize: 14 }}>{tr("加固与防潮耗材 BOM 估算（EN 12195-1 参考）", "Dunnage & Securing BOM Estimate")}</h4>
+            <p className="helper-text">{tr("仅作规划估算，不替代现场核验或出货放行。","Planning estimates only; not a substitute for on-site verification or shipment approval.")}</p>
             <div className="v1-kpi-row">
               <div className="v1-kpi"><small>{tr("充气袋推荐", "Dunnage airbags")}</small><strong>{dunnage.airbagsRecommended} {tr("个", "pcs")}</strong></div>
               <div className="v1-kpi"><small>{tr("集装箱干燥剂", "Desiccant poles")}</small><strong>{dunnage.desiccantPoles} {tr("条", "poles")}</strong></div>
@@ -651,18 +661,19 @@ export function TradeProWorkbench({
         </div>
       )}
       {tab === "compliance" && (
-        <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--border-divider)" }}>
+        <div id="trade-special-container-screen" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--border-divider)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
-            <h4 style={{ margin: 0, fontSize: 14 }}>{tr("特种柜 OOG 超限检测与绑扎建议（40OT 开顶柜 / 40FR 框架柜）", "OOG Special Container Check & Lashing (40OT / 40FR)")}</h4>
-            <span className={`status-badge ${oogReport.hasOogCargo ? "status-badge-warning" : "status-badge-success"}`}>
-              {oogReport.hasOogCargo ? tr(`需特种柜：${oogReport.recommendedEquipment}`, `OOG Required: ${oogReport.recommendedEquipment}`) : tr("常规柜尺寸合规", "Standard Envelope OK")}
+            <h4 style={{ margin: 0, fontSize: 14 }}>{tr("特种柜尺寸筛查","Special container size screen")} <bdi dir="ltr">(40OT / 40FR)</bdi></h4>
+            <span className={`status-badge ${oogReport.hasOogCargo ? "status-badge-warning" : "status-badge-neutral"}`}>
+              {oogReport.hasOogCargo ? tr("发现尺寸超限","Dimensional excess detected") : tr("本次尺寸筛查未发现超限","No excess found in this dimension screen")}
             </span>
           </div>
+          <p className="helper-text">{tr("仅作规划估算，不替代现场核验或出货放行。","Planning estimates only; not a substitute for on-site verification or shipment approval.")}</p>
           <div className="v1-kpi-row">
             <div className="v1-kpi"><small>{tr("最大超高 (+OH)", "Max Over-Height")}</small><strong>+{oogReport.maxOverHeightMm} mm</strong></div>
             <div className="v1-kpi"><small>{tr("最大超宽 (+OW)", "Max Over-Width")}</small><strong>+{oogReport.maxOverWidthMm} mm</strong></div>
             <div className="v1-kpi"><small>{tr("预估额外占舱位", "Est. Lost Slots")}</small><strong>{oogReport.totalEstimatedLostSlots} slots</strong></div>
-            <div className="v1-kpi"><small>{tr("建议柜型", "Recommended")}</small><strong>{oogReport.recommendedEquipment}</strong></div>
+            <div className="v1-kpi"><small>{tr("待核对柜型", "Equipment to verify")}</small><strong>{oogReport.recommendedEquipment}</strong></div>
           </div>
         </div>
       )}
@@ -685,48 +696,9 @@ export function TradeProWorkbench({
             </div>
             <p className="helper-text">{tr(fclLcl.reasonZh, fclLcl.reasonEn)}</p>
 
-            <h4 style={{ margin: "14px 0 8px", fontSize: 14 }}>{tr("IMDG 危品隔离 & IPPC 熏蒸自检", "IMDG Segregation & IPPC Check")}</h4>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, fontSize: 12, marginBottom: 8 }}>
-              {([
-                ["foodstuffs", "食品", "Food"],
-                ["class2_gas", "2类气体", "Class 2"],
-                ["class3_flammable", "3类易燃", "Class 3"],
-                ["class5_oxidizer", "5类氧化", "Class 5"],
-                ["class6_toxic", "6类有毒", "Class 6"],
-                ["class8_corrosive", "8类腐蚀", "Class 8"],
-                ["class9_lithium", "9类锂电", "Class 9 Li-Ion"],
-              ] as const).map(([cls, zh, en]) => (
-                <label key={cls} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                  <input
-                    type="checkbox"
-                    checked={hazmatSelected.includes(cls)}
-                    onChange={(e) =>
-                      setHazmatSelected((prev) => (e.target.checked ? [...prev, cls] : prev.filter((x) => x !== cls)))
-                    }
-                  />
-                  {tr(zh, en)}
-                </label>
-              ))}
-            </div>
-            {hazmatReport.conflicts.length > 0 ? (
-              <ul style={{ margin: "4px 0", paddingLeft: 18, fontSize: 12, color: "var(--status-fail-fg)" }}>
-                {hazmatReport.conflicts.map((c, idx) => <li key={idx}>{tr(c.noteZh, c.noteEn)}</li>)}
-              </ul>
-            ) : (
-              <p className="helper-text">{tr("✓ 所选货物类别无 IMDG 强制同柜隔离冲突。", "✓ No IMDG container segregation conflict detected.")}</p>
-            )}
-            {hazmatReport.requiredDocsZh.length > 0 && (
-              <p className="helper-text">
-                <strong>{tr("必备单证：", "Required Docs: ")}</strong>
-                {tr(hazmatReport.requiredDocsZh.join(" · "), hazmatReport.requiredDocsEn.join(" · "))}
-              </p>
-            )}
-            <p className="helper-text" style={{ marginTop: 6 }}>
-              <span className={`status-badge ${ippcReport.requiresIppcStamp ? "status-badge-warning" : "status-badge-success"}`}>
-                {ippcReport.requiresIppcStamp ? tr("IPPC 熏蒸提醒", "IPPC Alert") : tr("IPPC 无风险", "IPPC Clear")}
-              </span>{" "}
-              {tr(ippcReport.noteZh, ippcReport.noteEn)}
-            </p>
+            <TradeSafetyScreen language={language} selected={hazmatSelected}
+              onChange={(category, checked) => setHazmatSelected(previous => setTradeScreenCategory(previous, category, checked))}
+              onClear={() => setHazmatSelected([])} />
           </div>
 
           <div>
