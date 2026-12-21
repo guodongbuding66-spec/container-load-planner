@@ -22,24 +22,34 @@ export const CUTAWAY_MATERIALS:Record<Mat,{rgb:string;metalness:number;roughness
  deck:{rgb:"#8b684b",metalness:0,roughness:.62,map:"wood"},
 };
 const box=(pos:V,size:V,mat:Mat):Primitive=>({kind:"box",pos,size,mat});
+// Extend each face into its visible rails, rather than leaving an open
+// clearance between a corrugation and a beam in the cutaway.
+const seatedRib = (rib: Omit<Rib, "y0" | "y1">, lower: Primitive, upper: Primitive): Rib => {
+ const seat=.004;
+ return {...rib,y0:lower.pos[1]+lower.size[1]/2-seat,y1:upper.pos[1]-upper.size[1]/2+seat};
+};
 const cyl=(pos:V,size:V,mat:Mat,axis:"x"|"y"|"z"="y"):Primitive=>({kind:"cyl",pos,size,mat,axis});
 export const doorAngle=(side:number,amount:number) => -side * DEFAULT_TILT * amount;
 export function makeCutaway(d:[number,number,number]) {
  const [l,w,h]=d.map(x=>x/1000);
+ const rearSill=box([0,-.034,-(w/2+.042)],[l+.11,.09,.09],"frame");
+ const rearHeader=box([0,h+.052,-(w/2+.042)],[l+.13,.09,.116],"frame");
+ const endSill=box([-l/2-.038,-.04,0],[.09,.101,w+.13],"frame");
+ const endHeader=box([-l/2-.033,h+.049,0],[.09,.105,w+.116],"frame");
  const shell:(Primitive|Rib)[]=[
   box([0,-.027,0],[l,.054,w],"deck"),
   box([0,-.094,0],[l+.13,.08,w+.173],"frame"),
-  box([0,-.034,-(w/2+.042)],[l+.11,.09,.09],"frame"),
+  rearSill,
   box([0,-.035, w/2+.045],[l+.11,.09,.095],"frame"),
   // Over the visible cut side only the bottom chassis remains; the roof and the near wall are optically absent.
-  box([0,h+.052,-(w/2+.042)],[l+.13,.09,.116],"frame"),
-  box([-l/2-.033,h+.049,0],[.09,.105,w+.116],"frame"),
-  {kind:"rib",span:l,y0:.05,y1:h-.05,at:-(w/2+.036),direction:"x",depth:.035,count:Math.max(10,Math.round(l/.269)),mat:"steel"},
-  {kind:"rib",span:w,y0:.05,y1:h-.05,at:-(l/2+.042),direction:"z",depth:.024,count:Math.round(w/.25),mat:"steel"},
+  rearHeader,
+  endHeader,
+  seatedRib({kind:"rib",span:l,at:-(w/2+.036),direction:"x",depth:.035,count:Math.max(10,Math.round(l/.269)),mat:"steel"},rearSill,rearHeader),
+  seatedRib({kind:"rib",span:w,at:-(l/2+.042),direction:"z",depth:.024,count:Math.round(w/.25),mat:"steel"},endSill,endHeader),
   box([l/2+.04,h+.057,0],[.108,.114,w+.17],"frame"),
   box([l/2+.049,-.044,0],[.108,.100,w+.17],"frame"),
   box([l/2+.042,h-.001,0],[.053,.020,w],"rubber"),
-  box([-l/2-.038,-.04,0],[.09,.101,w+.13],"frame"),
+  endSill,
  ];
  for(const side of [-1,1] as const){
   shell.push(box([l/2+.048,h/2,side*(w/2+.052)],[.108,h+.085,.104],"frame"),box([l/2+.094,h/2,side*(w/2+.012)],[.015,h,.019],"rubber"));
