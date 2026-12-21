@@ -23,14 +23,14 @@ const IGNORE_FILES = new Set([
 ]);
 const SELF_ARTIFACT_FILES = new Set(["build-manifest.json", "artifact-manifest.json"]);
 
-function walk(dir, baseRoot, acc, ignoreSet) {
+function walk(dir, baseRoot, acc, ignoreSet, includeGenerated = false) {
   if (!existsSync(dir)) return;
   for (const entry of readdirSync(dir).sort()) {
-    if (entry.startsWith(".") || entry === "node_modules" || entry === "dist" || entry === ".next") continue;
+    if (!includeGenerated && (entry.startsWith(".") || entry === "node_modules" || entry === "dist" || entry === ".next")) continue;
     const full = join(dir, entry);
     const st = statSync(full);
     if (st.isDirectory()) {
-      walk(full, baseRoot, acc, ignoreSet);
+      walk(full, baseRoot, acc, ignoreSet, includeGenerated);
     } else if (st.isFile()) {
       const rel = relative(baseRoot, full).replace(/\\/g, "/");
       if (!ignoreSet.has(rel)) acc.push(rel);
@@ -104,7 +104,8 @@ if (artifactArg) {
     process.exit(1);
   }
   const artifactFiles = [];
-  walk(artifactRoot, artifactRoot, artifactFiles, SELF_ARTIFACT_FILES);
+  // Source exclusions do not apply to generated output, including Next runtime chunks in nested dist directories.
+  walk(artifactRoot, artifactRoot, artifactFiles, SELF_ARTIFACT_FILES, true);
   const { sha256: artifactFilesSha256, fileCount: artifactFileCount, totalBytes: artifactTotalBytes } = hashFileList(
     artifactRoot,
     artifactFiles,

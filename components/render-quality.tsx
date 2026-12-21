@@ -97,6 +97,11 @@ export function useIsHighRenderQuality(){return useContext(HighRenderQuality);}
 
 export function RenderQualityFrameProbe({onSlow}:{onSlow:()=>void}){
   const sample=useRef(initialFrameQualitySample());
+  useEffect(()=>{
+    const reset=()=>{sample.current=initialFrameQualitySample();};
+    document.addEventListener("visibilitychange",reset);
+    return ()=>document.removeEventListener("visibilitychange",reset);
+  },[]);
   useFrame((store,delta)=>{
     // Demand viewports do not render forever just to test performance.
     // Orbit damping and other continuous animation queue the next frame;

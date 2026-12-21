@@ -1,0 +1,77 @@
+const id = "cargo-workbench-locale-gate";
+const copies = {
+  "zh-TW": ["正在開啟 CargoFit 工作台…", "重新載入"],
+  en: ["Opening the CargoFit workbench…", "Reload"],
+  de: ["CargoFit-Arbeitsbereich wird geöffnet…", "Neu laden"],
+  fr: ["Ouverture de l’espace de travail CargoFit…", "Recharger"],
+  es: ["Abriendo el área de trabajo de CargoFit…", "Volver a cargar"],
+  pt: ["Abrindo o espaço de trabalho do CargoFit…", "Recarregar"],
+  ja: ["CargoFitの作業画面を開いています…", "再読み込み"],
+  ko: ["CargoFit 작업 공간을 여는 중…", "새로고침"],
+  ar: ["جارٍ فتح مساحة عمل CargoFit…", "إعادة التحميل"],
+  ru: ["Открывается рабочая область CargoFit…", "Перезагрузить"],
+  it: ["Apertura dell’area di lavoro CargoFit…", "Ricarica"],
+  pl: ["Otwieranie obszaru roboczego CargoFit…", "Wczytaj ponownie"],
+  nl: ["CargoFit-werkruimte wordt geopend…", "Opnieuw laden"],
+};
+const style = `
+#${id} { display: none; }
+#${id}[data-pending] {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: .875rem;
+  padding: 1rem;
+  text-align: center;
+  background: var(--bg-canvas, #f8fafc);
+  color: var(--text-primary, #0f172a);
+  overflow-wrap: anywhere;
+}
+#${id}[data-pending] ~ main.cargo-workbench {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+#${id} a { visibility: hidden; color: inherit; }
+#${id}[data-slow] a { visibility: visible; }
+`;
+const bootstrap = `(() => {
+  try {
+    const saved = localStorage.getItem("cargo-fit-language");
+    const copy = ${JSON.stringify(copies)};
+    const gate = document.getElementById(${JSON.stringify(id)});
+    if (!gate || !Object.prototype.hasOwnProperty.call(copy, saved)) return;
+    gate.querySelector("p").textContent = copy[saved][0];
+    const reload = gate.querySelector("a");
+    reload.textContent = copy[saved][1];
+    reload.href = location.href;
+    gate.lang = saved;
+    gate.dir = saved === "ar" ? "rtl" : "ltr";
+    gate.setAttribute("data-pending", "");
+    setTimeout(() => {
+      if (gate.hasAttribute("data-pending")) gate.setAttribute("data-slow", "");
+    }, 12000);
+  } catch {}
+})();`;
+
+/** Parser-time protection for the static /app route, scoped to a stored non-default locale. */
+export function WorkbenchLocaleGate() {
+  return <>
+    <style>{style}</style>
+    <div id={id} suppressHydrationWarning>
+      <p role="status" suppressHydrationWarning>CargoFit</p>
+      <a href="/app" suppressHydrationWarning>Reload</a>
+    </div>
+    <script dangerouslySetInnerHTML={{ __html: bootstrap }} />
+  </>;
+}
+
+/** Called after the localized workbench, not just the language store, commits. */
+export function finishWorkbenchLocaleGate() {
+  const gate = document.getElementById(id);
+  gate?.removeAttribute("data-pending");
+  gate?.removeAttribute("data-slow");
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { GLOBAL_SEO_TOOLS, type SeoToolDefinition } from "../lib/packing/seo-tools-engine";
 import { PublicSiteFooter, PublicSiteHeader } from "./public-site-chrome";
@@ -44,21 +44,21 @@ export function SeoToolsDirectoryClient() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<CategoryFilter>("all");
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return GLOBAL_SEO_TOOLS.filter((tool) => {
-      if (category !== "all" && taskGroupOf(tool) !== category) return false;
-      if (!q) return true;
-      const hay = `${tool.category} ${tool.titleZh} ${tool.titleEn} ${tool.shortDescZh} ${tool.shortDescEn} ${tool.slug}`.toLowerCase();
-      return hay.includes(q);
-    });
-  }, [query, category]);
+  const q = query.trim().toLocaleLowerCase();
+  const filtered = GLOBAL_SEO_TOOLS.filter((tool) => {
+    if (category !== "all" && taskGroupOf(tool) !== category) return false;
+    if (!q) return true;
+    const localizedTitle = tr(tool.titleZh,tool.titleEn);
+    const localizedDescription = tr(tool.shortDescZh,tool.shortDescEn);
+    const hay = `${tool.category} ${tool.titleZh} ${tool.titleEn} ${tool.shortDescZh} ${tool.shortDescEn} ${tool.slug} ${localizedTitle} ${localizedDescription}`.toLocaleLowerCase();
+    return hay.includes(q);
+  });
 
   const sections = [
     { id:"packaging", zh:"包装工程", en:"Packaging engineering" },
     { id:"loading", zh:"装柜与码托", en:"Loading and pallets" },
     { id:"cost", zh:"体积、运费与单位换算", en:"CBM, freight and units" },
-    { id:"compliance", zh:"重量与轴荷合规复核", en:"Weight and axle-load review" },
+    { id:"compliance", zh:"重量与轴荷复核", en:"Weight and axle-load review" },
   ] as const;
 
   return <div className="public-tools-surface">
@@ -99,7 +99,7 @@ export function SeoToolsDirectoryClient() {
                 <h3>{tr(tool.titleZh,tool.titleEn)}</h3>
                 <p>{tr(tool.shortDescZh,tool.shortDescEn)}</p>
                 <Link href={"/tools/"+tool.slug} className="button small" data-testid={studio?undefined:"tool-card-"+tool.slug}
-                  aria-label={tr("打开"+tool.titleZh,"Open "+tool.titleEn)}>
+                  aria-label={`${tr("打开工具","Open tool")}: ${tr(tool.titleZh,tool.titleEn)}`}>
                   {tr("打开工具","Open tool")} <span aria-hidden="true">↗</span>
                 </Link>
               </article>;

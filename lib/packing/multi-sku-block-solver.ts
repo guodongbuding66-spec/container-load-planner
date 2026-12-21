@@ -448,12 +448,17 @@ export function solveMultiSkuBlockPacking(ctx: MultiSkuBlockContext): PlacedBox[
     ? ctx.volumeCapMm3 ?? ctx.container.length * ctx.container.width * ctx.container.height * 0.95
     : Number.POSITIVE_INFINITY;
 
-  // Orderings: volume-desc, base-area-desc, height-desc, qty-desc
-  const orderings: ProductInput[][] = [
+  // The ranking rules can produce the identical sequence (for example when
+  // priorities already distinguish each product). Evaluate a sequence once
+  // per mode instead of spending the wall-clock budget on identical work.
+  const ranked: ProductInput[][] = [
     [...active].sort((a, b) => (b.mustLoad ? 1 : 0) - (a.mustLoad ? 1 : 0) || b.priority - a.priority || b.length * b.width * b.height - a.length * a.width * a.height),
     [...active].sort((a, b) => (b.mustLoad ? 1 : 0) - (a.mustLoad ? 1 : 0) || b.priority - a.priority || b.length * b.width - a.length * a.width),
     [...active].sort((a, b) => (b.mustLoad ? 1 : 0) - (a.mustLoad ? 1 : 0) || b.priority - a.priority || b.quantity * b.length * b.width * b.height - a.quantity * a.length * a.width * a.height),
   ];
+  const orderings = ranked.filter((sequence, i) =>
+    !ranked.slice(0, i).some((earlier) => earlier.every((product, j) => product === sequence[j])),
+  );
 
   const modes: Array<"wall-x" | "deep-x" | "deep-y" | "layer-fit"> = ["wall-x", "deep-x", "layer-fit", "deep-y"];
 

@@ -1,3 +1,5 @@
+import {MAX_WORKSPACE_LINE_CARTONS,workspaceLineLimitWarning} from "./order-quantity-limit";
+import type {OnePalletSpec} from "./one-pallet-handoff";
 export const TOOL_TRANSFER_KEY = "cargofit_tool_transfer_v1";
 export const TOOL_TRANSFER_CONSUMED_KEY = "cargofit_tool_transfer_consumed_v1";
 export const TOOL_TRANSFER_TTL_MS = 30 * 60 * 1000; // 30 minutes
@@ -14,13 +16,14 @@ export type ToolTransfer = {
   sku?: string;
   name?: string;
   boxType?: string;
+  onePallet?: OnePalletSpec;
   token?: string;
   createdAt?: number;
 };
 
 export type ToolTransferParseResult =
   | { ok: true; transfer: ToolTransfer }
-  | { ok: false; reason: "missing" | "invalid" | "expired" | "duplicate" | "source_mismatch"; message: string };
+  | { ok: false; reason: "missing" | "invalid" | "quantity_limit" | "expired" | "duplicate" | "source_mismatch"; message: string };
 
 export function createTransferToken(): string {
   return `tr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -137,6 +140,9 @@ export function parseToolTransferDetailed(
       reason: "invalid",
       message: "导入箱数必须为正整数。",
     };
+  }
+  if (item.quantity! > MAX_WORKSPACE_LINE_CARTONS) {
+    return {ok:false,reason:"quantity_limit",message:workspaceLineLimitWarning("zh")};
   }
   return { ok: true, transfer: item as ToolTransfer };
 }

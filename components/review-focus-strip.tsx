@@ -13,7 +13,7 @@ export function ReviewFocusStrip({focus,select}:{focus:ReviewFocus;select:(next:
   const area=focus.gap?(focus.gap.axis==="x"?m.dy:m.dx)*m.dz:m.dx*m.dy;
   return <section className="review-focus-strip" data-testid="review-focus" aria-label={tr("标注复核","Marker review")}>
     <div className="focus-actions">
-      <strong>{bridge?tr("跨箱承托","Shared support"):tr("空隙截面","Gap section")}　{index+1} / {ids.length}</strong>
+      <strong>{bridge?tr("跨箱承托","Shared support"):tr("空隙截面","Gap section")}　<bdi dir="ltr">{index+1} / {ids.length}</bdi></strong>
       {ids.length>1&&<>
         <button className="button small ghost" type="button" onClick={()=>jump(-1)}>{tr("上一处","Previous")}</button>
         <button className="button small ghost" type="button" onClick={()=>jump(1)}>{tr("下一处","Next")}</button>
@@ -39,7 +39,7 @@ export function ReviewFocusStrip({focus,select}:{focus:ReviewFocus;select:(next:
             {focus.complete&&focus.gap.faceFraction!==undefined&&<span>{tr("此箱面无遮挡","Unobstructed face")} {facePercent(focus.gap.faceFraction)}</span>}
             <span>{tr("截面","Section")} {fmt(focus.gap.axis==="x"?m.dy:m.dx)} × {fmt(m.dz)} mm</span>
           </>}
-          <span>{fmt(area/100)} cm²</span><span>XYZ (mm)　{[m.x,m.y,m.z].map(fmt).join(" / ")}</span>
+          <span>{fmt(area/100)} cm²</span><span>XYZ (mm)　<bdi dir="ltr">{[m.x,m.y,m.z].map(fmt).join(" / ")}</bdi></span>
         </div>
         {bridge&&<div className="contact-options">{bridge.patches.map(p=>
           <button type="button" key={p.box.id} aria-pressed={p.region===m} onClick={()=>select({kind:"support",id:bridge.box.id,lowerId:p.box.id})}>

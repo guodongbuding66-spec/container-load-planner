@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Pause, Play } from "lucide-react";
-import { tr } from "./language";
+import { useLanguage } from "./language";
+import { landingHeroText, type LandingHeroKey } from "../lib/packing/landing-hero-locales";
 import { NIGHT_DWELL_MS, NIGHT_SHOTS, nextNightShot, type NightShot } from "./landing-night-media";
 
 export function LandingNightRail({
@@ -13,6 +14,8 @@ export function LandingNightRail({
   photoVisible:boolean;
   photoReady:boolean;
 }){
+  const language = useLanguage();
+  const hero = (zh: string, en: LandingHeroKey) => landingHeroText(language, zh, en);
   const [playing,setPlaying]=useState(false);
   const timer=useRef<number|undefined>(undefined), buttons=useRef<Array<HTMLButtonElement|null>>([]);
   const region=useRef<HTMLDivElement|null>(null);
@@ -52,14 +55,14 @@ export function LandingNightRail({
   return <div ref={region} className="landing-night-rail" data-cinematic-playing={playing&&canPlay&&photoReady}
     data-testid="landing-night-rail">
     <div className="landing-night-caption" id={caption} aria-live="polite">
-      <span aria-hidden="true" className="landing-night-counter">0{shot+1} / 03</span>
-      <div><strong>{tr(n.titleZh,n.titleEn)}</strong><p>{tr(n.lineZh,n.lineEn)}</p></div>
+      <span aria-hidden="true" className="landing-night-counter" dir="ltr">0{shot+1} / 03</span>
+      <div><strong>{hero(n.titleZh,n.titleEn)}</strong><p>{hero(n.lineZh,n.lineEn)}</p></div>
     </div>
     <div className="landing-night-actions">
-      <div className="landing-night-shots" role="group" aria-label={tr("选择摄影镜头","Choose a camera chapter")} onKeyDown={keyboard}>
+      <div className="landing-night-shots" role="group" aria-label={hero("选择摄影镜头","Choose a camera chapter")} onKeyDown={keyboard}>
         {NIGHT_SHOTS.map(n=><button type="button" key={n.id} className="cargofit-hero-control"
           ref={el=>{buttons.current[n.id]=el;}} aria-pressed={n.id===shot} aria-describedby={n.id===shot?caption:undefined}
-          onClick={()=>choose(n.id)}><span aria-hidden="true">0{n.id+1}</span>{tr(n.nameZh,n.nameEn)}</button>)}
+          onClick={()=>choose(n.id)}><span aria-hidden="true">0{n.id+1}</span>{hero(n.nameZh,n.nameEn)}</button>)}
       </div>
       <button type="button" className="cargofit-hero-control landing-night-play" aria-pressed={playing&&canPlay}
         onClick={()=>{
@@ -69,7 +72,7 @@ export function LandingNightRail({
           setPlaying(true);
         }}>
         {playing&&canPlay?<Pause size={15} aria-hidden="true"/>:<Play size={15} aria-hidden="true"/>}
-        {playing&&canPlay?tr("暂停镜头","Pause camera reel"):canPlay?tr("播放三幕","Play three views"):tr("逐镜查看","Next camera view")}
+        {playing&&canPlay?hero("暂停镜头","Pause camera reel"):canPlay?hero("播放三幕","Play three views"):hero("逐镜查看","Next camera view")}
       </button>
     </div>
   </div>;

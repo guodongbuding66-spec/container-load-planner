@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { tr, useLanguage } from "./language";
+import { useLanguage } from "./language";
+import { numericErrorMessage } from "../lib/packing/numeric-error-message";
 import { formatEditableNumber, normalizeNumericDraft, parseNumericDraft } from "../lib/packing/numeric-draft";
 
 type Props = {
@@ -45,7 +46,7 @@ export function NumericInput({
   showError = false,
   disabled = false,
 }: Props) {
-  useLanguage();
+  const language = useLanguage();
   const errorId = useId();
   const [draft, setDraft] = useState(() => empty ? "" : formatEditableNumber(value, precision));
   const [valid, setValid] = useState(true);
@@ -67,13 +68,17 @@ export function NumericInput({
   };
 
   const error = showError && !valid ? (() => {
-    if (!draft.trim()) return tr("此处需要填写数字","Enter a value");
-    const number = Number(normalizeNumericDraft(draft,numberLocale));
-    const fmt = (n:number) => n.toLocaleString(undefined, { maximumFractionDigits: 8 });
-    if (number < min) return min === 0 ? tr("请填写非负数","Enter zero or a positive number")
-      : tr(`不得小于 ${fmt(min)}`,`Minimum ${fmt(min)}`);
-    if (number > max) return tr(`不得超过 ${fmt(max)}`,`Maximum ${fmt(max)}`);
-    return integer ? tr("请填写整数","Enter a whole number") : tr("请填写数字","Enter a number");
+    const normalized = normalizeNumericDraft(draft, numberLocale);
+    if (!normalized) return numericErrorMessage(language, "empty");
+    if (/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) {
+      const value = Number(normalized);
+      if (Number.isFinite(value)) {
+        if (value < min) return min === 0 ? numericErrorMessage(language, "nonnegative")
+          : numericErrorMessage(language, "minimum", min, numberLocale);
+        if (value > max) return numericErrorMessage(language, "maximum", max, numberLocale);
+      }
+    }
+    return numericErrorMessage(language, integer ? "integer" : "number");
   })() : "";
   return (
     <>
