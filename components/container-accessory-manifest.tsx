@@ -4,12 +4,13 @@ import {inspectAccessorySupports,ACCESSORY_SUPPORT_STATES} from "../lib/packing/
 import {accessoryInstallationPlan,containerAccessoryWeight,ACCESSORY_TYPE_TEXT} from "../lib/packing/container-accessories";
 import {buildContainerAccessoryCsv} from "../lib/packing/csv";
 import type {PackingResult,ProductInput} from "../lib/packing/types";
-import {tr,useLanguage} from "./language";
+import {getAppLanguage,tr,useLanguage} from "./language";
 import {readablePlacementLabels} from "../lib/packing/readable-placement-csv";
 import {readablePlacementScope} from "../lib/packing/readable-placement-scope";
 export function ContainerAccessoryManifest({result,products,disabled=false}:{result:PackingResult;products?:readonly ProductInput[];disabled?:boolean}){
   const supports=useMemo(()=>inspectAccessorySupports(result,products),[result,products]);
-  const language=useLanguage();let rows:ReturnType<typeof accessoryInstallationPlan>=[];
+  useLanguage();
+  const language=getAppLanguage();let rows:ReturnType<typeof accessoryInstallationPlan>=[];
   try{rows=accessoryInstallationPlan(result);}catch{return <article className="panel"><p role="alert">{tr("附件安装资料无效，请重新计算。","Accessory installation records are invalid; recalculate.")}</p></article>;}
   if(!rows.length)return null;
   const exportCsv=(fixed=false)=>{const url=URL.createObjectURL(new Blob(["\ufeff",buildContainerAccessoryCsv(result,fixed?language==="en":language,products)],{type:"text/csv;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download=fixed?"container-accessories.csv":`container-accessories-${language}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
