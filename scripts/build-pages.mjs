@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFile, readdir } from "node:fs/promises";
+import { copyFile, readFile, readdir } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,6 +20,8 @@ const preStamp = spawnSync(process.execPath, [stampScript], { env: sharedEnv, st
 if (preStamp.error) throw preStamp.error;
 if (preStamp.status !== 0) process.exit(preStamp.status ?? 1);
 
+// Freeze the original stamp in this process; a second build may rewrite public/ during compilation.
+const sourceStamp = JSON.parse(await readFile("public/build-manifest.json", "utf8"));
 const build = spawnSync(process.execPath, [next, "build", "--webpack"], {
   env: sharedEnv,
   stdio: "inherit",
@@ -42,7 +44,7 @@ if (process.platform === "win32") {
 }
 
 // CF-225: Compute real post-build artifact file manifest & SHA-256 over `out/`
-const postStamp = spawnSync(process.execPath, [stampScript, "--artifact-dir=out"], {
+const postStamp = spawnSync(process.execPath, [stampScript, "--artifact-dir=out", "--artifact-layout=pages", `--release-stamp=${JSON.stringify(sourceStamp)}`], {
   env: sharedEnv,
   stdio: "inherit",
 });

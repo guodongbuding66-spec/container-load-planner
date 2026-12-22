@@ -24,7 +24,7 @@ function Menu() {
   useLanguage();
   return (
     <details className="workspace-other-menu" name="workspace-menus">
-      <summary className="button ghost list-none select-none [&::-webkit-details-marker]:hidden">
+      <summary title={tr("其他工具","Other tools")} className="button ghost topbar-compact-action list-none select-none [&::-webkit-details-marker]:hidden">
         <Box size={16} />{tr("其他工具","Other tools")}</summary>
       <div className="workspace-other-panel">
         <div className="workspace-other-heading">{tr("GALAXY 工具生态")}</div>

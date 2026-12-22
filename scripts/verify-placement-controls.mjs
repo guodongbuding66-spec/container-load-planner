@@ -76,9 +76,35 @@ export async function verifyPlacementControls(page,capture){
  const editToggle=panel.getByTestId('cad-enable-checkbox');
  assert.equal(await editToggle.isEnabled(),true);
  assert.equal(await editToggle.isChecked(),true);
+ const manualPlacement=scene.locator('.scene-start-edit');
+ const inspectDock=scene.getByRole('button',{name:/^(属性与测量|Inspect & measure)$/});
+ const readPlacement=()=>Promise.all(['X','Y','Z'].map(axis=>panel.getByRole('textbox',{name:new RegExp('^'+axis+' (绝对坐标|absolute coordinate)$')}).inputValue()));
+ const beforeExit=await readPlacement();
+ const waitForInspection=async()=>{
+  // The available model width is recomputed on exit. A compact drawer may unmount
+  // the checkbox; prove the independent edit-mode indicator is off, then reopen it.
+  await scene.locator('.scene-start-edit[aria-pressed="false"]').waitFor();
+  assert.equal(await x.count(),0,'Edit coordinates must be absent once editing is off');
+  if(!await panel.isVisible())await inspectDock.click();
+  await editToggle.waitFor({state:'visible'});
+  assert.equal(await editToggle.isChecked(),false,'Inspection must not resume editing');
+  assert.equal(await manualPlacement.getAttribute('aria-pressed'),'false');
+  assert.equal(await x.count(),0);
+ };
+ assert.equal(await manualPlacement.getAttribute('aria-pressed'),'true');
+ await editToggle.focus();
+ assert.equal(await editToggle.evaluate(el=>document.activeElement===el),true,'Space must target the edit checkbox');
+ await page.keyboard.press('Space');
+ await waitForInspection();
+ assert.equal(await page.locator('.scene-draft-notice:visible').count(),0,'Exiting must not create a plan draft');
+ // Re-enter explicitly, not as part of reopening the dock. Verify the retained placement.
+ await manualPlacement.click();
+ await selectFirst();
+ assert.deepEqual(await readPlacement(),beforeExit,'Disabling edit mode must not move the selected carton');
+ assert.equal(Number(await x.inputValue()),original);
+ assert.equal(await scene.getByTestId('reset-placement').isEnabled(),false,'Exiting must not create a pending placement change');
  await editToggle.press('Space');
- await page.waitForFunction(()=>document.querySelector('[data-testid="cad-enable-checkbox"]')?.checked===false);
- assert.equal(await x.count(),0);
+ await waitForInspection();
 }
 
 export async function verifyHeaderGeometry(page){

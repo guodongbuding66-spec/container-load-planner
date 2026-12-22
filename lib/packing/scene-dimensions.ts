@@ -3,7 +3,7 @@ import { labelsOverlap, layoutSceneLabel, type LabelRect } from "./scene-labels"
 import type { SceneSize } from "./camera-fit";
 import type { ContainerSpec, PlacedBox } from "./types";
 
-import {fromMillimeters,type LengthUnit} from "./units";
+import {fromMillimeters,toMillimeters,lengthUnitPrecision,type LengthUnit} from "./units";
 export type DimensionUnit = LengthUnit;
 export type DimensionStyle = "dimensions" | "ruler";
 export type RulerSettings = { rulerStep?: number; precision?: number };
@@ -62,20 +62,21 @@ export function sceneMeasurement(space: ContainerSpec, clearance: number, select
   return {bounds,values:selected?{L:selected.dx,W:selected.dy,H:selected.dz}:{L:space.length,W:space.width,H:space.height}};
 }
 export function formatDimension(value: number, unit: DimensionUnit, precision?: number) {
-  return `${fromMillimeters(value,unit).toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: precision ?? (unit === "m" || unit === "ft" || unit === "in" ? 3 : 2) })} ${unit}`;
+  return `${fromMillimeters(value,unit).toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: precision !== undefined && precision >= 0 ? precision : lengthUnitPrecision(unit) })} ${unit}`;
 }
 
 /** Graduations remain exact multiples of the requested physical interval, at any zoom. */
-export function rulerGraduations(range: number, screenLength: number, rulerStep = 0) {
+export function rulerGraduations(range: number, screenLength: number, rulerStep = 0, unit: DimensionUnit = "mm") {
   const intervals = Math.floor(screenLength / 48);
-  if (intervals < 2 || range <= 0 || !Number.isFinite(range)) return [];
-  const raw = range / intervals;
+  if (!Number.isFinite(screenLength) || intervals < 2 || range <= 0 || !Number.isFinite(range)) return [];
+  const raw = fromMillimeters(range,unit) / intervals;
   const power = 10 ** Math.floor(Math.log10(raw));
   const autoMajor = ([1, 2, 5, 10].find(multiplier => multiplier * power >= raw) ?? 10) * power;
-  const physicalStep = rulerStep > 0 && Number.isFinite(rulerStep) ? rulerStep : autoMajor / 5;
+  const custom = rulerStep > 0 && Number.isFinite(rulerStep);
+  const physicalStep = custom ? rulerStep : toMillimeters(autoMajor / 5,unit);
   const stride = Math.max(1, Math.ceil(range / physicalStep / Math.floor(screenLength / 5)));
   const visibleStep = physicalStep * stride;
-  const labelStride = Math.max(1, Math.ceil(range / visibleStep / intervals));
+  const labelStride = custom ? Math.max(1, Math.ceil(range / visibleStep / intervals)) : 5;
   const ticks: {value:number;major:boolean}[] = [];
   for (let i=1; i*visibleStep<range; i++) ticks.push({value:i*visibleStep,major:i%labelStride===0});
   return ticks;
@@ -164,7 +165,7 @@ export function projectDimensions(bounds: DimensionBounds, values: { L: number; 
     const index=Number(d.edgeId.split(":")[1]),[start,end]=axisEdges[d.axis][index],value=values[d.axis];
     const length=Math.hypot(d.measuredEdge[1].x-d.measuredEdge[0].x,d.measuredEdge[1].y-d.measuredEdge[0].y);
     const tickFont=Math.max(10,Math.round(font*.69)),nx=d.normal.x,ny=d.normal.y;
-    for(const {value:v,major} of rulerGraduations(value,length,options.rulerStep)){
+    for(const {value:v,major} of rulerGraduations(value,length,options.rulerStep,unit)){
       const t=v/value,p=project(start.map((n,j)=>n+(end[j]-n)*t) as SceneSize);
       const heightMm=major?5:3;
       d.segments.push([{x:p.x+nx*gap,y:p.y+ny*gap,depth:0},{x:p.x+nx*(gap+heightMm),y:p.y+ny*(gap+heightMm),depth:0}]);

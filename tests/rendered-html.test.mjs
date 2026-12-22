@@ -249,10 +249,19 @@ test("runs two independent solvers and exposes actionable strategy guidance", as
   assert.match(source, /startStrategyWorker\("practical"\)/);
   assert.match(source, /runtimePolicy\.schedule === "parallel"\) startStrategyWorker\("maximum"\)/);
   assert.match(source, /runtimePolicy\.schedule === "practical-first" && solverStrategy === "practical"/);
-  assert.match(source, /completeWithAvailablePlan\(tr\("后台算法达到设备保护时限，"\)\)/);
+  // Structured notices are rendered in the selected locale. Preserve the former
+  // timeout contract: the timer retains a validated plan or reports the same timeout.
+  assert.match(source, /const timeout=\{code:"timeout" as const,seconds:Math\.round\(runtimePolicy\.calculationTimeoutMs \/ 1000\)\}/);
+  assert.match(source, /if \(completeWithAvailablePlan\(timeout\)\) return;\s*failCalculation\(timeout\);/);
+  assert.match(source, /\{code:"retained",cause\}/);
+  assert.match(source, /workerResultsRef\.current\.practical\?\.validation\.valid/);
+  assert.match(source, /workerResultsRef\.current\.maximum\?\.validation\.valid/);
   assert.match(source, /const partialBundle: PackingResult/);
   assert.match(source, /strategyPlans: \{ \.\.\.workerResultsRef\.current \}/);
-  assert.match(source, /方案已完成并可查看；另一套算法仍在后台独立计算/);
+  const notices = await readFile(new URL("../lib/packing/calculation-notice.ts", import.meta.url), "utf8");
+  assert.match(source, /if\(!layoutPreview\)setMessage\(\{code:"ready"\}\)/);
+  assert.match(notices, /已有试算方案可查看，后台仍在计算/);
+  assert.match(notices, /已达到设备计算时限/);
   assert.match(source, /当前所选算法已完成并可查看、打印或导出/);
   assert.match(source, /const finishActiveCalculation = useCallback/);
   assert.match(source, /if \(activeRequestRef\.current\) clearActiveCalculation\(\)/);

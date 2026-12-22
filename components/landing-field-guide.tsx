@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import { ArrowDown, ArrowUpRight, Boxes, ClipboardCheck, Frame, ScanLine, Ship } from "lucide-react";
 import { guideCategories, guideTopics, type GuideCategory } from "../lib/help/topics";
 import { searchGuide } from "../lib/help/search";
+import { getLanguageMeta } from "../lib/packing/ui-locales";
 import { tr, useLanguage } from "./language";
 import { SOLVED_HERO_CASES } from "./landing-scenarios";
 import "./landing-field-guide.css";
@@ -37,18 +38,19 @@ const colors = ["#ffc481","#45e1bf","#aeb4ff","#e6a0c9"];
 const fmt = (n:number) => new Intl.NumberFormat("en-US",{maximumFractionDigits:3}).format(n);
 
 export function LandingFieldGuide() {
-  useLanguage();
+  const language=useLanguage();
+  const numberLocale=getLanguageMeta(language).htmlLang;
   const uid = useId(), [active,setActive]=useState<number>(0), [count,setCount]=useState(4), [layers,setLayers]=useState(3), [level,setLevel]=useState(0), [check,setCheck]=useState(0), [revision,setRevision]=useState(2);
   const [category,setCategory]=useState<GuideCategory>("cargo"), [query,setQuery]=useState(""), [selected,setSelected]=useState<string|null>("start");
   const lab = labs[active]; const units=Math.min(6,count); const row = byLevel.get(levels[level]) ?? [];
-  const topics = query.trim()?searchGuide(query):guideTopics.filter(x=>x.category===category);
+  const topics = query.trim()?searchGuide(query,"all",language):guideTopics.filter(x=>x.category===category);
   const guide = topics.find(x=>x.id===selected) ?? topics[0];
   function pickCategory(next:GuideCategory) {setCategory(next);setQuery("");setSelected(null);}
   function openGuide(id:string) {const item=guideTopics.find(x=>x.id===id);if(item){setCategory(item.category);setQuery("");setSelected(id);}}
   return <section className="cf-field-guide" id="feature-studio" aria-labelledby={uid+"-title"}>
     <div className="cf-field-inner">
       <header className="cf-field-head">
-        <p className="cf-field-kicker"><span/> {tr("交互实训台 / FIELD LAB","INTERACTIVE FIELD LAB")}</p>
+        <p className="cf-field-kicker"><span/> {tr("交互实训台","INTERACTIVE FIELD LAB")}</p>
         <h2 id={uid+"-title"}>{tr("拿一份订单，走到装柜现场。","Take an order all the way to the loading dock.")}</h2>
         <p>{tr("不是功能截图。亲手改箱数、加一层、剖开货柜、查工程记录，再把方案交给仓库。示例不会改动你的订单。","Change a quantity, add a layer, slice a real sample layout, review evidence and hand it to the dock. These demos never modify your orders.")}</p>
       </header>
@@ -79,7 +81,7 @@ export function LandingFieldGuide() {
               {Array.from({length:layers},(_,j)=>Array.from({length:3},(_,i)=><rect key={j+"-"+i} x={52+i*99} y={103-j*24} width={97} height={23} rx={2} fill={j%2?"#dba26e":"#efba7b"} stroke="#925f34"/>))}
             </svg>
             <label>{tr("堆叠层数","Layers")}<input type="range" min={1} max={4} value={layers} onChange={e=>setLayers(Number(e.target.value))}/><b>{layers}</b></label>
-            <output aria-live="polite"><strong>{layers*6}</strong> {tr("箱 / 托","cartons / pallet")} <span>{tr("外高","Total height")}: {fmt(144+300*layers)} mm</span></output>
+            <output aria-live="polite"><strong>{layers*6}</strong> {tr("箱 / 托","cartons / pallet")} <span>{tr("外高","Total height")}: <bdi dir="ltr">{fmt(144+300*layers)} mm</bdi></span></output>
           </>}
           {active===2&&<>
             <p className="cf-field-display-tag">40HQ / {tr("合成订单 · 顶视箱位","SYNTHETIC ORDER · TOP VIEW")}</p>
@@ -88,7 +90,7 @@ export function LandingFieldGuide() {
               {row.map(p=><rect key={p.id} x={p.x} y={p.y} width={p.dx} height={p.dy} fill={colors[Math.max(0,mixed.products.findIndex(m=>m.sku===p.sku))%colors.length]} stroke="#142330" strokeWidth={13}/>)}
             </svg>
             <ul className="cf-field-legend" aria-label={tr("箱型颜色","SKU legend")}>{mixed.products.map((m,i)=><li key={m.sku}><span style={{backgroundColor:colors[i%colors.length]}}/>{m.sku}</li>)}</ul>
-            <label>{tr("箱底标高","Carton base level")}<input type="range" min={0} max={levels.length-1} value={level} onChange={e=>setLevel(Number(e.target.value))}/><b>{fmt(levels[level])} mm</b></label>
+            <label>{tr("箱底标高","Carton base level")}<input type="range" min={0} max={levels.length-1} value={level} onChange={e=>setLevel(Number(e.target.value))}/><b><bdi dir="ltr">{fmt(levels[level])} mm</bdi></b></label>
             <output aria-live="polite"><strong>{row.length}</strong> {tr("箱在当前标高","at this level")} <span>{tr("整柜已装","Full layout")}: {mixed.plan.metrics.loadedCount}</span></output>
           </>}
           {active===3&&<>
@@ -101,21 +103,21 @@ export function LandingFieldGuide() {
           </>}
           {active===4&&<>
             <p className="cf-field-display-tag">{tr("演示票据 · 不可作为现场装柜指令","SAMPLE RECORD · NOT A LOADING INSTRUCTION")}</p>
-            <div className="cf-field-subcontrols" role="group" aria-label={tr("演示交付版本","Sample revision")}>{[1,2].map(v=><button key={v} type="button" aria-pressed={revision===v} onClick={()=>setRevision(v)}>REV 0{v}</button>)}</div>
+            <div className="cf-field-subcontrols" role="group" aria-label={tr("演示交付版本","Sample revision")}>{[1,2].map(v=><button key={v} type="button" aria-pressed={revision===v} onClick={()=>setRevision(v)}>{tr("版本 {0}","Revision {0}").replace("{0}",()=>String(v).padStart(2,"0"))}</button>)}</div>
             <div className="cf-field-ticket" aria-live="polite"><span>{revision===2?tr("当前示例版本","Current sample revision"):tr("历史示例版本","Historic sample revision")}</span><strong>CF-DEMO / 0{revision}</strong><p>{revision===2?tr("仓库使用此版的清单、箱托编号与异常记录。","Use this revision's manifest, unit IDs and exception records."):tr("保留旧版追溯，不与当前清单混发。","Keep it for traceability; don’t distribute it with the active manifest.")}</p></div>
           </>}
         </div>
       </article>
 
       <div id="feature-manual" className="cf-field-manual">
-        <header><p className="cf-field-kicker">{tr("方式和细节 / OPERATOR INDEX","OPERATOR INDEX")}</p>
+        <header><p className="cf-field-kicker">{tr("操作索引","OPERATOR INDEX")}</p>
           <h3>{tr("要找某个功能？直接看操作。","Looking for a feature? Go straight to the steps.")}</h3>
-          <p>{tr(`按任务查找 ${guideTopics.length} 个操作主题。选中后可看工作台入口、步骤与注意事项。`,`Browse ${guideTopics.length} task guides with workbench paths, steps and notes.`)}</p>
+          <p>{tr("按任务查找 {0} 个操作主题。选中后可看工作台入口、步骤与注意事项。","Browse {0} task guides with workbench paths, steps and notes.").replace("{0}",()=>guideTopics.length.toLocaleString(numberLocale))}</p>
         </header>
         <div className="cf-field-filters">
           <label htmlFor={uid+"-query"}>{tr("搜索功能或操作","Search features or tasks")}</label>
           <input id={uid+"-query"} type="search" value={query} placeholder={tr("例如：跨柜台账、唛头、禁占区","e.g. fleet ledger, marks, keep-clear")} onChange={e=>{setQuery(e.target.value);setSelected(null);}}/>
-          <p aria-live="polite">{tr(`${topics.length} 个主题`,`${topics.length} topics`)}</p>
+          <p aria-live="polite">{tr("{0} 个主题","{0} topics").replace("{0}",()=>topics.length.toLocaleString(numberLocale))}</p>
         </div>
         <div className="cf-field-categories" role="group" aria-label={tr("操作分类","Operating guide category")}>
           {Object.entries(guideCategories).map(([k,v])=><button key={k} type="button" aria-pressed={!query.trim()&&category===k} onClick={()=>pickCategory(k as GuideCategory)}>{t(v)}</button>)}

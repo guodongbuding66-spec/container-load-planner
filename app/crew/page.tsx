@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { crewDraftKey, decodeCrewHash, isCrewPayload, type CrewSlicePayload } from "../../lib/packing/crew-payload";
+import { crewPageLabel, type CrewPageLabel } from "../../lib/packing/crew-page-locales";
 import { isCrewShareId } from "../../lib/packing/crew-share-contract";
 import { buildZipArchive, dataUrlToBytes } from "../../lib/packing/mini-zip";
 import {
@@ -110,6 +111,7 @@ async function stampWatermark(file: File, watermarkText: string): Promise<string
 
 export default function CrewViewPage() {
   const language = useLanguage();
+  const crewLabel = (key: CrewPageLabel) => crewPageLabel(language, key);
   useEffect(() => {
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js", { scope: "/crew" }).catch(() => {});
@@ -214,7 +216,7 @@ export default function CrewViewPage() {
 
   const langPicker = (
     <select
-      aria-label="Language"
+      aria-label={crewLabel("language")}
       value={language}
       onChange={(e) => setAppLanguage(e.target.value as UiLanguage)}
       style={{ padding: "6px 10px", border: "1px solid #CBD5E1", borderRadius: 6, background: "#F8FAFC", color: "#0F172A", cursor: "pointer", fontSize: 13 }}
@@ -229,10 +231,10 @@ export default function CrewViewPage() {
     return (
       <main style={{ maxWidth: 680, width: "100%", boxSizing: "border-box", overflowX: "clip", margin: "24px auto", padding: "16px 12px", fontFamily: "sans-serif", overflowWrap: "anywhere" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <h1>{tr("CargoFit 现场装柜指挥单", "CargoFit Crew Loading Sheet")}</h1>
+          <h1>{crewLabel("title")}</h1>
           {langPicker}
         </div>
-        <p>{tr("正在读取云端装柜方案…", "Loading shared loading plan…")}</p>
+        <p>{crewLabel("loading")}</p>
       </main>
     );
   }
@@ -241,16 +243,16 @@ export default function CrewViewPage() {
     return (
       <main style={{ maxWidth: 680, width: "100%", boxSizing: "border-box", overflowX: "clip", margin: "24px auto", padding: "16px 12px", fontFamily: "sans-serif", overflowWrap: "anywhere" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <h1>{tr("CargoFit 现场装柜指挥单", "CargoFit Crew Loading Sheet")}</h1>
+          <h1>{crewLabel("title")}</h1>
           {langPicker}
         </div>
         <p>
           {remoteError
-            ? tr("该短链已过期或未找到，请让业务员重新生成分享链接。", "This short link has expired or was not found. Please request a fresh link.")
-            : tr("未检测到有效的装柜分享数据。请从装柜智算第 7 步点击“扫码分享给工厂 (Crew View)”生成二维码后打开。", "No valid shared loading plan detected. Generate a QR code from Step 7 in CargoFit first.")}
+            ? crewLabel("expired")
+            : crewLabel("empty")}
         </p>
         <Link href="/app" style={{ color: "#0F766E", fontWeight: 600 }}>
-          {tr("返回装柜智算工作台", "Back to CargoFit Workspace")} →
+          {crewLabel("return")} →
         </Link>
       </main>
     );
@@ -327,14 +329,14 @@ export default function CrewViewPage() {
     setDiscNote("");
   };
   const doneCount = payload.slices.filter((s) => checkedSlices[s.idx]).length;
-  const draftStamp = payload.draft ? tr("装柜草案 · 作业前须复核", "Draft plan · review required before loading") : "";
+  const draftStamp = payload.draft ? crewLabel("draft") : "";
 
   return (
     <main style={{ maxWidth: 760, width: "100%", boxSizing: "border-box", overflowX: "clip", margin: "0 auto", padding: "16px 12px 64px", fontFamily: "sans-serif", color: "#0F172A", overflowWrap: "anywhere" }}>
       <header style={{ borderBottom: "2px solid #0F766E", paddingBottom: 14, marginBottom: 18 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <h1 style={{ margin: "0 0 6px", fontSize: 22 }}>
-            {tr("CargoFit 现场装柜指挥单", "CargoFit Crew Loading Sheet")} · {payload.c}
+            {crewLabel("title")} · {payload.c}
           </h1>
           {langPicker}
         </div>
@@ -344,14 +346,14 @@ export default function CrewViewPage() {
         </p>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
           <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: "#0F766E" }}>
-            {tr("装柜进度", "Progress")}: {doneCount} / {payload.slices.length} · {tr("自动本地保存（刷新不丢失）", "Auto-saved locally")}
+            {crewLabel("progress")}: {doneCount} / {payload.slices.length} · {crewLabel("autosave")}
           </p>
           <button
             type="button"
             onClick={clearLocalDraft}
             style={{ padding: "4px 10px", fontSize: 12, border: "1px solid #CBD5E1", borderRadius: 6, background: "#FFFFFF", color: "#475569", cursor: "pointer" }}
           >
-            {tr("清空本柜打卡缓存", "Clear local draft")}
+            {crewLabel("clear")}
           </button>
         </div>
         {quotaWarn && (
@@ -696,7 +698,7 @@ export default function CrewViewPage() {
             {tr("打印 / 保存装柜验货报告 PDF", "Print / Save PDF Inspection Report")}
           </button>
           <Link href="/app" style={{ padding: "10px 16px", border: "1px solid #CBD5E1", borderRadius: 8, color: "#334155", textDecoration: "none" }}>
-            {tr("返回装柜工作台", "Back to CargoFit Workspace")}
+            {crewLabel("return")}
           </Link>
         </div>
       </section>

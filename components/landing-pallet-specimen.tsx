@@ -15,7 +15,7 @@ export function LandingPalletSpecimen(){
   const [view,setView]=useState<"deck"|"underside">("deck");
   return <div className={styles.card} data-testid="landing-shed-pallet-note">
     <p>{hero("上图是散装套装方案，纸箱直接落在柜底；未使用托盘。","The kit cartons above are floor-loaded. No pallets are used in that order.")}</p>
-    <details className={styles.details}>
+    <details open className={styles.details}>
       <summary><Layers3 size={15} aria-hidden="true"/>{hero("查看真实托盘结构 · 独立样件","Inspect the wooden pallet · separate sample")}</summary>
       <div className={styles.body}>
         <figure>
@@ -26,7 +26,7 @@ export function LandingPalletSpecimen(){
         <div className={styles.controls} role="group" aria-label={hero("托盘样件视角","Pallet specimen viewpoints")}>
           <button type="button" className="cargofit-hero-control" aria-pressed={view==="deck"} onClick={()=>setView("deck")}>{hero("面板与叉孔","Deck and fork openings")}</button>
           <button type="button" className="cargofit-hero-control" aria-pressed={view==="underside"} onClick={()=>setView("underside")}>{hero("底板与木墩","Bottom boards and blocks")}</button>
-          <Link prefetch={false} href="/app" className="cargofit-hero-control"><Box size={15} aria-hidden="true"/>{hero("去工作台选择打托","Palletize in the workbench")}</Link>
+          <Link prefetch={false} href="/app?preset=wood-block-demo" className="cargofit-hero-control"><Box size={15} aria-hidden="true"/>{hero("去工作台选择打托","Palletize in the workbench")}</Link>
         </div>
       </div>
     </details>

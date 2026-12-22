@@ -1,6 +1,7 @@
-import type { ContainerSpec, ProductInput } from "./types";
+import type { ContainerSpec, PalletBuildOptions, ProductInput } from "./types";
 import { ORIENTATION_CODES } from "./loading-rules";
 import { CONTAINER_PRESETS } from "./presets";
+import { DEFAULT_PALLET_BUILD } from "./loading-workflow";
 export type IndustryCase = { id: string; industry: string; title: string; titleEn: string; challenge: string[]; provenance: "public-manifest" | "synthetic"; source: string; notes: string; notesEn: string; container: ContainerSpec; products: ProductInput[]; suggestedContainers?: number };
 const colors = ["#2f7f89", "#c66a3d", "#d5a72f", "#6b72a9", "#609d62"];
 const row = (sku: string, name: string, l: number, w: number, h: number, weight: number, quantity: number, extras: Partial<ProductInput> = {}): ProductInput => ({ id: `case-${sku}`, sku, name, length: l, width: w, height: h, weight, quantity, priority: 50, rotationPolicy: "upright", stackable: true, maxStackLayers: 0, mustLoad: true, color: colors[sku.length % colors.length], ...extras });
@@ -9,7 +10,18 @@ const upright = { allowedOrientations: ["LWH", "WLH"] as ProductInput["allowedOr
 
 const case40hq = CONTAINER_PRESETS.find(preset => preset.id === "40hq")!;
 const case20gp = CONTAINER_PRESETS.find(preset => preset.id === "20gp")!;
-export const PUBLIC_WORKBENCH_CASES: Record<string, Pick<IndustryCase, "container" | "products">> = {
+export type PublicWorkbenchCase = Pick<IndustryCase, "container" | "products"> & {onePallet?: PalletBuildOptions};
+
+export const PUBLIC_WORKBENCH_CASES: Record<string, PublicWorkbenchCase> = {
+  // This order actually builds a single timber-block pallet; it is never
+  // substituted into the separate loose floor-loaded carton-kit demo.
+  "wood-block-demo": {
+    container: case20gp,
+    products: [row("PALLET-SAMPLE", "Synthetic wood-block pallet cartons",600,400,230,10,8,{
+      allowedOrientations:["LWH"],maxStackLayers:2,minimumSupportRatio:1,
+    })],
+    onePallet: {...DEFAULT_PALLET_BUILD, maxPallets:1, config:{...DEFAULT_PALLET_BUILD.config,maxCargoHeight:460}},
+  },
   // Synthetic, reproducible grid: 5 lengthwise × 4 crosswise × 4 layers.
   // Not a customer manifest, measured packaging rating, or securing sign-off.
   "compact-grid": {

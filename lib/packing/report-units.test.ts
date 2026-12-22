@@ -67,7 +67,7 @@ describe("display-only report units",()=>{
     expect([u.lengthUnit,u.weightUnit,u.l(undefined),u.w(null),u.w(0)]).toEqual(["mm","kg","—","—","0"]);
     expect(reportMeasures({lengthUnit:"in",weightUnit:"lb"}).label("mm kg kg/m²")).toBe("in lb kg/m²");
   });
-  it("uses matching lengths, masses, headers and unchanged release markings in the raster PDF",async()=>{
+  it("uses matching lengths, masses, headers and human-readable release markings in the raster PDF",async()=>{
     const plan=pack(request),text:string[]=[];
     const ctx={fillText:(v:string)=>text.push(v),measureText:(v:string)=>({width:v.length*10}),
       fillRect:vi.fn(),strokeRect:vi.fn(),beginPath:vi.fn(),moveTo:vi.fn(),lineTo:vi.fn(),closePath:vi.fn(),stroke:vi.fn(),fill:vi.fn()};
@@ -75,6 +75,6 @@ describe("display-only report units",()=>{
     vi.stubGlobal("URL",{createObjectURL:()=>"blob:test",revokeObjectURL:vi.fn()});vi.stubGlobal("setTimeout",vi.fn());
     await downloadPdfGuide(plan,"en",[product],undefined,{lengthUnit:"in",weightUnit:"lb"});
     for(const item of ["30 × 10 × 5","60 / 10 / 0","200 lb","Weight lb",product.sku])expect(text).toContain(item);
-    expect(text.some(v=>v.includes("X/Y/Z: in · lb")&&/DRAFT_|FORMAL_/.test(v))).toBe(true);
+    expect(text.some(v=>v.includes("X/Y/Z: in · lb")&&/Draft: review|Formal export/.test(v))).toBe(true);
   });
 });

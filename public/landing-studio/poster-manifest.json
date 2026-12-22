@@ -5,57 +5,99 @@
       "asset": "compact-grid.webp",
       "width": 1440,
       "height": 661,
-      "bytes": 101314,
-      "sha256": "6fc6dd5bb0dd8618ac8ca51677083fc307c3122ba17d631b2eec1b64cd66dc3c"
+      "bytes": 89318,
+      "sha256": "9b6889a31190f30283a5a560de99766aa04d9c93082c14eb1ca57e93491f56d2"
     },
     {
       "asset": "compact-grid-small.webp",
       "width": 720,
       "height": 330,
-      "bytes": 18018,
-      "sha256": "b433bcb5c4219688d885224fb73fb40fb89a7bc6879437069f1bcbe1d8dc337f"
+      "bytes": 15178,
+      "sha256": "73fd6469099aef10da1c2485f129f1693d7ff996c9eaef201eb0602a7ec40471"
     },
     {
       "asset": "shed-kit.webp",
       "width": 1080,
       "height": 495,
-      "bytes": 79502,
-      "sha256": "768f717a3aff7c8f094b04b5cfd69ddbcddcad5165b590ba97c7ee5cbf25ca4b"
+      "bytes": 73262,
+      "sha256": "86c93bd5c7f461d1bee3eec1ede226323073f570c246335ffd507d488828f404"
     },
     {
       "asset": "shed-kit-small.webp",
       "width": 720,
       "height": 330,
-      "bytes": 25926,
-      "sha256": "7f56ab8435d66a0f08049a93d3b64cbea113803931ebfa97cd9939b11919985b"
+      "bytes": 25044,
+      "sha256": "02b1fcc3b5055476d0df830184e3a1ea9c649be199501ed011aab0172b48b571"
     },
     {
       "asset": "pallet-crate.webp",
       "width": 1080,
       "height": 495,
-      "bytes": 82978,
-      "sha256": "d75cfa906109dc71f289067141acd5766b3d166d7cf3e0787f4105df56bb7ccc"
+      "bytes": 80714,
+      "sha256": "2beffb47d1010d59a3dd5f7c37d440e9fb5ae47f59e03b9352cb9026de174621"
     },
     {
       "asset": "pallet-crate-small.webp",
       "width": 720,
       "height": 330,
-      "bytes": 27962,
-      "sha256": "5f05714f074f2b6723567af4a4c856313f82e341286269f49010c13ee9a9cf1c"
+      "bytes": 26448,
+      "sha256": "8b3e47429da0e0b78f3c7b0ed11e10ce2bb230a79d7c79ac2629080e77ffb9aa"
     },
     {
       "asset": "mixed-loose.webp",
       "width": 1080,
       "height": 495,
-      "bytes": 77196,
-      "sha256": "f3237801676069fcba098e43793c1dc2e62707ecf7949925faecc48c1d77dd95"
+      "bytes": 70050,
+      "sha256": "16bbc4e272cec3973f671ca049cc0a9cf0a17260c278bc92c480d84edf01c772"
     },
     {
       "asset": "mixed-loose-small.webp",
       "width": 720,
       "height": 330,
-      "bytes": 24286,
-      "sha256": "5c949532abb155a804ac1cc311f27decec1b8558032091e43f6f5f37fb603cfe"
+      "bytes": 23020,
+      "sha256": "fd1cbb6bb7a6f931c6c43c44475a686bebb61de2a03a62db929994c08fc849f8"
+    },
+    {
+      "asset": "night/night-wide.webp",
+      "width": 1280,
+      "height": 660,
+      "bytes": 112288,
+      "sha256": "88fca949487453833f2d23dbb49daf43b701a854b0c13096ace05c5f4ed836a7"
+    },
+    {
+      "asset": "night/night-wide-small.webp",
+      "width": 720,
+      "height": 371,
+      "bytes": 15866,
+      "sha256": "d83e30e7219d4093f2ce70587d732acc84d918aa60d96af449b9a0f97735358f"
+    },
+    {
+      "asset": "night/night-door.webp",
+      "width": 1280,
+      "height": 660,
+      "bytes": 117454,
+      "sha256": "cd372c29acee28f51f5d1e6eb1455c9886f57224ac37f6a36e109773f6f1fc90"
+    },
+    {
+      "asset": "night/night-door-small.webp",
+      "width": 720,
+      "height": 371,
+      "bytes": 29166,
+      "sha256": "12142e40e7a125eddc66f7097a8058451a52fb257a3e7c16bd6eaee06fa29fb8"
+    },
+    {
+      "asset": "night/night-layer.webp",
+      "width": 1280,
+      "height": 660,
+      "bytes": 108924,
+      "sha256": "f9903b305ff00163dabca000a5ccee1e5d60fdbf24207f304aebdfeff88a70b3"
+    },
+    {
+      "asset": "night/night-layer-small.webp",
+      "width": 720,
+      "height": 371,
+      "bytes": 22192,
+      "sha256": "1b8925afee78a337449ae89e8ae06e0d76f8869ba959fb32f4b617175241bfa4"
     }
   ]
 }

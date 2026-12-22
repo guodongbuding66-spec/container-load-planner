@@ -1199,7 +1199,8 @@ input:focus, select:focus { border-color: rgba(52, 137, 148, 0.68) !important; b
   .print-report-title dl { display: grid; gap: 2mm; margin: 0; font-size: 8pt; }
   .print-report-title dl div { display: grid; grid-template-columns: 18mm 1fr; gap: 3mm; }
   .print-report-title dt { color: #71858a; }
-  .print-report-title dd { margin: 0; font-weight: 700; }
+  .print-report-title dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+  .print-draft-label { color: #611616; font-size: 9pt; margin: 3mm 0 0; }
   .workspace-grid { display: block; }
   .viewer-column { min-height: 0; border: 0; box-shadow: none; overflow: visible; break-inside: avoid; }
   .viewer-head { min-height: 12mm; padding: 0; }

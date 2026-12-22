@@ -37,8 +37,10 @@ const style = `
   opacity: 0;
   pointer-events: none;
 }
-#${id} a { visibility: hidden; color: inherit; }
-#${id}[data-slow] a { visibility: visible; }
+`;
+const noticeStyle = `
+a { visibility: hidden; color: inherit; }
+:host([data-slow]) a { visibility: visible; }
 `;
 const titles = Object.fromEntries(SUPPORTED_LANGUAGES.map(({code,title})=>[code,title]));
 const bootstrap = `(() => {
@@ -51,10 +53,22 @@ const bootstrap = `(() => {
     const copy = ${JSON.stringify(copies)};
     const gate = document.getElementById(${JSON.stringify(id)});
     if (!gate || !Object.prototype.hasOwnProperty.call(copy, saved)) return;
-    gate.querySelector("p").textContent = copy[saved][0];
-    const reload = gate.querySelector("a");
+    // React hydrates the empty light DOM. The parser-time notice has its
+    // own tree so text for the saved language can appear before hydration.
+    const notice = gate.shadowRoot || gate.attachShadow({ mode: "open" });
+    const css = document.createElement("style");
+    css.textContent = ${JSON.stringify(noticeStyle)};
+    const status = document.createElement("p");
+    status.setAttribute("role", "status");
+    status.textContent = copy[saved][0];
+    const reload = document.createElement("a");
     reload.textContent = copy[saved][1];
     reload.href = location.href;
+    reload.addEventListener("click", (event) => {
+      event.preventDefault();
+      location.reload();
+    });
+    notice.replaceChildren(css, status, reload);
     gate.lang = saved;
     gate.dir = saved === "ar" ? "rtl" : "ltr";
     gate.setAttribute("data-pending", "");
@@ -68,10 +82,7 @@ const bootstrap = `(() => {
 export function WorkbenchLocaleGate() {
   return <>
     <style>{style}</style>
-    <div id={id} suppressHydrationWarning>
-      <p role="status" suppressHydrationWarning>CargoFit</p>
-      <a href="/app" suppressHydrationWarning>Reload</a>
-    </div>
+    <div id={id} suppressHydrationWarning />
     <script dangerouslySetInnerHTML={{ __html: bootstrap }} />
   </>;
 }
@@ -79,6 +90,11 @@ export function WorkbenchLocaleGate() {
 /** Called after the localized workbench, not just the language store, commits. */
 export function finishWorkbenchLocaleGate() {
   const gate = document.getElementById(id);
-  gate?.removeAttribute("data-pending");
-  gate?.removeAttribute("data-slow");
+  if (!gate) return;
+  gate.removeAttribute("data-pending");
+  gate.removeAttribute("data-slow");
+  gate.removeAttribute("lang");
+  gate.removeAttribute("dir");
+  // Do not retain any strings from the previous language after startup.
+  gate.shadowRoot?.replaceChildren();
 }

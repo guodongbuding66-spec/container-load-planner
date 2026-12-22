@@ -17,33 +17,41 @@ import {siteExcludedVolume} from "./site-exclusions";
 import { packagingSelectionNotes } from "./packaging-choice";
 import { crateEvidenceGroups, crateEvidence, CRATE_CORNERS } from "./crate-bearing";
 import { planProjection } from "./plan-projection";
-import { reviewPlan, REVIEW_STATES, REVIEW_TITLES } from "./plan-review";
+import { reviewPlan } from "./plan-review";
 import type { PackingResult, ProductInput } from "./types";
+import {draftStampLabel,exportLabels,humanExportFilename,pdfGuideLabels} from "./export-locales";
+import {getLanguageMeta,translateDiagnostic,translateUi} from "./translate-ui";
+import {localizedPdfReviewScope,pdfReviewLabels,wrapPdfReviewScope} from "./pdf-review-locales";
 import {buildRasterPdf,type RasterPage} from "./pdf-raster";
 import {auditPackingResult} from "./result-audit";
-import {evaluateReleasePolicy,formatReleaseStampLabel,type ReleaseExportStamp} from "./release-policy";
+import {evaluateReleasePolicy,type ReleaseExportStamp} from "./release-policy";
 export {buildRasterPdf} from "./pdf-raster";
 export async function downloadPdfGuide(result: PackingResult, language: UiLanguage = "zh", products?:readonly ProductInput[], release?: ReleaseExportStamp, units?: Partial<ReportUnitSelection> | null) {
   const u = reportMeasures(units);
   if (!result.validation.valid) throw new Error("方案未通过校验，不能导出指导书。");
   if(result.dimensionScenario?.proxyProductIds.length)throw new Error("Irregular tolerance proxy is not a field instruction / 异型公差包络不能作为现场指导书");
   await document.fonts.ready;
-  const en = language === "en", t = (zh: string, english: string) => en ? english : zh; const width = 1800, height = 2546; const pages: RasterPage[] = [];
+  const en = language !== "zh", t = (zh: string, english: string) => translateUi(zh,language,english);
+  const labels = exportLabels(language), copy=pdfGuideLabels(language), reviewCopy=pdfReviewLabels(language), locale = getLanguageMeta(language).htmlLang; const width = 1800, height = 2546; const pages: RasterPage[] = [];
   const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height; const ctx = canvas.getContext("2d"); if (!ctx) throw new Error("浏览器无法生成 PDF。");
-  const text = (value: string, x: number, y: number, size = 30, bold = false, color = "#234653") => { ctx.font = `${bold ? 700 : 400} ${size}px 'Noto Sans SC','Microsoft YaHei',Arial,sans-serif`; ctx.fillStyle = color; ctx.fillText(value, x, y); };
+  const text = (value: string, x: number, y: number, size = 30, bold = false, color = "#234653") => { ctx.direction = language==="ar" ? "rtl" : "ltr"; ctx.textAlign = "left"; ctx.font = `${bold ? 700 : 400} ${size}px 'Noto Sans SC','Microsoft YaHei',Arial,sans-serif`; ctx.fillStyle = color; ctx.fillText(value, x, y); };
   const ellipsis = (value: string, max: number) => { if(ctx.measureText(value).width<=max)return value;let s=value;while(s.length&&ctx.measureText(s+"…").width>max)s=s.slice(0,-1);return s+"…"; };
   const derivedPolicy = evaluateReleasePolicy({ result, resultAudit: auditPackingResult(result, products), planReview: reviewPlan(result, products), dirty: false, hasPendingDimensionChanges: false, importingOrder: false });
   const resolvedStamp = release?.draftStamp ?? derivedPolicy.draftStamp;
-  const stampLabel = formatReleaseStampLabel(resolvedStamp, en ? "en" : "zh");
-  const stampReason = en ? (release?.reasonEn ?? derivedPolicy.formalBlockReasonEn) : (release?.reasonZh ?? derivedPolicy.formalBlockReasonZh);
+  const stampLabel = draftStampLabel(resolvedStamp,language);
+  const reasonZh = release?.reasonZh ?? derivedPolicy.formalBlockReasonZh;
+  const reasonEn = release?.reasonEn ?? derivedPolicy.formalBlockReasonEn;
+  // Never combine a fallback language with the safety wording in the PDF banner.
+  const reason = reasonZh && reasonEn ? t(reasonZh,reasonEn) : undefined;
+  const stampReason = reason === reasonEn && language !== "en" ? undefined : reason;
   const stampFill = resolvedStamp === "FORMAL_VALIDATED" ? "#ecfdf5" : resolvedStamp === "DRAFT_REVIEW_FAILED" ? "#fef2f2" : "#fffbeb";
   const stampColor = resolvedStamp === "FORMAL_VALIDATED" ? "#065f46" : resolvedStamp === "DRAFT_REVIEW_FAILED" ? "#991b1b" : "#92400e";
-  const start = (title: string) => { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, width, height); text("CARGOFIT · LOADING GUIDE", 100, 95, 26, true, "#2c8390"); ctx.fillStyle = stampFill; ctx.fillRect(1180, 52, 520, 56); ctx.strokeStyle = stampColor; ctx.strokeRect(1180, 52, 520, 56); text(resolvedStamp, 1205, 89, 24, true, stampColor); text(title, 100, 164, 46, true); text(ellipsis(`${result.dimensionScenario?`${result.dimensionScenario.kind==="nominal"?t("标称方案","Nominal plan"):t("保守方案","Conservative plan")} ${result.dimensionScenario.id} · `:""}${result.container.name} · ${result.engineVersion} · ${new Date(result.createdAt).toLocaleDateString()}`,1600), 100, 216, 25); ctx.strokeStyle = "#d9e7ea"; ctx.beginPath(); ctx.moveTo(100, 247); ctx.lineTo(1700, 247); ctx.stroke(); if (resolvedStamp !== "FORMAL_VALIDATED") { ctx.fillStyle = stampFill; ctx.fillRect(100, 252, 1600, 34); text(ellipsis(`${resolvedStamp} · ${stampLabel}${stampReason ? ` · ${stampReason}` : ""}`, 1570), 114, 276, 20, true, stampColor); } };
-  const finish = async () => { text(`${t("页", "Page")} ${pages.length + 1} · X/Y/Z: ${u.lengthUnit} · ${u.weightUnit} · ${resolvedStamp}`, 100, height - 60, 24); const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error("PDF 图像生成失败。")), "image/jpeg", 0.95)); pages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width, height }); };
-  start(t("装柜方案与执行概览", "Load plan and execution overview"));
+  const start = (title: string) => { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, width, height); text(`CargoFit · ${labels.guide}`, 100, 95, 26, true, "#2c8390"); ctx.fillStyle = stampFill; ctx.fillRect(1180, 52, 520, 56); ctx.strokeStyle = stampColor; ctx.strokeRect(1180, 52, 520, 56); text(ellipsis(stampLabel,470), 1205, 89, 24, true, stampColor); text(title, 100, 164, 46, true); text(ellipsis(`${result.dimensionScenario?`${result.dimensionScenario.kind==="nominal"?t("标称方案","Nominal plan"):t("保守方案","Conservative plan")} ${result.dimensionScenario.id} · `:""}${result.container.name} · ${result.engineVersion} · ${new Date(result.createdAt).toLocaleDateString(locale)}`,1600), 100, 216, 25); ctx.strokeStyle = "#d9e7ea"; ctx.beginPath(); ctx.moveTo(100, 247); ctx.lineTo(1700, 247); ctx.stroke(); if (resolvedStamp !== "FORMAL_VALIDATED") { ctx.fillStyle = stampFill; ctx.fillRect(100, 252, 1600, 34); text(ellipsis(`${labels.warning}${stampReason ? ` · ${stampReason}` : ""}`, 1570), 114, 276, 20, true, stampColor); } };
+  const finish = async () => { text(`${copy.page} ${pages.length + 1} · X/Y/Z: ${u.lengthUnit} · ${u.weightUnit} · ${stampLabel}`, 100, height - 60, 24); const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error("PDF 图像生成失败。")), "image/jpeg", 0.95)); pages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width, height }); };
+  start(labels.title);
   const m = result.metrics; const remaining = Math.max(0, m.effectiveVolume - m.loadedVolume) / 1e9;
   [[t("装入数量", "Loaded items"), String(m.loadedCount)], [t("体积利用率", "Volume utilization"), `${(m.volumeUtilization * 100).toFixed(1)}%`], [t("剩余容积", "Remaining volume"), `${remaining.toFixed(2)} m³`], [t("已装重量", "Loaded weight"), `${u.w(m.grossWeight)} ${u.weightUnit}`]].forEach(([label, value], i) => { const x = 100 + i * 410; ctx.fillStyle = "#f0f7f8"; ctx.fillRect(x, 295, 380, 165); text(label, x + 24, 343, 26); text(value, x + 24, 410, 40, true); });
-  const projections = [ ["top", t("俯视图", "Top view")], ["side", t("侧视图", "Side view")], ["door", t("箱门图", "Door view")] ] as const;
+  const projections = [ ["top", copy.top], ["side", copy.side], ["door", copy.door] ] as const;
   projections.forEach(([view, label], i) => { const y = 535 + i * 520; text(label, 100, y, 32, true); const l = result.container.length - result.clearance * 2, w = result.container.width - result.clearance * 2, h = result.container.height - result.clearance; const extentX = view === "door" ? w : l, extentY = view === "top" ? w : h; const scale = Math.min(1580 / extentX, 405 / extentY); const x0 = 100, y0 = y + 35; ctx.strokeStyle = "#6a919b"; ctx.strokeRect(x0, y0, extentX * scale, extentY * scale);
     for(const {box,polygons} of planProjection(result,view).shapes){
       ctx.beginPath();
@@ -51,15 +59,18 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
       ctx.fillStyle=box.color;ctx.fill("nonzero");
     }
   });
-  text(result.workflow==="pallet-only"?t("仅打托，不装柜；XYZ 是三维查看坐标。","Pallets only; XYZ coordinates are for inspection, not vehicle loading."):result.palletization?t("按完整托盘入柜；指定散箱按其独立柜内坐标装入。","Load complete units; reserved loose cargo follows its own vehicle coordinates."):t("先装柜内，再向柜门推进；下层支撑先于上层箱。", "Load the nose first, then advance toward the door. Load supports before upper cargo."), 100, 2210, 26);
-  text(t("尺寸、门洞、包装承重与现场操作请按当前输入核对。", "Confirm dimensions, door clearance, packaging strength and handling against entered rules."), 100, 2260, 26);
+  text(result.workflow==="pallet-only"?copy.palletOnly:result.palletization?copy.palletized:copy.direct, 100, 2210, 26);
+  text(copy.checkInputs, 100, 2260, 26);
   packagingSelectionNotes(result,en).forEach((note,i)=>text(note,100,2310+i*40,22));
   await finish();
   start(t("方案复核", "Plan review"));
   const review=reviewPlan(result,products);
-  text(`${review.passed} ${t("项通过","passed")} · ${review.failed} ${t("项不通过","failed")} · ${review.unverified} ${t("项未核验","unverified")}`,100,315,32,true);
-  review.checks.forEach((c,i)=>{const y=420+i*345;text(`${t(...REVIEW_TITLES[c.id])} · ${t(...REVIEW_STATES[c.state])}`,100,y,32,true);let line="";const lines:string[]=[];ctx.font="25px Arial,sans-serif";for(const char of t(...c.scope)){if(ctx.measureText(line+char).width>1500){lines.push(line);line="";}line+=char;}lines.push(line);lines.slice(0,5).forEach((value,row)=>text(row===4?ellipsis(lines.slice(4).join(""),1500):value,100,y+55+row*40,25));if(c.items.length)text(ellipsis(c.items.slice(0,3).join(" · "),1500),100,y+245,24);});
-  text(t("复核原文保留其标注单位。长文本可能省略，完整内容见客户报告。","Review evidence keeps its stated units. For full text, see the customer report."),100,2260,23);
+  text(`${reviewCopy.states.pass}: ${review.passed} · ${reviewCopy.states.fail}: ${review.failed} · ${reviewCopy.states.unverified}: ${review.unverified}`,100,315,32,true);
+  review.checks.forEach((c,i)=>{const y=420+i*345;text(`${reviewCopy.titles[c.id]} · ${reviewCopy.states[c.state]}`,100,y,32,true);ctx.font="25px Arial,sans-serif";const lines=wrapPdfReviewScope(localizedPdfReviewScope(c.scope,language)??t(...c.scope),part=>ctx.measureText(part).width,1500);lines.slice(0,5).forEach((value,row)=>text(row===4?ellipsis(lines.slice(4).join(" "),1500):value,100,y+55+row*40,25));if(c.items.length)text(ellipsis(c.items.slice(0,3).map(item=>{
+    const entry = item.match(/^(unload|load)\/([^:]+): unassigned$/);
+    return entry ? `${entry[1]==="unload"?reviewCopy.unload:reviewCopy.load}/${entry[2]}: ${reviewCopy.unassigned}` : item;
+  }).join(" · "),1500),100,y+245,24);});
+  text(reviewCopy.evidence,100,2260,23);
   await finish();
   const longSupport=inspectLongSupport(result,products);
   for(let from=0;from<longSupport.length;from+=5){
@@ -75,7 +86,7 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
       text(ellipsis(`${t("接触来源","Contact sources")}: ${r.supporterIds.join(" / ")||"—"}`,1500),100,y+275,23);
     });await finish();
   }
-  for (let startAt = 0; startAt < result.summaries.length; startAt += 28) { start(t("货物清单", "Cargo manifest")); const columns = [100, 630, 990, 1260]; ["SKU", t("需求 / 已装", "Requested / loaded"), u.label(t("重量 kg", "Weight kg")), t("体积 m³", "Volume m³")].forEach((v, i) => text(v, columns[i], 310, 27, true)); result.summaries.slice(startAt, startAt + 28).forEach((s, i) => { const y = 375 + i * 64; text(ellipsis(s.sku, 495), columns[0], y, 26); text(`${s.requested} / ${s.loaded}`, columns[1], y, 26); text(u.w(s.loadedWeight,1), columns[2], y, 26); text((s.loadedVolume / 1e9).toFixed(3), columns[3], y, 26); }); await finish(); }
+  for (let startAt = 0; startAt < result.summaries.length; startAt += 28) { start(reviewCopy.manifest); const columns = [100, 630, 990, 1260]; ["SKU", reviewCopy.requested, u.label(`${reviewCopy.weight} kg`), `${reviewCopy.volume} m³`].forEach((v, i) => text(v, columns[i], 310, 27, true)); result.summaries.slice(startAt, startAt + 28).forEach((s, i) => { const y = 375 + i * 64; text(ellipsis(s.sku, 495), columns[0], y, 26); text(`${s.requested} / ${s.loaded}`, columns[1], y, 26); text(u.w(s.loadedWeight,1), columns[2], y, 26); text((s.loadedVolume / 1e9).toFixed(3), columns[3], y, 26); }); await finish(); }
   if(result.deliveryIdentity){
     const id=result.deliveryIdentity,title=t("交付版本与箱托编号","Delivery version and unit IDs");let y=315;start(title);
     const wrap=(value:string)=>{ctx.font="24px 'Noto Sans SC','Microsoft YaHei',Arial,sans-serif";const lines:string[]=[];let line="";for(const ch of value){if(line&&ctx.measureText(line+ch).width>1570){lines.push(line);line="";}line+=ch;}lines.push(line);return lines;};
@@ -236,8 +247,8 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
     crateStatic.slice(from,from+8).forEach((c,i)=>{const y=430+i*180;text(ellipsis(`${c.id} · ${t(...CRATE_STACK_STATE_TEXT[c.state])}`,1500),100,y,27,true);text(ellipsis(`${t("支承木箱／层","Supporting crate / tier")}: ${c.supporterId??t("柜底","Floor")} / ${c.level}`,1500),100,y+50,25);text(`${u.label(t("累计上压／每路径总载荷上界 kg","Top / EACH-path through-load kg"))}: ${u.w(c.topLoadKg,2)} / ${u.w(c.throughLoadBoundKg,2)}`,100,y+95,25);});
     text(t("材料、连接件、局部地板压力及运输动态强度未核验。","Material, joints, local floor pressure and transport dynamics are unverified."),100,2070,25);await finish();
   }
-  for (let startAt = 0; startAt < result.placements.length; startAt += 32) { start(t("逐箱装载顺序与坐标", "Loading sequence and coordinates")); text("#     SKU                         X / Y / Z                        L × W × H                  ↑    Layer", 100, 310, 25, true); result.placements.slice(startAt, startAt + 32).forEach((b, i) => { const y = 375 + i * 58; text(String(startAt + i + 1), 100, y, 24); text(ellipsis(b.sku, 380), 200, y, 24); if(result.palletization)text(ellipsis(b.palletIds?.join(" / ")??t("散箱","Loose cargo"),380),200,y+22,19); text(`${u.lengths([b.x,b.y,b.z])}`, 600, y, 24); text(`${u.lengths([b.dx,b.dy,b.dz]," × ")}`, 1100, y, 24); text(`${b.orientation}  ${b.layer}`, 1520, y, 24); }); await finish(); }
-  if(result.delivery){const rows=Object.entries(result.delivery),pathReview=review.checks.find(c=>c.id==="path")!;for(let startAt=0;startAt<rows.length;startAt+=24){start(t("装卸站次与路径复核","Delivery stops and access review"));text(t("路径模型和未核验范围见方案复核页。","See the plan review page for the access model and unverified scope."),100,305,24);text(`${t("路径复核状态","Access review status")}: ${t(...REVIEW_STATES[pathReview.state])} · ${pathReview.items.length} ${t("项提示","issues")}`,100,350,28,true);rows.slice(startAt,startAt+24).forEach(([id,d],i)=>{const y=430+i*70;text(ellipsis(result.summaries.find(s=>s.productId===id)?.sku??id,350),100,y,25);text(String(d.stop),490,y,25);text(ellipsis(d.customer,480),650,y,25);text(ellipsis(d.destination,480),1180,y,25);});await finish();}}
-  if (result.warnings.length) { start(t("装载规则与复核提示", "Rules and review notes")); let y = 320; ctx.font = "28px 'Noto Sans SC','Microsoft YaHei',Arial,sans-serif"; for (const warning of result.warnings) { const chars = [...warning]; let line = ""; for (const char of chars) { if (ctx.measureText(line + char).width > 1520) { text(line, 120, y, 28); y += 45; line = ""; } if (y > 2350) { await finish(); start(t("复核提示（续）", "Review notes (continued)")); y = 320; } line += char; } text(`• ${line}`, 100, y, 28); y += 80; } await finish(); }
-  const bytes = buildRasterPdf(pages); const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" })); const a = document.createElement("a"); a.href = url; a.download = resolvedStamp === "FORMAL_VALIDATED" ? `CargoFit_${result.container.id}_guide.pdf` : `CargoFit_${resolvedStamp}_${result.container.id}_guide.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+  for (let startAt = 0; startAt < result.placements.length; startAt += 32) { start(reviewCopy.sequence); text(`#     SKU                         X / Y / Z                        L × W × H                  ↑    ${reviewCopy.layer}`, 100, 310, 25, true); result.placements.slice(startAt, startAt + 32).forEach((b, i) => { const y = 375 + i * 58; text(String(startAt + i + 1), 100, y, 24); text(ellipsis(b.sku, 380), 200, y, 24); if(result.palletization)text(ellipsis(b.palletIds?.join(" / ")??t("散箱","Loose cargo"),380),200,y+22,19); text(`${u.lengths([b.x,b.y,b.z])}`, 600, y, 24); text(`${u.lengths([b.dx,b.dy,b.dz]," × ")}`, 1100, y, 24); text(`${b.orientation}  ${b.layer}`, 1520, y, 24); }); await finish(); }
+  if(result.delivery){const rows=Object.entries(result.delivery),pathReview=review.checks.find(c=>c.id==="path")!;for(let startAt=0;startAt<rows.length;startAt+=24){start(t("装卸站次与路径复核","Delivery stops and access review"));text(t("路径模型和未核验范围见方案复核页。","See the plan review page for the access model and unverified scope."),100,305,24);text(`${t("路径复核状态","Access review status")}: ${reviewCopy.states[pathReview.state]} · ${pathReview.items.length} ${t("项提示","issues")}`,100,350,28,true);rows.slice(startAt,startAt+24).forEach(([id,d],i)=>{const y=430+i*70;text(ellipsis(result.summaries.find(s=>s.productId===id)?.sku??id,350),100,y,25);text(String(d.stop),490,y,25);text(ellipsis(d.customer,480),650,y,25);text(ellipsis(d.destination,480),1180,y,25);});await finish();}}
+  if (result.warnings.length) { start(reviewCopy.rules); let y = 320; ctx.font = "28px 'Noto Sans SC','Microsoft YaHei',Arial,sans-serif"; for (const warning of result.warnings) { const chars = [...(warning==="历史箱位已按当前箱规与引擎重新校验。自动重算已暂停，可继续手动调整或生成新方案。"?reviewCopy.restored:translateDiagnostic(warning,language))]; let line = ""; for (const char of chars) { if (ctx.measureText(line + char).width > 1520) { text(line, 120, y, 28); y += 45; line = ""; } if (y > 2350) { await finish(); start(t("复核提示（续）", "Review notes (continued)")); y = 320; } line += char; } text(`• ${line}`, 100, y, 28); y += 80; } await finish(); }
+  const bytes = buildRasterPdf(pages); const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" })); const a = document.createElement("a"); a.href = url; a.download = humanExportFilename(language,"guide",result.container.id,resolvedStamp); a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000);
 }

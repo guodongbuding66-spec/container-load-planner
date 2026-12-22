@@ -404,3 +404,12 @@
 @media(prefers-reduced-motion:reduce){
  .landing-hero-night:has(.landing-night-rail[data-cinematic-playing="true"]) .landing-studio-poster img{animation:none}
 }
+
+/* Keep the three hero actions together on laptop widths when their language
+   fits. Longer translations still wrap as whole links, never under the model. */
+@media(min-width:1100px) {
+  .cargofit-hero-actions { gap:4px; }
+  .cargofit-hero-actions > a { column-gap:4px; white-space:nowrap; }
+  .cargofit-hero-actions .cargofit-hero-cta { padding-inline:10px; }
+  .cargofit-hero-actions .cargofit-hero-secondary { padding-inline:4px; }
+}

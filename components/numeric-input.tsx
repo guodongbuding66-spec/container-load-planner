@@ -1,5 +1,6 @@
 "use client";
 
+import { flushSync } from "react-dom";
 import { useEffect, useId, useRef, useState } from "react";
 import { useLanguage } from "./language";
 import { numericErrorMessage } from "../lib/packing/numeric-error-message";
@@ -20,6 +21,8 @@ type Props = {
   min?: number;
   max?: number;
   precision?: number | "full";
+  /** Idle formatting must not round the model; expose its editable precision on focus. */
+  expandPrecisionOnFocus?: boolean;
   className?: string;
   resetToken?: number;
   showError?: boolean;
@@ -41,6 +44,7 @@ export function NumericInput({
   min = 0,
   max = Number.MAX_SAFE_INTEGER,
   precision = integer ? 0 : 4,
+  expandPrecisionOnFocus = false,
   className,
   resetToken,
   showError = false,
@@ -51,6 +55,7 @@ export function NumericInput({
   const [draft, setDraft] = useState(() => empty ? "" : formatEditableNumber(value, precision));
   const [valid, setValid] = useState(true);
   const focusedRef = useRef(false);
+  const pointerFocus = useRef(false);
   const previousResetToken = useRef(resetToken);
 
   useEffect(() => {
@@ -92,8 +97,28 @@ export function NumericInput({
       disabled={disabled}
       placeholder={placeholder}
       value={draft}
-      onFocus={() => {
+      onPointerDown={() => { pointerFocus.current = true; }}
+      onPointerUp={() => { pointerFocus.current = false; }}
+      onPointerCancel={() => { pointerFocus.current = false; }}
+      onFocus={(event) => {
         focusedRef.current = true;
+        // Complete expansion before the browser places/selects the caret (e.g. Tab,
+        // accessibility focus or select-all/paste); a later render loses that selection.
+        if (expandPrecisionOnFocus && valid && !empty) {
+          const el = event.currentTarget;
+          const full = formatEditableNumber(value, "full");
+          if (full !== el.value) {
+            const { selectionStart, selectionEnd, selectionDirection } = el;
+            const oldLength = el.value.length;
+            flushSync(() => setDraft(full));
+            const offset = (n: number) => n === oldLength ? full.length : Math.min(full.length,n);
+            // Keyboard/programmatic entry into a number field selects the value
+            // for replacement. On pointer entry the click decides the caret.
+            if (!pointerFocus.current && selectionStart === selectionEnd) el.select();
+            else if (selectionStart !== null && selectionEnd !== null)
+              el.setSelectionRange(offset(selectionStart),offset(selectionEnd),selectionDirection ?? undefined);
+          }
+        }
         onFocusChange?.(true);
       }}
       onChange={(event) => {
@@ -114,6 +139,7 @@ export function NumericInput({
       }}
       onBlur={() => {
         focusedRef.current = false;
+        pointerFocus.current = false;
         const parsed = parseNumericDraft(draft, { integer, min, max, locale:numberLocale });
         if (parsed.state === "valid") setDraft(formatEditableNumber(parsed.value, precision));
         if (parsed.state === "empty" && onEmpty) setDraft("");
