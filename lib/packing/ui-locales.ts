@@ -1,3 +1,6 @@
+import { REAR_PATH_COPY } from "./rear-path-copy.ts";
+import { gapFindingKindFromEnglish, gapFindingText } from "./gap-finding-copy.ts";
+import { MIXED_GAP_COPY, mixedGapText } from "./mixed-gap-copy.ts";
 import { translateWorkbenchMenu } from "./ui-workbench-menu-locales.ts";
 import { translateLandingMarketing } from "./ui-landing-marketing.ts";
 import { translateLandingJourney } from "./ui-landing-journey.ts";
@@ -1187,6 +1190,10 @@ const QUICK_TOOL_REPORT_TRANSLATIONS: Record<string, Record<Exclude<UiLanguage, 
 
 export function translateLocaleFromEnglish(englishText: string, language: UiLanguage): string | undefined {
   if (language === "zh" || language === "en") return undefined;
+  if(englishText===REAR_PATH_COPY.en)return REAR_PATH_COPY[language];
+  const gapFinding=gapFindingKindFromEnglish(englishText);
+  if(gapFinding)return gapFindingText(language,gapFinding);
+  if (englishText === MIXED_GAP_COPY.en) return mixedGapText(language);
   if (englishText === "Role: Enterprise Management") return freightLabel(language, "enterprise");
   const unitKey = englishText === "Finish editing numbers before changing the units." ? "Complete numeric inputs before switching units." : englishText;
   if (Object.hasOwn(UNIT_TRANSLATIONS, unitKey)) return UNIT_TRANSLATIONS[unitKey][language];

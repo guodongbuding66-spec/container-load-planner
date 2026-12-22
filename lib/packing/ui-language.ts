@@ -1,4 +1,11 @@
+import { REAR_PATH_COPY } from "./rear-path-copy.ts";
+import { MIXED_GAP_COPY } from "./mixed-gap-copy.ts";
+import { GAP_FINDING_SOURCE } from "./gap-finding-copy.ts";
 export const ENGLISH: Record<string, string> = {
+  [REAR_PATH_COPY.zh]: REAR_PATH_COPY.en,
+  [GAP_FINDING_SOURCE.internal[0]]: GAP_FINDING_SOURCE.internal[1],
+  [GAP_FINDING_SOURCE.wall[0]]: GAP_FINDING_SOURCE.wall[1],
+  [MIXED_GAP_COPY.zh]: MIXED_GAP_COPY.en,
   "计算失败，请检查输入。": "Calculation failed. Check the inputs.",
   "该算法在当前布局下未通过筛查，已保留当前方案。": "That strategy did not pass screening for this layout. The current plan was kept.",
   "已停止布局试算，原方案未改变。": "Layout trial stopped. The current plan was not changed.",

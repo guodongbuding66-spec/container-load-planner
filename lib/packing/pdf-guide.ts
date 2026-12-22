@@ -1,3 +1,4 @@
+import {mixedGapDocument} from "./mixed-gap-document";
 import { reportMeasures, type ReportUnitSelection } from "./report-units";
 import type { UiLanguage } from "./ui-locales";
 import {reviewVehicleEngineering} from "./vehicle-engineering";
@@ -36,14 +37,16 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
   const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height; const ctx = canvas.getContext("2d"); if (!ctx) throw new Error("浏览器无法生成 PDF。");
   const text = (value: string, x: number, y: number, size = 30, bold = false, color = "#234653") => { ctx.direction = language==="ar" ? "rtl" : "ltr"; ctx.textAlign = "left"; ctx.font = `${bold ? 700 : 400} ${size}px 'Noto Sans SC','Microsoft YaHei',Arial,sans-serif`; ctx.fillStyle = color; ctx.fillText(value, x, y); };
   const ellipsis = (value: string, max: number) => { if(ctx.measureText(value).width<=max)return value;let s=value;while(s.length&&ctx.measureText(s+"…").width>max)s=s.slice(0,-1);return s+"…"; };
-  const derivedPolicy = evaluateReleasePolicy({ result, resultAudit: auditPackingResult(result, products), planReview: reviewPlan(result, products), dirty: false, hasPendingDimensionChanges: false, importingOrder: false });
-  const resolvedStamp = release?.draftStamp ?? derivedPolicy.draftStamp;
+  const review=reviewPlan(result,products);
+  const derivedPolicy = evaluateReleasePolicy({ result, resultAudit: auditPackingResult(result, products), planReview: review, dirty: false, hasPendingDimensionChanges: false, importingOrder: false });
+  const mixed=mixedGapDocument(result,derivedPolicy,release?.draftStamp,language);
+  const resolvedStamp = mixed?.stamp ?? release?.draftStamp ?? derivedPolicy.draftStamp;
   const stampLabel = draftStampLabel(resolvedStamp,language);
   const reasonZh = release?.reasonZh ?? derivedPolicy.formalBlockReasonZh;
   const reasonEn = release?.reasonEn ?? derivedPolicy.formalBlockReasonEn;
   // Never combine a fallback language with the safety wording in the PDF banner.
   const reason = reasonZh && reasonEn ? t(reasonZh,reasonEn) : undefined;
-  const stampReason = reason === reasonEn && language !== "en" ? undefined : reason;
+  const stampReason = mixed ? mixed.reason : reason === reasonEn && language !== "en" ? undefined : reason;
   const stampFill = resolvedStamp === "FORMAL_VALIDATED" ? "#ecfdf5" : resolvedStamp === "DRAFT_REVIEW_FAILED" ? "#fef2f2" : "#fffbeb";
   const stampColor = resolvedStamp === "FORMAL_VALIDATED" ? "#065f46" : resolvedStamp === "DRAFT_REVIEW_FAILED" ? "#991b1b" : "#92400e";
   const start = (title: string) => { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, width, height); text(`CargoFit · ${labels.guide}`, 100, 95, 26, true, "#2c8390"); ctx.fillStyle = stampFill; ctx.fillRect(1180, 52, 520, 56); ctx.strokeStyle = stampColor; ctx.strokeRect(1180, 52, 520, 56); text(ellipsis(stampLabel,470), 1205, 89, 24, true, stampColor); text(title, 100, 164, 46, true); text(ellipsis(`${result.dimensionScenario?`${result.dimensionScenario.kind==="nominal"?t("标称方案","Nominal plan"):t("保守方案","Conservative plan")} ${result.dimensionScenario.id} · `:""}${result.container.name} · ${result.engineVersion} · ${new Date(result.createdAt).toLocaleDateString(locale)}`,1600), 100, 216, 25); ctx.strokeStyle = "#d9e7ea"; ctx.beginPath(); ctx.moveTo(100, 247); ctx.lineTo(1700, 247); ctx.stroke(); if (resolvedStamp !== "FORMAL_VALIDATED") { ctx.fillStyle = stampFill; ctx.fillRect(100, 252, 1600, 34); text(ellipsis(`${labels.warning}${stampReason ? ` · ${stampReason}` : ""}`, 1570), 114, 276, 20, true, stampColor); } };
@@ -64,7 +67,6 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
   packagingSelectionNotes(result,en).forEach((note,i)=>text(note,100,2310+i*40,22));
   await finish();
   start(t("方案复核", "Plan review"));
-  const review=reviewPlan(result,products);
   text(`${reviewCopy.states.pass}: ${review.passed} · ${reviewCopy.states.fail}: ${review.failed} · ${reviewCopy.states.unverified}: ${review.unverified}`,100,315,32,true);
   review.checks.forEach((c,i)=>{const y=420+i*345;text(`${reviewCopy.titles[c.id]} · ${reviewCopy.states[c.state]}`,100,y,32,true);ctx.font="25px Arial,sans-serif";const lines=wrapPdfReviewScope(localizedPdfReviewScope(c.scope,language)??t(...c.scope),part=>ctx.measureText(part).width,1500);lines.slice(0,5).forEach((value,row)=>text(row===4?ellipsis(lines.slice(4).join(" "),1500):value,100,y+55+row*40,25));if(c.items.length)text(ellipsis(c.items.slice(0,3).map(item=>{
     const entry = item.match(/^(unload|load)\/([^:]+): unassigned$/);

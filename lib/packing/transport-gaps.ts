@@ -1,3 +1,4 @@
+import { MIXED_GAP_COPY } from "./mixed-gap-copy";
 import {profileRearDoor,REAR_HEIGHT_SCREEN_REVISION,type RearDoorHeightProfile} from "./rear-door-profile";
 import type { ContainerSpec, PackingResult, PlacedBox } from "./types";
 
@@ -10,6 +11,11 @@ export function facePercent(fraction:number){
   const cap=fraction<BROAD_FACE_RATIO?89.99:99.99;
   return Math.min(cap,Number((fraction*100).toFixed(2)))+"%";
 }
+export const MIXED_GAP_SCOPE: [string,string] = [MIXED_GAP_COPY.zh,MIXED_GAP_COPY.en];
+/** A partial survey can confirm a positive obstruction-free carton ray, never that
+ * arbitrary shaped goods are safe. This version is for review evidence only:
+ * it does not change historical workspace or delivery identities. */
+export const CARTON_RAY_REVISION = "partial-carton-rays-v1";
 const EPS = 0.0001;
 const MAX_SCAN_BOXES = 1600;
 const MAX_SCAN_OPERATIONS = 1_200_000;
@@ -44,8 +50,8 @@ export type TransportGap = {
 };
 
 /** Product release screen, not an assertion of a regulatory transport limit. */
-export function hasBlockingInternalCargoGap(report:(Pick<TransportGapReport,"complete"|"largestInternalMm">&Partial<Pick<TransportGapReport,"maxCumulativeMm">>)|undefined) {
-  return report?.complete===true && Math.max(report.largestInternalMm,report.maxCumulativeMm??0)>=TRANSPORT_GAP_REVIEW_MM-EPS;
+export function hasBlockingInternalCargoGap(report:(Pick<TransportGapReport,"complete"|"largestInternalMm">&Partial<Pick<TransportGapReport,"maxCumulativeMm"|"cartonRayRevision">>)|undefined) {
+  return !!report && (report.complete || report.cartonRayRevision===CARTON_RAY_REVISION) && Math.max(report.largestInternalMm,report.maxCumulativeMm??0)>=TRANSPORT_GAP_REVIEW_MM-EPS;
 }
 
 // Product screening thresholds for large, broad wall-facing voids in closed
@@ -76,7 +82,7 @@ export type EndBoundaryReview = {
 };
 
 type WallScreenReport = Pick<TransportGapReport,"complete"|"closedWalls"|"broadSideMm"|"broadEndMm"|"floorSideMm"|"floorEndMm">&
-  Partial<Pick<TransportGapReport,"openPatchSideMm"|"openPatchEndMm"|"endBoundaries">>;
+  Partial<Pick<TransportGapReport,"openPatchSideMm"|"openPatchEndMm"|"endBoundaries"|"cartonRayRevision">>;
 
 const openingMax = (a:EndOpeningMetrics) => Math.max(a.broadMm,a.floorMm,a.openPatchMm);
 export function screenedRearRecess(end:EndBoundaryReview) {
@@ -94,20 +100,24 @@ export function transportWallScreenDepths(report:WallScreenReport) {
   const end=report.endBoundaries;
   // Fixed X− and side walls are never clipped to the cargo envelope.
   // Legacy, unidentified and incomplete data never get the new door allowance.
+  // Never infer the door recess of curved freight from its bounding box.
+  if(!report.complete && report.cartonRayRevision===CARTON_RAY_REVISION)
+    return {sideMm,endMm:end?openingMax(end.fixedHead):0};
   const endMm=end?Math.max(openingMax(end.fixedHead),screenedRearRecess(end).mm):
     Math.max(report.broadEndMm,report.floorEndMm,report.openPatchEndMm??0);
   return {sideMm,endMm};
 }
 
 export function hasBlockingWallVoid(report:WallScreenReport|undefined) {
-  if(report?.complete!==true||report.closedWalls!==true)return false;
+  if(!report || (!report.complete && report.cartonRayRevision!==CARTON_RAY_REVISION) || !report.closedWalls)return false;
   const {sideMm,endMm}=transportWallScreenDepths(report);
   return Math.max(sideMm,endMm)>=TRANSPORT_WALL_VOID_REVIEW_MM-EPS;
 }
 
 export type TransportGapReport = {
   complete: boolean;
-  incompleteReason?: "scan-budget" | "exclusions";
+  cartonRayRevision?: typeof CARTON_RAY_REVISION;
+  incompleteReason?: "scan-budget" | "exclusions" | "mixed-geometry";
   largestInternalMm: number;
   /** Single uninterrupted horizontal scan line, excluding wall clearance. */
   maxCumulativeMm: number;
@@ -233,8 +243,12 @@ export function scanTransportGaps(
   boxes: readonly Box[],
   container: Pick<ContainerSpec, "length" | "width" | "loadingAccess" | "category">,
   clearance: number,
-  { internalOnly = false, onGap }: { internalOnly?: boolean; onGap?: (gap: TransportGap) => void } = {},
+  options: { internalOnly?: boolean; onGap?: (gap: TransportGap) => void } = {},
 ): TransportGapReport {
+  return scanGapRays(boxes,container,clearance,options);
+}
+function scanGapRays(boxes:readonly Box[],container:Parameters<typeof scanTransportGaps>[1],clearance:number,
+  {internalOnly=false,onGap}:Parameters<typeof scanTransportGaps>[3]={},exactCartons?:ReadonlySet<string>):TransportGapReport {
   const report: TransportGapReport = {
     complete: true, largestInternalMm: 0, maxCumulativeMm: 0, largestClearTravelMm: 0, internalExposedAreaMm2: 0, largestSideMm: 0, reviewSideAreaMm2: 0, wideSideAreaMm2: 0,
     broadEndMm: 0, broadSideMm: 0, openPatchSideMm: 0, openPatchEndMm: 0, wholeSideMm: 0, wholeEndMm: 0, floorSideMm: 0, floorEndMm: 0, closedWalls: container.loadingAccess !== "open", largestEndMm: 0, longestEndAreaMm2: 0, longEndAreaMm2: 0, affectedCartons: 0, examples: [],
@@ -416,6 +430,9 @@ export function scanTransportGaps(
       return true;
     }
     for (const face of faces) {
+      // Every envelope still occludes every ray. Only normal carton faces
+      // may originate measured rays; internal rays must also end at a carton.
+      if(exactCartons && !exactCartons.has(face.box.id))continue;
       for (const direction of directions) {
         const facing = direction === 1 ? faces : reverseFaces;
         const edge = direction === 1 ? face.to : -face.from;
@@ -437,7 +454,7 @@ export function scanTransportGaps(
             const patch=remaining[j];
             const contact=intersection(patch,other.patch);
             if(!contact){next?.push(patch);continue;}
-            if(direction===1)record(axis,"between-cargo",face,face.to,other.from,contact,other.box,clearTravelMm);
+            if(direction===1 && (!exactCartons || exactCartons.has(other.box.id)))record(axis,"between-cargo",face,face.to,other.from,contact,other.box,clearTravelMm);
             next??=remaining.slice(0,j);
             appendSubtraction(next,patch,contact);
           }
@@ -508,20 +525,46 @@ export function addCartonRearHeightProfile(report:TransportGapReport, cartons:re
   return report;
 }
 
+const isPlanarCarton=(plan:PackingResult,box:PlacedBox)=>{
+  const meta=plan.cargoDetails?.[box.productId];
+  return !meta?.solidModel && (!meta?.cargoShape || meta.cargoShape==="box") && !box.nestedDepth
+    && (!meta?.cargoType || meta.cargoType==="carton");
+};
+/** Same scope as the partial closed-vehicle carton screen, below. */
+export function needsPartialCartonScreen(plan:PackingResult) {
+  return plan.validation.valid && plan.workflow!=="pallet-only" && !plan.palletization && !plan.pallets?.length
+    && !plan.floorPallets && plan.container.loadingAccess!=="open"
+    && plan.placements.some(b=>isPlanarCarton(plan,b)) && plan.placements.some(b=>!isPlanarCarton(plan,b));
+}
+
 export function reviewTransportGaps(plan: PackingResult, support?: { loads:Map<string,number>; unknown:number }): TransportGapReport | undefined {
   if (!plan.validation.valid || !plan.placements.length || plan.workflow === "pallet-only"
     || plan.palletization || plan.pallets?.length || plan.floorPallets) return undefined;
   // Shape envelopes and nested goods do not represent planar contact surfaces.
   // A simple carton's protection gap is a spacing rule, not part of its physical box.
-  const cartons = plan.placements.filter(box => {
-    const meta = plan.cargoDetails?.[box.productId];
-    return !meta?.solidModel && (!meta?.cargoShape || meta.cargoShape === "box") && !box.nestedDepth
-      && (!meta?.cargoType || meta.cargoType === "carton");
-  });
+  const cartons = plan.placements.filter(b=>isPlanarCarton(plan,b));
   if (!cartons.length) return undefined;
-  const report = scanTransportGaps(plan.placements, plan.container, plan.clearance);
-  if(report.complete&&report.closedWalls&&cartons.length===plan.placements.length&&plan.container.exclusions?.length)
+  const mixed=cartons.length!==plan.placements.length && plan.container.loadingAccess!=="open";
+  const evidenceCartons=mixed?new Set(cartons.map(b=>b.id)):undefined;
+  if(mixed && plan.placements.length<=MAX_SCAN_BOXES){
+    // Interlocking cargo may straddle the ray origin. Do not display or
+    // classify an apparent clearance through the wall of a surrounding U-cradle.
+    const others=plan.placements.filter(b=>!evidenceCartons!.has(b.id));
+    if(cartons.some(a=>others.some(b=>a.x<b.x+b.dx && b.x<a.x+a.dx
+      && a.y<b.y+b.dy && b.y<a.y+a.dy && a.z<b.z+b.dz && b.z<a.z+a.dz))){
+      return {...scanTransportGaps([],plan.container,plan.clearance),complete:false,
+        incompleteReason:plan.container.exclusions?.length?"exclusions":"mixed-geometry"};
+    }
+  }
+  const report = scanGapRays(plan.placements, plan.container, plan.clearance, {},evidenceCartons);
+  if(report.complete && report.closedWalls && plan.container.exclusions?.length)
     report.incompleteReason="exclusions";
+  if(mixed && report.complete && !report.incompleteReason){
+    report.complete=false;
+    report.cartonRayRevision=CARTON_RAY_REVISION;
+    if(!hasBlockingInternalCargoGap(report) && !hasBlockingWallVoid(report))
+      report.incompleteReason="mixed-geometry";
+  }
   report.complete &&= cartons.length === plan.placements.length && !plan.container.exclusions?.length;
   addCartonRearHeightProfile(report,cartons);
   if(report.complete&&support){

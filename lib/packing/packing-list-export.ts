@@ -1,3 +1,4 @@
+import {mixedGapDocument} from "./mixed-gap-document";
 import type { PackingResult, ProductInput } from "./types";
 import { estimateDunnageBom } from "./trade-compliance";
 import { calculateConsigneeFreightSplit, type FreightSplitMethod } from "./trade-optimizers";
@@ -105,12 +106,13 @@ export async function createPackingListWorkbook(
     hasPendingDimensionChanges: false,
     importingOrder: false,
   });
-  const resolvedStamp: DraftStamp = meta.draftStamp ?? derivedPolicy.draftStamp;
+  const mixed=mixedGapDocument(plan,derivedPolicy,meta.draftStamp,meta.locale??"zh");
+  const resolvedStamp: DraftStamp = mixed?.stamp ?? meta.draftStamp ?? derivedPolicy.draftStamp;
   const l = meta.locale ? spreadsheetExportLabels(meta.locale) : undefined;
   const labels = meta.locale ? exportLabels(meta.locale) : undefined;
   const localizedStamp = meta.locale ? draftStampLabel(resolvedStamp,meta.locale) : undefined;
   // Retain the legacy bilingual contract unless a human-facing locale is requested.
-  const releaseReason = meta.releaseNote ?? (meta.locale ? "" : derivedPolicy.formalBlockReasonZh ?? "");
+  const releaseReason = mixed ? (mixed.reason ?? (meta.locale ? "" : derivedPolicy.formalBlockReasonZh ?? "")) : meta.releaseNote ?? (meta.locale ? "" : derivedPolicy.formalBlockReasonZh ?? "");
 
   const wb = new ExcelJS.Workbook();
   wb.creator = "CargoFit";
@@ -150,6 +152,11 @@ export async function createPackingListWorkbook(
     pattern: "solid",
     fgColor: { argb: resolvedStamp === "FORMAL_VALIDATED" ? "FFECFDF5" : resolvedStamp === "DRAFT_REVIEW_FAILED" ? "FFFEF2F2" : "FFFFFBEB" },
   };
+  if(mixed?.reason){
+    ws.mergeCells("G3:L3");
+    ws.getCell("G3").alignment={wrapText:true,vertical:"top",readingOrder:meta.locale==="ar"?"rtl":"ltr"};
+    stampRow.height=140;
+  }
   const headerRow = ws.getRow(4);
   headerRow.font = { bold: true, size: 11 };
   headerRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEEF2F6" } };
