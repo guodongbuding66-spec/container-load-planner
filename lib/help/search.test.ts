@@ -66,3 +66,12 @@ describe("tutorial search", () => {
     expect(searchGuide("计划量")[0]).toMatchObject({id:"targets", target:"planning-targets"});
   });
 });
+
+it("searches the active handbook language without losing stable source-language matches",()=>{
+  expect(searchGuide("初めての積載計画","all","ja")[0]?.id).toBe("start");
+  expect(searchGuide("plan de chargement","all","fr")[0]?.id).toBe("start");
+  expect(searchGuide("خطة التحميل الأولى","all","ar")[0]?.id).toBe("start");
+  expect(searchGuide("first load plan","all","ja")[0]?.id).toBe("start");
+  expect(searchGuide("CSV を取り込む","cargo","ja")[0]?.id).toBe("import");
+  expect(searchGuide("初めての積載計画","project","ja")).toEqual([]);
+});

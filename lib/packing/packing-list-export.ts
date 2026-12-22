@@ -3,6 +3,8 @@ import { estimateDunnageBom } from "./trade-compliance";
 import { calculateConsigneeFreightSplit, type FreightSplitMethod } from "./trade-optimizers";
 import { auditPackingResult } from "./result-audit";
 import { reviewPlan } from "./plan-review";
+import {draftStampLabel,exportLabels,spreadsheetExportLabels} from "./export-locales";
+import type {UiLanguage} from "./ui-locales";
 import { evaluateReleasePolicy, formatReleaseStampLabel, type DraftStamp } from "./release-policy";
 
 export interface PackingListLine {
@@ -92,7 +94,7 @@ export function buildPackingListLines(plan: PackingResult, products: readonly Pr
 export async function createPackingListWorkbook(
   plan: PackingResult,
   products: readonly ProductInput[],
-  meta: { invoiceNo?: string; containerNo?: string; sealNo?: string; draftStamp?: DraftStamp; releaseNote?: string } = {},
+  meta: { invoiceNo?: string; containerNo?: string; sealNo?: string; draftStamp?: DraftStamp; releaseNote?: string; locale?:UiLanguage } = {},
 ): Promise<Uint8Array> {
   const ExcelJS = (await import("exceljs")).default;
   const derivedPolicy = evaluateReleasePolicy({
@@ -104,7 +106,11 @@ export async function createPackingListWorkbook(
     importingOrder: false,
   });
   const resolvedStamp: DraftStamp = meta.draftStamp ?? derivedPolicy.draftStamp;
-  const releaseReason = meta.releaseNote || derivedPolicy.formalBlockReasonZh || "";
+  const l = meta.locale ? spreadsheetExportLabels(meta.locale) : undefined;
+  const labels = meta.locale ? exportLabels(meta.locale) : undefined;
+  const localizedStamp = meta.locale ? draftStampLabel(resolvedStamp,meta.locale) : undefined;
+  // Retain the legacy bilingual contract unless a human-facing locale is requested.
+  const releaseReason = meta.releaseNote ?? (meta.locale ? "" : derivedPolicy.formalBlockReasonZh ?? "");
 
   const wb = new ExcelJS.Workbook();
   wb.creator = "CargoFit";
@@ -114,25 +120,25 @@ export async function createPackingListWorkbook(
 
   const ws = wb.addWorksheet("PACKING LIST");
   ws.columns = [
-    { header: "Carton No. / 箱号", key: "cartonNoRange", width: 16 },
-    { header: "SKU / 货号", key: "sku", width: 18 },
-    { header: "Description / 品名", key: "productName", width: 24 },
-    { header: "Qty (CTNS) / 箱数", key: "cartons", width: 14 },
-    { header: "Size (mm) / 外箱尺寸", key: "dimensionsMm", width: 22 },
-    { header: "Unit N.W. (kg)", key: "unitNetWeightKg", width: 14 },
-    { header: "Unit G.W. (kg)", key: "unitGrossWeightKg", width: 14 },
-    { header: "Total N.W. (kg)", key: "totalNetWeightKg", width: 16 },
-    { header: "Total G.W. (kg)", key: "totalGrossWeightKg", width: 16 },
-    { header: "Total CBM (m³)", key: "totalCbm", width: 15 },
-    { header: "Customer / 客户", key: "customer", width: 16 },
-    { header: "Destination / 目的港", key: "destination", width: 16 },
+    { header: l?.carton ?? "Carton No. / 箱号", key: "cartonNoRange", width: 16 },
+    { header: l ? "SKU" : "SKU / 货号", key: "sku", width: 18 },
+    { header: l?.name ?? "Description / 品名", key: "productName", width: 24 },
+    { header: l?.quantity ?? "Qty (CTNS) / 箱数", key: "cartons", width: 14 },
+    { header: l ? `${l.size} (mm)` : "Size (mm) / 外箱尺寸", key: "dimensionsMm", width: 22 },
+    { header: l ? `${l.net} · ${l.unit} (kg)` : "Unit N.W. (kg)", key: "unitNetWeightKg", width: 14 },
+    { header: l ? `${l.gross} · ${l.unit} (kg)` : "Unit G.W. (kg)", key: "unitGrossWeightKg", width: 14 },
+    { header: l ? `${l.net} · ${l.total} (kg)` : "Total N.W. (kg)", key: "totalNetWeightKg", width: 16 },
+    { header: l ? `${l.gross} · ${l.total} (kg)` : "Total G.W. (kg)", key: "totalGrossWeightKg", width: 16 },
+    { header: l ? `${l.volume} · ${l.total} (m³)` : "Total CBM (m³)", key: "totalCbm", width: 15 },
+    { header: l?.customer ?? "Customer / 客户", key: "customer", width: 16 },
+    { header: l?.destination ?? "Destination / 目的港", key: "destination", width: 16 },
   ];
 
   // Insert trade header block above table (with V10 P0-02 release status stamp row)
   ws.spliceRows(1, 0,
-    [resolvedStamp === "FORMAL_VALIDATED" ? "COMMERCIAL PACKING LIST / 外贸装箱单" : `COMMERCIAL PACKING LIST / 外贸装箱单 [${resolvedStamp}]`],
-    [`Container Type: ${plan.container.name}`, "", `Container No.: ${meta.containerNo || "____________"}`, "", `Seal No.: ${meta.sealNo || "____________"}`, "", `Invoice No.: ${meta.invoiceNo || "____________"}`],
-    [`Release Status / 签发状态: ${resolvedStamp}`, formatReleaseStampLabel(resolvedStamp, "zh"), "", "", formatReleaseStampLabel(resolvedStamp, "en"), "", releaseReason],
+    [labels ? (resolvedStamp==="FORMAL_VALIDATED" ? labels.packingList : `${labels.packingList} (${localizedStamp})`) : resolvedStamp === "FORMAL_VALIDATED" ? "COMMERCIAL PACKING LIST / 外贸装箱单" : `COMMERCIAL PACKING LIST / 外贸装箱单 [${resolvedStamp}]`],
+    [`${labels?.vehicle??"Container Type"}: ${plan.container.name}`, "", `${l?.container??"Container No."}: ${meta.containerNo || "____________"}`, "", `${l?.seal??"Seal No."}: ${meta.sealNo || "____________"}`, "", `${l?.invoice??"Invoice No."}: ${meta.invoiceNo || "____________"}`],
+    labels ? [`${labels.release}: ${localizedStamp}`, "", "", "", "", "", releaseReason || (resolvedStamp==="FORMAL_VALIDATED" ? "" : labels.warning)] : [`Release Status / 签发状态: ${resolvedStamp}`, formatReleaseStampLabel(resolvedStamp, "zh"), "", "", formatReleaseStampLabel(resolvedStamp, "en"), "", releaseReason],
   );
 
   const titleRow = ws.getRow(1);
@@ -157,7 +163,7 @@ export async function createPackingListWorkbook(
 
   if (lines.length > 0) {
     const totalRow = ws.addRow({
-      cartonNoRange: "TOTAL / 合计",
+      cartonNoRange: l?.total ?? "TOTAL / 合计",
       cartons: { formula: `SUM(D${dataStartRow}:D${dataEndRow})`, result: lines.reduce((n,l)=>n+l.cartons,0) },
       totalNetWeightKg: null,
       totalGrossWeightKg: { formula: `SUM(I${dataStartRow}:I${dataEndRow})`, result: lines.reduce((n,l)=>n+l.totalGrossWeightKg,0) },
@@ -166,9 +172,9 @@ export async function createPackingListWorkbook(
     totalRow.font = { bold: true };
   }
 
-  ws.addRow(["N.W. not recorded / 未录入净重，留空待实测"]);
-  ws.addRow(["Carton CBM excludes transport packaging / 外箱体积不含托盘与围护包络"]);
-  appendShipmentMassSummary(wb, plan, lines);
+  ws.addRow([l?.netNote ?? "N.W. not recorded / 未录入净重，留空待实测"]);
+  ws.addRow([l?.volumeNote ?? "Carton CBM excludes transport packaging / 外箱体积不含托盘与围护包络"]);
+  appendShipmentMassSummary(wb, plan, lines, meta.locale);
 
   const buffer = await wb.xlsx.writeBuffer();
   return new Uint8Array(buffer as ArrayBuffer);
@@ -362,20 +368,22 @@ export async function createTradeDocBundleWorkbook(
   return new Uint8Array(buffer as ArrayBuffer);
 }
 
-function appendShipmentMassSummary(wb: import("exceljs").Workbook, plan: PackingResult, lines: PackingListLine[]): void {
+function appendShipmentMassSummary(wb: import("exceljs").Workbook, plan: PackingResult, lines: PackingListLine[],locale?:UiLanguage): void {
+  const l=locale?spreadsheetExportLabels(locale):undefined;
+  const labels=locale?exportLabels(locale):undefined;
   const ws = wb.addWorksheet("SHIPMENT MASS");
-  ws.columns = [{header:"Item / 项目",key:"item",width:62},{header:"Value / 数值",key:"value",width:24}];
+  ws.columns = [{header:l?.item??"Item / 项目",key:"item",width:62},{header:l?.value??"Value / 数值",key:"value",width:24}];
   const cartonGross = lines.reduce((n,l)=>n+l.totalGrossWeightKg,0);
   const palletTare = (plan.pallets ?? []).reduce((n,p)=>n+p.weight,0);
   ws.addRows([
-    {item:"Loaded cartons / 已装外箱数",value:plan.metrics.loadedCount},
-    {item:"Carton gross weight / 外箱毛重 (kg)",value:cartonGross},
-    {item:"Actual pallets / 实际已装托盘数",value:plan.pallets?.length ?? 0},
-    {item:"Pallet tare / 实际托盘自重 (kg)",value:palletTare},
-    {item:"Other recorded loading mass / 其他已计入载重 (kg)",value:Math.round((plan.metrics.grossWeight-cartonGross-palletTare)*1e6)/1e6},
-    {item:"SHIPMENT GROSS / 整票毛重 (kg)",value:plan.metrics.grossWeight},
-    {item:"Loaded envelope / 已装含包装包络 (CBM)",value:plan.metrics.loadedVolume/1e9},
-    {item:"Net weight / 净重",value:"Not recorded; measure before issuing / 未录入，正式签发前实测"},
+    {item:l&&labels?`${labels.loaded} · ${l.quantity}`:"Loaded cartons / 已装外箱数",value:plan.metrics.loadedCount},
+    {item:l?`${l.gross} · ${l.quantity} (kg)`:"Carton gross weight / 外箱毛重 (kg)",value:cartonGross},
+    {item:l?.palletCount??"Actual pallets / 实际已装托盘数",value:plan.pallets?.length ?? 0},
+    {item:l?`${l.palletTare} (kg)`:"Pallet tare / 实际托盘自重 (kg)",value:palletTare},
+    {item:l?`${l.other} (kg)`:"Other recorded loading mass / 其他已计入载重 (kg)",value:Math.round((plan.metrics.grossWeight-cartonGross-palletTare)*1e6)/1e6},
+    {item:l?`${l.shipment} (kg)`:"SHIPMENT GROSS / 整票毛重 (kg)",value:plan.metrics.grossWeight},
+    {item:l?`${l.envelope} (m³)`:"Loaded envelope / 已装含包装包络 (CBM)",value:plan.metrics.loadedVolume/1e9},
+    {item:l?.net??"Net weight / 净重",value:l?.netNote??"Not recorded; measure before issuing / 未录入，正式签发前实测"},
   ]);
   ws.getRow(1).font={bold:true};
 }

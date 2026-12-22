@@ -32,17 +32,26 @@ export function SceneWorkbench({result,boxes,selected,onSelect,inspector,childre
   useLanguage();const a=useTransportAppearance();
   const host=useRef<HTMLDivElement>(null),[hostWidth,setHostWidth]=useState(0),[compactPanel,setCompactPanel]=useState<"cargo"|"inspector"|null>(null);
   useEffect(()=>{const element=host.current;if(!element)return;const observer=new ResizeObserver(([entry])=>setHostWidth(entry.contentRect.width));observer.observe(element);return()=>observer.disconnect();},[]);
-  const compact=compactSceneLayout(hostWidth,a,!!result);
+  const compact=compactSceneLayout(hostWidth,a,!!result,!!editor?.enabled,externalInspector);
+  const toggleDock=(side:"cargo"|"inspector")=>{
+    if(compact){setCompactPanel(current=>current===side?null:side);return;}
+    const key=side==="cargo"?"leftOpen":"rightOpen", value=!a[key];
+    if(value&&compactSceneLayout(hostWidth,{...a,[key]:value},!!result,!!editor?.enabled,externalInspector))setCompactPanel(side);
+    a.updatePreferences({[key]:value});
+  };
   const leftOpen=compact?compactPanel==="cargo":a.leftOpen,rightOpen=!externalInspector&&(compact?compactPanel==="inspector":a.rightOpen);
   return <div ref={host} className="scene-workbench-container">
     <div className="scene-dock-toolbar">
       <div className="scene-dock-toggles" role="group" aria-label={tr("查看面板","View panels")}>
-        <button aria-pressed={leftOpen} onClick={()=>compact?setCompactPanel(leftOpen?null:"cargo"):a.updatePreferences({leftOpen:!a.leftOpen})}><PanelLeft size={15}/>{tr("货物栏","Cargo panel")}</button>
-        {!externalInspector&&<button aria-pressed={rightOpen} onClick={()=>compact?setCompactPanel(rightOpen?null:"inspector"):a.updatePreferences({rightOpen:!a.rightOpen})}><PanelRight size={15}/>{tr("属性与测量","Inspect & measure")}</button>}
+        <button aria-pressed={leftOpen} onClick={()=>toggleDock("cargo")}><PanelLeft size={15}/>{tr("货物栏","Cargo panel")}</button>
+        {!externalInspector&&<button aria-pressed={rightOpen} onClick={()=>toggleDock("inspector")}><PanelRight size={15}/>{tr("属性与测量","Inspect & measure")}</button>}
       </div>
       {selectionTools&&<div className="scene-selection-tools" role="group" aria-label={tr("选择与孤立查看","Selection and isolation")}>{selectionTools}{selected&&onClearSelection&&<button type="button" onClick={onClearSelection}><X size={14}/>{tr("取消选择","Clear selection")}</button>}</div>}
       {onStartEdit && <button type="button" className="scene-start-edit" aria-pressed={!!editor?.enabled} disabled={editor?.disabled} onClick={()=>{
-        if(!externalInspector){if(compact)setCompactPanel("inspector");else a.updatePreferences({rightOpen:true});}
+        if(!externalInspector){
+          if(compactSceneLayout(hostWidth,{...a,rightOpen:true},!!result,true))setCompactPanel("inspector");
+          a.updatePreferences({rightOpen:true});
+        }
         onStartEdit();
       }}>{tr("手动摆位", "Manual placement")}</button>}
       {editor?.enabled && <button type="button" data-testid="reset-placement" disabled={!editor.changed || editor.disabled} onClick={editor.resetPlacement} title={tr("恢复本轮编辑前的位置和方向，可撤销", "Restore positions and rotations from before this edit session. Undo is available.")}><RotateCcw size={14}/>{tr("复位摆位","Reset placement")}</button>}

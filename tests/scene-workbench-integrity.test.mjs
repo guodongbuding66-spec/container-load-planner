@@ -23,4 +23,12 @@ test('edited empty deck appears only at full load while ordinary empty decks rem
 test('display operations never mutate solver coordinates or metrics',()=>{const before=JSON.stringify(plan);const s={...EMPTY_SECTION,axis:'x',percent:7};inspectBoxes(plan,visible,3,s);indexPalletCargo(plan.placements);playbackSlider(buildPalletPlaybackSteps(plan),3,5).toCartonCount(1);assert.equal(JSON.stringify(plan),before);});
 
 const {compactSceneLayout}=await import('../lib/packing/scene-layout.ts');
-test('wide docks trigger compact layout before the central view becomes too narrow',()=>{const prefs={leftOpen:true,rightOpen:true,leftWidth:300,rightWidth:380};assert.equal(compactSceneLayout(1000,prefs),true);assert.equal(compactSceneLayout(1116,prefs),false);assert.equal(compactSceneLayout(900,{...prefs,rightOpen:false}),false);assert.equal(compactSceneLayout(640,prefs),true);assert.equal(compactSceneLayout(0,prefs),false);});
+test('wide docks trigger compact layout before the central view becomes too narrow',()=>{const prefs={leftOpen:true,rightOpen:true,leftWidth:300,rightWidth:380};assert.equal(compactSceneLayout(1000,prefs),true);assert.equal(compactSceneLayout(1116,prefs),true);assert.equal(compactSceneLayout(1546,prefs),true);assert.equal(compactSceneLayout(1547,prefs),false);assert.equal(compactSceneLayout(1116,prefs,true,true),false);assert.equal(compactSceneLayout(900,{...prefs,rightOpen:false}),false);assert.equal(compactSceneLayout(640,prefs),true);assert.equal(compactSceneLayout(0,prefs),true);assert.equal(compactSceneLayout(0,prefs,false),false);});
+
+test('external and newly opened edit inspectors use the space they really occupy',()=>{
+  const both={leftOpen:true,rightOpen:true,leftWidth:300,rightWidth:380};
+  assert.equal(compactSceneLayout(1000,both,true,false,true),false);
+  assert.equal(compactSceneLayout(860,{...both,rightOpen:false}),false);
+  assert.equal(compactSceneLayout(860,both,true,true),true);
+  assert.equal(compactSceneLayout(863,both,true,true),false);
+});

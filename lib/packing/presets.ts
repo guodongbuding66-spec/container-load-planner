@@ -3,6 +3,8 @@ import type { ContainerSpec, ProductInput } from "./types";
 export const CONTAINER_PRESETS: ContainerSpec[] = [
   {
     id: "20gp",
+    category: "container",
+    loadingAccess: "rear",
     name: "20GP 标准柜",
     length: 5900,
     width: 2352,
@@ -14,6 +16,8 @@ export const CONTAINER_PRESETS: ContainerSpec[] = [
   },
   {
     id: "40gp",
+    category: "container",
+    loadingAccess: "rear",
     name: "40GP 标准柜",
     length: 12032,
     width: 2352,
@@ -24,6 +28,8 @@ export const CONTAINER_PRESETS: ContainerSpec[] = [
   },
   {
     id: "40hq",
+    category: "container",
+    loadingAccess: "rear",
     name: "40HQ 高柜",
     length: 12032,
     width: 2350,

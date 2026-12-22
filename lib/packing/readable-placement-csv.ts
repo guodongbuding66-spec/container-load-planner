@@ -1,5 +1,6 @@
 import {readablePlacementScope} from "./readable-placement-scope";
 import {buildPlacementCsv,parseCsvRecords,toCsvCell} from "./csv";
+import {draftStampLabel} from "./export-locales";
 import type {DraftStamp} from "./release-policy";
 import type {PackingResult} from "./types";
 import type {UiLanguage} from "./ui-locales";
@@ -21,23 +22,6 @@ const display={
  pl:["Pobierz CSV współrzędnych w wybranym języku","CSV o stałym schemacie (zgodny)","Nr","Produkt","Typ rekordu","Kod zestawu","Nr zestawu","Pozycja w zestawie","Długość (mm)","Szerokość (mm)","Wysokość (mm)","Orientacja","Warstwa","Masa (kg)","Identyfikator palety","Klient","Miejsce docelowe","Punkt rozładunku","Tryb załadunku","Zakres współrzędnych","Stan wydania","Ładunek","Paleta","Strefa kontenera"],
  nl:["Gelokaliseerde coördinaten-CSV downloaden","CSV met vast schema (compatibel)","Nr.","Product","Recordtype","Setcode","Setnr.","Positie in set","Lengte (mm)","Breedte (mm)","Hoogte (mm)","Oriëntatie","Laag","Gewicht (kg)","Palletreferentie","Klant","Bestemming","Losstop","Laadmethode","Gebruik van coördinaten","Vrijgavestatus","Vracht","Pallet","Containerzone"],
 } as const satisfies Record<UiLanguage,readonly [string,string,...string[]]>;
-const releaseText={
- zh:["可正式导出（已复核）","草稿：复核未通过","草稿：待复核"],
- "zh-TW":["可正式匯出（已複核）","草稿：複核未通過","草稿：待複核"],
- en:["Formal export (review passed)","Draft: review failed","Draft: review pending"],
- de:["Formaler Export (Prüfung bestanden)","Entwurf: Prüfung nicht bestanden","Entwurf: Prüfung ausstehend"],
- fr:["Export officiel (contrôle validé)","Brouillon : contrôle non validé","Brouillon : contrôle en attente"],
- es:["Exportación formal (revisión aprobada)","Borrador: revisión no aprobada","Borrador: revisión pendiente"],
- pt:["Exportação formal (revisão aprovada)","Rascunho: revisão reprovada","Rascunho: revisão pendente"],
- ja:["正式出力（レビュー済み）","下書き：レビュー不合格","下書き：レビュー待ち"],
- ko:["정식 내보내기 (검토 통과)","초안: 검토 미통과","초안: 검토 대기"],
- ar:["تصدير رسمي (اجتاز المراجعة)","مسودة: لم تجتز المراجعة","مسودة: بانتظار المراجعة"],
- ru:["Официальный экспорт (проверка пройдена)","Черновик: проверка не пройдена","Черновик: ожидает проверки"],
- it:["Esportazione formale (verifica superata)","Bozza: verifica non superata","Bozza: verifica in attesa"],
- pl:["Formalny eksport (weryfikacja zaliczona)","Szkic: weryfikacja niezaliczona","Szkic: oczekuje na weryfikację"],
- nl:["Formele export (controle geslaagd)","Concept: controle niet geslaagd","Concept: wacht op controle"],
-} as const satisfies Record<UiLanguage,readonly [string,string,string]>;
-
 export function readablePlacementLabels(locale:UiLanguage){
  const [readable,fixed]=display[locale];
  return [readable,fixed] as const;
@@ -51,14 +35,13 @@ export function buildReadablePlacementCsv(plan:PackingResult, locale:UiLanguage,
  const scope=readablePlacementScope[locale];
  const localized=[no,"SKU",name,type,kit,kitNo,kitItem,"X (mm)","Y (mm)","Z (mm)",l,w,h,rotation,layer,mass,pallet,customer,dest,stop,workflow,frame,release,scope.line,scope.batch];
  const shapes:Readonly<Record<string,string>>={cargo,pallet:palletRecord,"site-exclusion":region};
- const [formal,failed,pending]=releaseText[locale];
- const stamps:Readonly<Record<DraftStamp,string>>={FORMAL_VALIDATED:formal,DRAFT_REVIEW_FAILED:failed,DRAFT_UNVERIFIED:pending};
+
  const select=(row:string[],index:number)=>{
   const v=row[indices[index]]??"";
   if(fields[index]==="记录类型"&&Object.hasOwn(shapes,v))return shapes[v];
   if(fields[index]==="装载方式"&&Object.hasOwn(scope.workflow,v))return scope.workflow[v as keyof typeof scope.workflow];
   if(fields[index]==="坐标用途"&&Object.hasOwn(scope.frame,v))return scope.frame[v as keyof typeof scope.frame];
-  if(fields[index]==="签发状态"&&Object.hasOwn(stamps,v))return stamps[v as DraftStamp];
+  if(fields[index]==="签发状态"&&["FORMAL_VALIDATED","DRAFT_REVIEW_FAILED","DRAFT_UNVERIFIED"].includes(v))return draftStampLabel(v as DraftStamp,locale);
   return v;
  };
  const numeric = new Set<number>([0,5,6,7,8,9,10,11,12,14,15,19]);

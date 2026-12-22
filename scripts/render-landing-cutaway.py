@@ -110,18 +110,20 @@ def make_text(note,mid,size,mat):
  o.location=p(mid);o.data.materials.append(mat)
  return o
 
-for name in names:
+for shot in names:
+ night=shot.startswith("night-")
+ name="compact-grid" if night else shot
  FAST_PACKED_BATCH=name in ['mixed-loose','pallet-crate','shed-kit'];SHAPES.clear()
  bpy.ops.object.select_all(action='SELECT');bpy.ops.object.delete(use_global=False)
  for data in (bpy.data.meshes,bpy.data.materials,bpy.data.cameras,bpy.data.lights,bpy.data.curves):
   for d in list(data):
    if d.users==0:data.remove(d)
  scene=bpy.context.scene;c=model['packages'][name]
- scene.render.engine='CYCLES';scene.cycles.samples=42 if name=='compact-grid' else 24
+ scene.render.engine='CYCLES';scene.cycles.samples=48 if name=='compact-grid' else 28
  scene.cycles.use_denoising=False;scene.cycles.max_bounces=5;scene.cycles.diffuse_bounces=3;scene.cycles.glossy_bounces=3;scene.cycles.transparent_max_bounces=4
  scene.render.threads_mode='FIXED';scene.render.threads=4
- scene.render.resolution_x=1440 if name=='compact-grid' else 1080
- scene.render.resolution_y=round(scene.render.resolution_x/model['aspect'])
+ scene.render.resolution_x=1280 if night else (1440 if name=='compact-grid' else 1080)
+ scene.render.resolution_y=660 if night else round(scene.render.resolution_x/model['aspect'])
  scene.render.resolution_percentage=100
  scene.render.image_settings.file_format='PNG';scene.render.image_settings.color_mode='RGB'
  scene.view_settings.view_transform='AgX';scene.view_settings.look='AgX - Medium High Contrast';scene.view_settings.exposure=-.03
@@ -153,13 +155,16 @@ for name in names:
  crate_edge=texture(*make_mat("Flush wooden crate edging","#705741",.66),'marine-plywood',(1.4,1.1),'#ad9977',.42)
  paper=make_mat('Sample address patch','#d9d1b7',.77)[0]
  ink=make_mat('Graphite sample print','#3b3830',.79)[0]
- ground=make_mat('Warm studio sweep','#cfd8d5',.72)[0]
+ ground=make_mat('Studio sweep','#172d32' if night else '#cfd8d5',.72)[0]
  deck=add_box('Studio sweep',[0,-.202,0],[200,.03,200],ground,bevel=0)
  # Lights arranged as a soft commercial product shoot, no coloured branding/watermarks.
  area('Large softbox',(-4.5,-5.5,8),(0,0,.9),1960,7.5,(1,.92,.79),5.5)
  area('Cool broad fill',(6.1,-1,5.3),(0,0,.8),1120,6.6,(.81,.91,1),4)
  area('Top edge strip',(-1.5,5.2,5.6),(0,0,.8),1940,8.4,(.95,1,1),2.4)
  area('Front catchlight',(1,-7.9,2.7),(0,0,.8),420,7.6,(1,.98,.9),1.1)
+ if night:
+  bg.inputs['Strength'].default_value=.19
+  area('Low cyan background fill',(-3,4.8,3.9),(0,2.2,0),390,3.7,(.38,.82,.86),2.1)
  for ix,m in enumerate(c['shell']):add_part(f"Chassis/cutaway {ix}",m,mats)
  for door in c['doors']:
   bpy.ops.object.empty_add(type='PLAIN_AXES')
@@ -200,7 +205,15 @@ for name in names:
  camera_data=bpy.data.cameras.new('Studio camera');cam=bpy.data.objects.new('Studio camera',camera_data);bpy.context.collection.objects.link(cam)
  cam.location=p(c['frame']['camera']);look=Vector(p(c['frame']['target']));cam.rotation_euler=(look-cam.location).to_track_quat('-Z','Y').to_euler()
  camera_data.type='ORTHO';camera_data.ortho_scale=max(c['frame']['width'],c['frame']['height']*model['aspect'])
+ if shot=="night-door":
+  look=Vector(p([1.15,1.15,.32]));cam.location=look+Vector(p([.81,.36,1])).normalized()*25
+  cam.rotation_euler=(look-cam.location).to_track_quat('-Z','Y').to_euler()
+  camera_data.ortho_scale=c['frame']['width']*.82
+ elif shot=="night-layer":
+  look=Vector(p([0,1.11,.22]));cam.location=look+Vector(p([.10,.23,1])).normalized()*25
+  cam.rotation_euler=(look-cam.location).to_track_quat('-Z','Y').to_euler()
+  camera_data.ortho_scale=c['frame']['width']*.72
  camera_data.clip_end=250;scene.camera=cam
- scene.render.filepath=str(out/f'{name}.png')
- print("CARGOFIT_SNAPSHOT",name,len(boxes_sorted),scene.render.resolution_x,scene.render.resolution_y,flush=True)
+ scene.render.filepath=str(out/f'{shot}.png')
+ print("CARGOFIT_SNAPSHOT",shot,len(boxes_sorted),scene.render.resolution_x,scene.render.resolution_y,flush=True)
  bpy.ops.render.render(write_still=True)

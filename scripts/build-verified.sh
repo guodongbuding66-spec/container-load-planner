@@ -27,6 +27,8 @@ rm -rf -- "${artifact_dir}"
 
 echo "Stamping source metadata..."
 node "${script_dir}/stamp-build-meta.mjs"
+# Pin the pre-build stamp; a second process may rewrite public/ during compilation.
+release_stamp="$(cat "${SITES_PROJECT_ROOT}/public/build-manifest.json")"
 
 echo "Running bounded vinext build..."
 timeout \
@@ -36,6 +38,6 @@ timeout \
   "${vinext}" build
 
 echo "Stamping real post-build artifact manifest..."
-node "${script_dir}/stamp-build-meta.mjs" --artifact-dir=dist
+node "${script_dir}/stamp-build-meta.mjs" --artifact-dir=dist --artifact-layout=sites "--release-stamp=${release_stamp}"
 
 bash "${script_dir}/validate-artifact.sh"

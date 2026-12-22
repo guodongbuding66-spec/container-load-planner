@@ -92,6 +92,8 @@ const releaseStage = "V15";
 const releaseLabel = `v${releaseVersion}-${releaseStage}`;
 
 const artifactArg = process.argv.find((a) => a.startsWith("--artifact-dir="));
+const artifactLayout = process.argv.find(a => a.startsWith("--artifact-layout="))?.slice("--artifact-layout=".length) ?? "pages";
+if (!["pages", "sites"].includes(artifactLayout)) throw new Error(`Unknown artifact layout: ${artifactLayout}`);
 const prov = computeSourceProvenance();
 const buildTimestamp = process.env.NEXT_PUBLIC_BUILD_TIMESTAMP || new Date().toISOString();
 
@@ -103,9 +105,35 @@ if (artifactArg) {
     console.error(`[stamp-build-meta] Artifact directory does not exist: ${artifactRoot}`);
     process.exit(1);
   }
+  // Validate *before* writing any artifact manifest. Generated stamp files are
+  // excluded from computeSourceProvenance; changes in actual source are not.
+  const pinnedArg = process.argv.find(a => a.startsWith("--release-stamp="));
+  const publicStamp = JSON.parse(readFileSync(join(ROOT, "public/build-manifest.json"), "utf8"));
+  const original = pinnedArg ? JSON.parse(pinnedArg.slice("--release-stamp=".length)) : publicStamp;
+  // Next exports public files at out/; Vinext copies publicDir only to the
+  // client environment. Select the known location explicitly, never fallback
+  // to a different build's manifest when this one is absent.
+  const publicArtifactDirectory = artifactLayout === "sites" ? "client/" : "";
+  const exportedPath = join(artifactRoot, publicArtifactDirectory, "build-manifest.json");
+  if (!existsSync(exportedPath))
+    throw new Error(`Release provenance mismatch (missing ${publicArtifactDirectory}build-manifest.json) for ${artifactLayout} artifact.`);
+  const exported = JSON.parse(readFileSync(exportedPath, "utf8"));
+  const current = { sourceTreeSha256: prov.sourceTreeSha256, gitCommitRef: prov.gitRef,
+    hashedFileCount: prov.hashedFileCount, releaseVersion, releaseStage };
+  for (const [key, value] of Object.entries(current)) {
+    if (original?.[key] !== value || publicStamp?.[key] !== value || exported?.[key] !== value)
+      throw new Error(`Release provenance mismatch (${key}): inputs or exported stamp changed during compilation; discard this candidate and rebuild from a fixed source snapshot.`);
+  }
+  // A standalone verification need not inherit the original build's time, so
+  // compare the timestamps recorded by the build, not this process's clock.
+  if (typeof original.buildTimestamp !== "string" || !original.buildTimestamp ||
+      original.buildTimestamp !== publicStamp.buildTimestamp || original.buildTimestamp !== exported.buildTimestamp)
+    throw new Error("Release provenance mismatch (buildTimestamp): artifact and build stamps differ.");
   const artifactFiles = [];
   // Source exclusions do not apply to generated output, including Next runtime chunks in nested dist directories.
-  walk(artifactRoot, artifactRoot, artifactFiles, SELF_ARTIFACT_FILES, true);
+  const selfFiles = new Set(SELF_ARTIFACT_FILES);
+  if (publicArtifactDirectory) selfFiles.add(publicArtifactDirectory + "artifact-manifest.json");
+  walk(artifactRoot, artifactRoot, artifactFiles, selfFiles, true);
   const { sha256: artifactFilesSha256, fileCount: artifactFileCount, totalBytes: artifactTotalBytes } = hashFileList(
     artifactRoot,
     artifactFiles,
@@ -116,7 +144,7 @@ if (artifactArg) {
     releaseVersion,
     releaseStage,
     releaseLabel,
-    buildTimestamp,
+    buildTimestamp: original.buildTimestamp,
     gitCommitRef: prov.gitRef,
     sourceTreeSha256: prov.sourceTreeSha256,
     sourceFileCount: prov.hashedFileCount,
@@ -124,13 +152,15 @@ if (artifactArg) {
     artifactFilesSha256,
     artifactFileCount,
     artifactTotalBytes,
-    excludedSelfFiles: [...SELF_ARTIFACT_FILES],
+    excludedSelfFiles: [...selfFiles],
   };
 
   const outPath = join(artifactRoot, "artifact-manifest.json");
   mkdirSync(dirname(outPath), { recursive: true });
-  writeFileSync(outPath, JSON.stringify(artifactManifest, null, 2) + "\n", "utf8");
-  writeFileSync(join(ROOT, "public/artifact-manifest.json"), JSON.stringify(artifactManifest, null, 2) + "\n", "utf8");
+  const contents = JSON.stringify(artifactManifest, null, 2) + "\n";
+  writeFileSync(outPath, contents, "utf8");
+  if (publicArtifactDirectory) writeFileSync(join(artifactRoot, publicArtifactDirectory, "artifact-manifest.json"), contents, "utf8");
+  writeFileSync(join(ROOT, "public/artifact-manifest.json"), contents, "utf8");
 
   console.log(
     `[stamp-build-meta:artifact] dir=${artifactDirRel} | artifactFiles=${artifactFileCount} (${artifactTotalBytes} bytes) | artifactSha256=${artifactFilesSha256.slice(0, 16)}... | sourceSha256=${prov.sourceTreeSha256.slice(0, 16)}...`,

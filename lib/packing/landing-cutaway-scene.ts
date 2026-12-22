@@ -44,6 +44,10 @@ export function makeCutaway(d:[number,number,number]) {
   // Over the visible cut side only the bottom chassis remains; the roof and the near wall are optically absent.
   rearHeader,
   endHeader,
+  // Painted inner lap flanges cover the corrugation pockets at the beam
+  // seam. They stay entirely outside the solved cargo envelope.
+  box([0,h+.001,-(w/2+.041)],[l+.044,.040,.074],"frame"),
+  box([-(l/2+.043),h+.001,0],[.078,.038,w+.035],"frame"),
   seatedRib({kind:"rib",span:l,at:-(w/2+.036),direction:"x",depth:.035,count:Math.max(10,Math.round(l/.269)),mat:"steel"},rearSill,rearHeader),
   seatedRib({kind:"rib",span:w,at:-(l/2+.042),direction:"z",depth:.024,count:Math.round(w/.25),mat:"steel"},endSill,endHeader),
   box([l/2+.04,h+.057,0],[.108,.114,w+.17],"frame"),

@@ -146,18 +146,29 @@ export type TransportGapReport = {
   examples: TransportGap[];
 };
 
+/** Cheap overlap predicate for face pairs; construct a patch only for an actual contact. */
+function facesOverlap(a:Patch,b:Patch){
+  return Math.min(a.z1,b.z1)-Math.max(a.z0,b.z0)>EPS &&
+    Math.min(a.u1,b.u1)-Math.max(a.u0,b.u0)>EPS;
+}
+function compareGapExamples(a:TransportGap,b:TransportGap){
+  return Number(b.kind === "between-cargo") - Number(a.kind === "between-cargo")
+    || (b.clearTravelMm ?? 0) - (a.clearTravelMm ?? 0)
+    || b.distanceMm - a.distanceMm || b.dx * b.dy * b.dz - a.dx * a.dy * a.dz;
+}
 function intersection(a: Patch, b: Patch): Patch | undefined {
-  const common = { u0: Math.max(a.u0, b.u0), u1: Math.min(a.u1, b.u1), z0: Math.max(a.z0, b.z0), z1: Math.min(a.z1, b.z1) };
-  return common.u1 - common.u0 > EPS && common.z1 - common.z0 > EPS ? common : undefined;
+  const z0=Math.max(a.z0,b.z0),z1=Math.min(a.z1,b.z1);
+  if(!(z1-z0>EPS))return;
+  const u0=Math.max(a.u0,b.u0),u1=Math.min(a.u1,b.u1);
+  return u1-u0>EPS?{u0,u1,z0,z1}:undefined;
 }
 
-function subtract(patch: Patch, occluded: Patch): Patch[] {
-  return [
-    { ...patch, u1: occluded.u0 },
-    { ...patch, u0: occluded.u1 },
-    { ...occluded, z0: patch.z0, z1: occluded.z0 },
-    { ...occluded, z0: occluded.z1, z1: patch.z1 },
-  ].filter(p => p.u1 - p.u0 > EPS && p.z1 - p.z0 > EPS);
+/** The contact is a positive-area intersection of the supplied patch. */
+function appendSubtraction(out:Patch[],patch:Patch,occluded:Patch){
+  if(occluded.u0-patch.u0>EPS)out.push({...patch,u1:occluded.u0});
+  if(patch.u1-occluded.u1>EPS)out.push({...patch,u0:occluded.u1});
+  if(occluded.z0-patch.z0>EPS)out.push({...occluded,z0:patch.z0,z1:occluded.z0});
+  if(patch.z1-occluded.z1>EPS)out.push({...occluded,z0:occluded.z1,z1:patch.z1});
 }
 
 /** Find a contained square or larger rectangle without joining distinct slits.
@@ -243,7 +254,8 @@ export function scanTransportGaps(
         fixedHead:emptyOpening(),rearIntrusion:emptyOpening()};
     }
   }
-  const numbers=new Map(boxes.map((b,i)=>[b.id,i+1]));
+  const numbers=new Map<string,number>();
+  for(let i=0;i<boxes.length;i++)numbers.set(boxes[i].id,i+1);
   const affected = new Set<string>();
   const largestByKind=new Map<string,TransportGap>();
   const broadMaxima=new Map<string,TransportGap>();
@@ -363,12 +375,16 @@ export function scanTransportGaps(
     if(wholeFace&&distanceMm>(largestByKind.get("whole-"+kind)?.distanceMm??0))largestByKind.set("whole-"+kind,gap);
     if(floor&&distanceMm>(largestByKind.get("floor-"+kind)?.distanceMm??0))largestByKind.set("floor-"+kind,gap);
     if(kind!=="between-cargo"&&distanceMm<TRANSPORT_GAP_REVIEW_MM-EPS)return;
-    report.examples.push(gap);
-    report.examples.sort((a, b) => Number(b.kind === "between-cargo") - Number(a.kind === "between-cargo")
-      || (b.clearTravelMm ?? 0) - (a.clearTravelMm ?? 0)
-      || b.distanceMm - a.distanceMm || b.dx * b.dy * b.dz - a.dx * a.dy * a.dz);
-    if (report.examples.length > MAX_EXAMPLES) report.examples.pop();
+    // Retain the same stable first 16 examples without sorting the short
+    // list again for every candidate wall or internal gap.
+    let index=report.examples.length;
+    while(index>0 && compareGapExamples(gap,report.examples[index-1])<0)index--;
+    if(index<MAX_EXAMPLES){
+      report.examples.splice(index,0,gap);
+      if(report.examples.length>MAX_EXAMPLES)report.examples.pop();
+    }
   };
+  const directions=[1,-1] as const;
   scan: for (const axis of ["x", "y"] as const) {
     const horizontal = axis === "x" ? "y" : "x";
     const alongSize = axis === "x" ? "dx" : "dy";
@@ -400,7 +416,7 @@ export function scanTransportGaps(
       return true;
     }
     for (const face of faces) {
-      for (const direction of [1, -1]) {
+      for (const direction of directions) {
         const facing = direction === 1 ? faces : reverseFaces;
         const edge = direction === 1 ? face.to : -face.from;
         let clearTravelMm: number | undefined;
@@ -408,7 +424,7 @@ export function scanTransportGaps(
         for (let i = lowerBoundFace(facing, edge, direction); i < facing.length && remaining.length; i++) {
           const other = facing[i];
           if (++operations > MAX_SCAN_OPERATIONS) { report.complete = false; break scan; }
-          if (!intersection(face.patch, other.patch)) continue;
+          if (!facesOverlap(face.patch, other.patch)) continue;
           if (clearTravelMm === undefined) {
             clearTravelMm = Math.max(0, (direction === 1 ? other.from : -other.to) - edge);
             if (clearTravelMm > EPS) {
@@ -416,12 +432,16 @@ export function scanTransportGaps(
             }
             if (direction === -1 && (internalOnly || !closedWalls)) break;
           }
-          remaining = remaining.flatMap(patch => {
-            const contact = intersection(patch, other.patch);
-            if (!contact) return [patch];
-            if (direction === 1) record(axis, "between-cargo", face, face.to, other.from, contact, other.box, clearTravelMm);
-            return subtract(patch, contact);
-          });
+          let next:Patch[]|undefined;
+          for(let j=0;j<remaining.length;j++){
+            const patch=remaining[j];
+            const contact=intersection(patch,other.patch);
+            if(!contact){next?.push(patch);continue;}
+            if(direction===1)record(axis,"between-cargo",face,face.to,other.from,contact,other.box,clearTravelMm);
+            next??=remaining.slice(0,j);
+            appendSubtraction(next,patch,contact);
+          }
+          if(next)remaining=next;
           operations += remaining.length;
         }
         if (!internalOnly && closedWalls) {

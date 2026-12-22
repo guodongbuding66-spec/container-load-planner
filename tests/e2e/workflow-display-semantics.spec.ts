@@ -1,0 +1,43 @@
+import { test, expect } from "@playwright/test";
+
+test("container unit display preserves input precision; capacity workflows use their own summary and labels", async ({ page })=>{
+  await page.setViewportSize({width:1280,height:937});
+  await page.goto("/app",{waitUntil:"domcontentloaded"});
+  await page.locator("main[aria-busy=false]").waitFor();
+  await page.getByText("柜内尺寸、门洞与净载重",{exact:true}).click();
+  const length=page.getByRole("textbox",{name:"柜体内长",exact:true});
+  const weight=page.getByRole("textbox",{name:"柜体最大载重",exact:true});
+  const units=page.locator(".topbar-unit-select");
+  const readContainer=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("cargo-fit-workspace-v1")??"{}").container);
+  await expect.poll(readContainer).toBeTruthy();
+  const initial=await readContainer();
+  await units.selectOption("imperial");
+  await expect(length).toHaveValue("473.701");await expect(weight).toHaveValue("63052.207");
+  await length.focus();await expect(length).toHaveValue("473.7007874015748");await length.press("Tab");
+  await units.selectOption("ft_lb");await expect(length).toHaveValue("39.4751");
+  await units.selectOption("mm_kg");await expect(length).toHaveValue("12032");
+  expect(await readContainer()).toEqual(initial);
+  // Changing the display or focusing/blurring is never a physical resize.
+  await units.selectOption("ft_lb");await length.fill("39.123456789");await length.press("Enter");
+  await expect(length).toHaveValue("39.1235");await length.focus();await expect(length).toHaveValue("39.123456789");
+  await length.press("Tab");await expect.poll(async()=>(await readContainer())?.length).toBe(11924.8296292872);
+  await units.selectOption("mm_kg");await length.focus();await expect(length).toHaveValue("11924.8296292872");
+  await length.press("Tab");
+  const single=page.locator(".loading-workflow-options button").filter({hasText:"单品容量测算"});
+  await single.click();
+  await page.locator(".stage-action-bar .primary").click();
+  await page.locator(".stage-action-bar .primary").click();
+  const summary=page.locator(".live-capacity-bar");
+  await expect(summary).toContainText("自动测算可装数量");
+  await expect(summary).not.toContainText("总箱数");
+  const step2=await page.locator(".wizard-steps button").nth(1).locator("strong").innerText();
+  await page.keyboard.press("Control+k");
+  await page.getByRole("combobox",{name:"搜索命令"}).fill("step 2");
+  await expect(page.locator(".command-palette-label")).toHaveText("2 · "+step2);
+  await page.keyboard.press("Escape");
+  await page.locator(".wizard-steps button").first().click();
+  await page.locator(".loading-workflow-options button").filter({hasText:"散箱直接装柜"}).click();
+  await page.locator(".wizard-steps button").nth(2).click();
+  await expect(summary).toContainText("总箱数");
+  await expect(summary.locator(".live-cap-item strong").first()).toHaveText("144");
+});

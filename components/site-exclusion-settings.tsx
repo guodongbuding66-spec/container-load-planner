@@ -361,9 +361,8 @@ export function SiteExclusionSettings({
             gap: 8,
             flexWrap: "wrap",
             padding: "8px 10px",
-            borderRadius: 8,
-            background: "var(--surface-subtle, rgba(248,250,252,0.85))",
-            border: "1px solid var(--line, #e2e8f0)",
+            background: "var(--bg-subtle)",
+            borderBlockEnd: "1px solid var(--border-divider)",
           }}
         >
           <div style={{ fontSize: 12, fontVariantNumeric: "tabular-nums" }}>
@@ -757,11 +756,11 @@ export function SiteExclusionSettings({
                   </text>}
                   {appearance.dimensions && appearance.dimensionStyle==="ruler" &&
                     <g data-testid="site-exclusion-ortho-ruler" stroke={appearance.dimensionLineColor} strokeWidth=".75" fontSize="10">
-                      {rulerGraduations(orthoDims.uMax,boxW,appearance.dimensionRulerStep).map(({value,major})=>{
+                      {rulerGraduations(orthoDims.uMax,boxW,appearance.dimensionRulerStep,appearance.dimensionUnit).map(({value,major})=>{
                         const x=offX+value*scale2d,y=offY+boxH;
                         return <g key={value}><path d={`M${x} ${y} v${major?7:4}`} />{major&&<text textAnchor="middle" stroke="none" fill={appearance.dimensionTextColor} x={x} y={y+19}>{formatDimension(value,appearance.dimensionUnit,appearance.dimensionPrecision).split(" ")[0]}</text>}</g>;
                       })}
-                      {rulerGraduations(orthoDims.vMax,boxH,appearance.dimensionRulerStep).map(({value,major})=>{
+                      {rulerGraduations(orthoDims.vMax,boxH,appearance.dimensionRulerStep,appearance.dimensionUnit).map(({value,major})=>{
                         const y=offY+((view==="side"||view==="front") ? orthoDims.vMax-value : value)*scale2d;
                         return <g key={value}><path d={`M${offX} ${y} h-${major?7:4}`} />{major&&<text textAnchor="end" stroke="none" fill={appearance.dimensionTextColor} x={offX-9} y={y+4}>{formatDimension(value,appearance.dimensionUnit,appearance.dimensionPrecision).split(" ")[0]}</text>}</g>;
                       })}
@@ -783,7 +782,7 @@ export function SiteExclusionSettings({
                     return (
                       <g key={z.id} style={{ cursor: z.locked ? "not-allowed" : "grab" }} onPointerDown={(e) => startOrthoDrag(e, z, "move")}>
                         <rect data-testid="site-exclusion-footprint" x={rx} y={ry} width={rw} height={rh} fill={fill} stroke={isSel ? "#ffffff" : "#f8fafc"} strokeWidth={isSel ? 2 : 1} />
-                        <text x={rx + 4} y={ry + 14} fill="#ffffff" fontSize="10" style={{ pointerEvents: "none" }}>
+                        <text x={rx + 4} y={ry + 14} fill="#182c3a" stroke="#fff" strokeWidth={3} strokeLinejoin="round" paintOrder="stroke" fontSize="11" fontWeight={600} style={{ pointerEvents: "none" }}>
                           {z.name}
                         </text>
                         {!z.locked && (

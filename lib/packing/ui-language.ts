@@ -1,4 +1,12 @@
 export const ENGLISH: Record<string, string> = {
+  "计算失败，请检查输入。": "Calculation failed. Check the inputs.",
+  "该算法在当前布局下未通过筛查，已保留当前方案。": "That strategy did not pass screening for this layout. The current plan was kept.",
+  "已停止布局试算，原方案未改变。": "Layout trial stopped. The current plan was not changed.",
+  "布局已切换。排布筛查通过不等于允许运输，仍须核对承载与固定。": "Layout switched. Passing layout screening is not transport clearance; review bearing and securing separately.",
+  "订单与方案的站次资料不一致，已保留当前方案。": "The order and plan have conflicting delivery details. The current plan was kept.",
+  "布局试算已完成；只有通过筛查的布局可以切换。": "Layout comparison completed; only screened layouts are selectable.",
+  "正在试算布局，原方案和导出坐标保持不变。": "Testing this layout. The current view and export coordinates are unchanged.",
+  "该布局未通过筛查，现有方案和导出坐标未改变。": "The layout did not pass screening. The current plan and export coordinates were kept.",
   "AKE · LD3 单侧切角航空柜": "AKE · LD3 single contour",
   "AKH · LD3-45 双侧切角航空柜": "AKH · LD3-45 double contour",
   "AVA · LD3 贵重货物柜": "AVA · LD3 valuables",

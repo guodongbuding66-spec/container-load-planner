@@ -28,6 +28,7 @@ import {improveFreshRows} from "./row-shifts";
 import { compactOrderCandidates } from "./compact-order";
 import { closeLongitudinalCargoGaps } from "./compact-gap-priority";
 import { scanTransportGaps, addCartonRearHeightProfile, hasBlockingWallVoid, hasBlockingInternalCargoGap, TRANSPORT_GAP_REVIEW_MM } from "./transport-gaps";
+import { continuousCartonRows } from "./continuous-carton-rows";
 import { searchDualShoulder } from "./dual-shoulder-search";
 import { bearingErrors, bearingLimit, bearingLoads, hasBearingRules, bearingStatus, contactArea } from "./bearing";
 import { hardCuboidVolumeBound } from "./unloaded-volume-bound";
@@ -1933,10 +1934,32 @@ function packMixedWithStrategy(request: PackingRequest, container: EffectiveCont
   const deepFirst = layout === "deep-first" || (layout !== "layers" && strategy === "practical");
   const pointOrder = (a:Point,b:Point) => compactStacks ? (a.x-b.x || a.y-b.y || a.z-b.z)
     : deepFirst ? (a.x-b.x || a.z-b.z || a.y-b.y) : (a.z-b.z || a.y-b.y || a.x-b.x);
-  const pointKey = (p:Point) => `${p.x.toFixed(3)}|${p.y.toFixed(3)}|${p.z.toFixed(3)}`;
+  // Coordinates are immutable within this pass, including copied points
+  // whose envelope flag changes. Keep exact historical decimal bucketing.
+  const cachedPointKeys = new WeakMap<Point, string>();
+  const pointKey = (p:Point) => {
+    const prior = cachedPointKeys.get(p);
+    if (prior !== undefined) return prior;
+    const key = `${p.x.toFixed(3)}|${p.y.toFixed(3)}|${p.z.toFixed(3)}`;
+    cachedPointKeys.set(p,key);
+    return key;
+  };
   const selectPoints = (list:Point[],budget:number) => {
-    const sorted=[...list].sort(pointOrder),essential=sorted.filter(p=>p.envelope).slice(0,Math.floor(budget/2)),keys=new Set(essential.map(pointKey));
-    return [...essential,...sorted.filter(p=>!keys.has(pointKey(p))).slice(0,budget-essential.length)].sort(pointOrder);
+    const sorted=[...list].sort(pointOrder);
+    const limit=Math.floor(budget/2);
+    const essential:Point[]=[];
+    for(const point of sorted){
+      if(essential.length>=limit)break;
+      if(point.envelope)essential.push(point);
+    }
+    const keys=new Set(essential.map(pointKey));
+    const chosen=[...essential];
+    for(const point of sorted){
+      if(chosen.length>=budget)break;
+      if(!keys.has(pointKey(point)))chosen.push(point);
+    }
+    // Retain the prior stable tie order and rule for non-essential aliases.
+    return chosen.sort(pointOrder);
   };
   const volumeLimit = availablePackingVolume(request.container,request.clearance) * practicalTarget(request);
 
@@ -2306,6 +2329,35 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
           Math.abs(nextBalance.longitudinalRatio-.5)>Math.abs(previousBalance.longitudinalRatio-.5)+EPS||
           !entryPathClear(ordered)||!validatePacking(ordered,request.container,request.clearance,request.products,strategy,request.mode).valid)continue;
         best=ordered;break;
+      }
+    }
+
+    // Keep count, source order lines and stop assignments intact. For a known rear-door,
+    // single-stop, complete direct order, test dense rows only when the current plan is blocked.
+    // The fresh rows are not a shipment clearance: the independent final review still applies.
+    if(best.length===requested && !kits.size && activeProducts.length<=4 &&
+      request.workflow==="direct" && request.container.loadingAccess==="rear" &&
+      !request.accessConfig?.maneuver && !uldProfile(request.container) && !request.container.exclusions?.length &&
+      !activeProducts.some(p=>p.longSupport||p.nestingDeltaHeightMm||p.palletBaseHeight||p.dimensionAllowance||
+        p.autoQuantity||p.setCode||p.bottomOnly) &&
+      !best.some(b=>b.locked||b.nestedDepth||b.supportOnly||b.palletIds?.length)) {
+      const stops=activeProducts.map(p=>p.orderLine?.stop??request.delivery?.[p.id]?.stop??0);
+      if(stops.every(n=>n===stops[0])){
+        const old=addCartonRearHeightProfile(scanTransportGaps(best,request.container,request.clearance),best);
+        if(old.complete && (hasBlockingWallVoid(old)||hasBlockingInternalCargoGap(old))){
+          const rows=continuousCartonRows({space:container,products:activeProducts,clearance:request.clearance,
+            doorLeft:doorLeft(request.container),faces:p=>orientationsForStrategy(p,container,strategy),
+            layers:maxAllowedLayersForOrientation,make:makePlacement},raw=>{
+            if(raw.length!==requested||!retainsLoadedRows(raw,best))return;
+            const ordered=orderForLoading(rebuildPlacementLayers(raw,[],request.products,request.loadingRules),request.products);
+            if(!calculateCenterOfGravity(ordered,container,request.products).balanced ||
+              !validatePacking(ordered,request.container,request.clearance,request.products,strategy,request.mode).valid)return;
+            const g=addCartonRearHeightProfile(scanTransportGaps(ordered,request.container,request.clearance),ordered);
+            if(!g.complete || hasBlockingInternalCargoGap(g) || hasBlockingWallVoid(g))return;
+            return ordered;
+          });
+          if(rows)best=rows;
+        }
       }
     }
 

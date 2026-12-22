@@ -26,9 +26,9 @@ export function LearningHub({ onCase, onStep, integration, guide, onGuideChange 
     setSection(value);
   };
   return <><div className="workspace-utilities">
-    <button type="button" className="button ghost tutorial-entry" onClick={()=>onGuideChange("")}><BookOpen size={16} aria-hidden="true"/>{tr("使用教程","Tutorials")}</button>
+    <button type="button" className="button ghost tutorial-entry topbar-compact-action" title={tr("使用教程","Tutorials")} onClick={()=>onGuideChange("")}><BookOpen size={16} aria-hidden="true"/>{tr("使用教程","Tutorials")}</button>
     <details className="workspace-help-menu" name="workspace-menus" ref={menuRef}>
-    <summary className="button ghost" aria-label={tr("帮助与联系", "Help & contact")}><HelpCircle size={16}/>{tr("帮助与联系", "Help")}</summary>
+    <summary className="button ghost topbar-compact-action" title={tr("帮助与联系", "Help & contact")} aria-label={tr("帮助与联系", "Help & contact")}><HelpCircle size={16}/>{tr("帮助与联系", "Help")}</summary>
     <div className="workspace-help-panel"><nav className="learning-nav" aria-label={tr("帮助与服务", "Help and services")}><button onClick={() => openSection("cases")}><Boxes size={16}/>{tr("行业案例")}</button><button onClick={() => openSection("services")}><BriefcaseBusiness size={16}/>{tr("服务方案")}</button><button onClick={() => openSection("enterprise")}><Code2 size={16}/>{tr("企业集成")}</button><a href="mailto:1906761042@qq.com"><Mail size={16}/>{tr("联系我们")}</a></nav><SupportAndSites/></div>
   </details><div className="language-switch" role="group" aria-label={PUBLIC_SITE_COPY[language].language}><select className="language-select" aria-label={PUBLIC_SITE_COPY[language].language} value={language} onChange={e => setAppLanguage(e.target.value as UiLanguage)}>{SUPPORTED_LANGUAGES.map(opt => <option key={opt.code} value={opt.code}>{opt.label}</option>)}</select></div></div>
     {guide!==null&&<FeatureDialog title={tr("使用教程","Tutorials")} wide onClose={()=>onGuideChange(null)}>

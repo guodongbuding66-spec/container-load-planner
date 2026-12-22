@@ -63,7 +63,7 @@ export function PublicSiteHeader({ dark = false }: { dark?: boolean }) {
         }}
       >
         <Link
-          href="/landing"
+          href="/"
           style={{
             display: "inline-flex",
             alignItems: "center",

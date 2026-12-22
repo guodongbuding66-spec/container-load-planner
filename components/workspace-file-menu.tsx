@@ -24,7 +24,7 @@ export function WorkspaceFileMenu({
   const workspaceLabel = tr("工作区文件", "Workspace files");
   const planLabel = tr("当前方案", "Current plan");
   return <details className="workspace-file-menu" name="workspace-menus" ref={menuRef}>
-    <summary className="button ghost">
+    <summary className="button ghost topbar-laptop-action" title={tr("文件与备份", "Files & backups")}>
       <FileJson size={16} aria-hidden="true"/>{tr("文件与备份", "Files & backups")}
       <ChevronDown size={14} aria-hidden="true"/>
     </summary>
