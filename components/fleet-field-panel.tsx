@@ -18,6 +18,8 @@ import { FleetReplacementPanel } from "./fleet-replacement-panel";
 import { FleetUnitWeighing } from "./fleet-unit-weighing";
 import { OperationsPanel } from "./operations-panel";
 import { tr, useLanguage } from "./language";
+import { BlockingCargoGapError, gapFindingText, type BlockingGapKind } from "../lib/packing/gap-finding-copy";
+import { mixedGapText, UnverifiedMixedGapError } from "../lib/packing/mixed-gap-copy";
 
 type Evidence = Map<string, FleetFieldEvidence>;
 type Props = { request: PackingRequest; value: FleetSnapshot | null; disabled: boolean; onApply: (value: FleetSnapshot, status: string) => void };
@@ -30,7 +32,10 @@ function download(name: string, content: string, type: string) {
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
-function message(error: unknown) {
+type FleetStatus = string | {kind:"unverified-mixed-gap"} | {kind:"blocking-gap";cause:BlockingGapKind};
+function message(error: unknown):FleetStatus {
+  if (error instanceof BlockingCargoGapError) return {kind:"blocking-gap",cause:error.kind};
+  if (error instanceof UnverifiedMixedGapError) return {kind:"unverified-mixed-gap"};
   const [zh, en] = (error instanceof Error ? error.message : String(error)).split(" / ");
   return tr(zh, en ?? zh);
 }
@@ -215,7 +220,7 @@ function FleetFieldWorkspace({ request, value, disabled, onApply }: Props) {
       <button className="button" disabled={!ledger.length} onClick={() => download("fleet-unit-ledger.csv", fleetFieldCsv(ledger), "text/csv;charset=utf-8")}>{tr("导出跨柜实物台账 CSV", "Export fleet unit ledger CSV")}</button>
       <button className="button" disabled={!balance} onClick={() => { if (balance) download("fleet-unit-weighing.csv", fleetWeightCsv(balance), "text/csv;charset=utf-8"); }}>{tr("导出跨柜核重 CSV", "Export fleet weighing CSV")}</button>
     </div>
-    <p role="status">{status}</p>
+    <p role="status">{typeof status==="string"?status:status.kind==="blocking-gap"?gapFindingText(language,status.cause):mixedGapText(language)}</p>
     {balance && <div className="upgrade-table-wrap">
       <table>
         <caption>{tr("跨柜装载与核重", "Fleet loading and weighing")}</caption>

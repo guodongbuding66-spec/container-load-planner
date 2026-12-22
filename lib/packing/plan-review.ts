@@ -8,7 +8,7 @@ import { bearingErrors, bearingLoads, bearingStatus } from "./bearing";
 import { auditPackingResult, type ResultAudit } from "./result-audit";
 import { computePlanFingerprint } from "./release-policy";
 import type { PackingResult, ProductInput } from "./types";
-import { hasBlockingInternalCargoGap, hasBlockingWallVoid, screenedRearRecess, transportWallScreenDepths, TRANSPORT_WALL_VOID_REVIEW_MM, reviewTransportGaps, TRANSPORT_GAP_REVIEW_MM, type TransportGapReport } from "./transport-gaps";
+import { MIXED_GAP_SCOPE, hasBlockingInternalCargoGap, hasBlockingWallVoid, screenedRearRecess, transportWallScreenDepths, TRANSPORT_WALL_VOID_REVIEW_MM, reviewTransportGaps, TRANSPORT_GAP_REVIEW_MM, type TransportGapReport } from "./transport-gaps";
 
 export type ReviewState = "pass" | "fail" | "unverified" | "not-applicable";
 export type ReviewCheck = {
@@ -222,6 +222,8 @@ export function reviewPlan(
   const transportGaps = audit.completeCoordinates ? reviewTransportGaps(plan,loads?{loads,unknown:unknown.length}:undefined) : undefined;
   if (empty || plan.workflow === "pallet-only") {
     add({ id: "securing", state: "not-applicable", scope: ["当前方案无车辆运输固定任务。", "No vehicle transport securing task applies."], model: "not-applicable", items: [] });
+  } else if(transportGaps?.incompleteReason==="mixed-geometry"){
+    add({id:"securing",state:"unverified",model:"mixed-geometry-gap-review",items:[],scope:MIXED_GAP_SCOPE});
   } else if (transportGaps?.incompleteReason) {
     add({id:"securing",state:"unverified",model:"incomplete-transport-gap-scan",items:[transportGaps.incompleteReason],scope:[
       "空隙扫描未完成，不能排除危险空隙。当前仅限草稿；需完成复核后重新评估。",

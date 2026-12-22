@@ -1,3 +1,4 @@
+import {parseFieldJson} from "./field-notice";
 import {analyzeFieldJournal,assertFieldContext,emptyFieldJournal,fieldContext,FieldEventError,MAX_FIELD_BYTES,mergeFieldJournals,parseFieldJournal,type FieldAtom,type FieldJournal} from "./field-journal";
 import {revisePackingResult} from "./engine";
 import type {DeliveryIdentity} from "./delivery-identity";
@@ -5,7 +6,7 @@ import type {PackingResult,ProductInput} from "./types";
 
 export type FieldHandover={id:string;fromRevisionId:string;toRevisionId:string;at:string;deviceId:string;reason:string;carries:{unitId:string;sourceHeads:string[];eventId:string}[]};
 export type FieldRecords={format:"cargo-fit-field-records";version:1;current:FieldJournal;history:FieldJournal[];handovers:FieldHandover[]};
-const fail=(zh:string,en:string)=>new FieldEventError(zh,en);
+const fail=(zh:string,en:string,values:readonly (string|number)[]=[])=>new FieldEventError(zh,en,values);
 const invalid=()=>fail("现场版本迁移文件或来源关系无效","Invalid field handover or provenance");
 const canonical=(v:unknown):string=>Array.isArray(v)?`[${v.map(canonical)}]`:v&&typeof v==="object"?`{${Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,x])=>`${JSON.stringify(k)}:${canonical(x)}`).join(",")}}`:JSON.stringify(v);
 const equal=(a:unknown,b:unknown)=>canonical(a)===canonical(b);
@@ -26,7 +27,7 @@ function matchingUnit(a:FieldAtom,b:FieldAtom){
 }
 function checkLoaded(source:FieldJournal,target:FieldJournal["context"]){
  const previous=analyzeFieldJournal(source),next=new Map(target.atoms.map(a=>[a.id,a]));
- for(const [id,s] of previous){if(s.conflict)throw fail("请先处理上一版的并行冲突","Resolve conflicts in the previous revision first");if(s.state?.loaded){const a=next.get(id);if(!a||!matchingUnit(s.atom,a)||s.atom.witness!==a.witness||!equal([...s.atom.children].sort(),[...a.children].sort()))throw fail(`已装单元 ${id} 的箱位、规格或组成已变化，请先在原版本记录撤回并说明原因`,`Loaded unit ${id} changed position, specification or contents; reverse its confirmation with a reason in the original revision first`);}}
+ for(const [id,s] of previous){if(s.conflict)throw fail("请先处理上一版的并行冲突","Resolve conflicts in the previous revision first");if(s.state?.loaded){const a=next.get(id);if(!a||!matchingUnit(s.atom,a)||s.atom.witness!==a.witness||!equal([...s.atom.children].sort(),[...a.children].sort()))throw fail("已装单元 {0} 的箱位、规格或组成已变化，请先在原版本记录撤回并说明原因","Loaded unit {0} changed position, specification or contents; reverse its confirmation with a reason in the original revision first",[id]);}}
  return previous;
 }
 /** Checks the candidate after explicit issue, before publishing or downloading it. */
@@ -47,7 +48,7 @@ function validateHandover(source:FieldJournal,target:FieldJournal,h:FieldHandove
 }
 export function parseFieldRecords(contents:string):FieldRecords{
  if(new TextEncoder().encode(contents).length>MAX_FIELD_BYTES)throw fail("完整现场记录超过 50 MB","Complete field records exceed 50 MB");
- const v=object(JSON.parse(contents));if(v.format==="cargo-fit-field-events")return recordsFromJournal(parseFieldJournal(contents));
+ const v=object(parseFieldJson(contents,"records"));if(v.format==="cargo-fit-field-events")return recordsFromJournal(parseFieldJournal(contents));
  if(v.format!=="cargo-fit-field-records"||v.version!==1||!Array.isArray(v.history)||v.history.length>8||!Array.isArray(v.handovers)||v.handovers.length!==v.history.length)throw invalid();
  const current=parseFieldJournal(JSON.stringify(v.current)),history=v.history.map(j=>parseFieldJournal(JSON.stringify(j)));
  const handovers:FieldHandover[]=v.handovers.map(x=>{const h=object(x);if(!Array.isArray(h.carries)||h.carries.length>20_200)throw invalid();return {id:token(h.id),fromRevisionId:token(h.fromRevisionId),toRevisionId:token(h.toRevisionId),at:iso(h.at),deviceId:token(h.deviceId),reason:text(h.reason,1000),carries:h.carries.map(x=>{const c=object(x);if(!Array.isArray(c.sourceHeads)||c.sourceHeads.length>50_000)throw invalid();return {unitId:token(c.unitId),sourceHeads:c.sourceHeads.map(token),eventId:token(c.eventId)};})};});
@@ -64,6 +65,37 @@ export function readRevisionFieldRecords(id:Pick<DeliveryIdentity,"planId"|"revi
 }
 export function readVersionFieldRecords(id:DeliveryIdentity,storage:Pick<Storage,"getItem">){
  const records=readRevisionFieldRecords(id,storage);if(records&&(records.current.context.revision!==id.revision||records.current.context.signature!==id.signature))throw invalid();return records;
+}
+/** The exact string and key are retained so recovery cannot replace a different version or concurrent edit. */
+export type FieldRecoverySnapshot=Readonly<{key:string;contents:string}>;
+export function readFieldRecoverySnapshot(id:Pick<DeliveryIdentity,"planId"|"revisionId">,storage:Pick<Storage,"getItem">):FieldRecoverySnapshot|null{
+ const key=fieldRecordsKey(id),contents=storage.getItem(key);
+ if(contents!==null)return {key,contents};
+ const legacyKey=legacyFieldJournalKey(id),legacy=storage.getItem(legacyKey);
+ return legacy===null?null:{key:legacyKey,contents:legacy};
+}
+
+/** Call only after the user has confirmed saving the raw snapshot.
+ * Web Storage has no cross-tab compare-and-swap; keep the last read adjacent to the single write.
+ * Never remove a key or roll back over a different writer's current data.
+ */
+export function replaceCorruptFieldRecords(plan:PackingResult,snapshot:FieldRecoverySnapshot|null,storage:Pick<Storage,"getItem"|"setItem">):FieldRecords{
+ if(!snapshot)throw fail("无法核对本机原始记录，未替换数据。","Original local records could not be verified. Nothing was replaced.");
+ const empty=emptyFieldRecords(plan),identity=plan.deliveryIdentity!,encoded=JSON.stringify(empty);
+ let stillInvalid=false;
+ try{assertFieldRecordsContext(plan,parseFieldRecords(snapshot.contents));}catch(e){
+  if(!(e instanceof FieldEventError)&&!(e instanceof SyntaxError))throw e;
+  stillInvalid=true;
+ }
+ if(!stillInvalid)throw fail("这份本机记录可正常读取，未替换数据。","These local records can be read. Nothing was replaced.");
+ const current=readFieldRecoverySnapshot(identity,storage);
+ if(!current||current.key!==snapshot.key||current.contents!==snapshot.contents)
+  throw fail("本机记录已变化，未替换。重新打开面板并核对最新记录。","Local records changed. Nothing was replaced. Reopen the panel and check the latest records.");
+ const key=fieldRecordsKey(identity);
+ storage.setItem(key,encoded);
+ if(storage.getItem(key)!==encoded)
+  throw fail("无法回读确认新记录；恢复仍受阻。请保留原始备份。","The new records could not be verified after writing. Recovery is still blocked. Keep the original backup.");
+ return empty;
 }
 /** Retain unsaved records for this page; only evict older entries proven saved verbatim. */
 export function rememberFieldRecords(memory:Map<string,FieldRecords>,records:FieldRecords,storage:Pick<Storage,"getItem">){
@@ -84,7 +116,7 @@ export function migrateFieldRecords(plan:PackingResult,previous:FieldRecords,cur
  if(identity.planId!==source.context.planId||identity.previousRevisionId!==source.context.revisionId||identity.revision!==source.context.revision+1)throw fail("只能从同一计划的直接上一版迁移，不能跨计划或跳过版本","Handover requires the direct previous revision of the same plan; copying or skipping revisions is not allowed");
  if(previous.history.length>=8)throw fail("现场迁移历史已达 8 次上限，请保留完整档案另行管理","Field history reached the 8-handover limit; retain the full archive for separate management");
  const states=checkLoaded(source,target),nextAtoms=new Map(target.atoms.map(a=>[a.id,a])),reason=text(options.reason,1000),at=iso(options.at??new Date().toISOString()),deviceId=token(options.deviceId),events=[...current.current.events],carries:FieldHandover["carries"]=[];
- for(const s of states.values()){if(!substantive(s.state!))continue;const atom=nextAtoms.get(s.atom.id);if(!atom||!matchingUnit(s.atom,atom))throw fail(`带现场状态的单元 ${s.atom.id} 已撤出或规格变化，不能静默丢弃原记录`,`Unit ${s.atom.id} with field status was removed or changed; its records cannot be silently discarded`);const eventId=`event-${crypto.randomUUID()}`;events.push({id:eventId,at,deviceId,unitId:s.atom.id,action:"resolve",changes:[{id:s.atom.id,parents:[],state:{...s.state!}}],note:reason,photos:[]});carries.push({unitId:s.atom.id,sourceHeads:s.heads,eventId});}
+ for(const s of states.values()){if(!substantive(s.state!))continue;const atom=nextAtoms.get(s.atom.id);if(!atom||!matchingUnit(s.atom,atom))throw fail("带现场状态的单元 {0} 已撤出或规格变化，不能静默丢弃原记录","Unit {0} with field status was removed or changed; its records cannot be silently discarded",[s.atom.id]);const eventId=`event-${crypto.randomUUID()}`;events.push({id:eventId,at,deviceId,unitId:s.atom.id,action:"resolve",changes:[{id:s.atom.id,parents:[],state:{...s.state!}}],note:reason,photos:[]});carries.push({unitId:s.atom.id,sourceHeads:s.heads,eventId});}
  const h:FieldHandover={id:token(options.id??`handover-${crypto.randomUUID()}`),fromRevisionId:source.context.revisionId,toRevisionId:target.revisionId,at,deviceId,reason,carries};
  const result=parseFieldRecords(JSON.stringify({format:"cargo-fit-field-records",version:1,current:{...current.current,events},history:[...previous.history,source],handovers:[...previous.handovers,h]}));assertFieldRecordsContext(plan,result);return result;
 }
@@ -97,6 +129,26 @@ export function mergeFieldRecords(plan:PackingResult,a:FieldRecords,b:FieldRecor
  const normalizedHistory=(r:FieldRecords)=>r.history.map(j=>({...j,events:[...j.events].sort((a,b)=>a.id.localeCompare(b.id))}));
  if(!equal(normalizedHistory(a),normalizedHistory(b))||!equal(a.handovers,b.handovers))throw fail("迁移来源历史不同，不能自动合并；请先使用同一份迁移备份","Handover provenance differs and cannot be merged automatically; start from the same handover backup");
  return parseFieldRecords(JSON.stringify({...a,current:mergeFieldJournals(plan,a.current,b.current)}));
+}
+/** The in-memory copy is distinct from a verified durable save and from a rejected merge. */
+export type FieldRetention =
+ |{kind:"saved"|"memory-only";records:FieldRecords}
+ |{kind:"merge-rejected";error:unknown};
+
+export function retainFieldRecords(plan:PackingResult,next:FieldRecords,storage:Pick<Storage,"getItem"|"setItem">):FieldRetention{
+ let records=next;
+ try{assertFieldRecordsContext(plan,next);}catch(error){return {kind:"merge-rejected",error};}
+ let snapshot:FieldRecoverySnapshot|null;
+ try{snapshot=readFieldRecoverySnapshot(plan.deliveryIdentity!,storage);}
+ catch{/* Local storage may be denied; retain this page's records, but never write without reading. */return {kind:"memory-only",records};}
+ try{if(snapshot)records=mergeFieldRecords(plan,next,parseFieldRecords(snapshot.contents));}
+ catch(error){return {kind:"merge-rejected",error};}
+ const key=fieldRecordsKey(plan.deliveryIdentity!),encoded=JSON.stringify(records);
+ try{
+  storage.setItem(key,encoded);
+  if(storage.getItem(key)===encoded)return {kind:"saved",records};
+ }catch{/* A write or verification failure never makes the retained snapshot a verified save. */}
+ return {kind:"memory-only",records};
 }
 export function lockLoadedFieldPositions(plan:PackingResult,records:FieldRecords,products:readonly ProductInput[]):PackingResult{
  assertFieldRecordsContext(plan,records);const states=analyzeFieldJournal(records.current);if([...states.values()].some(s=>s.conflict))throw fail("请先处理现场冲突，再锁定箱位","Resolve field conflicts before locking positions");

@@ -41,9 +41,9 @@ export function LandingFieldGuide() {
   const language=useLanguage();
   const numberLocale=getLanguageMeta(language).htmlLang;
   const uid = useId(), [active,setActive]=useState<number>(0), [count,setCount]=useState(4), [layers,setLayers]=useState(3), [level,setLevel]=useState(0), [check,setCheck]=useState(0), [revision,setRevision]=useState(2);
-  const [category,setCategory]=useState<GuideCategory>("cargo"), [query,setQuery]=useState(""), [selected,setSelected]=useState<string|null>("start");
+  const [category,setCategory]=useState<GuideCategory>("cargo"), [query,setQuery]=useState(""), [queryLanguage,setQueryLanguage]=useState(language), [selected,setSelected]=useState<string|null>("start");
   const lab = labs[active]; const units=Math.min(6,count); const row = byLevel.get(levels[level]) ?? [];
-  const topics = query.trim()?searchGuide(query,"all",language):guideTopics.filter(x=>x.category===category);
+  const topics = query.trim()?searchGuide(query,"all",queryLanguage):guideTopics.filter(x=>x.category===category);
   const guide = topics.find(x=>x.id===selected) ?? topics[0];
   function pickCategory(next:GuideCategory) {setCategory(next);setQuery("");setSelected(null);}
   function openGuide(id:string) {const item=guideTopics.find(x=>x.id===id);if(item){setCategory(item.category);setQuery("");setSelected(id);}}
@@ -116,7 +116,7 @@ export function LandingFieldGuide() {
         </header>
         <div className="cf-field-filters">
           <label htmlFor={uid+"-query"}>{tr("搜索功能或操作","Search features or tasks")}</label>
-          <input id={uid+"-query"} type="search" value={query} placeholder={tr("例如：跨柜台账、唛头、禁占区","e.g. fleet ledger, marks, keep-clear")} onChange={e=>{setQuery(e.target.value);setSelected(null);}}/>
+          <input id={uid+"-query"} type="search" value={query} placeholder={tr("例如：跨柜台账、唛头、禁占区","e.g. fleet ledger, marks, keep-clear")} onChange={e=>{setQuery(e.target.value);setQueryLanguage(language);setSelected(null);}}/>
           <p aria-live="polite">{tr("{0} 个主题","{0} topics").replace("{0}",()=>topics.length.toLocaleString(numberLocale))}</p>
         </div>
         <div className="cf-field-categories" role="group" aria-label={tr("操作分类","Operating guide category")}>

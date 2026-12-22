@@ -169,7 +169,7 @@ export const guideTopics: readonly GuideTopic[] = [
     keywords: "只装底下一层 货只在底下一层 只装一层 装一层 装柜只有一层 柜里明明有空间却放不进第二层 怎么叠托 堆叠不上 托不能上下叠 整托上下堆叠 托内限高 18箱 16箱 上压 pallet stacking tiers one layer",
     steps: [
       ["区分托内纸箱层数和柜内整托层数。先在打托侧视确认每托箱数与托内净高，再展开「已采用规格的整托堆叠」。", "Separate carton layers inside a pallet from whole-pallet tiers in the vehicle. Check the pallet elevation and cargo ceiling, then open the saved stacking settings."],
-      ["实物允许整托叠放时勾选「允许整托上下堆叠」，填写层数上限（0 按可用高度）和实际累计上压上限。自动打托预览里的同类设置需随该预览一起采用。", "If the units are stackable, allow loaded pallets to stack. Enter the tier cap (0 uses available height) and actual cumulative top load. Apply any draft stacking settings with the recipe."],
+      ["仅当实物允许叠放时启用「允许整托上下堆叠」。填写层数上限（0 表示按可用高度）及依据实测或额定承重资料的整托累计上压上限，不是上层货物的计划重量。缺少结构承重资料应视为未核验。草稿堆叠设置随打托方案一起采用。", "Enable stacking only if the physical units can be stacked. Enter the tier cap (0 uses available height) and the maximum cumulative load permitted on top, based on measured or rated bearing data, not the planned weight above. Treat missing structural ratings as unverified. Apply draft stacking settings with the pallet recipe."],
       ["重新计算后，在整托清单检查各托底座 Z。若仍只有一层，展开「托内限高与纸箱层数」，核对柜门、整托总高、可承托顶面、承重和规格数量。", "Recalculate and check every base Z in the manifest. For a single tier, expand Cargo ceilings and carton layers and check the door, loaded height, top contact, bearing limits and stock."],
     ],
     tip: ["录入实测额定资料后复核木箱角脚或托面承托路径。上压未填时，方案会提示哪些承重资料待核验。", "Review corner feet or deck load paths using measured ratings. If top-load data is missing, check the result for unverified bearing information."],
@@ -282,7 +282,7 @@ export const guideTopics: readonly GuideTopic[] = [
     steps: [
       ["在「三维模型」的「视角」行选择投影或方向。切换到「三视图」，可分别查看俯视、侧视和箱门图。", "Choose a projection or preset in the Camera row of the 3D model. Switch to Orthographic views for the top, side and door diagrams."],
       ["用播放条逐箱查看当前箱号和坐标，或点「显示全部」检查各层和完整布局。", "Use playback to inspect current carton IDs and positions, or Show all to check the complete layout."],
-      ["在画布上方用「显示」调整模型、箱标和透明度，用「标尺」调整尺寸标注。视角行可「保存图片」或进入「全屏」。", "Use Display for the model, labels and transparency. Use Annotations for dimensions. In the Camera row, choose Save image or Fullscreen."],
+      ["在视图工具栏用「显示」调整模型、箱标和透明度，用「标尺」调整尺寸标注。视角行可「保存图片」或进入「全屏」。", "Use Display for the model, labels and transparency. Use Annotations for dimensions. In the Camera row, choose Save image or Fullscreen."],
     ],
   },
   {
@@ -303,7 +303,7 @@ export const guideTopics: readonly GuideTopic[] = [
     path: ["查看方案 → 装柜预览 → 标尺 / 属性与测量", "Results → Load preview → Annotations / Inspect & measure"],
     keywords: "尺寸标注 尺寸线 标尺 mm 单位 线色 量尺 测量备份 最短距离 两点 实体净距 剖切 截面 measurement clearance ruler section",
     steps: [
-      ["在画布上方的「标尺」行打开「尺寸」，可调整单位、字号和颜色。选择货物后也会显示当前对象的尺寸。", "Turn on Dimensions in the Annotations row above the canvas. Set units, text size and colors there. Selecting cargo also shows its dimensions."],
+      ["在视图工具栏的「标尺」中开启「尺寸」，可调整单位、字号和颜色。选择货物后也会显示当前对象的尺寸。", "Turn on Dimensions in the view toolbar. Set units, text size and colors there. Selecting cargo also shows its dimensions."],
       ["在「属性与测量」选测量方式，再按提示点模型上的点或对象。需要观察内部时在「剖切与隔离」设置方向和位置。", "Select a measurement mode in Inspect & measure, then pick points or objects as instructed. To inspect the interior, choose a section direction and position."],
       ["需要保留时命名并「保存当前测量」。用测量 JSON 备份或 PDF 交接已保存的测量。", "Name and save measurements you need to retain. Share saved measurements with their JSON backup or PDF."],
     ],

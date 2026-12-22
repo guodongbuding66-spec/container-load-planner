@@ -1,3 +1,5 @@
+import { BlockingCargoGapError } from "./gap-finding-copy";
+import { UnverifiedMixedGapError } from "./mixed-gap-copy";
 import { toCsvCell } from "./csv";
 import { deliveryIdentityState, deliveryUnitBindings, issueDeliveryIdentity } from "./delivery-identity";
 import { analyzeFieldJournal, parseUnitTicket, verifyUnitTicket } from "./field-journal";
@@ -27,10 +29,11 @@ export function issueFleetVehicle(value: FleetSnapshot, index: number): FleetSna
   // A new field handoff must honor the same modeled void veto as the single-vehicle workbench.
   // Do not change issued IDs, or treat an out-of-scope carton model as physically approved.
   const gaps = reviewTransportGaps(load.plan);
+  if(gaps?.incompleteReason==="mixed-geometry")throw new UnverifiedMixedGapError();
   if (gaps?.incompleteReason)
     throw Error("装柜空隙筛查未完成，只能保留草稿，不能登记交付。 / Gap screening is incomplete. Keep this vehicle as a draft; no field delivery revision can be issued.");
-  if (hasBlockingInternalCargoGap(gaps) || hasBlockingWallVoid(gaps))
-    throw Error("箱间、侧壁或柜端存在不可放行的大空隙，请重新排布后再登记交付。 / A blocking cargo or wall void remains. Repack before issuing a field delivery revision.");
+  if (hasBlockingInternalCargoGap(gaps)) throw new BlockingCargoGapError("internal");
+  if (hasBlockingWallVoid(gaps)) throw new BlockingCargoGapError("wall");
   loads[index] = { ...load, plan: issueDeliveryIdentity(load.plan) };
   const next = { ...value, result: { ...value.result, loads } };
   serializeFleetBackup(next);

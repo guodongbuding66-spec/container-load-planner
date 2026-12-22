@@ -28,6 +28,8 @@ import { EngineeringAnalyticsPanel } from "./engineering-analytics-panel";
 import {CrewShareButton} from "./crew-share-panel";
 import {ROAD_WEIGHT_PRESETS,recommendedPayloadLimitKg,type RoadWeightPreset} from "../lib/packing/trade-compliance";
 import {issueDeliveryIdentity} from "../lib/packing/delivery-identity";
+import {FieldEventError,type FieldCopy} from "../lib/packing/field-notice";
+import {renderFieldNotice} from "../lib/packing/ui-field-notice-render";
 import {OrderCapacityTrial} from "./order-capacity-trial";
 import {oneLayerPalletCeilings} from "../lib/packing/pallet-height";
 import {withPalletRecipe} from "../lib/packing/pallet-recipe";
@@ -203,7 +205,7 @@ import { WorkflowSteps, workflowStepLabel, type WorkflowStep } from "./workflow-
 import { focusResultReviewFinding } from "./review-navigation";
 import { isSimpleStep, modeSwitchTarget, navigationMode } from "../lib/packing/workflow-navigation";
 import { palletOnlyDefaults } from "../lib/packing/packaging-presets";
-import { MAX_WORKSPACE_BYTES, parseWorkspaceBackup, restoreWorkspaceForEditing, serializeWorkspaceBackup, type WorkspaceInputs } from "../lib/packing/workspace-file";
+import { MAX_WORKSPACE_BYTES, parseWorkspaceBackup, restoreWorkspaceForEditing, serializeIssuedWorkspaceBackup, serializeWorkspaceBackup, type WorkspaceInputs } from "../lib/packing/workspace-file";
 import { PlanViews } from "./plan-views";
 import { WorkbenchTabs } from "./workbench-tabs";
 import { SceneErrorBoundary } from "./scene-error-boundary";
@@ -420,7 +422,7 @@ function Field({ label, unit, children }: { label: string; unit?: string; childr
   );
 }
 
-type WorkbenchNotice = string | CalculationNotice | {source:string;english:string;sku?:string};
+type WorkbenchNotice = string | CalculationNotice | FieldCopy | {source:string;english:string;sku?:string};
 
 export function PackingApp() {
   const language = useLanguage();
@@ -1893,7 +1895,7 @@ export function PackingApp() {
       if (attempt !== restoreAttempt.current) return;
       setMessage(error instanceof SyntaxError
         ? tr("文件无法解析。请选择有效的工作区备份 JSON。","The file could not be read. Choose a valid workspace backup JSON.")
-        : error instanceof Error ? error.message : tr("工作区恢复失败，当前输入未修改。"), "error");
+        : error instanceof FieldEventError ? error.fieldCopy : error instanceof Error ? error.message : tr("工作区恢复失败，当前输入未修改。"), "error");
     }
   };
 
@@ -2115,7 +2117,7 @@ export function PackingApp() {
     if(!canFormalRelease){setMessage(tr(releasePolicy.formalBlockReasonZh ?? "当前方案未通过正式签发门禁，禁止登记正式交付版本。", releasePolicy.formalBlockReasonEn ?? "Formal release gate not passed; cannot issue a formal delivery version."), "error");return;}
     if(result?.deliveryIdentity&&next.deliveryIdentity?.planId===result.deliveryIdentity.planId){const id=result.deliveryIdentity,known=fieldRecordsRef.current.get(`${id.planId}/${id.revisionId}`)??readVersionFieldRecords(id,localStorage),prior=id.previousRevisionId?(fieldRecordsRef.current.get(`${id.planId}/${id.previousRevisionId}`)??readRevisionFieldRecords({planId:id.planId,revisionId:id.previousRevisionId},localStorage)):null;requireKnownFieldHandover(result,known,prior);guardFieldRevision(result,next,known);}
     const inputs=parseWorkspaceBackup(workspaceBackup);
-    const backup=serializeWorkspaceBackup(inputs,ENGINE_VERSION,next,{[next.strategy]:next});
+    const backup=serializeIssuedWorkspaceBackup(inputs,ENGINE_VERSION,next);
     downloadFile(`delivery-${next.deliveryIdentity!.planId}-v${next.deliveryIdentity!.revision}.json`,backup,"application/json");
     clearActiveCalculation();setAutoCalculate(false);setResultBundle(next);setDirty(false);presentPlan(next);setStatus("done");
     setMessage({source:"交付版本已登记并发起下载；请确认文件已保存，或显示版本备份文本。修改后重新发布版本。",english:"Delivery version issued and download started. Confirm the file was saved, or show the version backup text. Issue a new revision after edits."});
@@ -2477,13 +2479,13 @@ export function PackingApp() {
       return;
     }
     if(workflowStep===4&&palletRecipePending){
-      return tr("请先回到配置页，采用或取消本次打托预览。","Apply or cancel the pending pallet preview in setup first.");
+      return tr("请先在「布置预览」采用或取消本次打托预览。","Apply or cancel the pending pallet preview in Layout first.");
     }
     if((target==="recipe"||target==="packaging"||target==="pallet-preview")&&!isPalletWorkflow){
       return tr("请先在「选柜型」选择「先打托再装柜」或「只打托」。","Choose Palletize then load or Palletize only under Container first.");
     }
     if(target==="planning-targets"&&workflow==="pallet-only"){
-      return tr("在「选柜型」选择包含装柜的装载方式后，可设置体积和载重目标。","Choose a container loading method to set volume and payload targets.");
+      return tr("在第1步「装载方式」选择包含装柜的装载方式后，可设置体积和载重目标。","Choose a container loading method under Workflow to set volume and payload targets.");
     }
     const destinations = {
       products:[3,"products"], setup:[1,"workspace"], recipe:[4,preparedPalletLayout?"pallet-build-preview":"pallet-recipe"],
@@ -2582,7 +2584,7 @@ export function PackingApp() {
           const sku=message.sku?.trim()||tr("未命名产品");
           return language==="ar"?`\u2068${sku}\u2069`:sku;
         })
-      : renderCalculationNotice(message,language);
+      : "kind" in message ? renderFieldNotice(message,language) : renderCalculationNotice(message,language);
   const workStatus = <section className="status-strip" data-status={noticeStatus} aria-live="polite">
     <div className={`status-dot status-${noticeStatus}`} />
     <span>{noticeText}</span>

@@ -1,4 +1,4 @@
-import { TRANSPORT_GAP_REVIEW_REVISION } from "./transport-gaps";
+import { MIXED_GAP_SCOPE, needsPartialCartonScreen, TRANSPORT_GAP_REVIEW_REVISION } from "./transport-gaps";
 import type { PackingResult, ProductInput } from "./types";
 import type { PlanReview, ReviewCheck, ReviewState } from "./plan-review";
 import type { AuditCheck, AuditState, ResultAudit } from "./result-audit";
@@ -396,6 +396,13 @@ function validateReviewEvidence(review: PlanReview | null, currentFingerprint: s
         reasonEn: "Engineering review evidence is bound to a different or stale plan fingerprint; formal release eligibility revoked.",
       };
     }
+  }
+
+  // Old mixed-shape reviews predate exact carton-ray checks. Neither current general
+  // confirmations nor historic green evidence are a physical gap survey. This
+  // gate changes new release eligibility, not issued plan IDs or QR bindings.
+  if(plan && needsPartialCartonScreen(plan)){
+    return {ok:false,isFailure:false,reasonZh:MIXED_GAP_SCOPE[0],reasonEn:MIXED_GAP_SCOPE[1]};
   }
 
   if (unverified > 0) {

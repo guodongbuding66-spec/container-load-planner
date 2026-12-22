@@ -113,11 +113,18 @@ export function parsePackaging(value: unknown, draft=false): PackagingSpec {
 function solidBase(spec:PackagingSpec,height:number) {
   return spec.base==="solid"||height<50&&!spec.measurements&&!spec.assembledBase&&spec.base!=="corner-feet"&&(spec.bottomDeck??"runners")==="runners";
 }
+export type BottomDeckKind = "solid" | "feet" | "grid" | "none" | "runners";
+export function bottomDeckKind(spec:PackagingSpec=DEFAULT_PACKAGING,height=144):BottomDeckKind {
+  if(solidBase(spec,height))return "solid";
+  if(spec.base==="corner-feet")return "feet";
+  return spec.bottomDeck??"runners";
+}
 export function bottomDeckText(spec:PackagingSpec=DEFAULT_PACKAGING,height=144):[string,string]{
-  if(solidBase(spec,height))return ["实心底座","Solid base"];
-  if(spec.base==="corner-feet")return ["四角承压脚","Four corner feet"];
-  if(spec.bottomDeck==="grid")return ["网格底板","Grid bottom boards"];
-  return spec.bottomDeck==="none"?["无底板（单面型）","No bottom boards (single-deck)"]:["底部纵板","Bottom runner boards"];
+  const text:Record<BottomDeckKind,[string,string]>={
+    solid:["实心底座","Solid base"],feet:["四角承压脚","Four corner feet"],grid:["网格底板","Grid bottom boards"],
+    none:["无底板（单面型）","No bottom boards (single-deck)"],runners:["底部纵板","Bottom runner boards"],
+  };
+  return text[bottomDeckKind(spec,height)];
 }
 /** No inferred tare or strength. Switching measured construction requires fresh provenance. */
 export function withBottomDeck(config:FloorPalletConfig,choice:NonNullable<PackagingSpec["bottomDeck"]>):FloorPalletConfig{

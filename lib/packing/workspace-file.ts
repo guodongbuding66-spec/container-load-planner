@@ -1,7 +1,8 @@
 import {MAX_WORKSPACE_LINE_CARTONS} from "./order-quantity-limit";
 import { parseNestingDeltaHeight } from "./nesting";
 import { parseShippingMark } from "./shipping-mark";
-import {issueDeliveryIdentity} from "./delivery-identity";
+import {deliveryIdentityState,issueDeliveryIdentity} from "./delivery-identity";
+import {FieldEventError} from "./field-notice";
 import {parseOrderLine,assertOrderLineIds} from "./order-lines";
 import {parsePalletLayerTemplates,type PalletLayerTemplate} from "./pallet-layer";
 import {parseLongSupport} from "./long-support";
@@ -11,7 +12,7 @@ import { parseDimensionAllowance } from "./dimension-allowance";
 import { parseLoadingWorkflow, parsePalletBuild } from "./loading-workflow";
 import { parseShapeFields, withShapeSupport } from "./cargo-shape";
 import { parseFloorPalletConfig } from "./floor-pallets";
-import { parseLoadingRules, parseOrientations, CARGO_TYPES } from "./loading-rules";
+import { DEFAULT_LOADING_RULES, parseLoadingRules, parseOrientations, CARGO_TYPES } from "./loading-rules";
 import type { ContainerSpec, PackingMode, PackingResult, PackingStrategy, ProductInput, LoadingRules, FloorPalletConfig } from "./types";
 import { isLengthUnit, isWeightUnit, type LengthUnit, type WeightUnit } from "./units";
 import { restorePackingSnapshot } from "./engine";
@@ -114,21 +115,90 @@ export function parseWorkspaceBackup(contents: string): WorkspaceInputs {
     targetVolumePercent: integer(v.targetVolumePercent, 1, 100), targetWeightPercent: integer(v.targetWeightPercent, 1, 100),
     lengthUnit: v.lengthUnit, weightUnit: v.weightUnit };
 }
+function workspaceCoordinateSnapshot(plan:PackingResult){
+  return {deliveryIdentity:plan.deliveryIdentity,workflow:plan.workflow,palletBuild:plan.palletBuild,
+    // null preserves "no rules specified" in an older issued plan, even when today's form fills in defaults.
+    loadingRules:plan.loadingRules??null,strategy:plan.strategy,singleCartonLimit:plan.singleCartonLimit,
+    placements:plan.placements,pallets:plan.pallets,palletization:plan.palletization,delivery:plan.delivery,
+    accessConfig:plan.accessConfig,handlingTasks:plan.handlingTasks};
+}
+
 export function serializeWorkspaceBackup(inputs: WorkspaceInputs, engineVersion: string, plan?: PackingResult | null, plans?: PackingResult["strategyPlans"]): string {
   return JSON.stringify({ format: "cargo-fit-workspace", version: 1, engineVersion,
     createdAt: new Date().toISOString(), inputs,
-    coordinatePlans: Object.fromEntries(Object.entries(plan?.validation.valid?(plans??plan.strategyPlans??{}):{}).filter(([,p])=>p?.validation.valid).map(([key,p])=>[key,{deliveryIdentity:p!.deliveryIdentity,workflow:p!.workflow,palletBuild:p!.palletBuild,strategy:p!.strategy,singleCartonLimit:p!.singleCartonLimit,placements:p!.placements,pallets:p!.pallets,palletization:p!.palletization,delivery:p!.delivery,accessConfig:p!.accessConfig,handlingTasks:p!.handlingTasks}])),
-    ...(plan?.validation.valid ? { coordinatePlan: { deliveryIdentity:plan.deliveryIdentity,workflow:plan.workflow,palletBuild:plan.palletBuild,strategy: plan.strategy, singleCartonLimit: plan.singleCartonLimit, placements: plan.placements,pallets:plan.pallets,palletization:plan.palletization,delivery:plan.delivery,accessConfig:plan.accessConfig,handlingTasks:plan.handlingTasks } } : {}) }, null, 2);
+    coordinatePlans: Object.fromEntries(Object.entries(plan?.validation.valid?(plans??plan.strategyPlans??{}):{}).filter(([,p])=>p?.validation.valid).map(([key,p])=>[key,workspaceCoordinateSnapshot(p!)])),
+    ...(plan?.validation.valid ? { coordinatePlan: workspaceCoordinateSnapshot(plan) } : {}) }, null, 2);
 }
 
+function sameLoadingRules(a:LoadingRules|undefined,b:LoadingRules|undefined){
+  const left=a??DEFAULT_LOADING_RULES,right=b??DEFAULT_LOADING_RULES;
+  return left.layout===right.layout&&left.search===right.search&&left.cargoOrder===right.cargoOrder
+    &&(left.supportByType===undefined)===(right.supportByType===undefined)
+    &&CARGO_TYPES.every(kind=>left.supportByType?.[kind]===right.supportByType?.[kind]);
+}
+
+function exactLegacyDefaults(value:unknown){
+  if(!value||typeof value!=="object"||Array.isArray(value))return false;
+  const raw=value as Record<string,unknown>;
+  return Object.keys(raw).length===3&&raw.layout===DEFAULT_LOADING_RULES.layout
+    &&raw.search===DEFAULT_LOADING_RULES.search&&raw.cargoOrder===DEFAULT_LOADING_RULES.cargoOrder;
+}
+
+function checkedArchivedRules(value:unknown){
+  const raw=record(value);
+  if(Object.keys(raw).some(key=>!["layout","search","cargoOrder","supportByType"].includes(key)))throw loadingRulesMismatch();
+  try{return parseLoadingRules(raw);}catch{throw loadingRulesMismatch();}
+}
+
+function loadingRulesMismatch(){
+  return new FieldEventError("归档箱位的装载规则与工作区不一致，未恢复箱位。","Archived position loading rules do not match the workspace; positions were not restored.");
+}
 
 export function restoreWorkspacePlans(contents: string, inputs: WorkspaceInputs) {
   const raw=record(JSON.parse(contents));
   const request={workflow:inputs.workflow,palletBuild:inputs.palletBuild,floorPallets:inputs.workflow==="pallet-only"||inputs.workflow==="palletized"?undefined:inputs.floorPallets,loadingRules:inputs.loadingRules,mode:inputs.mode,strategy:inputs.strategy,practicalTargetUtilization:inputs.practicalTargetPercent/100,container:inputs.container,clearance:inputs.clearance,products:inputs.products};
+  const restoreCoordinates=(value:unknown)=>{
+    const snapshot=record(value);
+    if(Object.hasOwn(snapshot,"loadingRules")){
+      const stored=snapshot.loadingRules===null?undefined:checkedArchivedRules(snapshot.loadingRules);
+      const workspace=record(raw.inputs).loadingRules;
+      if((workspace!==undefined&&!sameLoadingRules(stored,checkedArchivedRules(workspace)))||!sameLoadingRules(stored,request.loadingRules))throw loadingRulesMismatch();
+      return restorePackingSnapshot({...request,loadingRules:stored},snapshot);
+    }
+    const restored=restorePackingSnapshot(request,snapshot);
+    // Older UI exports sometimes wrote the defaults in inputs after restoring an older
+    // plan with no rules. Only try the other *identical settings* representation under
+    // full geometry validation, followed by the original checksum and every ID binding.
+    if(deliveryIdentityState(restored)==="draft"&&exactLegacyDefaults(request.loadingRules)
+      &&exactLegacyDefaults(record(raw.inputs).loadingRules)){
+      const withoutDefaults=restorePackingSnapshot({...request,loadingRules:undefined},snapshot);
+      if(deliveryIdentityState(withoutDefaults)==="current")return withoutDefaults;
+    }
+    return restored;
+  };
   const plans:NonNullable<PackingResult["strategyPlans"]>={};
-  if(raw.coordinatePlans!==undefined)for(const [key,snapshot] of Object.entries(record(raw.coordinatePlans))){if(key!=="practical"&&key!=="maximum")throw new Error("归档算法无效");const p=restorePackingSnapshot(request,snapshot);if(p.strategy!==key)throw new Error("算法与坐标不一致");plans[key]=p;}
-  const selected=raw.coordinatePlan===undefined?plans[inputs.strategy]??plans.practical??plans.maximum:restorePackingSnapshot(request,raw.coordinatePlan);
+  if(raw.coordinatePlans!==undefined)for(const [key,snapshot] of Object.entries(record(raw.coordinatePlans))){if(key!=="practical"&&key!=="maximum")throw new Error("归档算法无效");const p=restoreCoordinates(snapshot);if(p.strategy!==key)throw new Error("算法与坐标不一致");plans[key]=p;}
+  const selected=raw.coordinatePlan===undefined?plans[inputs.strategy]??plans.practical??plans.maximum:restoreCoordinates(raw.coordinatePlan);
   return selected?{...selected,strategyPlans:Object.keys(plans).length?{...plans,[selected.strategy]:selected}:undefined}:null;
+}
+
+/** Do not announce or download a registered revision until its actual bytes can be restored with the same full registry. */
+export function serializeIssuedWorkspaceBackup(inputs:WorkspaceInputs,engineVersion:string,plan:PackingResult){
+  const failure=(cause?:unknown)=>{
+    const error=new FieldEventError("版本备份未能还原相同箱位和编号，未登记或下载。请核对方案和输入后重试。","The version backup could not restore the same positions and IDs. Nothing was issued or downloaded. Review the plan and inputs, then try again.");
+    if(cause!==undefined)Object.defineProperty(error,"cause",{value:cause,configurable:true});
+    return error;
+  };
+  if(deliveryIdentityState(plan)!=="current")throw failure();
+  const backup=serializeWorkspaceBackup(inputs,engineVersion,plan,{[plan.strategy]:plan});
+  let restored:PackingResult|null;
+  try{restored=restoreWorkspacePlans(backup,parseWorkspaceBackup(backup));}
+  catch(error){throw failure(error);}
+  // "current" checks the recomputed result and all carton/pallet fingerprints.
+  // Check the exact saved metadata as well: no reissue, substitution, or regenerated IDs.
+  if(!restored||deliveryIdentityState(restored)!=="current"
+    ||JSON.stringify(restored.deliveryIdentity)!==JSON.stringify(plan.deliveryIdentity))throw failure();
+  return backup;
 }
 
 /** Editing can recover original inputs, but no archived coordinates that now

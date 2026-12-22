@@ -1,3 +1,5 @@
+import {FieldEventError,fieldCopy,parseFieldJson,withFieldErrorCopy} from "./field-notice";
+export {FieldEventError} from "./field-notice";
 import {deliveryIdentityState,deliveryUnitBindings} from "./delivery-identity";
 import type {PackingResult} from "./types";
 
@@ -12,7 +14,6 @@ export type FieldJournal={format:"cargo-fit-field-events";version:1;context:Fiel
 export type UnitTicket={format:"cargo-fit-unit-v1";planId:string;revision:number;revisionId:string;signature:string;unitId:string};
 export const MAX_FIELD_BYTES=50*1024*1024;
 const initial:FieldState={loaded:false,condition:"none"};
-export class FieldEventError extends Error {constructor(readonly zh:string,readonly en:string){super(`${zh} / ${en}`);this.name="FieldEventError";}}
 const fail=(zh="现场记录格式或关系无效",en="Invalid field-event data or relationships")=>new FieldEventError(zh,en);
 const rec=(v:unknown):Record<string,unknown>=>{if(!v||typeof v!=="object"||Array.isArray(v))throw fail();return v as Record<string,unknown>;};
 const txt=(v:unknown,n:number)=>{if(typeof v!=="string"||v.length>n)throw fail();return v;};
@@ -44,13 +45,13 @@ export function unitTicket(plan:PackingResult,unitId:string):UnitTicket {const c
 export function unitTicketUrl(ticket:UnitTicket,origin:string){const u=new URL(origin);if(!["https:","http:"].includes(u.protocol))throw fail();return `${u.origin}/#unit=${encodeURIComponent(JSON.stringify(ticket))}`;}
 export function parseUnitTicket(text:string):UnitTicket {
  if(text.length>4096)throw fail("二维码内容过长","QR payload is too long");
- let raw=text.trim();if(raw.startsWith("http://")||raw.startsWith("https://")){const u=new URL(raw),hash=new URLSearchParams(u.hash.slice(1));raw=hash.get("unit")??"";}else if(raw.startsWith("#unit="))raw=new URLSearchParams(raw.slice(1)).get("unit")??"";
- const v=rec(JSON.parse(raw));if(v.format!=="cargo-fit-unit-v1"||!Number.isSafeInteger(v.revision)||Number(v.revision)<1||Number(v.revision)>1_000_000||typeof v.signature!=="string"||! /^[0-9a-f]{16}$/.test(v.signature))throw fail();return {format:"cargo-fit-unit-v1",planId:token(v.planId),revision:Number(v.revision),revisionId:token(v.revisionId),signature:v.signature,unitId:token(v.unitId)};
+ let raw=text.trim();if(raw.startsWith("http://")||raw.startsWith("https://")){let u:URL;try{u=new URL(raw);}catch(error){if(!(error instanceof TypeError))throw error;throw withFieldErrorCopy(error,fieldCopy("二维码链接无效。","The QR link is invalid."));}const hash=new URLSearchParams(u.hash.slice(1));raw=hash.get("unit")??"";}else if(raw.startsWith("#unit="))raw=new URLSearchParams(raw.slice(1)).get("unit")??"";
+ const v=rec(parseFieldJson(raw,"qr"));if(v.format!=="cargo-fit-unit-v1"||!Number.isSafeInteger(v.revision)||Number(v.revision)<1||Number(v.revision)>1_000_000||typeof v.signature!=="string"||! /^[0-9a-f]{16}$/.test(v.signature))throw fail();return {format:"cargo-fit-unit-v1",planId:token(v.planId),revision:Number(v.revision),revisionId:token(v.revisionId),signature:v.signature,unitId:token(v.unitId)};
 }
 export function verifyUnitTicket(plan:PackingResult,text:string){const t=parseUnitTicket(text),c=fieldContext(plan);if(t.planId!==c.planId||t.revisionId!==c.revisionId||t.revision!==c.revision||t.signature!==c.signature)throw fail("二维码属于其他或旧交付版本，请恢复对应备份","QR belongs to another or older delivery revision; restore its matching backup");if(!c.atoms.some(a=>a.id===t.unitId))throw fail("二维码单元已不存在","The QR unit no longer exists");return t;}
 export function parseFieldJournal(text:string):FieldJournal {
  if(new TextEncoder().encode(text).length>MAX_FIELD_BYTES)throw fail("现场记录超过 50 MB","Field records exceed 50 MB");
- const v=rec(JSON.parse(text)),raw=rec(v.context);if(v.format!=="cargo-fit-field-events"||v.version!==1||!Array.isArray(raw.atoms)||raw.atoms.length>20_200||!Array.isArray(v.events)||v.events.length>50_000||!Number.isSafeInteger(raw.revision)||Number(raw.revision)<1||Number(raw.revision)>1_000_000||typeof raw.signature!=="string"||! /^[0-9a-f]{16}$/.test(raw.signature))throw fail();
+ const v=rec(parseFieldJson(text,"records")),raw=rec(v.context);if(v.format!=="cargo-fit-field-events"||v.version!==1||!Array.isArray(raw.atoms)||raw.atoms.length>20_200||!Array.isArray(v.events)||v.events.length>50_000||!Number.isSafeInteger(raw.revision)||Number(raw.revision)<1||Number(raw.revision)>1_000_000||typeof raw.signature!=="string"||! /^[0-9a-f]{16}$/.test(raw.signature))throw fail();
  const atoms:FieldAtom[]=raw.atoms.map(x=>{const a=rec(x);if(!["carton","pallet"].includes(String(a.kind))||typeof a.weightKg!=="number"||!Number.isFinite(a.weightKg)||a.weightKg<0||!Array.isArray(a.children)||a.children.length>20_000)throw fail();return {id:token(a.id),kind:a.kind as FieldAtom["kind"],sourceId:txt(a.sourceId,300),weightKg:a.weightKg,witness:txt(a.witness,3000),children:a.children.map(token)};});
  const map=new Map(atoms.map(a=>[a.id,a]));if(map.size!==atoms.length||atoms.some(a=>a.kind==="carton"&&a.children.length||new Set(a.children).size!==a.children.length||a.children.some(id=>map.get(id)?.kind!=="carton")))throw fail();
  const context:FieldContext={planId:token(raw.planId),revision:Number(raw.revision),revisionId:token(raw.revisionId),signature:raw.signature,atoms};
