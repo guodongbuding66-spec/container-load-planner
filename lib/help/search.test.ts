@@ -75,3 +75,39 @@ it("searches the active handbook language without losing stable source-language 
   expect(searchGuide("CSV を取り込む","cargo","ja")[0]?.id).toBe("import");
   expect(searchGuide("初めての積載計画","project","ja")).toEqual([]);
 });
+
+it("opens the intended guide for every popular search in each displayed language", async()=>{
+  const {guidePopularQueries}=await import("./search");
+  const {SUPPORTED_LANGUAGES,translateUi}=await import("../packing/translate-ui");
+  for(const {code} of SUPPORTED_LANGUAGES)for(const {id,words:[zh,en]} of guidePopularQueries){
+    const query=translateUi(zh,code,en);
+    if(code!=="zh"&&code!=="en") expect(query,`${code}: ${en}`).not.toBe(en);
+    expect(searchGuide(query,"all",code)[0]?.id,`${code}: ${query}`).toBe(id);
+  }
+});
+
+it("indexes all localized article titles without dropping the exact source topic",async()=>{
+  const {SUPPORTED_LANGUAGES,translateUi}=await import("../packing/translate-ui");
+  for(const {code} of SUPPORTED_LANGUAGES)for(const topic of guideTopics){
+    const query=translateUi(...[topic.title[0],code,topic.title[1]] as const);
+    expect(searchGuide(query,topic.category,code).some(hit=>hit.id===topic.id),`${code}: ${topic.id}`).toBe(true);
+  }
+});
+
+it("finds French handbook text without diacritics and accepts full-width digits",()=>{
+  const accented=searchGuide("répartition","all","fr").map(x=>x.id);
+  expect(accented).toContain("engineering");
+  expect(searchGuide("repartition","all","fr").map(x=>x.id)).toEqual(accented);
+  expect(searchGuide("２４０ cartons","all","fr").some(x=>x.id==="consolidate-pallets")).toBe(true);
+  expect(searchGuide("２４０ cartons","all","fr").map(x=>x.id)).toEqual(searchGuide("240 cartons","all","fr").map(x=>x.id));
+});
+
+it("recalls Arabic without optional vocalization and does not remove Japanese voicing",()=>{
+  const vocalized=searchGuide("معرّفات","all","ar").map(x=>x.id);
+  expect(vocalized).toContain("version");
+  expect(searchGuide("معرفات","all","ar").map(x=>x.id)).toEqual(vocalized);
+  expect(searchGuide("المعلمة","all","ar").some(x=>x.id==="handling")).toBe(true);
+  expect(searchGuide("パレット脚","all","ja").map(x=>x.id)).toContain("feet");
+  expect(searchGuide("ハ\u309aレット脚","all","ja").map(x=>x.id)).toEqual(searchGuide("パレット脚","all","ja").map(x=>x.id));
+  expect(searchGuide("ハレット脚","all","ja")).toEqual([]);
+});

@@ -1,3 +1,4 @@
+import {fieldCopy,withFieldErrorCopy} from "./field-notice";
 import {reportMeasures,type ReportUnitSelection} from "./report-units";
 import {bottomDeckText} from "./packaging";
 import {palletLoadEnvelope} from "./unit-envelope";
@@ -15,7 +16,7 @@ export function fieldEventsCsv(plan:PackingResult,journal:FieldJournal,origins?:
  return rows.map(row=>row.map(v=>toCsvCell(v as string|number)).join(",")).join("\r\n");
 }
 export function fieldManifest(plan:PackingResult,journal:FieldJournal,unitId:string){
- assertFieldContext(plan,journal);const atom=journal.context.atoms.find(a=>a.id===unitId);if(!atom)throw new Error("Unknown unit");
+ assertFieldContext(plan,journal);const atom=journal.context.atoms.find(a=>a.id===unitId);if(!atom)throw withFieldErrorCopy(new Error("Unknown unit"),fieldCopy("找不到该现场单元。","The field unit could not be found."));
  const bindings=new Map(plan.deliveryIdentity!.units.map(u=>[u.unitId,u]));
  const ids=atom.kind==="pallet"?[...atom.children]:[atom.id];const boxes=new Map(plan.placements.map(b=>[b.id,b]));
  return {atom,rows:ids.map(id=>({unitId:id,box:boxes.get(bindings.get(id)!.localId)!})).sort((a,b)=>a.box.layer-b.box.layer||a.box.z-b.box.z||a.box.x-b.box.x||a.box.y-b.box.y),status:analyzeFieldJournal(journal).get(unitId)!};

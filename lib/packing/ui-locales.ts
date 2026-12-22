@@ -2,6 +2,7 @@ import { translateWorkbenchMenu } from "./ui-workbench-menu-locales.ts";
 import { translateLandingMarketing } from "./ui-landing-marketing.ts";
 import { translateLandingJourney } from "./ui-landing-journey.ts";
 import { translateFieldManual } from "./ui-field-manual.ts";
+import { translateFieldJournal } from "./ui-field-journal.ts";
 import { translateWorkbenchResidual } from "./ui-workbench-residual-locales.ts";
 import { translateDeepWorkbench } from "./ui-workbench-deep-batch.ts";
 import { translateWorkbenchResultTab } from "./ui-workbench-result-tabs.ts";
@@ -1203,6 +1204,8 @@ export function translateLocaleFromEnglish(englishText: string, language: UiLang
   if (journey !== undefined) return journey;
   const manual = translateFieldManual(englishText, language);
   if (manual !== undefined) return manual;
+  const journal=translateFieldJournal(englishText,language);
+  if (journal !== undefined) return journal;
   const residual = translateWorkbenchResidual(englishText, language);
   if (residual !== undefined) return residual;
   const workbench = translateWorkbenchResultTab(englishText, language);
