@@ -16,6 +16,7 @@ const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:respon
 // The server only holds digests. Keys cannot specify or override their tenant.
 export function enterpriseGrants(raw?:string){
   const grants=new Map<string,Grant>();
+  const quotas=new Map<string,number>();
   if(!raw)return grants;
   try{
     const entries:unknown=JSON.parse(raw);
@@ -26,7 +27,10 @@ export function enterpriseGrants(raw?:string){
       if(typeof orgId!=="string"||!UUID.test(orgId)||typeof tokenHash!=="string"||!/^[a-f0-9]{64}$/.test(tokenHash)||
         typeof monthlyLimit!=="number"||!Number.isSafeInteger(monthlyLimit)||monthlyLimit<1||monthlyLimit>1_000_000||
         !Number.isFinite(validUntil)||grants.has(tokenHash))return new Map<string,Grant>();
-      grants.set(tokenHash,{orgId,monthlyLimit,validUntil});
+      const tenant=orgId.toLowerCase();
+      if(quotas.has(tenant)&&quotas.get(tenant)!==monthlyLimit)return new Map<string,Grant>();
+      quotas.set(tenant,monthlyLimit);
+      grants.set(tokenHash,{orgId:tenant,monthlyLimit,validUntil});
     }
   }catch{return new Map<string,Grant>();}
   return grants;
@@ -55,13 +59,14 @@ export function enterpriseInput(data:Record<string,unknown>):PackingRequest{
     only(p,["sku","lengthMm","widthMm","heightMm","weightKg","quantity","name","rotationPolicy","stackable","maxStackLayers","maxTopLoadKg"]);
     const {rotationPolicy="upright",stackable=false,maxStackLayers=0}=p;
     if((rotationPolicy!=="upright"&&rotationPolicy!=="fixed"&&rotationPolicy!=="any")||typeof stackable!=="boolean")throw badInput();
+    const layers=number(maxStackLayers,0,stackable?99:1,true);
     const sku=text(p.sku,80),quantity=number(p.quantity,1,400,true);
     total+=quantity;
     if(total>400)throw badInput();
     return {id:"api-"+(i+1),sku,name:p.name==null?sku:text(p.name,120),
       length:number(p.lengthMm,1,50000),width:number(p.widthMm,1,50000),height:number(p.heightMm,1,50000),
       weight:number(p.weightKg,.001,100000),quantity,priority:50,color:"#087d73",rotationPolicy,stackable,
-      bottomOnly:!stackable,maxStackLayers:stackable?number(maxStackLayers,0,99,true):1,
+      bottomOnly:!stackable,maxStackLayers:stackable?layers:1,
       ...(p.maxTopLoadKg!==undefined?{maxTopLoadKg:number(p.maxTopLoadKg,0,100000)}:{})};
   });
   return {container,products,mode,strategy,workflow:"direct",clearance:number(clearanceMm,0,500)};

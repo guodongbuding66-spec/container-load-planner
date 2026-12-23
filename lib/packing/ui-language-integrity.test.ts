@@ -27,7 +27,8 @@ describe("display text and round-trip file formats", () => {
       for (const key of keys) {
         const text = translateLocaleFromEnglish(key, code);
         if (!text?.trim() || tokens(key) !== tokens(text) || foreignScript(code, text) ||
-            /&\s*(?:amp|apos|quot|lt|gt)\s*;|^-\s/iu.test(text)) {
+            /&\s*(?:amp|apos|quot|lt|gt)\s*;|^-\s/iu.test(text) ||
+            /second budget expired|second recheck budget|orders? of magnitude|trial cartons per candidate|invite code|cartons and four cancellable|EACH path is checked|days and can be revoked|fleet handoff backup|runner plank skid|clearance at the front bulkhead|Drop\/Find Free Spot|formal release is blocked/iu.test(text)) {
           defects.push(key);
           continue;
         }
@@ -73,6 +74,12 @@ describe("display text and round-trip file formats", () => {
       }
       expect(t("Rated top load kg (0 forbids load)")).toMatch(/0/u);
       expect(t("Run local API contract")).toContain("API");
+      if (code === "ja") {
+        expect(t("CSV / Excel files must not exceed {0} MB.")).toContain("{0} MB");
+        const floorText = [...await allKeys].find(key => key.startsWith("This stage supports up to 60 unlocked floor units"));
+        expect(t(floorText!)).toMatch(/60.*15秒/u);
+        expect(t(floorText!)).not.toMatch(/電力|電圧|１０００|unlocked|budget/iu);
+      }
       expect(t("Open Stripe test checkout")).toContain("Stripe");
       for (const key of ["Carton to side wall", "Carton to container end", "Export all gap sections (CSV)", "Download integration example"]) {
         expect(t(key)).not.toBe(key);
