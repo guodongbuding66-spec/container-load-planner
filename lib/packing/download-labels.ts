@@ -2,7 +2,7 @@ import { displayDemoField, displayExample, displayPallet } from "./display-examp
 import { palletBaseModel } from "./pallet-base-library";
 import { CONTAINER_PRESETS } from "./presets";
 import { translateDiagnostic, translateUi, type UiLanguage } from "./translate-ui";
-import type { ProductInput } from "./types";
+import type { ProductInput, StrategyGuidance } from "./types";
 import { demoProducts } from "./workspace-labels";
 
 type NamedRow = Pick<ProductInput, "id"|"sku"|"name"|"orderLine">;
@@ -22,9 +22,22 @@ export function localizedOrderRow<T extends NamedRow>(row:T, language:UiLanguage
 // coordinates, machine enums or release state. Repeated carton coordinates
 // recover their names from the source product during snapshot validation.
 export function localizedDownloadReplacer(language:UiLanguage, workspace = false) {
-  return (key:string, value:unknown) => {
-    if (!workspace && key === "warnings" && Array.isArray(value))
+  // JSON.stringify passes the root before any of its fields. Match only
+  // diagnostics owned by that plan, never same-named entries in customer data.
+  let root: unknown;
+  return function(this:unknown, key:string, value:unknown) {
+    if (key === "") root = value;
+    if (!workspace && this === root && key === "warnings" && Array.isArray(value))
       return value.map(w => typeof w === "string" ? translateDiagnostic(w, language) : w);
+    if (!workspace && this === root && key === "strategyComparison" && value && typeof value === "object"
+        && "guidance" in value && Array.isArray(value.guidance)) {
+      const guidance = value.guidance.map((item:StrategyGuidance) => {
+        if (!item || !["adopted","review","blocked","matched"].includes(item.level)
+            || typeof item.title !== "string" || typeof item.detail !== "string") return item;
+        return {...item, title:translateDiagnostic(item.title,language), detail:translateDiagnostic(item.detail,language)};
+      });
+      return {...value, guidance};
+    }
     if (!value || typeof value !== "object" || !("name" in value) || typeof value.name !== "string") return value;
     const row = value as NamedRow & {presetId?:string; productId?:string};
     const labels:SavedLabels = {};

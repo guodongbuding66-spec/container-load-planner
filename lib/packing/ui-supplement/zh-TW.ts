@@ -3628,7 +3628,7 @@ const labels: Readonly<Record<string, string>> = {
   "Multi-container objective": "多櫃最佳化目標",
   "Multi-layer search": "多列多層試算",
   "Multi-start free-space search": "多起點自由空間搜尋",
-  "Multi-start search expanded practical candidates": "已用理論多起點順序擴充套件現場搜尋",
+  "Multi-start search expanded practical candidates": "已從多個起點搜尋，增加現場可用的裝載方案",
   "Multiple containers": "多櫃運輸",
   "My Custom Weights": "我的常用權重",
   "My custom vehicles": "我的自定義櫃型",
