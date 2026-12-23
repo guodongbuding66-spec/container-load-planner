@@ -209,6 +209,26 @@ export function trial(input:Bundle[],container:ContainerSpec,g:number,pass:numbe
   return {loads,unplaced:rest,moved:0};
 }
 
+/** If an otherwise empty vehicle failed to admit a complete kit, try its
+ * individual handling units in a different order. The admission remains
+ * atomic. Retain the original bundle quantities and any stop constraints. */
+export function recoverKits(source:Trial,c:ContainerSpec,g:number,limit:number):Trial{
+  if(!source.unplaced.length||source.loads.length>=limit)return source;
+  const loads=source.loads.slice(),unplaced:Bundle[]=[];
+  let budget=256;
+  for(const b of source.unplaced){
+    let load:RawLoad|undefined;
+    const units=b.lines.reduce((sum,line)=>sum+line.units,0);
+    if(units>=2&&units<=240&&loads.length<limit){
+      for(let pass=48;pass<144&&budget>0&&!load;pass++,budget--)
+        load=packOne([b],c,g,pass,loads.length+1,true);
+    }
+    if(load)loads.push(load);
+    else unplaced.push(b);
+  }
+  return {...source,loads,unplaced};
+}
+
 function repackAll(bundles:Bundle[],c:ContainerSpec,g:number,index:number){
   if(bundles.reduce((s,b)=>s+b.lines.reduce((n,l)=>n+l.units,0),0)>240)return;
   for(const pass of [0,1,3,4,7,14,18]){

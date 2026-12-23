@@ -1,3 +1,4 @@
+import {recoverKits,type Bundle} from "./manifest-search";
 import {manifestEnvelope,footprintMetrics,manifestMm} from "./manifest-envelope";
 import {canTurnLoose} from "./manifest-cover";
 import { describe, expect, it } from "vitest";
@@ -244,5 +245,24 @@ describe("sheet allowances and handling constraints",()=>{
     expect(manifestMm(39.99999999999909)).toBe(40);
     expect(manifestMm(39.999999)).toBe(39.999999);
     expect(manifestMm(22.123456789)).toBe(22.123456789);
+  });
+});
+
+describe("complete-set fallback",()=>{
+  it("varies handling order only, never dropping a member or bypassing a limit",()=>{
+    const kit=example();
+    const c=planManifest(kit,options).result.loads[0].plan.container;
+    const bundle:Bundle={id:1,sets:1,cartons:3,stop:2,lines:kit.rows.map((r,i)=>({
+      product:{...r.product,weight:12,length:1600,width:1050},units:i+1
+    }))};
+    const source={unplaced:[bundle],loads:[],moved:0};
+    expect(recoverKits(source,c,10,0)).toBe(source);
+    expect(recoverKits(source,{...c,maxWeight:35},10,1).loads).toHaveLength(0);
+    const result=recoverKits(source,c,10,1);
+    expect(result.unplaced).toEqual([]);
+    expect(result.loads[0].boxes).toHaveLength(3);
+    expect(result.loads[0].bundles).toEqual([bundle]);
+    expect(result.loads[0].boxes.every(b=>b.orientation==="LWH")).toBe(true);
+    expect(source.unplaced).toHaveLength(1);
   });
 });
