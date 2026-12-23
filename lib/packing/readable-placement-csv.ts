@@ -1,3 +1,4 @@
+import {displayPallet,displayDemoField,displayExample} from "./display-examples";
 import {readablePlacementScope} from "./readable-placement-scope";
 import {buildPlacementCsv,parseCsvRecords,toCsvCell} from "./csv";
 import {draftStampLabel} from "./export-locales";
@@ -28,7 +29,7 @@ export function readablePlacementLabels(locale:UiLanguage){
 }
 
 /** A human coordinate summary. Advanced machine fields stay in the unchanged fixed-schema file. */
-export function buildReadablePlacementCsv(plan:PackingResult, locale:UiLanguage, stamp?:DraftStamp) {
+export function buildReadablePlacementCsv(plan:PackingResult, locale:UiLanguage, stamp?:DraftStamp, demo=false) {
  const [, ,no, name, type, kit, kitNo, kitItem, l,w,h,rotation,layer,mass,pallet,customer,dest,stop,workflow,frame,release,cargo,palletRecord,region]=display[locale];
  const [header,...rows]=parseCsvRecords(buildPlacementCsv(plan,stamp));
  const indices=fields.map(field=>header.indexOf(field));
@@ -36,8 +37,12 @@ export function buildReadablePlacementCsv(plan:PackingResult, locale:UiLanguage,
  const localized=[no,"SKU",name,type,kit,kitNo,kitItem,"X (mm)","Y (mm)","Z (mm)",l,w,h,rotation,layer,mass,pallet,customer,dest,stop,workflow,frame,release,scope.line,scope.batch];
  const shapes:Readonly<Record<string,string>>={cargo,pallet:palletRecord,"site-exclusion":region};
 
+ const palletNames=new Map(plan.pallets?.map(p=>[p.id,displayPallet(p,locale)]));
  const select=(row:string[],index:number)=>{
   const v=row[indices[index]]??"";
+  if(index===2&&row[indices[3]]==="pallet")return palletNames.get(row[indices[1]])??v;
+  if(index===2)return displayExample(row[indices[23]],row[indices[1]],v,locale);
+  if(demo&&(index===17||index===18))return displayDemoField(row[indices[23]],v,locale);
   if(fields[index]==="记录类型"&&Object.hasOwn(shapes,v))return shapes[v];
   if(fields[index]==="装载方式"&&Object.hasOwn(scope.workflow,v))return scope.workflow[v as keyof typeof scope.workflow];
   if(fields[index]==="坐标用途"&&Object.hasOwn(scope.frame,v))return scope.frame[v as keyof typeof scope.frame];

@@ -1,3 +1,4 @@
+import {type ReportLanguage, reportLabel, reportHeaders, reportValue, reportBool} from "./trial-csv-language";
 import {parseFleetBackup,serializeFleetBackup,type FleetBackup} from "./fleet-file";
 import {fleetCanonical} from "./fleet-validation";
 import {parsePalletBuild} from "./loading-workflow";
@@ -128,9 +129,9 @@ export function adoptFleetTail(prepared:PreparedFleetTail,report:FleetTailReport
  return checked.value;
 }
 
-export function buildFleetTailCsv(report:FleetTailReport,en=false){
- const rows:(string|number|boolean|null)[][]=[en?["Candidate","Additional units","Containers","Loaded cartons","Remaining cartons","Packaging used","Loose cartons","Configured total","Retains every row","Improves","Source row ID","SKU / row","Requested","Baseline loaded","Candidate loaded","Unloaded","Global loose quota","Actual loose","Palletized","Status"]:["候选","新增单位","柜数","已装箱","余货箱","已用包装","实际散箱","配置费用合计","逐行不减量","改善","源订单行ID","SKU／行","原订单箱数","原已装箱数","候选已装箱数","未装箱数","全单散箱配额","实际散装箱数","托内箱数","状态"]];
- if(report.groups){rows[0][1]=en?"Additional units (sum across groups)":"新增单位合计";rows[0].push(en?"Additional cartons":"新增散箱合计",...report.groups.map(g=>`${en?"Added units":"新增单位"}: ${g.name} [${g.id}]`));}
- report.candidates.forEach((c,i)=>c.rows.forEach(r=>rows.push([i+1,c.units,c.containers,c.loaded,c.remaining,c.packaging,c.loose,c.configuredTotal,c.retainsRows,c.improves,r.id,r.label,r.requested,r.before,r.loaded,r.unloaded,r.reserved,r.loose,r.palletized,report.status,...(report.groups?[c.addedCartons,...report.groups.map(g=>c.allocations?.find(a=>a.id===g.id)?.units??0)]:[])])));
- return rows.map(row=>row.map(cell=>toCsvCell(typeof cell==="boolean"?String(cell):cell)).join(",")).join("\r\n");
+export function buildFleetTailCsv(report:FleetTailReport,en:ReportLanguage=false){
+ const rows:(string|number|boolean|null)[][]=[reportHeaders(en,["候选","新增单位","柜数","已装箱","余货箱","已用包装","实际散箱","配置费用合计","逐行不减量","改善","源订单行ID","SKU／行","原订单箱数","原已装箱数","候选已装箱数","未装箱数","全单散箱配额","实际散装箱数","托内箱数","状态"],["Candidate","Additional units","Containers","Loaded cartons","Remaining cartons","Packaging used","Loose cartons","Configured total","Retains every row","Improves","Source row ID","SKU / row","Requested","Baseline loaded","Candidate loaded","Unloaded","Global loose quota","Actual loose","Palletized","Status"])];
+ if(report.groups){rows[0][1]=reportLabel(en,"新增单位合计","Additional units (sum across groups)");rows[0].push(reportLabel(en,"新增散箱合计","Additional cartons"),...report.groups.map(g=>`${reportLabel(en,"新增单位","Added units")}: ${g.name} [${g.id}]`));}
+ report.candidates.forEach((c,i)=>c.rows.forEach(r=>rows.push([i+1,c.units,c.containers,c.loaded,c.remaining,c.packaging,c.loose,c.configuredTotal,c.retainsRows,c.improves,r.id,r.label,r.requested,r.before,r.loaded,r.unloaded,r.reserved,r.loose,r.palletized,reportValue(en,report.status),...(report.groups?[c.addedCartons,...report.groups.map(g=>c.allocations?.find(a=>a.id===g.id)?.units??0)]:[])])));
+ return rows.map(row=>row.map(cell=>toCsvCell(typeof cell==="boolean"?reportBool(en,cell):cell)).join(",")).join("\r\n");
 }

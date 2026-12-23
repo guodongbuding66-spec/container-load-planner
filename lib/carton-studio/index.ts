@@ -1,4 +1,5 @@
 import qrcodeGen from "./vendor/qrcode-generator.cjs";
+import { pdfUnicode, type ProofText } from "./proof-text.ts";
 if (typeof globalThis !== "undefined" && !(globalThis as Record<string, unknown>).qrcode) {
   (globalThis as Record<string, unknown>).qrcode = qrcodeGen;
 }
@@ -82,7 +83,7 @@ export const CartonBoxDesign = boxDesignMod as {
   layerLegend: () => Array<{ id: string; label: string; color: string; dash: string }>;
   structureSvg: (
     artwork?: CartonArtworkInput,
-    options?: { showBleed?: boolean; showSafe?: boolean; showPanels?: boolean; showDimensions?: boolean },
+    options?: { showBleed?: boolean; showSafe?: boolean; showPanels?: boolean; showDimensions?: boolean; labels?: Record<string, string> },
   ) => string;
   preview3dMarkup: (artwork?: CartonArtworkInput, options?: Record<string, unknown>) => string;
 };
@@ -147,7 +148,7 @@ function pdfEscapeText(input: string): string {
  */
 export function exportFefcoDielinePdf(
   dieline: DielineGeometry,
-  options: { sku?: string; bleedMm?: number; mode?: "proof" | "production" } = {},
+  options: { sku?: string; bleedMm?: number; mode?: "proof" | "production"; labels?: ProofText } = {},
 ): Uint8Array {
   const bleedMm = Math.max(0, options.bleedMm ?? 3);
   const marginMm = Math.max(12, bleedMm + 10);
@@ -168,14 +169,32 @@ export function exportFefcoDielinePdf(
   // White page background
   ops.push(`1 1 1 rg 0 0 ${pageWPt} ${pageHPt} re f`);
 
-  // Header metadata block (ASCII-safe for core Helvetica font)
+  // The standalone SDK keeps its Helvetica fallback. Browser proofs pass language-specific masks.
+  const labels = options.mode === "production" ? undefined : options.labels;
   const skuLabel = pdfEscapeText(options.sku || "CF-BOX");
   const modeLabel = options.mode === "production" ? "PRODUCTION" : "PROOF";
   const titleLine = `CargoFit Dieline 1:1 mm | FEFCO ${dieline.style} | ${modeLabel} | SKU: ${skuLabel}`;
   const specLine = `Inner: ${dieline.innerL}x${dieline.innerW}x${dieline.innerH} mm | Outer: ${dieline.outerL.toFixed(1)}x${dieline.outerW.toFixed(1)}x${dieline.outerH.toFixed(1)} mm | Caliper: ${dieline.caliperMm} mm | Blank: ${dieline.blankWidthMm.toFixed(1)}x${dieline.blankHeightMm.toFixed(1)} mm | Cut:${dieline.topology.cutSegmentCount} Crease:${dieline.topology.creaseSegmentCount}`;
   ops.push("0.08 0.12 0.18 rg");
-  ops.push(`BT /F1 10 Tf ${trimX1} ${(pageHPt - 18).toFixed(3)} Td (${pdfEscapeText(titleLine)}) Tj ET`);
-  ops.push(`BT /F1 7.5 Tf ${trimX1} ${(pageHPt - 30).toFixed(3)} Td (${pdfEscapeText(specLine)}) Tj ET`);
+  let info = `/Title (FEFCO ${dieline.style} Dieline ${skuLabel}) /Subject (CargoFit 1:1 mm Parametric Dieline) /Keywords (FEFCO-${dieline.style},Cut-${dieline.topology.cutSegmentCount},Crease-${dieline.topology.creaseSegmentCount}) /Creator (CargoFit Carton Studio)`;
+  if (labels) {
+    const {isolate,render} = labels;
+    const title = `CargoFit ${labels.dieline} ${isolate(`1:1 mm | FEFCO ${dieline.style}`)} | ${labels.warning} | ${isolate(`SKU: ${options.sku || "CF-BOX"}`)}`;
+    const spec = [
+      `${labels.inner}: ${isolate(`${dieline.innerL}×${dieline.innerW}×${dieline.innerH} mm`)}`,
+      `${labels.outer}: ${isolate(`${dieline.outerL.toFixed(1)}×${dieline.outerW.toFixed(1)}×${dieline.outerH.toFixed(1)} mm`)}`,
+      `${labels.thickness}: ${isolate(dieline.caliperMm + " mm")}`,
+      `${labels.blank}: ${isolate(`${dieline.blankWidthMm.toFixed(1)}×${dieline.blankHeightMm.toFixed(1)} mm`)}`,
+      `${labels.cut}: ${dieline.topology.cutSegmentCount}`,
+      `${labels.crease}: ${dieline.topology.creaseSegmentCount}`,
+    ].join(" | ");
+    ops.push(render(title, trimX1, pageHPt - 18, 10, trimX2-trimX1));
+    ops.push(render(spec, trimX1, pageHPt - 30, 7.5, trimX2-trimX1));
+    info = `/Title ${pdfUnicode(title)} /Subject ${pdfUnicode(spec)} /Creator (CargoFit)`;
+  } else {
+    ops.push(`BT /F1 10 Tf ${trimX1} ${(pageHPt - 18).toFixed(3)} Td (${pdfEscapeText(titleLine)}) Tj ET`);
+    ops.push(`BT /F1 7.5 Tf ${trimX1} ${(pageHPt - 30).toFixed(3)} Td (${pdfEscapeText(specLine)}) Tj ET`);
+  }
 
   // Bleed guide frame (when bleedMm > 0)
   if (bleedMm > 0) {
@@ -217,7 +236,7 @@ export function exportFefcoDielinePdf(
     `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWPt} ${pageHPt}] /TrimBox [${trimX1} ${trimY1} ${trimX2} ${trimY2}] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`,
     "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
     `5 0 obj\n<< /Length ${streamBytesLen} >>\nstream\n${streamBody}\nendstream\nendobj\n`,
-    `6 0 obj\n<< /Title (FEFCO ${dieline.style} Dieline ${skuLabel}) /Subject (CargoFit 1:1 mm Parametric Dieline) /Keywords (FEFCO-${dieline.style},Cut-${dieline.topology.cutSegmentCount},Crease-${dieline.topology.creaseSegmentCount}) /Creator (CargoFit Carton Studio) >>\nendobj\n`,
+    `6 0 obj\n<< ${info} >>\nendobj\n`,
   ];
 
   let pdf = "%PDF-1.4\n";
@@ -247,12 +266,13 @@ export function exportCartonProofPdf(
   artwork: CartonArtworkInput,
   mode: "proof" | "production" = "proof",
   fefcoDieline?: DielineGeometry | null,
+  labels?: ProofText,
 ): Uint8Array {
   if (fefcoDieline) {
     return exportFefcoDielinePdf(fefcoDieline, {
       sku: String(artwork.sku || "CF-BOX-001"),
       bleedMm: typeof artwork.bleedMm === "number" ? artwork.bleedMm : 3,
-      mode,
+      mode, labels,
     });
   }
 
@@ -271,7 +291,7 @@ export function exportCartonProofPdf(
     return exportFefcoDielinePdf(computedDieline, {
       sku: String(artwork.sku || "CF-BOX-001"),
       bleedMm: typeof artwork.bleedMm === "number" ? artwork.bleedMm : 3,
-      mode,
+      mode, labels,
     });
   }
 
@@ -281,6 +301,19 @@ export function exportCartonProofPdf(
   const codeModel = CartonCodes.code128Bars(codeText);
   const qrPayload = String(artwork.qrPayload || codeText);
   const qrMatrix = CartonCodes.qrMatrix(qrPayload);
+  const country = String(computed.originText).replace(/^Made in /, "");
+  const proofLabels = mode === "proof" && labels ? {
+    warning: labels.warning,
+    weights: `${labels.net} ${labels.isolate(artwork.netWeight + " lb")}   ${labels.gross} ${labels.isolate(artwork.grossWeight + " lb")}`,
+    dimensions: `${labels.size} ${labels.isolate(computed.packageMeas.replace(/ INCH$/, " in"))}`,
+    contract: `${labels.contract} ${artwork.contractNo}`,
+    origin: `${labels.origin} ${country === "China" ? labels.china : country === "Vietnam" ? labels.vietnam : country}`,
+    note: labels.packageCount.replace("{0}",String(artwork.currentPackage)).replace("{1}",String(artwork.packageCount)),
+    render: (x: number, y: number, size: number, text: string, angle = 0) => labels.render(
+      String(text ?? ""), x*MM_TO_PT, y*MM_TO_PT, size,
+      (angle === 90 ? geometry.totalHeight-y-2 : geometry.totalWidth-x-2)*MM_TO_PT, angle,
+    ),
+  } : undefined;
   return CartonPdf.createPdfBytes({
     artwork,
     geometry,
@@ -288,6 +321,7 @@ export function exportCartonProofPdf(
     codeModel,
     qrMatrix,
     mode,
+    proofLabels,
   });
 }
 

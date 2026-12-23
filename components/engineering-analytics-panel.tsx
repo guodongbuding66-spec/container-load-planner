@@ -9,7 +9,6 @@ import {
   Download,
   History,
   Layers,
-  MapPin,
   PackagePlus,
   Ruler,
   ShieldCheck,
@@ -37,7 +36,10 @@ import {
   type FluteGradeId,
 } from "../lib/packing/bct-estimator";
 import { comparePackingPlans, planComparisonToCsv } from "../lib/packing/plan-comparator";
-import { auditMultiStopLifo, multiStopReportToCsv } from "../lib/packing/multi-stop-auditor";
+import { MultiStopReview } from "./multi-stop-review";
+import { LIFO_COPY } from "../lib/packing/multi-stop-labels";
+import { currentPlanReview, gapFillUiBlock } from "../lib/packing/gap-fill-eligibility";
+import type { PlanReview } from "../lib/packing/plan-review";
 import {
   askCargoFitCopilot,
   COPILOT_SUGGESTIONS,
@@ -66,9 +68,11 @@ const ROLE_STORAGE_KEY = "cargofit.workbench.rolePreset";
 
 export function EngineeringAnalyticsPanel({
   plan,
+  review,
+  disabled = false,
   products,
   onAdoptPlan,
-  onApplyQuantities,
+  onOpenTrial,
   onReplaceProducts,
   onSelectContainerPreset,
   controlledRole,
@@ -79,13 +83,21 @@ export function EngineeringAnalyticsPanel({
   onRoleChange?: (role: RoleWorkbenchPreset) => void;
   viewMode?: "all" | "heatmap" | "ai" | "calibration" | "governance" | "roi";
   plan: PackingResult;
+  review?: PlanReview;
+  disabled?: boolean;
   products: readonly ProductInput[];
   onAdoptPlan?: (next: PackingResult) => void;
-  onApplyQuantities?: (updates: Record<string, number>) => void;
+  onOpenTrial?: () => void;
   onReplaceProducts?: (next: ProductInput[], note?: string) => void;
   onSelectContainerPreset?: (spec: ContainerSpec) => void;
 }) {
-  const [gapFillTitle,gapFillScope] = GAP_FILL_SCOPE[useLanguage()];
+  const language = useLanguage();
+  const [gapFillTitle,gapFillScope] = GAP_FILL_SCOPE[language];
+  const boundReview = useMemo(() => currentPlanReview(plan, review), [plan, review]);
+  const gapBlock = useMemo(() => gapFillUiBlock(plan, products, disabled, boundReview), [plan, products, disabled, boundReview]);
+  const gapMessage = gapBlock && (gapBlock.pending
+    ? LIFO_COPY[language].gap[0].replace("{n}", String(gapBlock.pending))
+    : LIFO_COPY[language].gap[1]);
 
   // Hoisted 6-Role Workbench Preset (controls ALL sections cleanly — zero duplicate panels)
   const [internalRole, setInternalRole] = useState<RoleWorkbenchPreset>(() => {
@@ -118,7 +130,9 @@ export function EngineeringAnalyticsPanel({
 
   // D12: Deterministic Engine-Backed CargoFit Smart Copilot
   const [copilotInput, setCopilotInput] = useState("");
-  const [copilotAnswer, setCopilotAnswer] = useState<CopilotAnswer | null>(null);
+  const [answer, setAnswer] = useState<{ plan: PackingResult; result: CopilotAnswer }>();
+  const setCopilotAnswer = (result: CopilotAnswer) => setAnswer({ plan, result });
+  const copilotAnswer = answer?.plan === plan ? answer.result : null;
 
   // D03: Multi-Axis Reverse Packaging Optimizer (with SKU selector + one-click apply)
   const [revTargetSkuIdx, setRevTargetSkuIdx] = useState(0);
@@ -135,29 +149,8 @@ export function EngineeringAnalyticsPanel({
   const bctReport = useMemo(() => auditCartonBct(plan, fluteGrade, envProfile), [plan, fluteGrade, envProfile]);
 
   // D10: 3D Residual Void Catalog Gap-Fill Recommender
-  const gapFillReport = useMemo(() => recommendCatalogGapFill(plan, products, 6), [plan, products]);
-  const [gapAppliedNotice, setGapAppliedNotice] = useState("");
+  const gapFillReport = useMemo(() => viewMode === "all" && !gapBlock ? recommendCatalogGapFill(plan, products, 6) : null, [viewMode, gapBlock, plan, products]);
 
-  // D15: Multi-Stop LIFO Per-SKU Editor
-  const uniqueSkus = useMemo(() => {
-    const map = new Map<string, { productId: string; sku: string; count: number }>();
-    for (const p of plan.placements) {
-      const cur = map.get(p.productId);
-      if (cur) cur.count += 1;
-      else map.set(p.productId, { productId: p.productId, sku: p.sku, count: 1 });
-    }
-    return [...map.values()].sort((a, b) => b.count - a.count);
-  }, [plan.placements]);
-
-  const [stopOverrides, setStopOverrides] = useState<Record<string, number>>({});
-  const effectiveStopMap = useMemo(() => {
-    const out: Record<string, number> = {};
-    uniqueSkus.forEach((item, idx) => {
-      out[item.productId] = stopOverrides[item.productId] ?? (uniqueSkus.length > 1 && idx > 0 ? 2 : 1);
-    });
-    return out;
-  }, [uniqueSkus, stopOverrides]);
-  const lifoReport = useMemo(() => auditMultiStopLifo(plan, effectiveStopMap), [plan, effectiveStopMap]);
 
   // D19: Dual-Strategy Side-by-Side Comparison
   const dualComparison = useMemo(() => {
@@ -224,7 +217,7 @@ export function EngineeringAnalyticsPanel({
 
   const handleAddProduct = (prod: ProductInput) => {
     if (!onReplaceProducts) return;
-    onReplaceProducts([...products, prod], tr(`已新增 CAD 货物「${prod.sku}」`, `Added CAD SKU "${prod.sku}"`));
+    onReplaceProducts([...products, prod], tr("已新增 CAD 货物「{0}」", "Added CAD SKU \"{0}\"", [prod.sku]));
   };
 
   const showCopilot = viewMode === "ai" || (viewMode === "all" && (rolePreset === "quick" || rolePreset === "pro" || rolePreset === "packaging" || rolePreset === "enterprise"));
@@ -245,8 +238,7 @@ export function EngineeringAnalyticsPanel({
             <h3 style={{ display: "flex", alignItems: "center", gap: 6, margin: 0 }}>
               <AlertTriangle size={16} aria-hidden="true" />
               {tr(
-                `订单数据智能体检：发现 ${orderAudit.errorCount} 项错误 · ${orderAudit.warnCount} 项预警`,
-                `Order Data Audit: ${orderAudit.errorCount} error(s) · ${orderAudit.warnCount} warning(s)`,
+                "订单数据智能体检：发现 {0} 项错误 · {1} 项预警", "Order Data Audit: {0} error(s) · {1} warning(s)", [orderAudit.errorCount, orderAudit.warnCount],
               )}
             </h3>
             {autoFixPreview.fixCount > 0 && onReplaceProducts && (
@@ -256,12 +248,12 @@ export function EngineeringAnalyticsPanel({
                 onClick={() => {
                   onReplaceProducts(
                     autoFixPreview.fixedProducts,
-                    tr(`已应用 ${autoFixPreview.fixCount} 项预览修正，请重新计算装柜。`, `Applied ${autoFixPreview.fixCount} reviewed order data fixes; recalculate to verify.`),
+                    tr("已应用 {0} 项预览修正，请重新计算装柜。", "Applied {0} reviewed order data fixes; recalculate to verify.", [autoFixPreview.fixCount]),
                   );
                   setAutoFixNotice(tr(autoFixPreview.changesZh.join("；"), autoFixPreview.changesEn.join("; ")));
                 }}
               >
-                {tr(`应用预览修正 (${autoFixPreview.fixCount} 项)`, `Apply reviewed fixes (${autoFixPreview.fixCount})`)}
+                {tr("应用预览修正 ({0} 项)", "Apply reviewed fixes ({0})", [autoFixPreview.fixCount])}
               </button>
             )}
           </div>
@@ -272,7 +264,7 @@ export function EngineeringAnalyticsPanel({
           ))}
           {suspectedCmRows.map(p => <label key={p.id} style={{display:"flex",alignItems:"flex-start",gap:8,marginTop:8,fontSize:13}}>
             <input type="checkbox" checked={confirmedCmRows[p.id] === orderUnitReviewKey(p)} onChange={e => setConfirmedCmRows(previous => ({...previous,[p.id]:e.target.checked ? orderUnitReviewKey(p) : ""}))}/>
-            <span>{tr(`${p.sku}：我已核对原始单位为厘米（cm），同意将本行三边乘10转换为毫米。`, `${p.sku}: I checked the original unit is cm; convert this row's three dimensions ×10 to mm.`)}</span>
+            <span>{tr("{0}：我已核对原始单位为厘米（cm），同意将本行三边乘10转换为毫米。", "{0}: I checked the original unit is cm; convert this row's three dimensions ×10 to mm.", [p.sku])}</span>
           </label>)}
           {autoFixPreview.fixCount > 0 && <div className="helper-text" style={{marginTop:8}}><strong>{tr("待应用的改动预览", "Proposed changes")}</strong><ul>{autoFixPreview.changesZh.map((text,index) => <li key={index}>{tr(text, autoFixPreview.changesEn[index])}</li>)}</ul></div>}
           {autoFixNotice && <div style={{ fontSize: 12, color: "#15803d", fontWeight: 600, marginTop: 4 }}>✓ {autoFixNotice}</div>}
@@ -334,7 +326,7 @@ export function EngineeringAnalyticsPanel({
               {tr("运行引擎诊断 ↑", "Run Diagnostic ↑")}
             </button>
           </div>
-          {copilotAnswer && (
+          {copilotAnswer?.intent === "gap-fill" && gapMessage ? <p role="status">{gapMessage}</p> : copilotAnswer && (
             <div style={{ padding: 12, borderRadius: 8, background: "var(--bg-subtle)", border: "1px solid var(--border-subtle)" }}>
               <p style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 600 }}>
                 {tr(copilotAnswer.summaryZh, copilotAnswer.summaryEn)}
@@ -443,8 +435,7 @@ export function EngineeringAnalyticsPanel({
             <div>
               <p style={{ fontSize: 12, margin: "0 0 8px", color: "var(--text-muted)" }}>
                 {tr(
-                  `目标 SKU：${revReport.targetSku}（原尺寸 ${revReport.originalDimsMm.join("×")} mm，原装量 ${revReport.baselineLoadedCount} 箱）· 实测 ${revReport.candidatesEvaluated} 组候选`,
-                  `Target: ${revReport.targetSku} (${revReport.originalDimsMm.join("×")} mm, baseline ${revReport.baselineLoadedCount}) · ${revReport.candidatesEvaluated} candidates tested`,
+                  "目标 SKU：{0}（原尺寸 {1} mm，原装量 {2} 箱）· 实测 {3} 组候选", "Target: {0} ({1} mm, baseline {2}) · {3} candidates tested", [revReport.targetSku, revReport.originalDimsMm.join("×"), revReport.baselineLoadedCount, revReport.candidatesEvaluated],
                 )}
               </p>
               <div className="v1-table-scroll">
@@ -480,8 +471,7 @@ export function EngineeringAnalyticsPanel({
                                 onReplaceProducts(
                                   next,
                                   tr(
-                                    `已将「${revReport.targetSku}」外箱尺寸更新为 ${nL}×${nW}×${nH} mm，请重新计算装柜验证 3D 终验。`,
-                                    `Updated ${revReport.targetSku} dimensions to ${nL}×${nW}×${nH} mm; recalculate to verify in 3D.`,
+                                    "已将「{0}」外箱尺寸更新为 {1}×{2}×{3} mm，请重新计算装柜验证 3D 终验。", "Updated {0} dimensions to {1}×{2}×{3} mm; recalculate to verify in 3D.", [revReport.targetSku, nL, nW, nH],
                                   ),
                                 );
                                 setRevAppliedNotice(
@@ -575,7 +565,8 @@ export function EngineeringAnalyticsPanel({
       )}
 
       {/* D10: 3D Residual Void Smart Gap-Fill Recommender (With One-Click Apply) */}
-      {showGapFill && (
+      {showGapFill && gapMessage && <p role="status">{gapMessage}</p>}
+      {showGapFill && gapFillReport && (
         <section className="v1-panel" style={{ marginTop: 0 }} aria-label={gapFillTitle}>
           <div className="v1-panel-head" style={{ flexWrap: "wrap", gap: 8 }}>
             <h3 style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -584,8 +575,7 @@ export function EngineeringAnalyticsPanel({
             </h3>
             <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
               {tr(
-                `可用空隙块 ${gapFillReport.usableZones.length} 个 · 剩余载重 ${gapFillReport.remainingPayloadKg} kg`,
-                `${gapFillReport.usableZones.length} usable voids · ${gapFillReport.remainingPayloadKg} kg payload left`,
+                "可用空隙块 {0} 个 · 剩余载重 {1} kg", "{0} usable voids · {1} kg payload left", [gapFillReport.usableZones.length, gapFillReport.remainingPayloadKg],
               )}
             </span>
           </div>
@@ -604,12 +594,10 @@ export function EngineeringAnalyticsPanel({
                     <th className="num">{tr("增重 (kg)", "+Weight")}</th>
                     <th className="num">{tr("利用率增益", "+Vol %")}</th>
                     <th className="num">{tr("主导瓶颈", "Limit")}</th>
-                    {onApplyQuantities && <th>{tr("闭环操作", "Action")}</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {gapFillReport.recommendations.map((rec) => {
-                    const matched = products.find((p) => p.id === rec.skuId || p.sku === rec.sku);
                     return (
                       <tr key={rec.skuId}>
                         <td><strong>{rec.sku}</strong> · {rec.name}</td>
@@ -617,24 +605,6 @@ export function EngineeringAnalyticsPanel({
                         <td className="num">+{rec.addedWeightKg}</td>
                         <td className="num">+{rec.utilizationGainPct}%</td>
                         <td className="num">{rec.limitingFactor === "weight" ? tr("载重上限", "Weight") : tr("3D 几何", "3D Fit")}</td>
-                        {onApplyQuantities && (
-                          <td>
-                            {matched ? (
-                              <button
-                                type="button"
-                                className="button small"
-                                onClick={() => {
-                                  onApplyQuantities({ [matched.id]: matched.quantity + rec.maxAdditionalUnits });
-                                  setGapAppliedNotice(tr(`已为 ${matched.sku} 补增 +${rec.maxAdditionalUnits} 箱`, `Added +${rec.maxAdditionalUnits} cartons to ${matched.sku}`));
-                                }}
-                              >
-                                {tr("一键补货", "Apply Fill")}
-                              </button>
-                            ) : (
-                              <span style={{ fontSize: 11, opacity: 0.6 }}>{tr("产品库候选", "Catalog")}</span>
-                            )}
-                          </td>
-                        )}
                       </tr>
                     );
                   })}
@@ -642,48 +612,13 @@ export function EngineeringAnalyticsPanel({
               </table>
             </div>
           )}
-          {gapAppliedNotice && <div style={{ fontSize: 12, color: "#15803d", fontWeight: 600, marginTop: 6 }}>✓ {gapAppliedNotice}</div>}
+          {onOpenTrial && gapFillReport.recommendations.length > 0 &&
+            <button type="button" className="button small" onClick={onOpenTrial}>{LIFO_COPY[language].gap[6]}</button>}
         </section>
       )}
 
-      {/* D15: Interactive Per-SKU Multi-Stop LIFO Editor + CSV */}
-      {showLifoEditor && uniqueSkus.length > 0 && (
-        <section className="v1-panel" style={{ marginTop: 0 }} aria-label={tr("多卸货点 LIFO 顺序校验", "Multi-Stop LIFO Audit")}>
-          <div className="v1-panel-head" style={{ flexWrap: "wrap", gap: 8 }}>
-            <h3 style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <MapPin size={16} aria-hidden="true" />
-              {tr("多目的地 LIFO 卸货站次配置与直卸校验", "Multi-Stop LIFO Stop Assignment & Audit")}
-            </h3>
-            <button
-              type="button"
-              className="button small ghost"
-              onClick={() => downloadBlob(multiStopReportToCsv(lifoReport), "text/csv;charset=utf-8", "cargofit-lifo-audit.csv")}
-            >
-              <Download size={14} /> {tr("导出 LIFO 报告 CSV", "Export LIFO CSV")}
-            </button>
-          </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-            {uniqueSkus.slice(0, 8).map((item) => (
-              <label key={item.productId} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, padding: "4px 8px", borderRadius: 6, border: "1px solid var(--border-subtle)" }}>
-                <strong>{item.sku}</strong> ({item.count})
-                <select
-                  value={effectiveStopMap[item.productId] ?? 1}
-                  onChange={(e) => setStopOverrides((prev) => ({ ...prev, [item.productId]: Number(e.target.value) }))}
-                  style={{ fontSize: 11 }}
-                >
-                  {[1, 2, 3, 4].map((st) => (
-                    <option key={st} value={st}>{tr(`第 ${st} 站`, `Stop ${st}`)}</option>
-                  ))}
-                </select>
-              </label>
-            ))}
-          </div>
-          <div className="v1-kpi-row">
-            <div className="v1-kpi"><small>{tr("直卸无阻挡率", "Direct Unload %")}</small><strong>{lifoReport.directUnloadablePct}%</strong></div>
-            <div className="v1-kpi"><small>{tr("被后续站次阻挡箱数", "Blocked Cartons")}</small><strong>{lifoReport.blockedBoxCount}</strong></div>
-            <div className="v1-kpi"><small>{tr("规划卸货站数", "Stops")}</small><strong>{lifoReport.stops.length}</strong></div>
-          </div>
-        </section>
+      {showLifoEditor && plan.placements.length > 0 && (
+        <MultiStopReview plan={plan} review={boundReview} disabled={disabled} download={downloadBlob} />
       )}
 
       {/* D19: Dual-Strategy Side-by-Side Comparison + CSV */}

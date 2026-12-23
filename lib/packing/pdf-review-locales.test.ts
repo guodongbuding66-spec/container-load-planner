@@ -26,3 +26,15 @@ it("keeps European words together and bounds unavoidable unbroken labels",()=>{
   expect(wrapPdfReviewScope("cajas sin parada: 7",x=>x.length,12)).toEqual(["cajas sin","parada: 7"]);
   expect(wrapPdfReviewScope("数据一致性",x=>x.length,3)).toEqual(["数据一","致性"]);
 });
+
+it("retains the measured pallet gap, upper-unit count and signed inset in every translated scope",()=>{
+  const path=scope("Bounded cargo-envelope access search; no route found does not prove impossibility. On-site teams arrange the actual loading operations.");
+  const raw="Confirm lashing, blocking or other restraints and their capacity on site. Largest gap between pallet envelopes 2345 mm, 2 upper units. Minimum projected cargo centre inset -12 mm assuming uniform cartons. Adjacent envelopes do not prove contact. Check actual support and stability.";
+  for(const {code} of SUPPORTED_LANGUAGES){
+    if(code==="zh"||code==="en")continue;
+    expect(localizedPdfReviewScope(path,code)).toBeTruthy();
+    const translated=localizedPdfReviewScope(scope(raw),code);
+    expect(translated?.match(/-?\d+/g)).toEqual(["2345","2","-12"]);
+    expect(localizedPdfReviewScope(scope(raw+" Additional risk."),code)).toBeUndefined();
+  }
+});

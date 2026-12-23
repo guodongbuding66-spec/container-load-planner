@@ -1,4 +1,11 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+// A bundled handler alone does not make an endpoint reachable on Pages.
+const routes = JSON.parse(await readFile(new URL("../public/_routes.json", import.meta.url), "utf8"));
+assert.ok(routes.include.includes("/api/cargo/*"));
+assert.ok(routes.include.includes("/api/v1/plan"));
+assert.deepEqual(routes.exclude, []);
 
 // Exercise the Node bundle with no deployed database or email configuration.
 delete process.env.CARGOFIT_CLOUD_MODE;
@@ -9,4 +16,8 @@ for (const path of ["/api/cargo/status", "/api/cargo?route=status"]) {
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { version: 1, enabled: false });
 }
-console.log("CargoFit bundled API passed its direct and rewritten route checks.");
+const { default: enterprise } = await import("../api/v1/plan.mjs");
+const off = await enterprise.fetch(new Request(origin + "/api/v1/plan", {method:"POST"}));
+assert.equal(off.status, 503);
+assert.deepEqual(await off.json(), {error:"unavailable"});
+console.log("CargoFit bundled API passed direct, rewritten and disabled enterprise route checks.");

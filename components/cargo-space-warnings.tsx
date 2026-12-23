@@ -42,7 +42,7 @@ function VehicleWarnings({products,container,clearance}:{products:readonly Produ
  useLanguage();const rows=cargoSpaceWarnings(products,container,clearance);if(!rows.length)return null;
  return <aside className="cargo-space-warnings" role="status" aria-label={tr("装载超限预警","Loading limit warnings")}>
   <strong>{tr("请核对以下货物的尺寸或重量","Check these cargo dimensions or weights")}</strong>
-  <ul>{rows.map(r=><li key={r.id}><b>{r.sku}</b> · {[r.space&&tr("所有允许朝向均超出可用内尺","Every allowed orientation exceeds the usable interior"),r.door&&tr(`超过柜门净尺寸（门宽 ${r.doorWidth} × 门高 ${r.doorHeight} mm），按当前允许朝向无法经尾门装入`,`Exceeds clear door opening (${r.doorWidth} × ${r.doorHeight} mm) in all allowed orientations`),r.weight&&tr("单箱毛重超过整柜净载重","One carton exceeds the vehicle payload")].filter(Boolean).join("；")}</li>)}</ul>
+  <ul>{rows.map(r=><li key={r.id}><b>{r.sku}</b> · {[r.space&&tr("所有允许朝向均超出可用内尺","Every allowed orientation exceeds the usable interior"),r.door&&tr("超过柜门净尺寸（门宽 {0} × 门高 {1} mm），按当前允许朝向无法经尾门装入", "Exceeds clear door opening ({0} × {1} mm) in all allowed orientations", [r.doorWidth, r.doorHeight]),r.weight&&tr("单箱毛重超过整柜净载重","One carton exceeds the vehicle payload")].filter(Boolean).join("；")}</li>)}</ul>
   <small>{tr("这是录入预警；不会修改订单。包装、累计载荷和实际摆放仍在计算时核验。","These input warnings do not change the order. Packaging, cumulative loads and final positions are checked during calculation.")}</small>
  </aside>;
 }

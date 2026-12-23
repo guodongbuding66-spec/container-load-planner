@@ -13,7 +13,7 @@ import { isolatePalletPlan } from "../lib/packing/pallet-inspection";
 import type { PackingResult, ProductInput } from "../lib/packing/types";
 import type { CameraView, CameraProjection } from "../lib/packing/camera-fit";
 import { FeatureDialog } from "./feature-dialog";
-import { tr, trText, useLanguage } from "./language";
+import {catalogName, tr, trText, useLanguage } from "./language";
 import { usePlanEditor, type PlanEditor } from "./use-plan-editor";
 import { NumericInput } from "./numeric-input";
 import { editPalletContents, palletLayers, palletLocalBox, palletLocalDelta, palletOrderPool } from "../lib/packing/pallet-edit";
@@ -124,7 +124,7 @@ export function PalletEditorControls({editor,products,id,onPendingChange,onViewP
         <div className="tool-form-grid">{(["x","y","z"] as const).map(axis=><label key={axis}>{tr("目标","Target")} {axis.toUpperCase()} mm<NumericInput ariaLabel={`${tr("托内目标","Pallet target")} ${axis.toUpperCase()}`} value={position[axis]} min={0} max={100000} onValueChange={v=>setPosition(s=>({...s,[axis]:v}))} onValidityChange={checked(`position-${axis}`)}/></label>)}</div>
         <div className="pallet-editor-destination">
           <label>SKU<select value={fromPool?.productId??""} onChange={e=>setSku(e.target.value)}>{pool.map(row=><option key={row.productId} value={row.productId}>{row.sku} · {tr("待分配","Unassigned")} {row.remaining}</option>)}</select></label>
-          <label>{tr("目标托盘","Target pallet")}<select value={targetPallet?.id??""} onChange={e=>setTarget(e.target.value)}><option value="">{tr("请选择","Select")}</option>{plan.pallets!.filter(q=>q.id!==id).map(q=><option key={q.id} value={q.id} disabled={q.locked}>{q.id} · {q.name}{q.locked?` · ${tr("已锁定","Locked")}`:""}</option>)}</select></label>
+          <label>{tr("目标托盘","Target pallet")}<select value={targetPallet?.id??""} onChange={e=>setTarget(e.target.value)}><option value="">{tr("请选择","Select")}</option>{plan.pallets!.filter(q=>q.id!==id).map(q=><option key={q.id} value={q.id} disabled={q.locked}>{q.id} · {catalogName(q)}{q.locked?` · ${tr("已锁定","Locked")}`:""}</option>)}</select></label>
         </div>
         <div className="upgrade-actions">
           <button className="button" disabled={!fromPool?.remaining||invalidPosition} onClick={()=>editor.palletEdit(id,{type:"add",productId:sku,position})}>{tr("从余量添加一箱／整套","Add one carton / kit from pool")}</button>
@@ -187,7 +187,7 @@ export function PalletUnitViewer({result,id:initialId,onClose,products=[],disabl
     <div className="pallet-unit-summary"><strong>{plan.placements.length} {tr("箱","cartons")} · {plan.metrics.grossWeight.toFixed(1)} kg</strong><span>{plan.container.length} × {plan.container.width} × {plan.container.height} mm</span>
       {canEdit&&draft.pallets!.length>1&&<label className="pallet-review-picker">{tr("查看托盘","View pallet")}
         <select value={id} disabled={pending} onChange={e=>viewPallet(e.currentTarget.value)}>
-          {draft.pallets!.map(q=><option key={q.id} value={q.id}>{q.id} · {q.name}</option>)}
+          {draft.pallets!.map(q=><option key={q.id} value={q.id}>{q.id} · {catalogName(q)}</option>)}
         </select>
       </label>}
     </div>

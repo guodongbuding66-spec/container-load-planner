@@ -282,9 +282,11 @@ test("Compact demo has a measured-input-free, reproducible 5 × 4 × 4 grid unde
   assert.equal(plan.metrics.loadedCount,80);assert.equal(plan.metrics.grossWeight,1440);
   assert.equal(validatePacking(plan.placements,container,10,products,strategy,"mixed").valid,true);
   const actual=new Set(plan.placements.map(b=>[b.x,b.y,b.z].join(",")));
-  for(let x=0;x<5;x++)for(let y=0;y<4;y++)for(let z=0;z<4;z++)assert.ok(actual.has([1170*x,580*y,480*z].join(",")));
+  const inset=(container.width-container.doorWidth)/2;
+  assert.equal(inset,6);
+  for(let x=0;x<5;x++)for(let y=0;y<4;y++)for(let z=0;z<4;z++)assert.ok(actual.has([1170*x,inset+580*y,480*z].join(",")));
   const gs=scanTransportGaps(plan.placements,container,10);assert.equal(gs.complete,true);
-  assert.deepEqual([gs.largestInternalMm,gs.maxCumulativeMm,gs.broadSideMm,gs.openPatchSideMm,gs.broadEndMm,gs.openPatchEndMm],[0,0,22,22,40,40]);
+  assert.deepEqual([gs.largestInternalMm,gs.maxCumulativeMm,gs.broadSideMm,gs.openPatchSideMm,gs.broadEndMm,gs.openPatchEndMm],[0,0,16,16,40,40]);
   assert.equal(hasBlockingInternalCargoGap(gs),false);assert.equal(hasBlockingWallVoid(gs),false);
  }
 });

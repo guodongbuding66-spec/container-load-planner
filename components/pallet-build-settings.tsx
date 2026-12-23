@@ -19,7 +19,7 @@ import type {PreparedPalletLayout} from "../lib/packing/prepared-pallet-layout";
 import type {PalletLayerTemplate} from "../lib/packing/pallet-layer";
 import type { PackingRequest, PalletBuildOptions, PalletBuildSpecification, ProductInput } from "../lib/packing/types";
 import { NumericInput } from "./numeric-input";
-import { tr, useLanguage } from "./language";
+import {catalogName, tr, useLanguage } from "./language";
 function PackagingPolicyHeading({title,status}:{title:string;status:string}){
   return <h4><span>{title}</span><small>{status}</small></h4>;
 }
@@ -59,7 +59,7 @@ export function PalletBuildSettings({value,only,products=NO_PRODUCTS,request,pre
     if(current.id==="primary")onChange({...value,config:next.config,stackLayers:next.stackLayers,maxTopLoadKg:next.maxTopLoadKg,...(value.primaryRule||patch.maxPallets!==undefined||"productIds" in patch||"cartonLimit" in patch?{primaryRule:{maxPallets:next.maxPallets,productIds:next.productIds,cartonLimit:next.cartonLimit}}:{})});
     else onChange({...value,additionalSpecs:value.additionalSpecs?.map(s=>s.id===current.id?next:s)});
   };
-  const add=()=>{const s:PalletBuildSpecification={id:crypto.randomUUID(),config:{...newPackagingConfig(current.config),name:`Spec ${specifications.length+1}`},maxPallets:value.maxPallets,stackLayers:1,maxTopLoadKg:0};onChange({...value,primaryRule:value.primaryRule??{maxPallets:value.maxPallets},additionalSpecs:[...value.additionalSpecs??[],s]});select(s.id);};
+  const add=()=>{const s:PalletBuildSpecification={id:crypto.randomUUID(),config:{...newPackagingConfig(current.config),name:`#${specifications.length+1} · ${current.config.length} × ${current.config.width} mm`},maxPallets:value.maxPallets,stackLayers:1,maxTopLoadKg:0};onChange({...value,primaryRule:value.primaryRule??{maxPallets:value.maxPallets},additionalSpecs:[...value.additionalSpecs??[],s]});select(s.id);};
   const remove=()=>{onChange({...value,additionalSpecs:value.additionalSpecs?.filter(s=>s.id!==current.id)});select("primary");};
   const reorder=(direction:number)=>{const list=[...value.additionalSpecs??[]],i=list.findIndex(s=>s.id===current.id),j=i+direction;if(i<0||j<0||j>=list.length)return;[list[i],list[j]]=[list[j],list[i]];onChange({...value,additionalSpecs:list});};
   const reset=()=>{setDraftErrors({token:resetToken,keys:new Set()});onReset?.();};
@@ -82,10 +82,10 @@ export function PalletBuildSettings({value,only,products=NO_PRODUCTS,request,pre
   const stock=(
       <details className="package-options">
         <summary>{tr("包装规格与库存","Packaging specifications and stock")}</summary>
-      <div className="packaging-specification-tabs" role="group" aria-label={tr("包装规格优先顺序","Packaging specification priority")}>{specifications.map((s,i)=><button type="button" key={s.id} className={current.id===s.id?"selected":""} aria-pressed={current.id===s.id} disabled={draftInvalid||recipePending} onClick={()=>select(s.id)}><strong>{i+1}. {s.config.name||s.id}</strong><small>{measure.dimensions(s.config.length,s.config.width)} · {s.maxPallets} {tr("个可用","available")}</small></button>)}<button type="button" className="button small" disabled={draftInvalid||recipePending||specifications.length>=MAX_PACKAGING_SPECIFICATIONS} onClick={add}>{tr("新增包装规格","Add packaging specification")}</button></div>
+      <div className="packaging-specification-tabs" role="group" aria-label={tr("包装规格优先顺序","Packaging specification priority")}>{specifications.map((s,i)=><button type="button" key={s.id} className={current.id===s.id?"selected":""} aria-pressed={current.id===s.id} disabled={draftInvalid||recipePending} onClick={()=>select(s.id)}><strong>{i+1}. {catalogName(s.config)||s.id}</strong><small>{measure.dimensions(s.config.length,s.config.width)} · {s.maxPallets} {tr("个可用","available")}</small></button>)}<button type="button" className="button small" disabled={draftInvalid||recipePending||specifications.length>=MAX_PACKAGING_SPECIFICATIONS} onClick={add}>{tr("新增包装规格","Add packaging specification")}</button></div>
       {draftInvalid&&<p role="status">{tr("请先修正当前无效数字，再切换或增删规格。","Correct the current invalid number before switching, adding or removing specifications.")}</p>}
       <div className="packaging-specification-rule">
-        <label className="packaging-specification-name">{tr("包装规格名称","Packaging specification name")}<input aria-label={tr("包装规格名称","Packaging specification name")} value={current.config.name} maxLength={120} onChange={e=>update({config:{...current.config,name:e.target.value}})}/></label>
+        <label className="packaging-specification-name">{tr("包装规格名称","Packaging specification name")}<input aria-label={tr("包装规格名称","Packaging specification name")} value={catalogName(current.config)} maxLength={120} onChange={e=>update({config:{...current.config,name:e.target.value}})}/></label>
         <label className="packaging-specification-stock">{tr("此规格可用数量","Available units")}<NumericInput key={`stock-${current.id}`} resetToken={resetToken} ariaLabel={tr("此规格可用数量","Available units of this specification")} value={current.maxPallets} integer min={0} max={200} onValueChange={maxPallets=>update({maxPallets})} onValidityChange={valid=>fieldValidity("pallet-build:stock",valid)}/></label>
         <label className="packaging-selection-mode">{tr("包装选择方式","Packaging selection mode")}<select aria-label={tr("包装选择方式","Packaging selection mode")} disabled={invalid||draftInvalid} value={value.selection??"ordered"} onChange={e=>onChange({...value,selection:e.target.value as "ordered"|"compact"})}><option value="ordered">{tr("按列表顺序","Use list order")}</option><option value="compact">{tr("自动比选：同货量优先小包装","Compare candidates: compact at equal load")}</option></select></label>
         {current.id!=="primary"&&<div className="packaging-specification-actions"><button type="button" className="button small" disabled={draftInvalid||value.additionalSpecs?.[0]?.id===current.id} onClick={()=>reorder(-1)}>{tr("上移优先级","Move earlier")}</button><button type="button" className="button small" disabled={draftInvalid||value.additionalSpecs?.at(-1)?.id===current.id} onClick={()=>reorder(1)}>{tr("下移优先级","Move later")}</button><button type="button" className="button small" disabled={draftInvalid||recipePending} onClick={remove}>{tr("删除此规格","Remove specification")}</button></div>}
@@ -100,9 +100,9 @@ export function PalletBuildSettings({value,only,products=NO_PRODUCTS,request,pre
     <div className="packaging-specifications">
       <div className="package-spec-head">
         {(chooseOnly||specifications.length===1)&&<div><h2>{chooseOnly?tr("包装类型","Packaging type"):tr("当前包装","Packaging in use")}</h2>
-        <p>{current.config.name.trim() === `${current.config.length} × ${current.config.width}` ? measure.dimensions(current.config.length,current.config.width) : `${current.config.name} · ${measure.dimensions(current.config.length,current.config.width)}`}</p></div>}
+        <p>{current.config.name.trim() === `${current.config.length} × ${current.config.width}` ? measure.dimensions(current.config.length,current.config.width) : `${catalogName(current.config)} · ${measure.dimensions(current.config.length,current.config.width)}`}</p></div>}
         {specifications.length>1&&<label>{tr("包装规格","Packaging specification")}<select aria-label={tr("当前包装规格","Current packaging specification")} value={current.id} disabled={draftInvalid||recipePending} onChange={e=>select(e.target.value)}>
-          {specifications.map(s=><option key={s.id} value={s.id}>{s.config.name} · {s.maxPallets} {tr("个可用","available")}</option>)}
+          {specifications.map(s=><option key={s.id} value={s.id}>{catalogName(s.config)} · {s.maxPallets} {tr("个可用","available")}</option>)}
         </select></label>}
       </div>
       {(chooseOnly||value.oneKitPerPallet||products.some(p=>p.setCode?.trim()))&&<label className="kit-pallet-rule">

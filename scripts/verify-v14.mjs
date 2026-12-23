@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import ExcelJS from "exceljs";
 
 export async function verifyFilledOrder(page, result) {
   const file = page.waitForEvent("download");
   await result.getByRole("button", {name: /导出补装后订单|Export filled order/}).click();
-  const csv = await readFile(await (await file).path(), "utf8");
-  const rows = csv.trim().split(/\r?\n/).map(line => line.split(","));
-  const col = rows[0].indexOf("quantity");
-  assert.deepEqual(rows.slice(1).map(row => Number(row[col])), [4, 2, 2, 2, 0]);
+  const download = await file;
+  assert.equal(await download.failure(), null);
+  const zh = (await page.locator("html").getAttribute("lang")) === "zh-CN";
+  // The localized sheet includes quoted JSON cells with embedded commas.
+  const sheet = await new ExcelJS.Workbook().csv.readFile(await download.path());
+  const headers = sheet.getRow(1).values;
+  const sku = headers.indexOf(zh ? "货号" : "SKU");
+  const qty = headers.indexOf(zh ? "箱数" : "Carton quantity");
+  assert.ok(sku > 0 && qty > 0, "Missing localized SKU or carton quantity header");
+  assert.equal(sheet.rowCount, 6);
+  const rows = sheet.getRows(2, 5).map(row => [row.getCell(sku).value, row.getCell(qty).value]);
+  assert.deepEqual(rows, [["FIXED",4], ["KIT-A",2], ["KIT-B",2], ["KIT-C",2], ["SKIP",0]]);
 }
 
 export async function verifyContextRecovery(page, capture) {

@@ -14,6 +14,20 @@ function download(name: string, value: unknown) {
 const fmt = (n: number | null, suffix="") => n===null?"—":`${n.toFixed(2)}${suffix}`;
 const buttonStyle = {padding:"8px 12px",borderRadius:8,border:"1px solid #cbd5e1",background:"#fff",color:"#0f172a",fontSize:12,cursor:"pointer"};
 
+function holdoutError(message: string) {
+  const detail = message.replace(/^Invalid field evidence: /, "");
+  if (detail === "File exceeds 10 MiB") return tr("文件超过 10 MiB", "File exceeds 10 MiB");
+  if (detail === "schema or record count") return tr("格式错误或记录超过 20,000 条", "Wrong schema or more than 20,000 records");
+  if (detail === "prediction must be frozen before actual recording") return tr("预测冻结时间必须早于实装记录时间。", "Freeze predictions before recording actuals.");
+  const duplicate = /^duplicate container in shipment ([\s\S]+)$/.exec(detail);
+  if (duplicate) return tr("批次 {0} 内柜号重复。", "Duplicate container in shipment {0}.", [duplicate[1]]);
+  const overlap = /^shipment ([\s\S]+) occurs in both calibration and holdout$/.exec(detail);
+  if (overlap) return tr("批次 {0} 同时用于校准和验收。", "Shipment {0} appears in both calibration and holdout.", [overlap[1]]);
+  if (message.startsWith("Invalid field evidence: ") && /^(records\[\d+\]\.)?\w+$/.test(detail))
+    return tr("字段无效：{0}", "Invalid field: {0}", [detail]);
+  return tr("请检查 JSON 文件格式。", "Check the JSON file format.");
+}
+
 export function FieldHoldoutPanel() {
   const [report,setReport]=useState<FieldHoldoutReport|null>(null);
   const [error,setError]=useState("");
@@ -37,12 +51,18 @@ export function FieldHoldoutPanel() {
     <p style={{fontSize:12,color:"#475569",margin:"0 0 12px"}}>{tr("导入冻结预测与实装记录，按出运批次隔离校准集和验收集。目标：至少 100 个不同出运批次，WAPE ≤3%。软件不能认证文件中的现场证据，不代表全部货物的安全或准确性承诺。文件仅在本地浏览器处理。","Import frozen predictions and actual loading records. Calibration and holdout are separated by shipment. Target: at least 100 distinct shipments and WAPE ≤3%. Evidence is self-reported, not authenticated or a safety guarantee. Files stay in this browser.")}</p>
     <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
       <button type="button" style={buttonStyle} onClick={()=>download("cargofit-field-holdout-template.json",{schema:FIELD_HOLDOUT_SCHEMA,datasetId:"",frozenEngineVersion:BUILD_METADATA.engineVersion,records:[]})}>{tr("下载空白 JSON 模板","Download empty JSON template")}</button>
-      <label style={{...buttonStyle,maxWidth:"100%",overflowWrap:"anywhere"}}>{tr("导入验收记录","Import evidence records")} <input type="file" aria-label={tr("导入实装验收 JSON","Import field holdout JSON")} accept=".json,application/json" disabled={busy} style={{display:"block",maxWidth:"100%",marginTop:4}} onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value="";if(f)void readFile(f);}}/></label>
+      <style>{`.field-holdout-picker:focus-within { outline: 2px solid #0f766e; outline-offset: 3px; }`}</style>
+      <label className="field-holdout-picker" style={{...buttonStyle,position:"relative",maxWidth:"100%",overflowWrap:"anywhere"}}>
+        {tr("导入验收记录","Import evidence records")} (JSON)
+        <input type="file" aria-label={tr("导入实装验收 JSON","Import field holdout JSON")} accept=".json,application/json" disabled={busy}
+          style={{position:"absolute",inset:0,width:"100%",height:"100%",opacity:0,cursor:busy?"wait":"pointer"}}
+          onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value="";if(f)void readFile(f);}}/>
+      </label>
       {report&&<button type="button" style={buttonStyle} onClick={()=>download("cargofit-field-holdout-report.json",report)}>{tr("导出验收报告","Export validation report")}</button>}
     </div>
     <details style={{marginTop:10,fontSize:12,color:"#475569",overflowWrap:"anywhere"}}><summary>{tr("记录字段与采集要求","Record fields and collection rules")}</summary><p>{tr("每条记录包含：出运批次、柜号、数据集用途、冻结预测时间和实装记录时间、预测箱数和实装箱数、是否完成装柜及是否受容量限制、现场证据编号、产品族、包装版本、工厂。请先冻结预测，实际装柜后再登记；同批次不得跨校准集和验收集。","One record per container in a shipment: freeze predictions before loading, then record actuals. Do not reuse shipments between calibration and holdout.")}</p><code>shipmentId, containerId, split (calibration/holdout), predictionFrozenAt, actualRecordedAt (UTC ISO), predictedCartons, actualCartons, loadCompleted (boolean), capacityLimited (boolean), evidenceRef, productFamily, packagingRevision, site</code></details>
     {busy&&<p role="status">{tr("正在验证文件…","Validating file…")}</p>}
-    {error&&<p role="alert" style={{color:"#b91c1c",fontSize:12,overflowWrap:"anywhere"}}>{tr("导入失败：","Import failed: ")}{error}</p>}
+    {error&&<p role="alert" style={{color:"#b91c1c",fontSize:12,overflowWrap:"anywhere"}}>{tr("导入失败：","Import failed:")} {holdoutError(error)}</p>}
     <p role="status" style={{fontWeight:600,fontSize:13,color:status==="target-not-met-on-sample"||status==="version-mismatch"?"#b91c1c":"#475569"}}>{statusLabel}</p>
     {report&&<>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,140px),1fr))",gap:8}}>

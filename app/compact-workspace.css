@@ -230,8 +230,11 @@
 .scene-quick-controls .scene-camera-controls { padding: 0; border: 0; background: transparent; display: flex; flex-wrap: nowrap; gap: 8px; justify-content: flex-start; }
 .scene-quick-controls .scene-projection-controls,.scene-quick-controls .scene-view-controls { flex-shrink: 0; display: flex; flex-wrap: nowrap; padding: 0; background: transparent; }
 .scene-quick-controls .scene-camera-controls button { min-height: 32px; padding: 4px 8px; font-size: 12px; }
-.scene-inspector-tabs { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 4px; }
-.scene-inspector-tabs button { min-width: 0; white-space: nowrap; padding: 4px; font-size: 12px; }
+.scene-inspector-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.scene-inspector-tabs button {
+  flex: 1 0 auto; min-width: 0; max-width: 100%; white-space: normal;
+  overflow-wrap: anywhere; padding: 4px; font-size: 12px; line-height: 1.3;
+}
 .compact-workspace .product-table .cargo-sku-heading,.compact-workspace .product-table .cargo-sku-cell { width: 180px; min-width: 140px; }
 .compact-workspace .product-table .cargo-settings-heading,.compact-workspace .product-table .cargo-settings-cell { width: 170px; min-width: 150px; }
 .compact-workspace .product-table .cargo-settings-button { width: 100%; min-height: 36px; padding: 6px 10px; font-size: 13px; box-shadow: none; }

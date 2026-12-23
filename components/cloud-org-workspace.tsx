@@ -1,5 +1,6 @@
 "use client";
 
+import {LocalFilePicker} from "./local-file-picker";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { MAX_CLOUD_FILE_BYTES, MAX_CLOUD_PHOTO_BYTES, type ArchiveKind, type CloudAsset, type CloudEntitlement, type CloudOrg, type CloudProject, type CloudRevision, type CloudWriteReceipt } from "../lib/cloud/protocol";
 import { clearPendingWrite, pendingWriteScope, readPendingWrite, reservePendingWrite, writeDigest, PendingWriteError, type PendingWrite, type PendingWriteAction } from "../lib/cloud/pending-write";
@@ -269,7 +270,7 @@ export function CloudOrgWorkspace({ org, actorEmail, backup, disabled, sandbox, 
       {canWrite && <>
         <div className="feature-toolbar">
           <button className="button" onClick={() => void run(async () => preview(backup, tr("当前工作区", "Current workspace")))}>{tr("预览当前工作区", "Preview current workspace")}</button>
-          <label>{tr("迁入本机备份", "Stage a local backup")}<input type="file" accept=".json,application/json" onChange={event => {
+          <label>{tr("迁入本机备份", "Stage a local backup")}<LocalFilePicker type="file" accept=".json,application/json" onChange={event => {
             const file = event.target.files?.[0]; event.target.value = "";
             if (file) void run(async () => {
               if (file.size > MAX_CLOUD_FILE_BYTES) throw new CloudClientError("file-too-large", 413);
@@ -303,7 +304,7 @@ export function CloudOrgWorkspace({ org, actorEmail, backup, disabled, sandbox, 
         <label>{tr("附件类型", "Archive type")}<select value={kind} onChange={event => {
           setKind(event.target.value as ArchiveKind); setAssetFile(undefined); if (archiveInput.current) archiveInput.current.value = "";
         }}>{Object.entries(kinds).map(([id, title]) => <option key={id} value={id}>{tr(...title)}</option>)}</select></label>
-        <label>{tr("选择私有附件", "Select a private file")}<input ref={archiveInput} type="file" accept={kind === "photo" ? "image/png,image/jpeg,image/webp" : ".json,application/json"}
+        <label>{tr("选择私有附件", "Select a private file")}<LocalFilePicker ref={archiveInput} type="file" accept={kind === "photo" ? "image/png,image/jpeg,image/webp" : ".json,application/json"}
           onChange={event => { setAssetFile(event.target.files?.[0]); }} required/></label>
         <button className="button" type="submit" disabled={!journalReady || !assetFile}>{tr("确认上传附件", "Upload selected file")}</button>
       </form>}

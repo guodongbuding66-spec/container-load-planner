@@ -2,6 +2,7 @@ import {accessoryMassTerms} from "./container-accessories";
 import {payloadCapacity,payloadMass} from "./payload-capacity";
 import { analyzeEmptySpaces, type EmptySpace } from "./free-space";
 import type { PackingResult, ProductInput } from "./types";
+import { gapFillBlock } from "./gap-fill-eligibility";
 
 export interface GapFillCandidateSpec {
   id: string;
@@ -114,7 +115,7 @@ export function recommendCatalogGapFill(
 
   const recommendations: GapFillRecommendation[] = [];
 
-  if(!complete || !Number.isFinite(remainingPayloadKg)) return {usableZones:[],remainingPayloadKg,remainingVolumeM3:0,recommendations};
+  if(!complete || !Number.isFinite(remainingPayloadKg) || gapFillBlock(plan)) return {usableZones:[],remainingPayloadKg,remainingVolumeM3:0,recommendations};
   const weightLimits=new Map<number,number>();
   for (const item of catalog) {
     if (

@@ -21,10 +21,26 @@ import {
   exportCartonProofPdf,
 } from "../lib/carton-studio";
 import { tr, useLanguage } from "./language";
+import { translateUi } from "../lib/packing/translate-ui";
+import { proofText, proofFailure } from "../lib/carton-studio/proof-text";
 import { useWebGLSupport } from "./use-webgl-support";
 import { NumericInput } from "./numeric-input";
 
 type StudioBoxType = FefcoStyle | "US_SIDE_SEAL";
+
+const boardNames: Record<string, string> = {
+  E_FLUTE_WHITE: "E-flute white corrugated",
+  B_FLUTE_KRAFT: "B-flute kraft corrugated",
+  WHITE_CARD_350: "350 gsm white paperboard",
+  KRAFT_BOARD_350: "350 gsm kraft paperboard",
+};
+const layerNames: Record<string, [string, string]> = {
+  cut: ["裁切线", "Cut line"],
+  crease: ["压痕线", "Crease line"],
+  bleed: ["出血", "Bleed"],
+  safe: ["安全区", "Safe zone"],
+  dimension: ["尺寸标注", "Dimension line"],
+};
 
 function FoldingCarton3D({
   boxType,
@@ -158,7 +174,7 @@ export function CartonDesignStudio({
   initialW?: number;
   initialH?: number;
 }) {
-  useLanguage();
+  const language = useLanguage();
   const webglSupported = useWebGLSupport();
 
   const [boxType, setBoxType] = useState<StudioBoxType>("0201");
@@ -221,14 +237,32 @@ export function CartonDesignStudio({
 
   const casMetrics = useMemo(() => CartonBoxDesign.metrics(casArtwork), [casArtwork]);
   const casSvg = useMemo(
-    () =>
-      CartonBoxDesign.structureSvg(casArtwork, {
+    () => {
+      const label = (zh: string, en: string) => translateUi(zh, language, en);
+      return CartonBoxDesign.structureSvg(casArtwork, {
         showBleed,
         showSafe,
         showPanels: true,
         showDimensions: true,
-      }),
-    [casArtwork, showBleed, showSafe],
+        labels: {
+          TOP_BAND: label("上边带", "Top band"),
+          BOTTOM_FACE: label("底面", "Bottom panel"),
+          MIDDLE_BAND: label("中间带", "Middle band"),
+          TOP_FACE: label("顶面", "Top panel"),
+          CLOSING_TAB: label("封口舌", "Closing tab"),
+          SIDE_LEFT_BOTTOM: label("左下侧", "Lower left"),
+          SIDE_RIGHT_BOTTOM: label("右下侧", "Lower right"),
+          SIDE_LEFT_TOP: label("左上侧", "Upper left"),
+          SIDE_RIGHT_TOP: label("右上侧", "Upper right"),
+          style: label("美线侧封箱", "US Side-Seal"),
+          material: label(selectedMat.label, boardNames[selectedMat.id]),
+          bleed: label("出血", "Bleed"),
+          preview: label("技术预览 · 采用美线侧封箱几何模型", "Technical preview · US side-seal geometry"),
+          title: label("刀模展开", "Dieline"),
+        },
+      });
+    },
+    [casArtwork, showBleed, showSafe, language, selectedMat],
   );
   const casPreflight = useMemo(() => {
     try {
@@ -251,13 +285,13 @@ export function CartonDesignStudio({
         slotWidthMm,
       });
       const topology = analyzeDielineTopology(dieline.segments);
-      const svg = buildDielineSvg(dieline);
+      const svg = buildDielineSvg(dieline).replace(" Dieline (", () => ` ${translateUi("刀模展开", language, "Dieline")} (`);
       const dxf = buildDielineDxf(dieline);
       return { dieline, topology, svg, dxf, error: null as string | null };
-    } catch (err) {
-      return { dieline: null, topology: null, svg: "", dxf: "", error: err instanceof Error ? err.message : String(err) };
+    } catch {
+      return { dieline: null, topology: null, svg: "", dxf: "", error: proofFailure(language, boxType, lengthMm, widthMm, heightMm, thicknessMm, slotWidthMm) };
     }
-  }, [boxType, lengthMm, widthMm, heightMm, thicknessMm, slotWidthMm]);
+  }, [boxType, lengthMm, widthMm, heightMm, thicknessMm, slotWidthMm, language]);
 
   // McKee BCT estimate (clearly labeled as estimate, never certification - CF-183)
   const bctEstimateKgf = useMemo(() => {
@@ -280,28 +314,33 @@ export function CartonDesignStudio({
   }, [barcode, sku]);
 
   const boardColor = materialId.includes("WHITE") ? "#f1f5f9" : "#c89f72";
+  const paperLabels = proofText(language);
+  const exportName = (suffix: string) => {
+    const style = boxType === "US_SIDE_SEAL" ? tr("美线侧封箱", "US Side-Seal") : boxType;
+    return `${sku}-${style}-${paperLabels.dieline}${suffix}`.replace(/[<>:"/\\|?*]/g, "_");
+  };
 
   const handleExportSvg = () => {
     const svgText = boxType === "US_SIDE_SEAL" ? casSvg : fefcoResult?.svg ?? "";
     if (!svgText) return;
-    downloadBlob(new Blob([svgText], { type: "image/svg+xml;charset=utf-8" }), `${sku}-${boxType}-dieline.svg`);
+    downloadBlob(new Blob([svgText], { type: "image/svg+xml;charset=utf-8" }), exportName(".svg"));
   };
 
   const handleExportDxf = () => {
     if (!fefcoResult?.dxf) return;
-    downloadBlob(new Blob([fefcoResult.dxf], { type: "application/dxf;charset=utf-8" }), `${sku}-${boxType}-dieline.dxf`);
+    downloadBlob(new Blob([fefcoResult.dxf], { type: "application/dxf;charset=utf-8" }), exportName(".dxf"));
   };
 
   const handleExportProofPdf = () => {
     try {
       if (boxType !== "US_SIDE_SEAL" && !fefcoResult?.dieline) {
-        alert(tr("当前盒型参数未通过刀模校验，无法导出 1:1 PDF。", "Current box parameters failed dieline validation; PDF export disabled."));
+        alert(fefcoResult?.error || proofFailure(language));
         return;
       }
-      const bytes: Uint8Array = exportCartonProofPdf(casArtwork, "proof", boxType === "US_SIDE_SEAL" ? null : fefcoResult?.dieline);
-      downloadBlob(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }), `${sku}-${boxType}-proof-1to1mm.pdf`);
-    } catch (err) {
-      alert(err instanceof Error ? err.message : String(err));
+      const bytes: Uint8Array = exportCartonProofPdf(casArtwork, "proof", boxType === "US_SIDE_SEAL" ? null : fefcoResult?.dieline, paperLabels);
+      downloadBlob(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }), exportName(`-${paperLabels.warning}-1_1mm.pdf`));
+    } catch {
+      alert(proofFailure(language));
     }
   };
 
@@ -379,7 +418,7 @@ export function CartonDesignStudio({
             disabled={hasInvalidFields||(boxType !== "US_SIDE_SEAL" && !fefcoResult?.dieline)}
             onClick={handleExportProofPdf}
           >
-            {tr("导出 1:1 mm Proof PDF", "Export 1:1 mm Proof PDF")}
+            {tr("导出 1:1 毫米校样 PDF", "Export 1:1 mm Proof PDF")}
           </button>
           <button
             type="button"
@@ -424,9 +463,11 @@ export function CartonDesignStudio({
           </div>
 
           <label style={{ display: "grid", gap: 3 }}>
-            <span>{tr("纸板材质与标称厚度", "Board material and nominal thickness")}</span>
+            <span id="carton-board-label">{tr("纸板材质与标称厚度", "Board material and nominal thickness")}</span>
             <select
               value={materialId}
+              aria-labelledby="carton-board-label"
+              aria-describedby="carton-board-summary"
               onChange={(e) => {
                 const nextId = e.target.value;
                 setMaterialId(nextId);
@@ -438,10 +479,13 @@ export function CartonDesignStudio({
             >
               {CartonBoxDesign.MATERIALS.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {tr(m.label,({E_FLUTE_WHITE:"E-flute white corrugated",B_FLUTE_KRAFT:"B-flute kraft corrugated",WHITE_CARD_350:"350 gsm white paperboard",KRAFT_BOARD_350:"350 gsm kraft paperboard"} as Record<string,string>)[m.id])} ({m.nominalThicknessMm} mm)
+                  {tr(m.label, boardNames[m.id])} ({m.nominalThicknessMm} mm)
                 </option>
               ))}
             </select>
+            <small id="carton-board-summary" style={{ minWidth: 0, overflowWrap: "anywhere", lineHeight: 1.4, color: "#475569" }}>
+              {tr(selectedMat.label, boardNames[selectedMat.id])} · <bdi dir="ltr">{selectedMat.nominalThicknessMm} mm</bdi>
+            </small>
           </label>
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
@@ -499,7 +543,7 @@ export function CartonDesignStudio({
           <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: 8, display: "grid", gap: 4, fontVariantNumeric: "tabular-nums" }}>
             <div>
               {tr("刀模展开", "Dieline")}:{" "}
-              <strong>
+              <strong dir="ltr">
                 {boxType === "US_SIDE_SEAL"
                   ? `${Math.round(casMetrics.dielineWidthMm)} × ${Math.round(casMetrics.dielineHeightMm)} mm`
                   : fefcoResult?.dieline
@@ -509,7 +553,7 @@ export function CartonDesignStudio({
             </div>
             <div>
               {tr("用料面积", "Sheet Area")}:{" "}
-              <strong>
+              <strong dir="ltr">
                 {boxType === "US_SIDE_SEAL"
                   ? `${casMetrics.sheetAreaM2.toFixed(3)} m²`
                   : fefcoResult?.dieline
@@ -544,13 +588,13 @@ export function CartonDesignStudio({
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
             <strong style={{ fontSize: 13 }}>
-              {tr("2D 物理毫米刀模画布", "2D Millimeter Dieline Canvas")} · {boxType}
+              {tr("2D 物理毫米刀模画布", "2D Millimeter Dieline Canvas")} · {boxType === "US_SIDE_SEAL" ? tr("美线侧封箱", "US Side-Seal") : boxType}
             </strong>
-            <div style={{ display: "flex", gap: 8, fontSize: 11 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, fontSize: 11 }}>
               {CartonBoxDesign.layerLegend().map((l) => (
                 <span key={l.id} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                   <i style={{ width: 10, height: 3, background: l.color, display: "inline-block" }} />
-                  {l.id}
+                  {layerNames[l.id] ? tr(...layerNames[l.id]) : l.id}
                 </span>
               ))}
             </div>
@@ -600,7 +644,7 @@ export function CartonDesignStudio({
               <>
                 <span>
                   {tr("刀模几何与印前检查", "Dieline geometry and preflight")}:{" "}
-                  <strong>{selectedMat.label}</strong>
+                  <strong>{tr(selectedMat.label, boardNames[selectedMat.id])}</strong>
                 </span>
                 <span>
                   {tr("检查项", "Checks")}: <strong>{Array.isArray(casPreflight) ? casPreflight.length : 0}</strong>
@@ -617,7 +661,7 @@ export function CartonDesignStudio({
                   </strong>
                 </span>
                 <span>
-                  {tr("闭合环", "Closed loops")}: <strong>{fefcoResult.topology.closedCutContours ? tr("全部闭合", "Closed") : tr("未闭合", "Open")}</strong>
+                  {tr("闭合环", "Closed loops")}: <strong>{fefcoResult.topology.closedCutContours ? tr("全部闭合", "Closed") : tr("未闭合", "Open contour")}</strong>
                 </span>
               </>
             ) : null}
@@ -662,7 +706,9 @@ export function CartonDesignStudio({
               border: "1px solid #d1e0e5",
             }}
           >
-            {webglSupported === true ? (
+            {fefcoResult?.error ? (
+              <div style={{ padding: 16, color: "#991b1b", overflowWrap: "anywhere" }}>{fefcoResult.error}</div>
+            ) : webglSupported === true ? (
               <Canvas camera={{ position: [2.8, 2.2, 2.8], fov: 36 }}>
                 <ambientLight intensity={0.78} />
                 <directionalLight position={[4, 6, 4]} intensity={1.0} />

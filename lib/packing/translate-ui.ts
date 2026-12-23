@@ -1,3 +1,4 @@
+import { diagnosticPair } from "./ui-diagnostic-pairs.ts";
 import { ENGLISH } from "./ui-language";
 import {
   getLanguageMeta,
@@ -10,10 +11,30 @@ import {
 
 export { getLanguageMeta, isUiLanguage, SUPPORTED_LANGUAGES, type LanguageOption, type UiLanguage };
 
+const transportModuleLabels: Readonly<Record<string, string>> = {
+  "铁路货运棚车 (P70 / 60ft Boxcar 专业模块)": "Rail boxcar (P70 / 60 ft)",
+  "散杂货船舱 (Breakbulk Hold 专业模块)": "Breakbulk cargo hold",
+};
+
 export function translateUi(value: string, language: UiLanguage, english?: string): string {
-  if (language === "zh") return value;
   const trimmed = value.trim();
-  const englishResolved = english !== undefined ? english : (Object.hasOwn(ENGLISH, trimmed) ? ENGLISH[trimmed] : undefined);
+  if (english === undefined && trimmed.includes(" / ")) {
+    const pair = diagnosticPair(trimmed);
+    if (pair) return value.replace(trimmed, () => translateUi(pair[0],language,pair[1]));
+    // Some legacy diagnostics in ENGLISH include a longer, corrected English
+    // sentence. Keep it intact, and strip its source half only for Chinese.
+    // A customer label containing a slash must never be interpreted here.
+    if (language === "zh" && Object.hasOwn(ENGLISH, trimmed)) {
+      const parts = trimmed.split(" / ");
+      const zh = parts.filter(part => /[\u3400-\u9fff]/u.test(part));
+      if (zh.length === 1 && parts.some(part => !/[\u3400-\u9fff]/u.test(part) && /[a-z]{3,} [a-z]{3,}/i.test(part))) {
+        return value.replace(trimmed, () => zh[0]);
+      }
+    }
+  }
+  if (language === "zh") return value;
+  const englishResolved = english ?? (Object.hasOwn(ENGLISH, trimmed) ? ENGLISH[trimmed]
+    : Object.hasOwn(transportModuleLabels, trimmed) ? transportModuleLabels[trimmed] : undefined);
   if (language === "en") {
     if (english !== undefined) return english;
     if (englishResolved === undefined) return value;

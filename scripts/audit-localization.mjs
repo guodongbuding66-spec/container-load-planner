@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { prepareUiLanguage } from '../lib/packing/ui-supplement.ts';
 import { ENGLISH } from '../lib/packing/ui-language.ts';
 import { SUPPORTED_LANGUAGES, translateLocaleFromEnglish } from '../lib/packing/ui-locales.ts';
 const require = createRequire(import.meta.url);
@@ -53,4 +54,4 @@ export function runAudit(root){
  for(const dir of ['app','components'])scan(join(root,dir));
  return {scope:'app and components .ts/.tsx; literal tr(), tt templates; dynamic calls and raw JSX candidates reported separately; not runtime coverage',scannedFiles,...auditEntries(all.entries),dynamicCalls:all.dynamic,rawJsxCandidates:all.raw};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){const report=runAudit(resolve(process.cwd()));if(process.argv[2])writeFileSync(process.argv[2],JSON.stringify(report,null,2)+'\n'); console.log(JSON.stringify({scannedFiles:report.scannedFiles,literalOccurrences:report.literalOccurrences,distinctEnglishKeys:report.distinctEnglishKeys,missingEnglish:report.missingEnglish.length,placeholderIssues:report.placeholderIssues.length,dynamicCalls:report.dynamicCalls.length,rawJsxCandidates:report.rawJsxCandidates.length,locales:Object.fromEntries(Object.entries(report.byLocale).map(([k,v])=>[k,{translated:v.translated,missing:v.missing,sameAsEnglish:v.sameAsEnglish,placeholderIssues:v.placeholderIssues.length}]))},null,2));}
+if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){await Promise.all(locales.map(prepareUiLanguage));const report=runAudit(resolve(process.cwd()));if(process.argv[2])writeFileSync(process.argv[2],JSON.stringify(report,null,2)+'\n'); console.log(JSON.stringify({scannedFiles:report.scannedFiles,literalOccurrences:report.literalOccurrences,distinctEnglishKeys:report.distinctEnglishKeys,missingEnglish:report.missingEnglish.length,placeholderIssues:report.placeholderIssues.length,dynamicCalls:report.dynamicCalls.length,rawJsxCandidates:report.rawJsxCandidates.length,locales:Object.fromEntries(Object.entries(report.byLocale).map(([k,v])=>[k,{translated:v.translated,missing:v.missing,sameAsEnglish:v.sameAsEnglish,placeholderIssues:v.placeholderIssues.length}]))},null,2));}

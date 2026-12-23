@@ -1,6 +1,7 @@
 "use client";
 
-import { gapCsv } from "../lib/packing/gap-csv";
+import { GAP_NOTES } from "../lib/packing/transport-gap-notes";
+import { gapCsv, gapCsvFilename, gapReportLabels } from "../lib/packing/gap-csv";
 import type { PackingResult } from "../lib/packing/types";
 import {footprintLabel} from "../lib/packing/carton-footprints";
 import type {Bridge,ReviewPick} from "../lib/packing/review-focus";
@@ -9,12 +10,6 @@ import { tr, useLanguage } from "./language";
 import { BROAD_FACE_RATIO, TRANSPORT_GAP_REVIEW_MM, screenedRearRecess, type TransportGap, type TransportGapReport } from "../lib/packing/transport-gaps";
 
 const mm = (value: number) => `${Number(value.toFixed(1)).toLocaleString()} mm`;
-const gapKind = (kind: TransportGap["kind"]) => {
-  if (kind === "between-cargo") return tr("货物之间", "Between cartons");
-  if (kind === "side-wall") return tr("货物与侧壁", "Carton to side wall");
-  return tr("货物与柜端", "Carton to container end");
-};
-
 export function TransportGapReview({ auditError, plan, report, selected, onSelect, bridges, disabled, onRatings, trial }: {
   auditError: boolean;
   plan: PackingResult;
@@ -26,8 +21,10 @@ export function TransportGapReview({ auditError, plan, report, selected, onSelec
   onRatings?:()=>void;
   onSelect: (gap: ReviewPick | null) => void;
 }) {
-  useLanguage();
+  const language = useLanguage();
   if (!report) return null;
+  const { exportLabel, kinds } = gapReportLabels(language);
+  const notes = GAP_NOTES[language];
   const support=report.supportReview;
   const rearProfile=report.endBoundaries?.heightProfile;
   const rearScreen=report.endBoundaries?screenedRearRecess(report.endBoundaries):null;
@@ -42,7 +39,7 @@ export function TransportGapReview({ auditError, plan, report, selected, onSelec
   return <details className="transport-gap-review" data-testid="transport-gap-review">
     <summary>
       <AlertTriangle size={16} aria-hidden="true"/>
-      <strong>{tr("运输固定与空隙复核", "Transport securing and gap review")}</strong>
+      <strong>{notes.title}</strong>
       {!report.complete && <strong>{tr("仅部分扫描", "Partial scan")}</strong>}
       {(report.complete||report.largestInternalMm>0)&&<span>{tr("最大货物间空隙", "Largest gap between cartons")} {mm(report.largestInternalMm)}</span>}
       {report.maxCumulativeMm>0 && <span>{tr("同向箱间累计最大", "Largest same-line sum")} {mm(report.maxCumulativeMm)}</span>}
@@ -61,25 +58,22 @@ export function TransportGapReview({ auditError, plan, report, selected, onSelec
       <span>{tr("运输固定需单独核验","Check restraints separately")}</span>
     </summary>
     {report.complete && <button type="button" className="button small ghost" disabled={disabled || auditError} onClick={() => {
-      const csv = gapCsv(plan);
+      const csv = gapCsv(plan, language);
       if (!csv) return window.alert(tr("扫描未完成，未导出","Scan incomplete. No file exported."));
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
       const link = document.createElement("a");
       link.href = url;
-      link.download = "transport-gaps-" + Date.now() + ".csv";
+      link.download = gapCsvFilename(language);
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-    }}>{tr("导出全部空隙截面 CSV","Export all gap sections (CSV)")}</button>}
-    <p>{tr(
-      `箱间距离按同一水平线计算。全层整面统计各高度整张箱面至柜壁无遮挡的最大距离，包含预留。底层只计落地箱。局部截面可能很窄，不能代表整箱能移动的距离。XYZ 以有效区为原点，负值表示空隙延伸到柜壁预留区。列出各项最大值及部分 ≥ ${TRANSPORT_GAP_REVIEW_MM} mm 的壁端截面。`,
-      `Internal gaps use one horizontal line. Full-face maxima use unobstructed faces across all tiers, including reserves. Floor values use floor cartons only. A narrow strip does not imply room to move a carton. XYZ marks the gap start relative to the usable origin. Negative coordinates are in the wall reserve. Maxima and selected wall or end sections ≥ ${TRANSPORT_GAP_REVIEW_MM} mm are shown.`,
-    )}</p>
-    {report.complete&&report.closedWalls&&<p>{tr("≥90% 统计同一箱面朝同一柜壁无遮挡的面积占比，包含整面。仅供比较。分开的区域不能拼成一个箱位，比例也不能判定运输安全。","≥90% sums clear areas of one face toward one wall, including full faces. For comparison only. Separate patches cannot form one slot. This percentage does not establish transport safety.")}</p>}
-    {report.complete&&report.closedWalls&&<p>{tr("检出的开口尺寸用于定位和拦截，不代表已穷举最大开口。","Detected openings locate and block risky gaps. These measurements are not exhaustive maxima.")}</p>}
+    }}>{exportLabel}</button>}
+    <p>{notes.method.replace("{0}",String(TRANSPORT_GAP_REVIEW_MM))}</p>
+    {report.complete&&report.closedWalls&&<p>{notes.coverage}</p>}
+    {report.complete&&report.closedWalls&&<p>{notes.openings}</p>}
     {report.complete&&report.endBoundaries&&<p data-testid="rear-void-policy">
-      {tr("柜端原始测量仍显示。门端按同一高程最靠门实货区分正常退台与凹空，未完成复核时保留全高保守判定；固定柜头和侧壁规则不变。现场固定与承重仍需核验。","Raw end readings remain visible. At each height, the rearmost cargo separates a normal door step from a recess. Incomplete data keep the more conservative full-height screen. The fixed head and side wall rules are unchanged. Restraints and bearing still require review.")}
+      {notes.door}
       {" · "}{tr("固定柜头","Fixed head")} <b>{mm(Math.max(report.endBoundaries.fixedHead.broadMm,report.endBoundaries.fixedHead.floorMm,report.endBoundaries.fixedHead.openPatchMm))}</b>
       {" · "}{tr("伸入货区的门端凹空","Door recess inside cargo zone")} <b>{mm(rearScreen!.mm)}</b>
     </p>}
@@ -94,7 +88,7 @@ export function TransportGapReview({ auditError, plan, report, selected, onSelec
       {support.unknown>0&&<> · {tr("缺少上压额定值的受载箱","Loaded cartons without ratings")} {support.unknown} {onRatings&&<button type="button" className="button small ghost" disabled={disabled} data-testid="open-ratings" onClick={onRatings}>
         {tr("批量录入承重","Enter ratings")}
       </button>}</>}
-      {" · "}{tr("按接触面积分配，未验证抗倾覆能力。","Area-based estimate. Resistance to tipping is unverified.")}</p>}
+      {" · "}{notes.load}</p>}
     {support&&support.spanning>0&&<>
       <p>{tr("按最小重叠占比排序，点选查看接触面","Smallest overlaps first. Select to inspect contact.")} · <bdi dir="ltr">{Math.min(20,bridges.length)} / {bridges.length}</bdi></p>
       <p className="support-locations">{bridges.slice(0,20).map(b=><button type="button" className="button small ghost" key={b.box.id}
@@ -132,7 +126,7 @@ export function TransportGapReview({ auditError, plan, report, selected, onSelec
         <button type="button" className="button small ghost" aria-pressed={selected === gap.id}
           disabled={disabled} onClick={() => onSelect(selected === gap.id ? null : {kind:"gap",id:gap.id})}>
           <Focus size={14} aria-hidden="true"/><b>{mm(gap.distanceMm)}</b>
-          <span>{gap.endBoundary==="fixed-head"?tr("货物与固定柜头","Carton to fixed head"):gap.endBoundary==="rear-door"?tr("货物朝柜门","Carton toward rear door"):gapKind(gap.kind)}{gap.wholeFace&&report.complete&&tr(" · 整面"," · Full face")} · {gap.axis.toUpperCase()}</span>
+          <span>{gap.endBoundary==="fixed-head"?tr("货物与固定柜头","Carton to fixed head"):gap.endBoundary==="rear-door"?tr("货物朝柜门","Carton toward rear door"):kinds[gap.kind]}{gap.wholeFace&&report.complete&&tr(" · 整面"," · Full face")} · {gap.axis.toUpperCase()}</span>
           <small>{gap.sku}{gap.neighborSku && ` / ${gap.neighborSku}`}</small>
           <small>{tr("截面", "Section")} <b>{Number((gap.axis==="x" ? gap.dy : gap.dx).toFixed(2))} × {Number(gap.dz.toFixed(2))} mm</b></small>
           <small className="gap-position">

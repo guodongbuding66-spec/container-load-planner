@@ -1,3 +1,4 @@
+import {palletReviewText} from "./pallet-review-locales";
 import type {ReviewCheck,ReviewState} from "./plan-review";
 import type {UiLanguage} from "./ui-locales";
 
@@ -45,6 +46,8 @@ const scopes={
 
 export function localizedPdfReviewScope(scope:ReviewCheck["scope"],language:UiLanguage) {
  const english=scope[1], rule=scopes.en.indexOf(english as typeof scopes.en[number]);
+ const pallet=palletReviewText(english,language);
+ if(pallet)return pallet;
  if(rule>=0&&rule<=2)return scopes[language][rule];
  const carton=english.match(/^Checked straight door passage, blockers and support order for (\d+) cartons\. Load conflicts (\d+), unload conflicts (\d+), unassigned cartons (\d+)\. People and equipment are excluded\.$/);
  const rear=english.match(/^The clear suffix from the rearmost carton to the door is (\d+) mm\. On-site blocking, lashing or other restraints and their capacity still require verification\.$/);

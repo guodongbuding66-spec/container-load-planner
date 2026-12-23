@@ -4,7 +4,7 @@
 
 ## 现有服务
 
-两个前端使用同源 `/api/cargo/*`。Vercel 运行服务，Pages Functions 只转发这组路径。两站各自持有站点会话，数据库和会员权益共用。邮箱验证码成功后创建账号，可选密码登录、设置或重置密码、当前站退出及全部会话撤销。登录限流使用服务端存储，Pages 签名传递客户端地址。
+两个前端使用同源 `/api/cargo/*`。Vercel 运行服务，Pages Functions 为账号转发这组路径，企业计算使用单独的受限入口。两站各自持有站点会话，数据库和会员权益共用。邮箱验证码成功后创建账号，可选密码登录、设置或重置密码、当前站退出及全部会话撤销。登录限流使用服务端存储，Pages 签名传递客户端地址。
 
 本机 Worker 继续处理装柜。云端接收用户确认后的工作区快照，导入前预览箱型和大小，取回时走既有校验和恢复确认。项目和历史版本按组织隔离。快照和 JSON 附件单文件上限 2 MiB，PNG／JPEG／WebP 照片上限 1,000,000 字节。附件以私有字节保存在数据库，可下载完整原件。多柜交接、现场事件、核重及作业档案需要明确选择文件上传。只读链接只开放所选版本的工作区 JSON，有效期七天，可撤销。
 
@@ -48,3 +48,21 @@ npm run build:pages
 专项通过真实认证和数据库事务执行，邮件送达及 Stripe 查询使用测试替身。真实邮件、托管库、真实供应商沙箱及正式收款须在对应环境再验收。
 
 [Better Auth 邮箱验证码](https://better-auth.com/docs/plugins/email-otp) · [Pages Functions 路由](https://developers.cloudflare.com/pages/functions/routing/) · [Vercel Node.js Functions](https://vercel.com/docs/functions/runtimes/node-js) · [Stripe Checkout 对账](https://docs.stripe.com/checkout/fulfillment)
+
+
+## 企业计算接口
+
+服务端接收 `POST /api/v1/plan`。入口使用独立的企业令牌，网页会话无法代替令牌。团队试用或有效团队权益、未暂停的组织及有效授权须同时满足。按组织与 UTC 月份共享额度。请求通过输入校验并获得额度时计一次，计算失败或客户端超时也可能已经计数。数据库计量表只存组织、月份及次数。请勿在代理或日志中记录令牌和货单。
+
+1. 独立测试库按上方步骤配置并执行迁移，确认包含 `cf_plan_usage`。用允许的测试邮箱注册并激活团队试用或测试订单。
+2. 使用密钥管理工具生成独立的 32 字节随机数。客户后端保存无补位的 Base64URL 文本，服务端仅保存这段 43 字符文本的 SHA-256 小写十六进制摘要。轮换时先增加新摘要，再撤销旧摘要。请勿把密钥放入浏览器、URL、仓库或工单。
+3. 在 Vercel 配置 `CARGOFIT_ENTERPRISE_CLIENTS`，使用 JSON 数组，每项包含 `orgId`（实际组织 UUID）、`tokenHash`（摘要）、`monthlyLimit`（正整数，轮换时同组织使用同一配额）、`expiresAt`（含时区的 ISO 时间）。空表、重复摘要或非法配置将关闭服务。Pages 的企业转发还需要独立设置 `CARGOFIT_ENTERPRISE_ENABLED=1`。停用时在源端撤销授权并关闭转发。
+4. 仅通过 HTTPS 向可信服务发送 `Authorization: Bearer <token>` 和 `Content-Type: application/json`，禁止跟随重定向。示例请求体如下。
+
+```json
+{"schema":"cargo-fit-api-v1.8","containerId":"40hq","mode":"mixed","strategy":"practical","clearanceMm":10,"products":[{"sku":"DEMO","lengthMm":600,"widthMm":400,"heightMm":200,"weightKg":11,"quantity":2,"stackable":false}]}
+```
+
+单次只算一个预设货柜，最多 40 行、400 箱、64 KiB。示例可用 `sdk/python/cargofit_client.py` 调用。返回请求编号、模式、耗时、剩余额度及装载结果。HTTP 200 表示运算完成，调用方仍需核对实际装入数量与复核结果。成套多柜、上传原表及现场复核走本机工作台，本接口拒绝未支持的输入约束。
+
+验收应包括无效参数 400、令牌过期 401、停用或权限不足 403、超额 429、未配置 503，两个令牌并发争用最后一次额度应仅一次成功。单测使用临时数据库、邮件替身和 Stripe 测试事件，供应商实投与真实测试支付须在配置后另行验收。本版本不启用正式收款。

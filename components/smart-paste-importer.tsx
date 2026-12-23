@@ -156,7 +156,7 @@ export function SmartPasteImporter({
         <label style={{ fontSize: 12 }}>
           {tr("长度单位：", "Length unit: ")}
           <select value={lengthOverride} onChange={(e) => setLengthOverride(e.target.value as "" | LengthUnit)}>
-            <option value="">{tr(`自动 (${parsed.detectedLengthUnit})`, `Auto (${parsed.detectedLengthUnit})`)}</option>
+            <option value="">{tr("自动 ({0})", "Auto ({0})", [parsed.detectedLengthUnit])}</option>
             <option value="mm">mm</option>
             <option value="cm">cm</option>
             <option value="m">m</option>
@@ -166,7 +166,7 @@ export function SmartPasteImporter({
         <label style={{ fontSize: 12 }}>
           {tr("重量单位：", "Weight unit: ")}
           <select value={weightOverride} onChange={(e) => setWeightOverride(e.target.value as "" | WeightUnit)}>
-            <option value="">{tr(`自动 (${parsed.detectedWeightUnit})`, `Auto (${parsed.detectedWeightUnit})`)}</option>
+            <option value="">{tr("自动 ({0})", "Auto ({0})", [parsed.detectedWeightUnit])}</option>
             <option value="kg">kg</option>
             <option value="lb">lb</option>
           </select>
@@ -184,8 +184,7 @@ export function SmartPasteImporter({
           <p style={{ fontSize: 13, margin: "4px 0" }}>
             <CheckCircle2 size={14} style={{ verticalAlign: "middle", marginRight: 4 }} />
             {tr(
-              `识别 ${parsed.rows.length} 行：有效 ${parsed.validCount} 行，异常 ${parsed.errorCount} 行`,
-              `Parsed ${parsed.rows.length} rows: ${parsed.validCount} valid, ${parsed.errorCount} with errors`,
+              "识别 {0} 行：有效 {1} 行，异常 {2} 行", "Parsed {0} rows: {1} valid, {2} with errors", [parsed.rows.length, parsed.validCount, parsed.errorCount],
             )}
           </p>
           <table className="v1-table">
@@ -223,7 +222,7 @@ export function SmartPasteImporter({
 
       <div className="v1-actions">
         <button type="button" className="button primary small" disabled={parsed.validCount === 0} onClick={() => commit("append")}>
-          {tr(`追加导入 ${parsed.validCount} 行`, `Append ${parsed.validCount} rows`)}
+          {tr("追加导入 {0} 行", "Append {0} rows", [parsed.validCount])}
         </button>
         <button type="button" className="button small" disabled={parsed.validCount === 0} onClick={() => commit("replace")}>
           {tr("替换当前货物清单", "Replace current list")}

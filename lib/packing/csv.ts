@@ -1,3 +1,4 @@
+import {type ReportLanguage, reportLabel, reportValue} from "./trial-csv-language";
 import {palletLoadEnvelope} from "./unit-envelope";
 import {deliveryIdentityState,deliveryUnitBindings} from "./delivery-identity";
 import {parseOrderLine,assertOrderLineIds} from "./order-lines";
@@ -15,7 +16,8 @@ import { parseDimensionAllowance } from "./dimension-allowance";
 import { parseShapeFields, withShapeSupport } from "./cargo-shape";
 import { CARGO_TYPES, parseOrientations } from "./loading-rules";
 import type { PackingResult, ProductInput, RotationPolicy, PlacedPallet } from "./types";
-import { isLengthUnit, isWeightUnit, toKilograms, toMillimeters } from "./units";
+import { isLengthUnit, isWeightUnit, toKilograms, toMillimeters, fromMillimeters, fromKilograms, type LengthUnit, type WeightUnit } from "./units";
+import { ORDER_COLUMNS, orderHeaders, orderColumnKey, normalizeOrderCell, orderCellLabel, orderSheetLabels, type OrderColumn, type SheetExample } from "./order-sheet-language";
 import { roundedCartonVolumeCbm } from "./volume";
 
 export const MAX_CSV_BYTES = 5 * 1024 * 1024;
@@ -63,10 +65,14 @@ export function buildPlacementCsv(result:PackingResult,releaseStamp?:import("./r
  }
  return text;
 }
-export function buildDeckSupportCsv(plan:PackingResult,products?:readonly ProductInput[],en=false){
- const t=(zh:string,eng:string)=>en?eng:zh,geometry=new Map(palletDeckSupportGeometry(plan.pallets??[]).boxes.map(b=>[b.id,b]));
- const header=["Plan ID","Engine","Pallet ID","Support ID",t("名称","Name"),"X(mm)","Y(mm)","Z(mm)","L(mm)","W(mm)","H(mm)",t("新增自重kg","Added tare kg"),t("上方累计kg","Cumulative upper kg"),t("静载上限kg","Static limit kg"),t("状态","State"),t("来源","Source"),t("版本","Revision"),t("范围","Scope")];
- const rows=inspectDeckSupports(plan,products).map(r=>{const b=geometry.get(r.id)!;return [plan.id,plan.engineVersion,r.palletId,r.id,r.name,b.x,b.y,b.z,b.dx,b.dy,b.dz,r.weightKg,r.loadKg??"",r.limitKg??"",r.state,r.source,r.revision,t("自重已包含在整托包装自重内；静载按接触面积传递，强度未核验","Tare included in complete packaging mass; static load shared by contact area, strength unverified")];});
+export function buildDeckSupportCsv(plan:PackingResult,products?:readonly ProductInput[],en:ReportLanguage=false){
+ const t=(zh:string,eng:string)=>reportLabel(en,zh,eng),geometry=new Map(palletDeckSupportGeometry(plan.pallets??[]).boxes.map(b=>[b.id,b]));
+ // External scripts use the first four stable identifiers from the legacy
+ // boolean API. The workbench passes an explicit language for every column.
+ const identifiers=typeof en==="boolean"?["Plan ID","Engine","Pallet ID","Support ID"]:
+   [t("方案编号","Plan ID"),t("引擎","Engine"),t("托盘编号","Pallet ID"),t("支承件编号","Support ID")];
+ const header=[...identifiers,t("名称","Name"),"X(mm)","Y(mm)","Z(mm)","L(mm)","W(mm)","H(mm)",t("新增自重kg","Added tare kg"),t("上方累计kg","Cumulative upper kg"),t("静载上限kg","Static limit kg"),t("状态","State"),t("来源","Source"),t("版本","Revision"),t("范围","Scope")];
+ const rows=inspectDeckSupports(plan,products).map(r=>{const b=geometry.get(r.id)!;return [plan.id,plan.engineVersion,r.palletId,r.id,r.name,b.x,b.y,b.z,b.dx,b.dy,b.dz,r.weightKg,r.loadKg??"",r.limitKg??"",reportValue(en,r.state),r.source,r.revision,t("自重已包含在整托包装自重内；静载按接触面积传递，强度未核验","Tare included in complete packaging mass; static load shared by contact area, strength unverified")];});
  return [header,...rows].map(row=>row.map(toCsvCell).join(",")).join("\r\n");
 }
 
@@ -262,7 +268,7 @@ export function parseProductsCsv(text: string, colors: readonly string[], now = 
   const headerRecord = records.shift();
   if (!headerRecord) throw new Error("CSV 文件为空，请先下载模板。");
 
-  const headers = headerRecord.map((header) => header.trim());
+  const headers = headerRecord.map(orderColumnKey);
   const duplicateHeaders = [...new Set(headers.filter((header, index) => header && headers.indexOf(header) !== index))];
   if (duplicateHeaders.length) {
     throw new Error(`CSV 存在重复表头：${duplicateHeaders.join("、")}。请保证每个字段只出现一次。`);
@@ -281,7 +287,7 @@ export function parseProductsCsv(text: string, colors: readonly string[], now = 
         throw new Error(`CSV 第 ${index + 2} 行包含 ${values.length} 列，超过表头的 ${headers.length} 列（多余字段：“${extraNonEmpty[0].trim().slice(0, 40)}”），请检查列错位或多余逗号；未导入任何行。`);
       }
     }
-    const get = (key: string) => values[headers.indexOf(key)] ?? "";
+    const get = (key: string) => normalizeOrderCell(key, values[headers.indexOf(key)] ?? "");
     const invalid = (key: string) => new Error(`CSV 第 ${index + 2} 行的 ${key} 无效，请检查该字段；未导入任何行。`);
     const number = (key: string, min: number, max = Number.MAX_SAFE_INTEGER, fallback?: number, integer = false) => {
       const text = get(key).trim();
@@ -400,12 +406,67 @@ export function buildContainerAccessoryCsv(plan:PackingResult,languageOrEnglish:
 
 export function parseOrderQuantityCsv(text:string){
  if(new TextEncoder().encode(text).length>MAX_CSV_BYTES)throw Error("数量文件超过 5 MB / Quantity file exceeds 5 MB");
- const [header,...rows]=parseCsvRecords(text.replace(/^\uFEFF/,"")),h=header?.map(s=>s.trim());
+ const [header,...rows]=parseCsvRecords(text.replace(/^\uFEFF/,"")),h=header?.map(orderColumnKey);
  if(!h||new Set(h).size!==h.length||!h.includes("orderLineId")||!h.includes("quantity")||!rows.length||rows.length>MAX_CSV_ROWS)throw Error("数量更新需要 orderLineId、quantity 表头及数据 / Quantity updates require orderLineId and quantity headers and data");
  const seen=new Set<string>();return rows.map(row=>{const id=decodeOrderId(row[h.indexOf("orderLineId")]??""),raw=row[h.indexOf("quantity")]?.trim(),quantity=Number(raw);if(!id||id.length>120||seen.has(id)||!raw||!Number.isInteger(quantity)||quantity<0||quantity>1000000)throw Error("数量文件的 ID 或箱数无效或重复 / Invalid or duplicate quantity-file ID or quantity");seen.add(id);return {id,quantity};});
 }
-// Write effective defaults consistently, both before and after a workspace restore.
-export function buildOrderRowsCsv(products:readonly ProductInput[]){
- const columns=["orderLineId","sku","name","length","width","height","weight","quantity","priority","setCode","unitsPerSet","rotationPolicy","stackable","maxStackLayers","mustLoad","bottomOnly","color","maxTopLoadKg","topLoadLengthKg","topLoadWidthKg","topLoadHeightKg","allowedAboveSkus","cargoType","allowedOrientations","minimumSupportRatio","palletBaseHeight","cargoShape","shapeAxis","shapeTopRatio","shapeWallRatio","shapeWallHeightRatio","shapeStepLengthRatio","shapeStepHeightRatio","solidModel","protectionGap","longSupport","dimensionAllowance","orderReference","orderLineReference","batch","customer","destination","unloadStop"];
- assertOrderLineIds(products);return [columns,...products.map(p=>{const line=p.orderLine;return columns.map(k=>k==="quantity"&&p.autoQuantity?undefined:k==="unitsPerSet"?p.unitsPerSet??1:k==="mustLoad"?p.mustLoad!==false:k==="bottomOnly"?p.bottomOnly===true:k==="orderLineId"?(FORMULA_PREFIX.test(p.id)?JSON.stringify(p.id):p.id):k==="orderLineReference"?line?.lineReference:k==="unloadStop"?line?.stop:["orderReference","batch","customer","destination"].includes(k)?line?.[k as keyof typeof line]:k.startsWith("topLoad")?p.topLoadByVerticalAxis?.[k==="topLoadLengthKg"?"length":k==="topLoadWidthKg"?"width":"height"]:["allowedAboveSkus","allowedOrientations","solidModel","longSupport","dimensionAllowance"].includes(k)?(p[k as keyof ProductInput]===undefined?undefined:JSON.stringify(p[k as keyof ProductInput])):p[k as keyof ProductInput] as string|number|boolean|undefined);})].map(row=>row.map(v=>toCsvCell(typeof v==="boolean"?String(v):v as string|number|undefined)).join(",")).join("\r\n");
+/** Preserve exact mm/kg in real orders. Only template examples use selected display units. */
+function orderValue(p: ProductInput, key: OrderColumn, lengthUnit: LengthUnit, weightUnit: WeightUnit) {
+  const line = p.orderLine;
+  switch (key) {
+    case "orderLineId": return FORMULA_PREFIX.test(p.id) ? JSON.stringify(p.id) : p.id;
+    case "orderLineReference": return line?.lineReference;
+    case "unloadStop": return line?.stop;
+    case "orderReference": case "batch": case "customer": case "destination": return line?.[key];
+    case "lengthUnit": return lengthUnit;
+    case "weightUnit": return weightUnit;
+    case "length": case "width": case "height": case "palletBaseHeight": case "protectionGap":
+      return p[key] === undefined ? undefined : fromMillimeters(p[key], lengthUnit);
+    case "weight": return fromKilograms(p.weight, weightUnit);
+    case "quantity": return p.autoQuantity ? undefined : p.quantity;
+    case "unitsPerSet": return p.unitsPerSet ?? 1;
+    case "mustLoad": return p.mustLoad !== false;
+    case "bottomOnly": return p.bottomOnly === true;
+    case "topLoadLengthKg": return p.topLoadByVerticalAxis?.length;
+    case "topLoadWidthKg": return p.topLoadByVerticalAxis?.width;
+    case "topLoadHeightKg": return p.topLoadByVerticalAxis?.height;
+    case "allowedAboveSkus": case "allowedOrientations": case "solidModel": case "longSupport": case "dimensionAllowance":
+      return p[key] === undefined ? undefined : JSON.stringify(p[key]);
+    default: return p[key];
+  }
+}
+
+function orderCsv(products: readonly ProductInput[], language?: UiLanguage, lengthUnit: LengthUnit = "mm", weightUnit: WeightUnit = "kg") {
+  assertOrderLineIds(products);
+  const header = orderHeaders(language).map(toCsvCell).join(",");
+  const rows = products.map(p => ORDER_COLUMNS.map(key => {
+    const value = orderValue(p, key, lengthUnit, weightUnit);
+    if (value === undefined || typeof value === "number") return toCsvCell(value);
+    return toCsvCell(orderCellLabel(key, String(value), language));
+  }).join(","));
+  return [header, ...rows].join("\r\n");
+}
+
+export function buildOrderRowsCsv(products: readonly ProductInput[], language?: UiLanguage) {
+  return orderCsv(products, language);
+}
+
+export function buildOrderTemplateCsv(language: UiLanguage, example: SheetExample = "kit", lengthUnit: LengthUnit = "mm", weightUnit: WeightUnit = "kg") {
+  if (example === "blank") return orderCsv([], language);
+  const labels = orderSheetLabels(language);
+  const main: ProductInput = {
+    id: "1001-1", sku: "SET-A", name: labels.main, length: 1800, width: 150, height: 100,
+    weight: 15, quantity: 100, priority: 100, setCode: "SET-2", unitsPerSet: 1, rotationPolicy: "upright",
+    stackable: true, maxStackLayers: 0, color: "#2f7f89", cargoType: "carton", allowedOrientations: ["LWH","WLH"], minimumSupportRatio: 1,
+  };
+  const panel: ProductInput = {
+    ...main, id: "1001-2", sku: "SET-B", name: labels.panel, length: 1270, width: 550, height: 290, weight: 31, color: "#c66a3d",
+  };
+  if (example === "kit") return orderCsv([main, panel], language, lengthUnit, weightUnit);
+  // Two distinct orders use the same articles. Keep the kit and the stable line identity scoped to each customer.
+  const rows = [1, 2].flatMap(stop => [main, panel].map((p, i) => ({
+    ...p, id: `100${stop}-${i + 1}`, quantity: stop === 1 ? 240 : 200, setCode: `K-${stop}`,
+    orderLine: { orderReference: `100${stop}`, lineReference: String(i + 1), customer: `C-${stop}`, destination: `D-${stop}`, batch: `B-${stop}`, stop },
+  })));
+  return orderCsv(rows, language, lengthUnit, weightUnit);
 }

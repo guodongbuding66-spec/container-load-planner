@@ -47,8 +47,8 @@ export function exportLabels(locale:UiLanguage){
 }
 
 /** Keep filenames portable. The explicit draft warning remains legible even when files are separated. */
-export function humanExportFilename(locale:UiLanguage, kind:"coordinates"|"packingList"|"guide", containerID:string, stamp:DraftStamp){
-  const extension = kind==="coordinates"?"csv":kind==="packingList"?"xlsx":"pdf";
+export function humanExportFilename(locale:UiLanguage, kind:"coordinates"|"packingList"|"guide"|"plan", containerID:string, stamp:DraftStamp){
+  const extension = kind==="plan"?"json":kind==="coordinates"?"csv":kind==="packingList"?"xlsx":"pdf";
   const draft = stamp==="FORMAL_VALIDATED"?"":draftStampLabel(stamp,locale)+" - ";
   const safe = (text:string)=>text.replace(/[<>:"/\\|?*\u0000-\u001f]/g,"_").slice(0,90);
   return `${safe(draft+exportLabels(locale)[kind])} - ${safe(containerID)}.${extension}`;

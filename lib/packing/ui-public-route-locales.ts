@@ -1,3 +1,5 @@
+import { publicDetails } from "./ui-public-details.ts";
+
 // Exact English keys from the real public-route entry sections and actions.
 // Keep route copy in the shared translator; brands and protocol identifiers stay as written.
 const locales = ["zh-TW", "de", "fr", "es", "pt", "ja", "ko", "ar", "ru", "it", "pl", "nl"] as const;
@@ -6,6 +8,7 @@ type Row = ReturnType<typeof entry>;
 const entry = (zh: string, de: string, fr: string, es: string, pt: string, ja: string, ko: string, ar: string, ru: string, it: string, pl: string, nl: string) =>
   [zh,de,fr,es,pt,ja,ko,ar,ru,it,pl,nl] as const;
 const publicRouteCopy: Readonly<Record<string, Row>> = {
+  ...publicDetails,
   // /cases
   "REPRODUCIBLE INDUSTRY CASES": entry("可重現的產業案例","Nachvollziehbare Praxisbeispiele","Cas industriels reproductibles","Casos sectoriales reproducibles","Casos setoriais reproduzíveis","再現できる業界事例","다시 계산할 수 있는 업종별 사례","حالات قطاعية قابلة لإعادة الحساب","Воспроизводимые отраслевые примеры","Casi di settore riproducibili","Przykłady branżowe do odtworzenia","Reproduceerbare praktijkvoorbeelden"),
   "From Real Bottlenecks to Reproducible Loading Plans": entry("從實際難題到可重算的裝櫃方案","Vom konkreten Engpass zum nachrechenbaren Ladeplan","Des difficultés réelles aux plans de chargement reproductibles","De los problemas reales a los planes de carga reproducibles","Dos problemas reais aos planos de carga reproduzíveis","実務の課題から再現できる積付計画へ","실제 현장의 문제를 다시 계산할 수 있는 적재 계획으로","من العقبات العملية إلى خطط تحميل قابلة لإعادة الحساب","От реальных задач к воспроизводимым схемам загрузки","Dai problemi reali ai piani di carico riproducibili","Od rzeczywistych problemów do odtwarzalnych planów załadunku","Van knelpunten in de praktijk naar reproduceerbare laadplannen"),

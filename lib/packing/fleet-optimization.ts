@@ -1,3 +1,4 @@
+import {type ReportLanguage, reportLabel, reportHeaders, reportValue, reportBool} from "./trial-csv-language";
 import {ENGINE_VERSION} from "./engine";
 import {allocateFleet,type FleetLoad,type FleetResult} from "./fleet";
 import {parseFleetBackup,serializeFleetBackup} from "./fleet-file";
@@ -218,10 +219,10 @@ export function adoptFleetOptimization(p:PreparedFleetOptimization,report:FleetO
  return reviewed.value;
 }
 
-export function buildFleetOptimizationCsv(report:FleetOptimizationReport,en=false){
- const rows:(string|number|boolean|null)[][]=[en?["Candidate","Mode","Packaging selection","Committed containers","Added cartons","Containers","Loaded","Remaining","Packaging","Loose","Configured before rework","Dismantled","Rebuilt","Rework total","Configured total","Retains every row","Improves","Source row ID","Source row","Requested","Before","After","Global loose quota","Actual loose","Palletized","Status"]:["候选","操作","包装选择","保留柜数","新增散箱","柜数","已装箱","余货箱","包装数","散箱数","拆托重打前费用","拆托数","重打数","拆托重打费用","配置费用合计","逐行不减量","改善","源行ID","源行","需求","原已装","候选已装","全单配额","实际散箱","托内箱数","状态"]];
- if(report.settings.mode==="fill-units"){rows[0][4]=en?"Trial cartons for complete units":"整托试算箱数";rows[0][12]=en?"Prepared units":"新增打托数";}
- rows[0].push(...report.groups.map(g=>`${en?"Added units":"新增单位"}: ${g.name} [${g.id}]`));
- for(const c of report.candidates)for(const r of c.rows)rows.push([c.index+1,report.settings.mode,c.spec.selection,report.settings.keepPrefix,c.addedCartons,c.containers,c.loaded,c.remaining,c.packaging,c.loose,c.baseConfiguredTotal,c.dismantled,c.rebuilt,c.reworkTotal,c.configuredTotal,c.retainsRows,c.improves,r.id,r.label,r.requested,r.before,r.loaded,r.reserved,r.loose,r.palletized,report.status,...c.spec.units]);
- return rows.map(row=>row.map(cell=>toCsvCell(typeof cell==="boolean"?String(cell):cell)).join(",")).join("\r\n");
+export function buildFleetOptimizationCsv(report:FleetOptimizationReport,en:ReportLanguage=false){
+ const rows:(string|number|boolean|null)[][]=[reportHeaders(en,["候选","操作","包装选择","保留柜数","新增散箱","柜数","已装箱","余货箱","包装数","散箱数","拆托重打前费用","拆托数","重打数","拆托重打费用","配置费用合计","逐行不减量","改善","源行ID","源行","需求","原已装","候选已装","全单配额","实际散箱","托内箱数","状态"],["Candidate","Mode","Packaging selection","Committed containers","Added cartons","Containers","Loaded","Remaining","Packaging","Loose","Configured before rework","Dismantled","Rebuilt","Rework total","Configured total","Retains every row","Improves","Source row ID","Source row","Requested","Before","After","Global loose quota","Actual loose","Palletized","Status"])];
+ if(report.settings.mode==="fill-units"){rows[0][4]=reportLabel(en,"整托试算箱数","Trial cartons for complete units");rows[0][12]=reportLabel(en,"新增打托数","Prepared units");}
+ rows[0].push(...report.groups.map(g=>`${reportLabel(en,"新增单位","Added units")}: ${g.name} [${g.id}]`));
+ for(const c of report.candidates)for(const r of c.rows)rows.push([c.index+1,reportValue(en,report.settings.mode),reportValue(en,c.spec.selection),report.settings.keepPrefix,c.addedCartons,c.containers,c.loaded,c.remaining,c.packaging,c.loose,c.baseConfiguredTotal,c.dismantled,c.rebuilt,c.reworkTotal,c.configuredTotal,c.retainsRows,c.improves,r.id,r.label,r.requested,r.before,r.loaded,r.reserved,r.loose,r.palletized,reportValue(en,report.status),...c.spec.units]);
+ return rows.map(row=>row.map(cell=>toCsvCell(typeof cell==="boolean"?reportBool(en,cell):cell)).join(",")).join("\r\n");
 }

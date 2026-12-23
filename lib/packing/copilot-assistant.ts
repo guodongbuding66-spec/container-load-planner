@@ -3,6 +3,7 @@ import { auditCartonBct } from "./bct-estimator";
 import { recommendCatalogGapFill } from "./catalog-gap-recommender";
 import { optimizeKitCartonDimensions } from "./kit-dimension-optimizer";
 import { auditMultiStopLifo } from "./multi-stop-auditor";
+import { gapFillBlock } from "./gap-fill-eligibility";
 import { comparePackingPlans } from "./plan-comparator";
 import { analyzeSecuringVoids } from "./securing-void-analyzer";
 import { designEconomicalPallet } from "./smart-pallet-designer";
@@ -231,17 +232,8 @@ export function askCargoFitCopilot(
     const axle = estimateAxleLoad(plan, "container-chassis");
     const bct = auditCartonBct(plan, "bc-double", "ocean-30d");
     const securing = analyzeSecuringVoids(plan);
-    const stopMap: Record<string, number> = {};
-    const seen = new Set<string>();
-    let idx = 0;
-    for (const p of plan.placements) {
-      if (!seen.has(p.productId)) {
-        seen.add(p.productId);
-        stopMap[p.productId] = idx > 0 ? 2 : 1;
-        idx++;
-      }
-    }
-    const lifo = auditMultiStopLifo(plan, stopMap);
+    const lifo = auditMultiStopLifo(plan);
+    const ratio = lifo.directUnloadablePct === null ? "—" : `${lifo.directUnloadablePct}%`;
     const safeSkus = Math.max(0, bct.totalSkus - bct.warnSkus - bct.crushRiskSkus);
     return {
       intent,
@@ -251,8 +243,8 @@ export function askCargoFitCopilot(
         "securing-void-analyzer.ts",
         "multi-stop-auditor.ts",
       ],
-      summaryZh: `四维工程安全体检完成：前/后轴静载 ${Math.round(axle.frontCargoLoadKg)}/${Math.round(axle.rearCargoLoadKg)} kg（横向偏载 ${axle.lateralOffsetPct}%），BC 双瓦楞 30 天海运压溃风险 SKU ${bct.crushRiskSkus} 项，建议充气袋 ${securing.airbagCount} 个，多站 LIFO 直卸率 ${lifo.directUnloadablePct}%。`,
-      summaryEn: `4-axis engineering safety audit complete: axle loads ${Math.round(axle.frontCargoLoadKg)}/${Math.round(axle.rearCargoLoadKg)} kg (lateral offset ${axle.lateralOffsetPct}%), ${bct.crushRiskSkus} BCT crush-risk SKUs (BC-flute 30d ocean), ${securing.airbagCount} dunnage airbags recommended, LIFO direct-access rate ${lifo.directUnloadablePct}%.`,
+      summaryZh: `前后轴静载 ${Math.round(axle.frontCargoLoadKg)}/${Math.round(axle.rearCargoLoadKg)} kg，压溃风险 SKU ${bct.crushRiskSkus} 项，建议充气袋 ${securing.airbagCount} 个。未分站 ${lifo.unassignedCount} 箱，跨站无遮挡比例 ${ratio}。站次不全或只有一站时不计算该比例，过门与设备路径另行核验。`,
+      summaryEn: `Axle loads ${Math.round(axle.frontCargoLoadKg)}/${Math.round(axle.rearCargoLoadKg)} kg, ${bct.crushRiskSkus} crush-risk SKUs, ${securing.airbagCount} dunnage airbags recommended. Unassigned cartons ${lifo.unassignedCount}. Clear across stops ${ratio}. The ratio requires two or more fully assigned stops. Check door and equipment access separately.`,
       bulletsZh: [
         `轴荷状态：${axle.status === "overload" ? "存在轴荷超参考限值风险，建议调整重货纵向分布" : axle.status === "warn" ? "存在横向或轴荷预警，建议复核重货位置" : "前后轴货载静力学分配处于参考范围内"}。`,
         `瓦楞纸箱抗压（McKee 理论）：安全 ${safeSkus} / 预警 ${bct.warnSkus} / 高危 ${bct.crushRiskSkus}（实装前须以纸箱厂 BCT 实测值为准）。`,
@@ -267,7 +259,7 @@ export function askCargoFitCopilot(
         { labelZh: "后轴静载", labelEn: "Rear Axle", value: `${Math.round(axle.rearCargoLoadKg)} kg` },
         { labelZh: "压溃高危", labelEn: "Crush Risk", value: `${bct.crushRiskSkus}` },
         { labelZh: "建议充气袋", labelEn: "Airbags", value: `${securing.airbagCount}` },
-        { labelZh: "LIFO 直卸率", labelEn: "LIFO Access", value: `${lifo.directUnloadablePct}%` },
+        { labelZh: "跨站无遮挡比例", labelEn: "Clear across stops", value: ratio },
       ],
       disclaimerZh,
       disclaimerEn,
@@ -313,6 +305,15 @@ export function askCargoFitCopilot(
   }
 
   if (intent === "gap-fill") {
+    const block = gapFillBlock(plan, products);
+    if (block) return {
+      intent, engineModules: ["gap-fill-eligibility.ts"],
+      summaryZh: block.pending ? `原单还有 ${block.pending} 箱未装，暂停补单。` : "补单已暂停，请重新计算并复核原单。",
+      summaryEn: block.pending ? `Top-ups paused. ${block.pending} original cartons remain unloaded.` : "Recalculate and review the original order before adding cartons.",
+      bulletsZh: [], bulletsEn: [],
+      metrics: [{ labelZh: "已装箱数", labelEn: "Loaded", value: String(loaded) }],
+      disclaimerZh, disclaimerEn,
+    };
     const gap = recommendCatalogGapFill(plan, products, 5);
     const top = gap.recommendations[0];
     return {

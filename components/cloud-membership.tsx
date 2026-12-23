@@ -12,7 +12,7 @@ type Common = { command: CloudCommand; run: CloudAction; disabled: boolean };
 const roles = { owner: ["所有者", "Owner"], editor: ["编辑", "Editor"], viewer: ["只读", "Viewer"] } as const;
 const plans = { free: ["基础", "Basic"], pro: ["专业", "Pro"], team: ["团队", "Team"] } as const;
 const states = {
-  pending: ["待付款", "Pending"], paid: ["已对账", "Reconciled"], failed: ["支付失败", "Failed"], expired: ["已过期", "Expired"],
+  pending: ["待付款", "Payment pending"], paid: ["已对账", "Reconciled"], failed: ["支付失败", "Payment failed"], expired: ["已过期", "Expired"],
   partial_refund: ["部分退款", "Partially refunded"], refunded: ["已退款", "Refunded"], disputed: ["争议处理中或未通过", "Disputed"],
 } as const;
 const date = (value: string) => new Date(value).toLocaleString();
@@ -111,7 +111,7 @@ export function CloudMembership({ org, actorEmail, access, sandbox, command, run
       {owner && <div className="feature-toolbar">
         {access.trialDays > 0 && !access.trialUsed && <button className="button" disabled={disabled} onClick={() => void run(async () => {
           await command("start-trial"); await refresh();
-        })}>{tr(`开始 ${access.trialDays} 天试用`, `Start ${access.trialDays}-day trial`)}</button>}
+        })}>{tr("开始 {0} 天试用", "Start {0}-day trial", [access.trialDays])}</button>}
         <button className="button" disabled={disabled} onClick={() => void run(async () => {
           await command("set-paused", { paused: !access.paused }); await refresh();
         })}>{access.paused ? tr("恢复云端写入", "Resume cloud writes") : tr("暂停新增云端写入", "Pause cloud writes")}</button>

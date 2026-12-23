@@ -6,7 +6,8 @@ import * as THREE from "three";
 import { useWizardCanvasActivity } from "./wizard-gpu-surfaces";
 import type { ContainerSpec } from "../lib/packing/types";
 import { snapSiteRegionAxis, type SiteExclusion } from "../lib/packing/site-exclusions";
-import { tr } from "./language";
+import {displayContainer} from "../lib/packing/display-examples";
+import { tr, useLanguage } from "./language";
 import { useDisplayMeasures } from "./workbench-units";
 import { SceneDimensions } from "./scene-dimensions";
 import { useTransportAppearance } from "./transport-appearance";
@@ -506,6 +507,7 @@ export function SiteExclusion3DViewport({
   onCommitDrag?: (original: SiteExclusion) => void;
 }) {
   const units=useDisplayMeasures();
+  const displayLocale=useLanguage();
   const [dragging, setDragging] = useState(false);
   const activeDragRef = useRef<ActiveDrag | null>(null);
 
@@ -544,7 +546,7 @@ export function SiteExclusion3DViewport({
           fontVariantNumeric: "tabular-nums",
         }}
       >
-        <strong>{container.name}</strong> · {units.dimensions(container.length,container.width,container.height)} ·{" "}
+        <strong>{displayContainer(container,displayLocale)}</strong> · {units.dimensions(container.length,container.width,container.height)} ·{" "}
         {tr(
           "拖动实体水平平移 / 红绿蓝三轴箭头沿单轴移动 / 末端方块拉伸 LWH / Esc 取消",
           "Drag body for XY · RGB arrows for X/Y/Z axis move · Cubes to resize L/W/H · Esc cancels",

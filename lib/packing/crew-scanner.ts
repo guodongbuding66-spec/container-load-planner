@@ -1,4 +1,6 @@
 import type { CrewSlicePayload } from "./crew-payload";
+import { crewReportLabels } from "./crew-report-locales";
+import { translateUi, type UiLanguage } from "./translate-ui";
 
 export type DiscrepancyKind = "damaged" | "shortage" | "relocated" | "dimension-mismatch" | "overweight";
 
@@ -29,7 +31,7 @@ export const DISCREPANCY_LABELS: Record<DiscrepancyKind, readonly [string, strin
 };
 
 export function aggregatePlannedSkus(payload: CrewSlicePayload): Record<string, number> {
-  const totals: Record<string, number> = {};
+  const totals: Record<string, number> = Object.create(null);
   for (const slice of payload.slices) {
     for (const item of slice.items) {
       totals[item.sku] = (totals[item.sku] ?? 0) + item.qty;
@@ -45,12 +47,31 @@ export function normalizeScanToken(raw: string): string {
     .trim();
 }
 
+/** A relocation with zero delta must not remove a carton. Never offset a shortage with another SKU. */
+export function estimatedCrewDispatch(
+  scanCounts: Readonly<Record<string, number>>,
+  discrepancies: readonly CrewDiscrepancy[],
+) {
+  const net = new Map(Object.entries(scanCounts));
+  for (const { sku, qtyDelta } of discrepancies) {
+    if (Number.isSafeInteger(qtyDelta)) net.set(sku, (net.get(sku) ?? 0) + qtyDelta);
+  }
+  let total = 0;
+  for (const qty of net.values()) total += Math.max(0, qty);
+  return total;
+}
+
 export function applyCrewScan(
   currentCounts: Readonly<Record<string, number>>,
   plannedMap: Readonly<Record<string, number>>,
   rawToken: string,
 ): CrewScanOutcome {
-  const token = normalizeScanToken(rawToken);
+  // SKU-001 may be the literal identifier, even when another item is named 001.
+  const raw = rawToken.trim();
+  const keys = Object.keys(plannedMap);
+  const match = (id: string) => Object.hasOwn(plannedMap, id)
+    ? id : keys.find(sku => sku.toLowerCase() === id.toLowerCase());
+  const token = match(raw) ?? normalizeScanToken(raw);
   if (!token) {
     return {
       ok: false,
@@ -62,8 +83,7 @@ export function applyCrewScan(
     };
   }
 
-  const lower = token.toLowerCase();
-  const matchedSku = Object.keys(plannedMap).find((sku) => sku.toLowerCase() === lower) ?? null;
+  const matchedSku = match(token) ?? null;
   if (!matchedSku) {
     return {
       ok: false,
@@ -76,7 +96,7 @@ export function applyCrewScan(
   }
 
   const plannedCount = plannedMap[matchedSku] ?? 0;
-  const prev = currentCounts[matchedSku] ?? 0;
+  const prev = Object.hasOwn(currentCounts, matchedSku) ? currentCounts[matchedSku] : 0;
   if (prev >= plannedCount) {
     return {
       ok: false,
@@ -110,25 +130,33 @@ export function buildCrewAuditCsv(
   sealNo: string,
   scanCounts: Readonly<Record<string, number>>,
   discrepancies: readonly CrewDiscrepancy[],
+  language?: UiLanguage,
 ): string {
   const plannedMap = aggregatePlannedSkus(payload);
+  const labels = language ? crewReportLabels(language) : null;
+  const cn = containerNo || (labels ? "" : "TBD");
+  const seal = sealNo || (labels ? "" : "TBD");
   const lines: string[] = [
-    ["RecordType", "ContainerNo", "SealNo", "SKU", "PlannedQty", "ScannedQty", "Variance", "DiscrepancyType", "Note", "Timestamp"].join(","),
+    labels
+      ? [labels.record, labels.container, labels.seal, "SKU", labels.planned, labels.scanned, labels.delta, labels.kind, labels.note, labels.time].map(csvCell).join(",")
+      : ["RecordType", "ContainerNo", "SealNo", "SKU", "PlannedQty", "ScannedQty", "Variance", "DiscrepancyType", "Note", "Timestamp"].join(","),
   ];
 
   for (const [sku, planned] of Object.entries(plannedMap)) {
-    const scanned = scanCounts[sku] ?? 0;
+    const scanned = Object.hasOwn(scanCounts, sku) ? scanCounts[sku] : 0;
     const variance = scanned - planned;
     lines.push(
-      ["SKU_SCAN", containerNo || "TBD", sealNo || "TBD", sku, planned, scanned, variance, "", "", ""].map(csvCell).join(","),
+      [labels?.audit ?? "SKU_SCAN", cn, seal, sku, planned, scanned, variance, "", "", ""].map(csvCell).join(","),
     );
   }
 
   for (const d of discrepancies) {
+    const [zh, en] = DISCREPANCY_LABELS[d.kind];
+    const kind = language ? translateUi(zh, language, en) : d.kind;
     lines.push(
-      ["DISCREPANCY", containerNo || "TBD", sealNo || "TBD", d.sku, "", "", d.qtyDelta, d.kind, d.note, d.timestamp].map(csvCell).join(","),
+      [labels?.exception ?? "DISCREPANCY", cn, seal, d.sku, "", "", d.qtyDelta, kind, d.note, d.timestamp].map(csvCell).join(","),
     );
   }
 
-  return lines.join("\n");
+  return (labels ? "\uFEFF" : "") + lines.join("\n");
 }

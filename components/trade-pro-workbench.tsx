@@ -37,13 +37,18 @@ import { TradeSafetyScreen, setTradeScreenCategory, type TradeScreenCategory } f
 import { AnnualFreightComparison } from "./annual-freight-comparison";
 import { canCopyCurrentContainerCartons, comparisonCartonsFromPlan } from "../lib/packing/annual-freight-comparison";
 import { freightLabel } from "../lib/packing/annual-freight-labels";
+import { LIFO_COPY } from "../lib/packing/multi-stop-labels";
+import { currentPlanReview, gapFillUiBlock } from "../lib/packing/gap-fill-eligibility";
+import type { PlanReview } from "../lib/packing/plan-review";
 
 type TabId = "gapfill" | "carton" | "freight" | "compliance" | "advisory" | "vgm" | "annual-freight";
 
 export function TradeProWorkbench({
   plan,
   products,
-  onApplyQuantities,
+  onOpenTrial,
+  review,
+  onContinueOrder,
   onApplyPayloadLimit,
   onAdoptPlan,
   onTryCartonDimensions,
@@ -52,7 +57,9 @@ export function TradeProWorkbench({
 }: {
   plan: PackingResult;
   products: readonly ProductInput[];
-  onApplyQuantities?: (updates: Record<string, number>) => void;
+  review?: PlanReview;
+  onOpenTrial?: () => void;
+  onContinueOrder?: () => void;
   onApplyPayloadLimit?: (maxWeightKg: number) => void;
   onAdoptPlan?: (next: PackingResult) => void;
   onTryCartonDimensions?: (skuId:string, dims:Pick<ProductInput,"length"|"width"|"height">)=>void;
@@ -149,15 +156,16 @@ export function TradeProWorkbench({
     catch(e){setExportNotice({error:e instanceof Error?e.message:String(e)});}finally{setExportingSheet(false);}
   };
 
+  const t = LIFO_COPY[language];
+  const block = useMemo(() => gapFillUiBlock(plan, products, disabled, currentPlanReview(plan, review)), [plan, products, disabled, review]);
   const gapFill = useMemo(
-    () =>
-      suggestGapFill(plan, products, {
-        strategy,
-        targetUtilizationPct: targetPct,
-        skuUnitPrices: skuPrices,
-        minAddIncrement: skuIncrements,
-      }),
-    [plan, products, strategy, targetPct, skuPrices, skuIncrements],
+    () => tab === "gapfill" && !block ? suggestGapFill(plan, products, {
+      strategy,
+      targetUtilizationPct: targetPct,
+      skuUnitPrices: skuPrices,
+      minAddIncrement: skuIncrements,
+    }) : null,
+    [tab, block, plan, products, strategy, targetPct, skuPrices, skuIncrements],
   );
 
   const selectedProduct = products.find((p) => p.id === selectedSkuId) ?? products[0];
@@ -195,8 +203,8 @@ export function TradeProWorkbench({
 
   const pinwheel = useMemo(() => analyzePinwheelPallets(plan.container, 1200, 1000, plan.clearance), [plan.container, plan.clearance]);
   const freightSplit = useMemo(
-    () => calculateConsigneeFreightSplit(plan, products, freightTotal, freightCurrency, splitMethod),
-    [plan, products, freightTotal, freightCurrency, splitMethod],
+    () => tab === "freight" ? calculateConsigneeFreightSplit(plan, products, freightTotal, freightCurrency, splitMethod) : null,
+    [tab, plan, products, freightTotal, freightCurrency, splitMethod],
   );
   const dunnage = useMemo(() => estimateDunnageBom(plan, plan.container.rearDoorClearanceMm ?? 100), [plan]);
   const reefer = useMemo(() => inspectReeferAirflow(plan), [plan]);
@@ -232,8 +240,10 @@ export function TradeProWorkbench({
     }
   };
 
-  const copyUpsellScript = async () => {
-    const text = tr(gapFill.messageZh, gapFill.messageEn);
+  const copyEstimate = async () => {
+    if (disabled || block || !gapFill?.suggestions.length) return;
+    const text = [t.gap[3], ...gapFill.suggestions.map(s => `${s.sku} +${s.recommendedAddQty}`),
+      `${gapFill.beforeVolumePct}% → ~${gapFill.afterVolumePct}%`].join("\n");
     try {
       await navigator.clipboard.writeText(text);
       setCopiedScript(true);
@@ -271,7 +281,14 @@ export function TradeProWorkbench({
         ]}/>
       </div>
 
-      {tab === "gapfill" && (
+      {tab === "gapfill" && block && (
+        <div data-gap-fill-block={block.reason}>
+          <p role="status">{block.pending ? t.gap[0].replace("{n}", String(block.pending)) : t.gap[1]}</p>
+          {block.pending > 0 && onContinueOrder &&
+            <button type="button" className="button primary small" onClick={onContinueOrder}>{t.gap[2]}</button>}
+        </div>
+      )}
+      {tab === "gapfill" && gapFill && (
         <div>
           <div className="v1-actions" style={{ marginTop: 0 }}>
             <label style={{ fontSize: 13 }}>
@@ -334,8 +351,7 @@ export function TradeProWorkbench({
             <div className="v1-kpi"><small>{tr("补单后预估利用率", "Projected volume")}</small><strong>{gapFill.afterVolumePct}%</strong></div>
             <div className="v1-kpi"><small>{tr("补单后载重占比", "Projected payload")}</small><strong>{gapFill.afterWeightPct}%</strong></div>
           </div>
-          <p style={{ fontSize: 13 }}>{tr(gapFill.messageZh, gapFill.messageEn)}</p>
-          <p className="helper-text">{tr("增补量基于体积、限重和整套比例估算。应用后会重新生成三维箱位，复核具体可装数量。","The estimate uses volume, payload and kit ratios. Applying it recalculates the 3D load so you can verify what fits.")}</p>
+          <p className="helper-text">{gapFill.suggestions.length ? t.gap[3] : tr(gapFill.messageZh, gapFill.messageEn)}</p>
           {gapFill.suggestions.length > 0 && (
             <>
               <div className="v1-table-scroll"><table className="v1-table">
@@ -365,23 +381,12 @@ export function TradeProWorkbench({
                 </tbody>
               </table></div>
               <div className="v1-actions">
-                {onApplyQuantities && (
-                  <button
-                    type="button"
-                    className="button primary small"
-                    disabled={disabled}
-                    onClick={() =>
-                      onApplyQuantities(
-                        Object.fromEntries(gapFill.suggestions.map((s) => [s.productId, s.newTotalQty])),
-                      )
-                    }
-                  >
-                    {tr("一键应用补单数量并重算", "Apply Quantities & Recalculate")}
-                  </button>
-                )}
-                <button type="button" className="button ghost small" onClick={() => void copyUpsellScript()}>
+                {onOpenTrial && <button type="button" className="button primary small" disabled={disabled} onClick={onOpenTrial}>
+                  {t.gap[6]}
+                </button>}
+                <button type="button" className="button ghost small" disabled={disabled} onClick={() => void copyEstimate()}>
                   {copiedScript ? <Check size={14} /> : <Copy size={14} />}
-                  {copiedScript ? tr("已复制客户话术", "Copied") : tr("复制给客户的补单话术", "Copy Client Upsell Note")}
+                  {copiedScript ? t.gap[5] : t.gap[4]}
                 </button>
               </div>
             </>
@@ -404,7 +409,7 @@ export function TradeProWorkbench({
               </label>
               <p className="helper-text">{tr("建议尺寸需要核对商品净空与包装强度。采用后，用当前整个订单重新计算。","Check product clearance and packaging strength before applying. The current order is recalculated together.")}</p>
               <p className="helper-text" style={{ marginTop: 6 }}>
-                {tr(`当前规格理论整柜装量：${cartonOpt.baselineCount} 箱`, `Baseline capacity: ${cartonOpt.baselineCount} ctns`)}
+                {tr("当前规格理论整柜装量：{0} 箱", "Baseline capacity: {0} ctns", [cartonOpt.baselineCount])}
               </p>
               {cartonOpt.candidates.length > 0 ? (
                 <div className="v1-table-scroll"><table className="v1-table">
@@ -439,8 +444,7 @@ export function TradeProWorkbench({
               <h4 style={{ margin: "16px 0 8px", fontSize: 14 }}>{tr("风车排托 & 圆柱蜂窝密排测算", "Pinwheel & Cylinder Hex Packing")}</h4>
               <p className="helper-text">
                 {tr(
-                  `1200×1000 托盘：常规同向 ${Math.max(pinwheel.alignedLongCount, pinwheel.alignedCrossCount)} 托 vs 风车式交错 ${pinwheel.pinwheelCount} 托（第 2/4 步可直接选择“风车式交错排托”生效）。`,
-                  `1200×1000 pallets: Aligned ${Math.max(pinwheel.alignedLongCount, pinwheel.alignedCrossCount)} vs Pinwheel ${pinwheel.pinwheelCount} (selectable in pallet layout settings).`,
+                  "1200×1000 托盘：常规同向 {0} 托 vs 风车式交错 {1} 托（第 2/4 步可直接选择“风车式交错排托”生效）。", "1200×1000 pallets: Aligned {0} vs Pinwheel {1} (selectable in pallet layout settings).", [Math.max(pinwheel.alignedLongCount, pinwheel.alignedCrossCount), pinwheel.pinwheelCount],
                 )}
               </p>
               <label style={{ fontSize: 12 }}>
@@ -448,7 +452,7 @@ export function TradeProWorkbench({
                 <input type="number" min={100} max={2000} value={cylinderDiaMm} onChange={(e) => setCylinderDiaMm(Number(e.target.value) || 580)} style={{ width: 76 }} />
               </label>
               <span className="helper-text" style={{ marginLeft: 8 }}>
-                {tr(`矩阵 ${cylinderCmp.matrixCount} 桶 → 蜂窝密排 ${cylinderCmp.hexStaggeredCount} 桶 (+${cylinderCmp.gainPercent}%)`, `Matrix ${cylinderCmp.matrixCount} → Hex ${cylinderCmp.hexStaggeredCount} (+${cylinderCmp.gainPercent}%)`)}
+                {tr("矩阵 {0} 桶 → 蜂窝密排 {1} 桶 (+{2}%)", "Matrix {0} → Hex {1} (+{2}%)", [cylinderCmp.matrixCount, cylinderCmp.hexStaggeredCount, cylinderCmp.gainPercent])}
               </span>
             </div>
 
@@ -500,7 +504,7 @@ export function TradeProWorkbench({
         )} />
       )}
 
-      {tab === "freight" && (
+      {tab === "freight" && freightSplit && (
         <div id="trade-freight-split">
           <h4>{tr("运费分摊","Freight split")}</h4>
           <p className="helper-text">{tr("请用实际报价替换示例费用。这是成本分摊估算，不是承运人报价或投资回报计算。","Replace the example charges with your quote. This is a cost allocation estimate, not a carrier quote or ROI calculation.")}</p>
@@ -523,8 +527,10 @@ export function TradeProWorkbench({
               <FileSpreadsheet size={14} />
               {tr("导出运费分摊与单品成本表 (.xlsx)", "Export Freight Split Excel")}
             </button>
-            <span className={`status-badge ${freightSplit.lifoCompliant ? "status-badge-success" : "status-badge-warning"}`}>
-              {tr(freightSplit.lifoNoteZh, freightSplit.lifoNoteEn)}
+            <span className="helper-text">
+              LIFO · {freightSplit.lifoCompliant === null
+                ? t.status[freightSplit.lifoStatus === "single" ? 1 : freightSplit.lifoStatus === "missing" ? 0 : 2]
+                : `${t.title} · ${t.states[freightSplit.lifoCompliant ? 0 : 1]}`}
             </span>
           </div>
           <div className="v1-table-scroll"><table className="v1-table">
@@ -537,13 +543,13 @@ export function TradeProWorkbench({
                 <th className="num">CBM</th>
                 <th className="num">{tr("毛重 (kg)", "Gross kg")}</th>
                 <th className="num">{tr("占比", "Share")}</th>
-                <th className="num">{tr(`分摊运费 (${freightCurrency})`, `Allocated (${freightCurrency})`)}</th>
+                <th className="num">{tr("分摊运费 ({0})", "Allocated ({0})", [freightCurrency])}</th>
               </tr>
             </thead>
             <tbody>
               {freightSplit.rows.map((r) => (
                 <tr key={r.groupKey}>
-                  <td>#{r.unloadStop}</td>
+                  <td>{r.unloadStop ? "#" + r.unloadStop : t.status[0]}</td>
                   <td>{r.customer}</td>
                   <td>{r.destination}</td>
                   <td className="num">{r.cartons}</td>
@@ -564,7 +570,7 @@ export function TradeProWorkbench({
           <div className="v1-grid-3" style={{ marginBottom: 10 }}>
             <label>{tr("拖车费", "Trucking")} ({freightCurrency})<input type="number" min={0} value={truckingFee} onChange={(e) => setTruckingFee(Number(e.target.value) || 0)} /></label>
             <label>{tr("报关 + 港杂 THC/VGM", "Customs & Port THC")} ({freightCurrency})<input type="number" min={0} value={portCustomsFee} onChange={(e) => setPortCustomsFee(Number(e.target.value) || 0)} /></label>
-            <label>{tr("保费金额 / 关税率 (%)", "Insurance amount / Duty %")}<div style={{ display: "flex", gap: 6 }}><input type="number" min={0} value={insuranceFee} onChange={(e) => setInsuranceFee(Number(e.target.value) || 0)} aria-label="Insurance" /><input type="number" min={0} step={0.5} value={dutyRatePct} onChange={(e) => setDutyRatePct(Number(e.target.value) || 0)} aria-label="Duty rate %" /></div></label>
+            <label>{tr("保费金额 / 关税率 (%)", "Insurance amount / Duty %")}<div style={{ display: "flex", gap: 6 }}><input type="number" min={0} value={insuranceFee} onChange={(e) => setInsuranceFee(Number(e.target.value) || 0)} aria-label={tr("保险费","Insurance")} /><input type="number" min={0} step={0.5} value={dutyRatePct} onChange={(e) => setDutyRatePct(Number(e.target.value) || 0)} aria-label={tr("关税税率 %","Duty rate %")} /></div></label>
           </div>
           <div className="v1-kpi-row">
             <div className="v1-kpi"><small>{tr("物流费用合计（不含关税）", "Logistics total (excludes duty)")}</small><strong>{landedCost.currency} {landedCost.totalLogisticsCost.toLocaleString()}</strong></div>
@@ -584,7 +590,7 @@ export function TradeProWorkbench({
                   <td className="num">{r.sharePct.toFixed(1)}%</td>
                   <td className="num">{landedCost.currency} {r.allocatedLogistics.toFixed(2)}</td>
                   <td className="num"><strong>{landedCost.currency} {r.logisticsPerCarton.toFixed(2)}</strong></td>
-                  <td><input type="number" min={0} step="0.01" style={{width:110}} aria-label={tr(`${r.sku} 单箱FOB货值`, `${r.sku} unit FOB value`)} value={fobBySku[r.sku] ?? ""} onChange={e=>setFobBySku(prev=>{const next={...prev};const value=e.target.valueAsNumber;if(e.target.value.trim()&&Number.isFinite(value)&&value>=0)next[r.sku]=value;else delete next[r.sku];return next;})}/></td>
+                  <td><input type="number" min={0} step="0.01" style={{width:110}} aria-label={tr("{0} 单箱FOB货值", "{0} unit FOB value", [r.sku])} value={fobBySku[r.sku] ?? ""} onChange={e=>setFobBySku(prev=>{const next={...prev};const value=e.target.valueAsNumber;if(e.target.value.trim()&&Number.isFinite(value)&&value>=0)next[r.sku]=value;else delete next[r.sku];return next;})}/></td>
                   <td className="num">{r.estimatedDutyPerCarton === null ? tr("未核定", "Unverified") : r.estimatedDutyPerCarton.toFixed(2)}</td>
                 </tr>
               ))}
@@ -605,14 +611,14 @@ export function TradeProWorkbench({
               <div className="v1-kpi"><small>{tr("尾门预留净空", "Rear door void")}</small><strong>{dunnage.rearVoidMm} mm</strong></div>
             </div>
             <p className="helper-text">
-              {tr(`侧向空隙约 ${dunnage.lateralGapMm} mm · 建议规格：${dunnage.airbagSpec}`, `Lateral gap ~${dunnage.lateralGapMm} mm · Spec: ${dunnage.airbagSpec}`)}
+              {tr("侧向空隙约 {0} mm · 建议规格：{1}", "Lateral gap ~{0} mm · Spec: {1}", [dunnage.lateralGapMm, dunnage.airbagSpec])}
             </p>
             {reefer.isReefer && (
               <p className="helper-text">
                 <span className={`status-badge ${reefer.violatesRedLine ? "status-badge-danger" : "status-badge-success"}`}>
                   {reefer.violatesRedLine
-                    ? tr(`冷藏柜红线超限：装高 ${reefer.maxLoadedTopMm} mm > 红线 ${reefer.redLineHeightMm} mm`, `Reefer red-line exceeded: ${reefer.maxLoadedTopMm} > ${reefer.redLineHeightMm} mm`)
-                    : tr(`冷藏柜回风红线合规（${reefer.maxLoadedTopMm} / ${reefer.redLineHeightMm} mm）`, `Reefer airflow OK (${reefer.maxLoadedTopMm} / ${reefer.redLineHeightMm} mm)`)}
+                    ? tr("冷藏柜红线超限：装高 {0} mm > 红线 {1} mm", "Reefer red-line exceeded: {0} > {1} mm", [reefer.maxLoadedTopMm, reefer.redLineHeightMm])
+                    : tr("冷藏柜回风红线合规（{0} / {1} mm）", "Reefer airflow OK ({0} / {1} mm)", [reefer.maxLoadedTopMm, reefer.redLineHeightMm])}
                 </span>
               </p>
             )}
@@ -627,14 +633,14 @@ export function TradeProWorkbench({
               </select>
               {onApplyPayloadLimit && (
                 <button type="button" className="button small" onClick={() => onApplyPayloadLimit(roadLimitKg)}>
-                  {tr(`套用限重 ${roadLimitKg} kg`, `Apply ${roadLimitKg} kg`)}
+                  {tr("套用限重 {0} kg", "Apply {0} kg", [roadLimitKg])}
                 </button>
               )}
             </div>
             <p className="helper-text" style={{ marginTop: 6 }}>
               {plan.metrics.grossWeight > roadLimitKg
-                ? tr(`⚠️ 当前总重 ${plan.metrics.grossWeight.toFixed(0)} kg 超过所选公路限重 ${roadLimitKg} kg`, `Warning: Gross weight ${plan.metrics.grossWeight.toFixed(0)} kg exceeds ${roadLimitKg} kg road limit`)
-                : tr(`✓ 当前总重 ${plan.metrics.grossWeight.toFixed(0)} kg 符合所选限重（≤ ${roadLimitKg} kg）`, `OK: Gross weight ${plan.metrics.grossWeight.toFixed(0)} kg within ${roadLimitKg} kg limit`)}
+                ? tr("⚠️ 当前总重 {0} kg 超过所选公路限重 {1} kg", "Warning: Gross weight {0} kg exceeds {1} kg road limit", [plan.metrics.grossWeight.toFixed(0), roadLimitKg])
+                : tr("✓ 当前总重 {0} kg 符合所选限重（≤ {1} kg）", "OK: Gross weight {0} kg within {1} kg limit", [plan.metrics.grossWeight.toFixed(0), roadLimitKg])}
             </p>
             <div className="v1-actions">
               <label style={{ fontSize: 13 }}>
@@ -650,7 +656,7 @@ export function TradeProWorkbench({
               <ul style={{ margin: "6px 0", paddingLeft: 18, fontSize: 12 }}>
                 {bctWarnings.map((w) => (
                   <li key={w.sku}>
-                    <b>{w.sku}</b>: {tr(`底层静载 ${w.bottomLoadKg} kg × ${w.safetyFactor} = ${w.requiredSafeCapacityKg} kg > 额定 ${w.ratedMaxTopLoadKg} kg`, `Bottom load ${w.bottomLoadKg} kg × ${w.safetyFactor} = ${w.requiredSafeCapacityKg} kg > rated ${w.ratedMaxTopLoadKg} kg`)}
+                    <b>{w.sku}</b>: {tr("底层静载 {0} kg × {1} = {2} kg > 额定 {3} kg", "Bottom load {0} kg × {1} = {2} kg > rated {3} kg", [w.bottomLoadKg, w.safetyFactor, w.requiredSafeCapacityKg, w.ratedMaxTopLoadKg])}
                   </li>
                 ))}
               </ul>
@@ -672,7 +678,7 @@ export function TradeProWorkbench({
           <div className="v1-kpi-row">
             <div className="v1-kpi"><small>{tr("最大超高 (+OH)", "Max Over-Height")}</small><strong>+{oogReport.maxOverHeightMm} mm</strong></div>
             <div className="v1-kpi"><small>{tr("最大超宽 (+OW)", "Max Over-Width")}</small><strong>+{oogReport.maxOverWidthMm} mm</strong></div>
-            <div className="v1-kpi"><small>{tr("预估额外占舱位", "Est. Lost Slots")}</small><strong>{oogReport.totalEstimatedLostSlots} slots</strong></div>
+            <div className="v1-kpi"><small>{tr("预估额外占舱位", "Est. Lost Slots")}</small><strong>{oogReport.totalEstimatedLostSlots} {tr("个货位","slots")}</strong></div>
             <div className="v1-kpi"><small>{tr("待核对柜型", "Equipment to verify")}</small><strong>{oogReport.recommendedEquipment}</strong></div>
           </div>
         </div>
@@ -683,7 +689,7 @@ export function TradeProWorkbench({
           <div>
             <h4 style={{ margin: "0 0 8px", fontSize: 14 }}>{tr("整柜 vs 拼箱（FCL vs LCL）盈亏平衡决策", "FCL vs LCL Break-Even Advisor")}</h4>
             <div className="v1-grid-2" style={{ gap: 8 }}>
-              <label style={{ fontSize: 12 }}>{tr(`LCL 单价 (${freightCurrency}/W/M)`, `LCL Rate (${freightCurrency}/WM)`)}<input type="number" min={0} value={lclRate} onChange={(e) => setLclRate(Number(e.target.value) || 0)} style={{ width: "100%" }} /></label>
+              <label style={{ fontSize: 12 }}>{tr("LCL 单价 ({0}/W/M)", "LCL Rate ({0}/WM)", [freightCurrency])}<input type="number" min={0} value={lclRate} onChange={(e) => setLclRate(Number(e.target.value) || 0)} style={{ width: "100%" }} /></label>
               <label style={{ fontSize: 12 }}>{tr("LCL 固定港杂/CFS", "LCL Fixed CFS/DOC")}<input type="number" min={0} value={lclFixed} onChange={(e) => setLclFixed(Number(e.target.value) || 0)} style={{ width: "100%" }} /></label>
               <label style={{ fontSize: 12 }}>{tr("20GP 整柜全包价", "20GP All-In")}<input type="number" min={0} value={fcl20} onChange={(e) => setFcl20(Number(e.target.value) || 0)} style={{ width: "100%" }} /></label>
               <label style={{ fontSize: 12 }}>{tr("40GP 整柜全包价", "40GP All-In")}<input type="number" min={0} value={fcl40} onChange={(e) => setFcl40(Number(e.target.value) || 0)} style={{ width: "100%" }} /></label>
@@ -704,7 +710,7 @@ export function TradeProWorkbench({
           <div>
             <h4 style={{ margin: "0 0 8px", fontSize: 14 }}>{tr("一键生成客户装柜确认邮件 & 全套外贸单证", "Client Confirmation Email & Full Trade Doc Pack")}</h4>
             <div className="v1-actions" style={{ marginTop: 0, marginBottom: 8 }}>
-              <select aria-label="Email language" value={emailLang} onChange={(e) => setEmailLang(e.target.value as UiLanguage)} style={{ padding: "5px 8px", border: "1px solid var(--border-card)", borderRadius: 6, fontSize: 12, background: "var(--bg-surface)", color: "var(--text-primary)" }}>{SUPPORTED_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select>
+              <select aria-label={tr("邮件语言","Email language")} value={emailLang} onChange={(e) => setEmailLang(e.target.value as UiLanguage)} style={{ padding: "5px 8px", border: "1px solid var(--border-card)", borderRadius: 6, fontSize: 12, background: "var(--bg-surface)", color: "var(--text-primary)" }}>{SUPPORTED_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select>
               <button
                 type="button"
                 className="button small"
@@ -719,7 +725,7 @@ export function TradeProWorkbench({
                 {copiedMail ? <Check size={14} /> : <Copy size={14} />}
                 {copiedMail ? tr("已复制邮件", "Copied") : tr("复制邮件正文", "Copy Email")}
               </button>
-              <select aria-label="Export unit" value={deliveryUnit} onChange={(e) => setDeliveryUnit(e.target.value as "metric" | "imperial")} style={{ padding: "5px 8px", border: "1px solid var(--border-card)", borderRadius: 6, fontSize: 12, background: "var(--bg-surface)", color: "var(--text-primary)" }}><option value="metric">CBM + kg</option><option value="imperial">CFT + lb</option></select>
+              <select aria-label={tr("导出单位","Export unit")} value={deliveryUnit} onChange={(e) => setDeliveryUnit(e.target.value as "metric" | "imperial")} style={{ padding: "5px 8px", border: "1px solid var(--border-card)", borderRadius: 6, fontSize: 12, background: "var(--bg-surface)", color: "var(--text-primary)" }}><option value="metric">CBM + kg</option><option value="imperial">CFT + lb</option></select>
               <button type="button" className="button primary small" disabled={exportingBundle} onClick={() => void downloadTradeBundle()}>
                 <FileSpreadsheet size={14} />
                 {tr("导出 CI + PL + 耗材三合一 Excel", "Export CI + PL + BOM Pack")}
@@ -765,7 +771,7 @@ export function TradeProWorkbench({
               <div className="v1-kpi"><small>{tr("左右平衡 (左 / 右)", "Lateral (L / R)")}</small><strong>{cogReport.leftPct}% / {cogReport.rightPct}%</strong></div>
               <div className="v1-kpi"><small>{tr("重心高度占比", "CoG Height")}</small><strong>{cogReport.cogZPct}% ({cogReport.cogZMm} mm)</strong></div>
             </div>
-            {rebalancedNotice?.planId===plan.id && <p className="rebalance-notice" role="status">{rebalancedNotice.reason==="improved"?tr(`已调整实际箱位并通过校验：重心偏移 ${rebalancedNotice.before.toFixed(1)}% → ${rebalancedNotice.after.toFixed(1)}%。数量与重量不变，无需再重算。`,`Validated positions updated: CG deviation ${rebalancedNotice.before.toFixed(1)}% → ${rebalancedNotice.after.toFixed(1)}%. Count and weight preserved; no recalculation needed.`):rebalancedNotice.reason==="centered"?tr("当前重心已居中，未改变箱位。","Already centered; positions unchanged."):tr("当前锁定、边界、承托或装卸约束下未找到更好的整体移位，未改变箱位。","No better valid translation under the current locks, boundaries, support or access constraints; positions unchanged.")}</p>}
+            {rebalancedNotice?.planId===plan.id && <p className="rebalance-notice" role="status">{rebalancedNotice.reason==="improved"?tr("已调整实际箱位并通过校验：重心偏移 {0}% → {1}%。数量与重量不变，无需再重算。", "Validated positions updated: CG deviation {0}% → {1}%. Count and weight preserved; no recalculation needed.", [rebalancedNotice.before.toFixed(1), rebalancedNotice.after.toFixed(1)]):rebalancedNotice.reason==="centered"?tr("当前重心已居中，未改变箱位。","Already centered; positions unchanged."):tr("当前锁定、边界、承托或装卸约束下未找到更好的整体移位，未改变箱位。","No better valid translation under the current locks, boundaries, support or access constraints; positions unchanged.")}</p>}
             {rebalanceError && <p role="alert">{rebalanceError}</p>}
             <CenterOfGravityMap report={cogReport}/>
             <p className="helper-text">{tr("以下为柜内两端的等效静载分配，不代表车辆实际桥轴载荷；真实轴荷请在车辆工程复核中录入支点与空载反力。","These are equivalent end reactions, not actual truck axle loads. Enter support positions and empty reactions in Vehicle Engineering for axle checks.")}</p>
@@ -784,7 +790,7 @@ export function TradeProWorkbench({
                 <label>{tr("柜号", "Container No.")}<input placeholder="MSCU1234567" value={vgmContainerNo} onChange={(e) => setVgmContainerNo(e.target.value)} /></label>
                 <label>{tr("封条号", "Seal No.")}<input placeholder="SL882910" value={vgmSealNo} onChange={(e) => setVgmSealNo(e.target.value)} /></label>
                 <label>{tr("空箱皮重 (kg，CSC 铭牌)", "Container Tare (kg, CSC)")}<UnitInput unit="kg" ariaLabel={tr("空箱皮重", "Container tare weight")} value={vgmTareKg} onValueChange={setVgmTareKg} onValidityChange={setVgmTareValid} min={1} showError/></label>
-                <label>{tr("发货人", "Shipper")}<input placeholder="Shipper Legal Name" value={vgmShipper} onChange={(e) => setVgmShipper(e.target.value)} /></label>
+                <label>{tr("发货人", "Shipper")}<input placeholder={tr("发货人法定名称","Shipper Legal Name")} value={vgmShipper} onChange={(e) => setVgmShipper(e.target.value)} /></label>
               </div>
               {Number.isFinite(vgmTareKg) && vgmTareKg > 0 ? (
                 <p className="helper-text" style={{ marginBottom: 8 }}>

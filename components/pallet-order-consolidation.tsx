@@ -103,7 +103,7 @@ function PalletOrderConsolidationDialog({plan,products,disabled,preparation,onAd
         })}</ul>:<p>{tr("本轮没有可释放的托盘。请检查锁定箱位及受保护的整托。","No pallets were eligible for release. Check locked cartons and protected pallets.")}</p>}
       </section>}
       {preview.result?.budgetReached&&<p className="helper-text">{candidate
-        ?tr(`已达到本轮搜索上限（每轮最多释放 ${MAX_ORDER_RELEASES} 托）。写入草稿后可继续试排。`,`This run reached its search limit (up to ${MAX_ORDER_RELEASES} pallets). Use this result in the draft to search again.`)
+        ?tr("已达到本轮搜索上限（每轮最多释放 {0} 托）。写入草稿后可继续试排。", "This run reached its search limit (up to {0} pallets). Use this result in the draft to search again.", [MAX_ORDER_RELEASES])
         :tr("已达到本轮搜索上限。可在托内编辑中选几张尾托联合重排。","This run reached its search limit. Try consolidating a few selected tail pallets in the pallet editor.")}</p>}
       {editor.message&&<p role="status">{palletSearchMessage(editor.message)}</p>}
     </section>

@@ -10,6 +10,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { cloudAuthOptions, createCloudAuth } from "./auth";
 import { createSandboxStripe } from "./billing";
 import { createCloudPool } from "./db";
+import { enterprisePlan, enterpriseGrants } from "./enterprise";
+import { newToken, sha256 } from "./validation";
 import { CLOUD_BASE, CLOUD_ORIGINS, type CloudAuditPage } from "./protocol";
 import { signedProxyClient } from "./proxy";
 import { CLOUD_MIGRATION } from "./schema";
@@ -91,6 +93,34 @@ afterAll(async () => {
 });
 
 describe("dual-origin account service", () => {
+  it("isolates machine clients and atomically shares each team's monthly planning budget", async () => {
+    const {orgId}=await account();
+    const token=newToken(),spare=newToken();
+    const grant={orgId,tokenHash:sha256(token),monthlyLimit:1,expiresAt:new Date(Date.now()+60000).toISOString()};
+    const grants=enterpriseGrants(JSON.stringify([grant,{...grant,tokenHash:sha256(spare)}]));
+    expect(enterpriseGrants(JSON.stringify([grant,grant])).size).toBe(0);
+    const product={sku:"demo",lengthMm:600,widthMm:400,heightMm:200,quantity:2,weightKg:11};
+    const input={schema:"cargo-fit-api-v1.8",containerId:"40hq",products:[product]};
+    const req=(secret=token,fields={})=>new Request(vercel+"/api/v1/plan",{
+      method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+secret},
+      body:JSON.stringify({...input,...fields})});
+    expect((await enterprisePlan(req(),null,grants)).status).toBe(503);
+    expect((await enterprisePlan(req(newToken()),runtime,grants)).status).toBe(401);
+    expect((await enterprisePlan(req(),runtime,enterpriseGrants(JSON.stringify([{...grant,expiresAt:"2000-01-01"}])))).status).toBe(401);
+    expect((await enterprisePlan(req(),runtime,grants)).status).toBe(403);
+    await pool.query("UPDATE cf_org SET trial_until=now()+interval '1 day' WHERE id=$1",[orgId]);
+    for(const fields of [{orgId},{products:[{...product,lengthMm:-1}]},{products:[{...product,quantity:401}]},{mode:"auto"}]){
+      expect((await enterprisePlan(req(token,fields),runtime,grants)).status).toBe(400);
+    }
+    const runs=await Promise.all([token,spare].map(key=>enterprisePlan(req(key),runtime,grants)));
+    expect(runs.map(r=>r.status).sort()).toEqual([200,429]);
+    const result=await runs.find(r=>r.ok)!.json() as {result:{placements:unknown[]}};
+    expect(result).toMatchObject({ok:true,mode:"sandbox",remaining:0});
+    expect(result.result.placements).toHaveLength(2);
+    expect(JSON.stringify(result)).not.toContain(token);
+    await pool.query("UPDATE cf_org SET paused=true WHERE id=$1",[orgId]);
+    expect((await enterprisePlan(req(),runtime,grants)).status).toBe(403);
+  },20000);
   it("fails closed when not configured and rejects cross-origin and guest writes", async () => {
     expect(await (await request("/status", undefined, pages, "", null)).json()).toEqual({ version: 1, enabled: false });
     expect(await (await request("/status")).json()).toEqual({ version: 1, enabled: true, mode: "sandbox", sandbox: true });

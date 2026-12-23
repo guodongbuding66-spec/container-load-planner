@@ -131,7 +131,7 @@ export function PackagingOptimizerStudio() {
     const safeCurH = Math.max(minH, curH);
 
     const rawSpecs: Array<{ id: string; zh: string; en: string; l: number; w: number; h: number; isBaseline: boolean }> = [
-      { id: "baseline", zh: "当前外箱基线", en: "Current Baseline", l: safeCurL, w: safeCurW, h: safeCurH, isBaseline: true },
+      { id: "baseline", zh: "当前外箱基线", en: "Current Baseline", l: curL, w: curW, h: curH, isBaseline: true },
       { id: "tight-all", zh: "三轴贴合净尺寸上限", en: "Tight Fit All Axes", l: minL, w: minW, h: minH, isBaseline: false },
       { id: "step-l", zh: `长度压缩 -${stepMm}mm`, en: `Length -${stepMm}mm`, l: Math.max(minL, safeCurL - stepMm), w: safeCurW, h: safeCurH, isBaseline: false },
       { id: "step-w", zh: `宽度压缩 -${stepMm}mm`, en: `Width -${stepMm}mm`, l: safeCurL, w: Math.max(minW, safeCurW - stepMm), h: safeCurH, isBaseline: false },
@@ -173,7 +173,8 @@ export function PackagingOptimizerStudio() {
           },
         ],
       });
-      const loaded = res.validation.valid && Number.isSafeInteger(res.metrics.loadedCount) ? res.metrics.loadedCount : 0;
+      const meetsMinimum = spec.l >= minL && spec.w >= minW && spec.h >= minH;
+      const loaded = meetsMinimum && res.validation.valid && Number.isSafeInteger(res.metrics.loadedCount) ? res.metrics.loadedCount : 0;
       const annualContainers = loaded>0 && Number.isFinite(annualQty) ? Math.ceil(Math.max(1, annualQty) / loaded) : null;
       const annualFreightUsd = annualContainers===null ? null : annualContainers * Math.max(0, freightPerContainer);
       // RSC blank area approximation: (2*(L+W)+40) * (W+H) in m²
@@ -186,11 +187,11 @@ export function PackagingOptimizerStudio() {
         length: spec.l,
         width: spec.w,
         height: spec.h,
-        dL: spec.l - safeCurL,
-        dW: spec.w - safeCurW,
-        dH: spec.h - safeCurH,
+        dL: Number((spec.l - curL).toFixed(8)),
+        dW: Number((spec.w - curW).toFixed(8)),
+        dH: Number((spec.h - curH).toFixed(8)),
         loadedPerContainer: loaded,
-        volumeUtilPct: Number((res.metrics.volumeUtilization * 100).toFixed(1)),
+        volumeUtilPct: loaded > 0 ? Number((res.metrics.volumeUtilization * 100).toFixed(1)) : 0,
         annualContainers,
         annualFreightUsd,
         annualBoardCostUsd,
@@ -211,6 +212,12 @@ export function PackagingOptimizerStudio() {
   const chosen = candidates.find((c) => c.id === selectedId) ?? candidates[0];
   const [unavailable, baselineUnavailable, noCheaper] = availability[language];
   const savings = bestCandidate?.savingsVsBaselineUsd;
+  const shortfall=[minL-curL,minW-curW,minH-curH].map(n=>Number(Math.max(0,n).toFixed(8)));
+  const deltaLabel=(c:CandidateResult)=> c.id.startsWith("step-")
+    ? [c.dL,c.dW,c.dH].map((n,i)=>n ? "LWH"[i]+" "+(n>0?"+":"")+n.toLocaleString(language,{maximumFractionDigits:8})+" mm" : "").filter(Boolean).join(" · ")
+    : tr(c.labelZh,c.labelEn);
+  // Keep length × width × height in that order inside an RTL sentence.
+  const dimensions = (value: string) => language === "ar" ? `\u2066${value}\u2069` : value;
 
   return (
     <div data-testid="packaging-optimizer-studio" style={{ display: "grid", gap: 16 }}>
@@ -218,11 +225,11 @@ export function PackagingOptimizerStudio() {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))",
           gap: 12,
           padding: 14,
           borderRadius: 10,
-          background: "#f8fafc",
+          background: "var(--bg-subtle)",
           border: "1px solid #e2e8f0",
           fontSize: 12,
         }}
@@ -239,16 +246,16 @@ export function PackagingOptimizerStudio() {
             <label>{tr("纸板厚", "Board mm")}<input type="number" min={1} value={wallMm} onChange={(e) => setWallMm(Math.max(1, Number(e.target.value) || 1))} style={{ width: "100%", height: 32 }} /></label>
           </div>
           <div style={{ fontSize: 11, color: "#0f766e", fontWeight: 600 }}>
-            {tr(`硬性可制造下限：${minL} × ${minW} × ${minH} mm`, `Hard manufacturable floor: ${minL} × ${minW} × ${minH} mm`)}
+            {tr("硬性可制造下限：{0}", "Hard manufacturable floor: {0}", [dimensions(`${minL} × ${minW} × ${minH} mm`)])}
           </div>
         </div>
 
         <div style={{ display: "grid", gap: 6 }}>
           <strong>{tr("2. 当前外箱尺寸与步长 (mm)", "2. Current Outer Carton & Step (mm)")}</strong>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 5 }}>
-            <label>L<input type="number" min={minL} value={curL} onChange={(e) => setCurL(Math.max(minL, Number(e.target.value) || minL))} style={{ width: "100%", height: 32 }} /></label>
-            <label>W<input type="number" min={minW} value={curW} onChange={(e) => setCurW(Math.max(minW, Number(e.target.value) || minW))} style={{ width: "100%", height: 32 }} /></label>
-            <label>H<input type="number" min={minH} value={curH} onChange={(e) => setCurH(Math.max(minH, Number(e.target.value) || minH))} style={{ width: "100%", height: 32 }} /></label>
+            <label>L<input type="number" min={1} step="any" aria-invalid={curL < minL} value={curL} onChange={(e) => setCurL(Math.max(1, Number(e.target.value) || 1))} style={{ width: "100%", height: 32 }} /></label>
+            <label>W<input type="number" min={1} step="any" aria-invalid={curW < minW} value={curW} onChange={(e) => setCurW(Math.max(1, Number(e.target.value) || 1))} style={{ width: "100%", height: 32 }} /></label>
+            <label>H<input type="number" min={1} step="any" aria-invalid={curH < minH} value={curH} onChange={(e) => setCurH(Math.max(1, Number(e.target.value) || 1))} style={{ width: "100%", height: 32 }} /></label>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5 }}>
             <label>{tr("单箱毛重 kg", "Gross kg")}<input type="number" step={0.5} min={0.1} value={weightKg} onChange={(e) => setWeightKg(Math.max(0.1, Number(e.target.value) || 0.1))} style={{ width: "100%", height: 32 }} /></label>
@@ -292,8 +299,9 @@ export function PackagingOptimizerStudio() {
           {bestCandidate && savings != null ? (
             <>
               <strong>{tr("真实 3D 求解推荐候选", "Recommended 3D-Solved Candidate")}:</strong>{" "}
-              {bestCandidate.length}×{bestCandidate.width}×{bestCandidate.height} mm ·{" "}
-              {tr(`单柜 ${bestCandidate.loadedPerContainer} 箱 · 预计年省 $${savings.toLocaleString(language)}`, `${bestCandidate.loadedPerContainer} ctns/container · Est. $${savings.toLocaleString(language)}/yr saved`)}
+              <bdi dir="ltr">{bestCandidate.length}×{bestCandidate.width}×{bestCandidate.height} mm</bdi> ·{" "}
+              {tr("单柜 {0} 箱 · 预计年省 ${1}", "{0} ctns/container · Est. ${1}/yr saved",
+                [bestCandidate.loadedPerContainer, savings.toLocaleString(language)])}
             </>
           ) : (
             <strong>{candidates[0].loadedPerContainer===0 && candidates.some(candidate=>candidate.loadedPerContainer>0) ? baselineUnavailable : chosen.loadedPerContainer>0 ? noCheaper : null}</strong>
@@ -316,22 +324,25 @@ export function PackagingOptimizerStudio() {
               weight: Math.max(0.01, weightKg),
               quantity: chosen.loadedPerContainer,
               sku: `OPT-${chosen.id.toUpperCase()}`,
-              name: tr(`优化外箱 (${chosen.labelZh})`, `Optimized Carton (${chosen.labelEn})`),
+              name: deltaLabel(chosen),
             });
             window.location.assign(url);
           }}
         >
-          {tr(`选用 ${chosen.length}×${chosen.width}×${chosen.height} 进入 3D 装柜 →`, `Open ${chosen.length}×${chosen.width}×${chosen.height} in 3D Planner →`)}
+          {tr("选用 {0} 进入 3D 装柜 →", "Open {0} in 3D Planner →", [dimensions(`${chosen.length}×${chosen.width}×${chosen.height}`)])}
         </button>
       </div>
 
+      {shortfall.some(Boolean)&&<p role="alert" data-testid="optimizer-baseline-shortfall" style={{color:"var(--status-fail-fg)",background:"var(--status-fail-bg)",padding:10}}>
+        {baselineUnavailable} · <bdi dir="ltr">Δ L/W/H = {shortfall.map(n=>n.toLocaleString(language,{maximumFractionDigits:8})).join(" / ")} mm</bdi>
+      </p>}
       {chosen.loadedPerContainer<=0 && <p id="optimizer-fit-warning" role="status">{unavailable}</p>}
 
       {/* Candidate Comparison Table */}
       <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontVariantNumeric: "tabular-nums" }}>
           <thead>
-            <tr style={{ background: "#f1f5f9", textAlign: "left" }}>
+            <tr style={{ background: "#f1f5f9", textAlign: "start" }}>
               <th style={{ padding: "8px 10px" }}>{tr("候选方案", "Candidate")}</th>
               <th style={{ padding: "8px 10px" }}>{tr("外箱 L×W×H (mm)", "Outer mm")}</th>
               <th style={{ padding: "8px 10px" }}>{tr("变化 (mm)", "Delta")}</th>
@@ -354,17 +365,17 @@ export function PackagingOptimizerStudio() {
                 }}
               >
                 <td style={{ padding: "8px 10px", fontWeight: c.isBaseline ? 700 : 500 }}>
-                  <input type="radio" name="opt-candidate" checked={chosen.id === c.id} onChange={() => setSelectedId(c.id)} style={{ marginRight: 6 }} />
-                  {tr(c.labelZh, c.labelEn)}
+                  <input type="radio" name="opt-candidate" aria-label={deltaLabel(c)} checked={chosen.id === c.id} onChange={() => setSelectedId(c.id)} style={{ marginInlineEnd: 6 }} />
+                  <bdi dir={c.id.startsWith("step-") ? "ltr" : "auto"}>{deltaLabel(c)}</bdi>
                 </td>
-                <td style={{ padding: "8px 10px" }}>{c.length}×{c.width}×{c.height}</td>
-                <td style={{ padding: "8px 10px" }}>{c.dL}/{c.dW}/{c.dH}</td>
+                <td dir="ltr" style={{ padding: "8px 10px" }}>{c.length}×{c.width}×{c.height}</td>
+                <td dir="ltr" style={{ padding: "8px 10px" }}>{c.dL}/{c.dW}/{c.dH}</td>
                 <td style={{ padding: "8px 10px", fontWeight: 700 }}>{c.loadedPerContainer}</td>
                 <td style={{ padding: "8px 10px" }}>{c.volumeUtilPct}%</td>
                 <td style={{ padding: "8px 10px" }}>{c.annualContainers??"—"}</td>
                 <td style={{ padding: "8px 10px" }}>{c.totalAnnualCostUsd===null ? "—" : "$"+c.totalAnnualCostUsd.toLocaleString(language)}</td>
                 <td style={{ padding: "8px 10px", fontWeight: 700, color: (c.savingsVsBaselineUsd??0) > 0 ? "#047857" : "#475569" }}>
-                  {c.isBaseline || c.savingsVsBaselineUsd===null ? "—" : c.savingsVsBaselineUsd > 0 ? `+$${c.savingsVsBaselineUsd.toLocaleString()}` : `$${c.savingsVsBaselineUsd.toLocaleString()}`}
+                  <bdi dir="ltr">{c.isBaseline || c.savingsVsBaselineUsd===null ? "—" : c.savingsVsBaselineUsd > 0 ? `+$${c.savingsVsBaselineUsd.toLocaleString(language)}` : `$${c.savingsVsBaselineUsd.toLocaleString(language)}`}</bdi>
                 </td>
               </tr>
             ))}

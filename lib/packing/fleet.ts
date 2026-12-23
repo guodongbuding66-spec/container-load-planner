@@ -1,4 +1,4 @@
-import {auditAccess} from "./access";
+import {accessReviewLimit,auditAccess} from "./access";
 import {restorePackingSnapshot} from "./engine";
 import {parsePalletBuild} from "./loading-workflow";
 import {palletSpecifications} from "./pallet-specifications";
@@ -24,6 +24,20 @@ function deliveredVector(request:PackingRequest,loads:readonly FleetLoad[]){
 }
 function compareDelivery(request:PackingRequest,a:readonly FleetLoad[],b:readonly FleetLoad[]){
  const av=deliveredVector(request,a),bv=deliveredVector(request,b);for(let i=0;i<av.length;i++)if(av[i]!==bv[i])return bv[i]-av[i];return 0;
+}
+// Only compare like-for-like delivery candidates. A smaller container is useful
+// when the order is finished and handling and quoted costs do not get worse.
+function handlingRank({plan}:FleetLoad) {
+ const n=plan.palletization?(plan.pallets?.length??0)+plan.placements.filter(b=>!b.palletIds?.length).length:plan.placements.length;
+ if(n>accessReviewLimit(plan))return 2;
+ const audit=auditAccess(plan);
+ if(!audit.valid)return 3;
+ return plan.metrics.centerOfGravity.balanced?0:1;
+}
+function envelope({plan:{container:c}}:FleetLoad){return c.length*c.width*c.height;}
+function tailFitsBetter(next:FleetLoad,previous:FleetLoad) {
+ return envelope(next)<envelope(previous) && next.cost<=previous.cost &&
+   (next.cost>0)===(previous.cost>0) && handlingRank(next)===0;
 }
 /** Commit a complete feasible candidate, then debit shared physical units and loose quotas. */
 export type FleetAllocationRestriction = {vehicleId?: string; unavailablePackaging?: string};
@@ -54,10 +68,17 @@ export function allocateFleet(request:PackingRequest,options:FleetOption[],maxCo
    catch(e){notes.push(`${o.container.name}: ${(e instanceof Error?e.message:String(e)).slice(0,1000)}`);}
   }
   if(!candidates.length){reason="剩余货物未找到完整可行方案，请核对包装库存、柜型、尺寸和套装 / No complete feasible load found; check shared stock, vehicle, dimensions and kits";break;}
+  const handling=new Map(candidates.length>1?candidates.map(load=>[load,handlingRank(load)] as const):[]);
+  const outstanding=pool.products.reduce((n,p)=>n+p.quantity,0);
   candidates.sort((a,b)=>{
    const delivery=compareDelivery({...request,products:pool.products},[a],[b]);if(delivery)return delivery;
+   const access=handling.get(a)!-handling.get(b)!;
+   if(access)return access;
    const score=(c:FleetLoad)=>{const total=fleetCosts([c],pricing).knownSubtotal;return objective==="cost"?total/Math.max(1,c.plan.summaries.reduce((n,s)=>n+s.loadedVolume,0)):-c.plan.metrics.loadedCount;};
-   const ac=fleetCosts([a],pricing),bc=fleetCosts([b],pricing);return score(a)-score(b)||(ac.complete&&bc.complete?ac.total!-bc.total!:0);
+   const ac=fleetCosts([a],pricing),bc=fleetCosts([b],pricing);const diff=score(a)-score(b)||(ac.complete&&bc.complete?ac.total!-bc.total!:0);
+   if(diff || objective!=="count" || a.plan.metrics.loadedCount!==outstanding || b.plan.metrics.loadedCount!==outstanding ||
+      ac.complete!==bc.complete || ac.knownSubtotal!==bc.knownSubtotal || a.cost!==b.cost)return diff;
+   return envelope(a)-envelope(b);
   });
   const selected=candidates[0];loads.push(selected);counts.set(selected.plan.container.id,(counts.get(selected.plan.container.id)??0)+1);
   onProgress?.(finishFleet(request,loads,"正在分配后续柜",pricing,notes));
@@ -149,7 +170,11 @@ export function optimizeFleetTail(request:PackingRequest,baseline:FleetResult,op
     const candidate=finishFleet(request,[...prefix,{plan,cost:o.cost}],"尾柜已复核，仍有余货",pricing);
     const known=candidate.costs?.total,oldCost=best.costs?.total??(request.workflow==="palletized"?null:best.totalCost);
     const better=Number(candidate.complete)>Number(best.complete)||(candidate.complete===best.complete&&(objective==="cost"?known!==null&&known!==undefined&&oldCost!==null&&known<oldCost:candidate.loads.length<best.loads.length||candidate.loads.length===best.loads.length&&known!==null&&known!==undefined&&oldCost!==null&&known<oldCost));
-    if(better&&validateFleet(request,candidate,options).valid)best=candidate;
+    const smaller=objective==="count"&&candidate.complete&&best.complete&&candidate.loads.length===best.loads.length&&
+      candidate.costs?.complete===best.costs?.complete&&candidate.costs?.knownSubtotal===best.costs?.knownSubtotal&&
+      tailFitsBetter(candidate.loads.at(-1)!,best.loads.at(-1)!);
+    if((better||smaller)&&handlingRank(candidate.loads.at(-1)!)<=Math.max(...tail.map(handlingRank))&&
+       validateFleet(request,candidate,options).valid)best=candidate;
    }catch{continue;}
   }
   // FLEET-001: Also allow replacing 1 expensive tail container with 2 cheaper containers in cost mode.
@@ -178,7 +203,7 @@ export function optimizeFleetTail(request:PackingRequest,baseline:FleetResult,op
        const candidate=finishFleet(request,[...prefix,...pair],"尾柜已复核，仍有余货",pricing);
        const known=candidate.costs?.total,oldCost=best.costs?.total??(request.workflow==="palletized"?null:best.totalCost);
        const better=Number(candidate.complete)>Number(best.complete)||(candidate.complete===best.complete&&known!==null&&known!==undefined&&oldCost!==null&&known<oldCost);
-       if(better&&validateFleet(request,candidate,options).valid)best=candidate;
+       if(better&&pair.every(load=>handlingRank(load)<=handlingRank(tail[0]))&&validateFleet(request,candidate,options).valid)best=candidate;
       }catch{continue;}
      }
     }catch{continue;}

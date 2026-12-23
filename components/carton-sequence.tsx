@@ -41,7 +41,7 @@ export function CartonSequence({check,plan,onLocate}:{
       <strong>{tr("逐箱复核","Carton sequence")}</strong>
       {[false,true].map(u=><button key={String(u)} type="button" className={u===unload?"button small primary":"button small ghost"}
         aria-pressed={u===unload} onClick={()=>{if(u===unload)return;setStep(1);setUnload(u);setValid(true)}}>
-        {u?tr("卸出","Unload"):tr("装入","Load")}</button>)}
+        {u?tr("卸出","Unload"):tr("装入","Load cargo")}</button>)}
       <label>{tr("步骤","Step")}
         <NumericInput key={phase} value={step} ariaLabel={tr("复核步骤","Review step")} min={1} max={ids.length}
           integer showError onValidityChange={setValid} onValueChange={setStep}/>

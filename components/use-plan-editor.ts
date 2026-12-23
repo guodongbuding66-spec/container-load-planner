@@ -153,7 +153,7 @@ export function usePlanEditor(
           undo: [...state.undo.slice(-29), state.plan!],
           redo: [],
           message: hasDraftError
-            ? tr(`已移动（草稿待解决冲突：${draftErrMsg}）`, `Moved in draft (conflict: ${draftErrMsg})`)
+            ? tr("已移动（草稿待解决冲突：{0}）", "Moved in draft (conflict: {0})", [draftErrMsg])
             : message,
           lastDiagnostic: hasDraftError
             ? {
@@ -252,7 +252,7 @@ export function usePlanEditor(
       update({
         branches: [...state.branches, branch],
         activeBranchId: branch.id,
-        message: tr(`已保存分支「${label}」用于多方案对比。`, `Saved branch "${label}" for comparison.`),
+        message: tr("已保存分支「{0}」用于多方案对比。", "Saved branch \"{0}\" for comparison.", [label]),
       });
     },
     [state.branches, state.plan, update],
@@ -270,7 +270,7 @@ export function usePlanEditor(
           redo: [],
           activeBranchId: branchId,
           ids: [],
-          message: tr(`已切换至方案分支「${target.name}」。`, `Switched to branch "${target.name}".`),
+          message: tr("已切换至方案分支「{0}」。", "Switched to branch \"{0}\".", [target.name]),
           lastDiagnostic: null,
         });
       } catch (e) {
@@ -371,7 +371,7 @@ export function usePlanEditor(
       !!state.plan &&
       attempt(
         () => rotateSelection(state.plan!, products, state.ids, state.group, quarterTurns),
-        tr(`已水平旋转 ${quarterTurns * 90}° 并通过校验。`, `Rotated ${quarterTurns * 90}° and validated.`),
+        tr("已水平旋转 {0}° 并通过校验。", "Rotated {0}° and validated.", [quarterTurns * 90]),
         () => diagnoseMoveFailure(state.plan!, products, state.ids, state.group, { x: 0, y: 0, z: 0 }, true),
       ),
     align: (mode: AlignMode) =>
@@ -394,7 +394,7 @@ export function usePlanEditor(
             0,
             false,
           ),
-        tr(`已沿 ${axis.toUpperCase()} 轴微调 ${stepMm > 0 ? "+" : ""}${stepMm} mm。`, `Nudged ${axis.toUpperCase()} by ${stepMm > 0 ? "+" : ""}${stepMm} mm.`),
+        tr("已沿 {0} 轴微调 {1}{2} mm。", "Nudged {0} by {1}{2} mm.", [axis.toUpperCase(), stepMm > 0 ? "+" : "", stepMm]),
       ),
     findFreeSpot: () =>
       !!state.plan &&
@@ -406,7 +406,7 @@ export function usePlanEditor(
       !!state.plan &&
       attempt(
         () => distributeSelection(state.plan!, products, state.ids, axis),
-        tr(`已沿 ${axis.toUpperCase()} 轴等距分布所选箱体。`, `Distributed selected cartons along ${axis.toUpperCase()}.`),
+        tr("已沿 {0} 轴等距分布所选箱体。", "Distributed selected cartons along {0}.", [axis.toUpperCase()]),
       ),
     addFromPool: (productId: string, preferredPos?: Delta) =>
       !!state.plan &&

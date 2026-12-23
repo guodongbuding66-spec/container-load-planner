@@ -624,20 +624,20 @@ export function V3OpsEnterpriseSuites({
                     <div style={{ height: 12, borderRadius: 6, background: "rgba(148,163,184,0.2)", overflow: "hidden" }}>
                       <div style={{ width: `${(roi.baselineContainers / maxRoiBar) * 100}%`, height: "100%", background: "#64748b" }} />
                     </div>
-                    <strong>{roi.baselineContainers} {tr("柜", "ctns")}</strong>
+                    <strong>{roi.baselineContainers} {tr("柜", "containers")}</strong>
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "54px 1fr 48px", alignItems: "center", gap: 6 }}>
                     <span>{tr("优化后", "Opt")}</span>
                     <div style={{ height: 12, borderRadius: 6, background: "rgba(148,163,184,0.2)", overflow: "hidden" }}>
                       <div style={{ width: `${(roi.optimizedContainers / maxRoiBar) * 100}%`, height: "100%", background: "#2563eb" }} />
                     </div>
-                    <strong>{roi.optimizedContainers} {tr("柜", "ctns")}</strong>
+                    <strong>{roi.optimizedContainers} {tr("柜", "containers")}</strong>
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 4 }}>
                     <div><small>{tr("年度运费节省额", "Annual Savings")}</small><div style={{ fontSize: 17, fontWeight: 700, color: "#15803d" }}>${roi.annualFreightSaved.toLocaleString()}</div></div>
                     <div><small>{tr("运费下降比例", "Freight Drop")}</small><div style={{ fontSize: 17, fontWeight: 700 }}>{roi.freightReductionPct}%</div></div>
                     <div><small>{tr("单柜容量提升", "Capacity Gain")}</small><div style={{ fontSize: 17, fontWeight: 700 }}>{roi.capacityGainPct}%</div></div>
-                    <div><small>{tr("年度减少柜数", "Containers Saved")}</small><div style={{ fontSize: 17, fontWeight: 700 }}>{roi.containersSaved} {tr("柜", "ctns")}</div></div>
+                    <div><small>{tr("年度减少柜数", "Containers Saved")}</small><div style={{ fontSize: 17, fontWeight: 700 }}>{roi.containersSaved} {tr("柜", "containers")}</div></div>
                   </div>
                 </div>
               )}
