@@ -89,3 +89,14 @@ test('result-layout comparison labels, restrictions and outcomes do not fall bac
     }
   }
 });
+
+test('shortened packing-list success notice stays localized in all workbench languages',()=>{
+  const notice='外贸装箱单已导出。';
+  assert.equal(translateUi(notice,'zh'),notice);
+  assert.equal(translateUi(notice,'en'),'Commercial Packing List exported.');
+  for(const code of langs){
+    const actual=translateUi(notice,code);
+    assert.equal(actual,translateUi('标准外贸装箱单（Packing List）已导出。',code),code);
+    assert.ok(actual.trim() && actual!==notice && actual!==ENGLISH[notice],code);
+  }
+});

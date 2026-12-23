@@ -3397,7 +3397,7 @@ export function PackingApp() {
                   {tr(item.zh,item.en)}
                   {layoutTrial===item.id ? <small>{tr("试算中","Testing")}</small>:assessed&&<small>
                     {assessed.issues.includes("incomplete") ? tr("计算未完成","Trial unfinished") :
-                    <>{formatNumber(assessed.count)}/{formatNumber(assessed.requested)} {tr("箱","cartons")} · {assessed.ok?tr("可切换","Available"):
+                    <>{formatNumber(assessed.count)}/{formatNumber(assessed.requested)} {tr("箱","cartons")} · {assessed.ok?(selected?tr("当前布局","Current layout"):tr("可切换","Available")):
                       [
                         ...(assessed.issues.includes("quantity") ? [tr("未装齐","Shortfall")] : []),
                         ...(assessed.issues.includes("gap") ? [tr("空隙不合格","Gap hold")] : []),
