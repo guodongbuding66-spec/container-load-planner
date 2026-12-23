@@ -60,6 +60,17 @@ describe("display text and round-trip file formats", () => {
       }
       expect(t("Start {0}-day trial")).not.toMatch(/day trial|судебн|裁判|محاكم|procès|julgamento|juicio/iu);
       expect(t("8-digit email code")).toContain("8");
+      const accountIntro = t("Manage private projects, revisions and organization members with a CargoFit account.");
+      expect(accountIntro).toContain("CargoFit");
+      expect(accountIntro).not.toMatch(/CargoFit (?:Ein Konto erstellen|Compte|Cuenta|A minha conta|счет|Il tuo account|Zaloguj się|Een account aanmaken)/iu);
+      expect(t("Send password setup code")).not.toMatch(/setup[ -]code/iu);
+      for (const key of [
+        "Your first successful email-code sign-in creates the account.",
+        "Test passes have a fixed term. Check payment and refund status after returning.",
+      ]) {
+        expect(t(key)).toBeTruthy();
+        expect(t(key)).not.toBe(key);
+      }
       expect(t("Rated top load kg (0 forbids load)")).toMatch(/0/u);
       expect(t("Run local API contract")).toContain("API");
       expect(t("Open Stripe test checkout")).toContain("Stripe");
