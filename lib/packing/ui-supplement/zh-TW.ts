@@ -5356,7 +5356,7 @@ const labels: Readonly<Record<string, string>> = {
   "Solid volume": "實體體積",
   "Solid walls with adjustable lid thickness": "四面板材，可獨立設定蓋板厚度",
   "Solid wood pallets/crates require HT (56°C/30min) + IPPC stamp; plywood/plastic exempt": "實木托盤與木箱須經 56°C≥30min 熱處理並加施 IPPC 標識；膠合板/塑膠托盤免檢",
-  "Solver Convergence Curve (Loaded vs Upper Bound)": "實時收斂曲線 (Loaded vs 上界)",
+  "Solver Convergence Curve (Loaded vs Upper Bound)": "求解收斂曲線（已裝數量與上限）",
   "Solver convergence curve": "求解器收斂曲線",
   "Solver preferences": "計算偏好",
   "Solving...": "求解中...",

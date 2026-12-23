@@ -9,14 +9,14 @@ import type {PackingResult,ProductInput} from "./types";
  * This weakens the bound but prevents a proxy or overlapping envelope from
  * turning a search failure into a claim of impossibility. */
 export function hardCuboidVolumeBound(result:PackingResult, products:ProductInput[]) {
-  if(result.palletization?.only) return (_id:string)=>false;
+  if(result.palletization?.only) return ()=>false;
   const c=result.container, margin=result.clearance;
   const ordinary=products.filter(p=>cargoShapeOf(p)==="box"&&!p.solidModel&&!nestedDeltaHeight(p));
   const inputs=[c.length,c.width,c.height,margin,c.loadingAccess==="open"?0:c.rearDoorClearanceMm??0,...ordinary.flatMap(p=>[p.length,p.width,p.height])];
   // A physical unit is irrelevant to the shared shortest-decimal scaler:
   // every operand here is mm, and every product below is integer volume ticks.
   const ticks=decimalTicks(inputs);
-  if(!ticks) return (_id:string)=>false;
+  if(!ticks) return ()=>false;
   const [length,width,height,gap,rear]=ticks, zero=BigInt(0), two=BigInt(2);
   const nonnegative=(n:bigint)=>n>zero?n:zero;
   const capacity=nonnegative(length-two*gap-rear)*nonnegative(width-two*gap)*nonnegative(height-gap);

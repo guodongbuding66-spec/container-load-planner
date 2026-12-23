@@ -28,7 +28,8 @@ describe("display text and round-trip file formats", () => {
         const text = translateLocaleFromEnglish(key, code);
         if (!text?.trim() || tokens(key) !== tokens(text) || foreignScript(code, text) ||
             /&\s*(?:amp|apos|quot|lt|gt)\s*;|^-\s/iu.test(text) ||
-            /second budget expired|second recheck budget|orders? of magnitude|trial cartons per candidate|invite code|cartons and four cancellable|EACH path is checked|days and can be revoked|fleet handoff backup|runner plank skid|clearance at the front bulkhead|Drop\/Find Free Spot|formal release is blocked/iu.test(text)) {
+            /second budget expired|second recheck budget|orders? of magnitude|trial cartons per candidate|invite code|cartons and four cancellable|EACH path is checked|days and can be revoked|fleet handoff backup|runner plank skid|clearance at the front bulkhead|Drop\/Find Free Spot|formal release is blocked/iu.test(text) ||
+            /top-move draft|equal-delivery tail|one-item load|measured-unit repacking|kg payload left|committed-container context|source-row ledger|solid-template record|seconds per batch|multi-carton kits|general top-load rating|selected multi-container plan|１０００ｍＡ|ムービー/iu.test(text)) {
           defects.push(key);
           continue;
         }
@@ -74,6 +75,9 @@ describe("display text and round-trip file formats", () => {
       }
       expect(t("Rated top load kg (0 forbids load)")).toMatch(/0/u);
       expect(t("Run local API contract")).toContain("API");
+      const inspector = ["Info", "Edit", "Gaps", "Loads", "Access"].map(t);
+      expect(new Set(inspector).size).toBe(5);
+      expect(inspector.join(" ")).not.toMatch(/Пробелы|Грузы|Spatie|Ladingen|ロード|로드|Caricamento/u);
       if (code === "ja") {
         expect(t("CSV / Excel files must not exceed {0} MB.")).toContain("{0} MB");
         const floorText = [...await allKeys].find(key => key.startsWith("This stage supports up to 60 unlocked floor units"));
