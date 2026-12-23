@@ -1,3 +1,5 @@
+import { readCartonExpansion, type CartonExpansionBackup } from "./carton-expansion";
+import { decodeLocalizedWorkspace } from "./workspace-labels";
 import {MAX_WORKSPACE_LINE_CARTONS} from "./order-quantity-limit";
 import { parseNestingDeltaHeight } from "./nesting";
 import { parseShippingMark } from "./shipping-mark";
@@ -24,6 +26,7 @@ import {parsePreparedPalletLayout,type PreparedPalletLayout} from "./prepared-pa
 // The independent per-plan limit is enforced by restorePackingSnapshot.
 export const MAX_WORKSPACE_BYTES = 50 * 1024 * 1024;
 export type WorkspaceInputs = {
+  cartonExpansion?: CartonExpansionBackup;
   palletLayerTemplates?: PalletLayerTemplate[];
   workflow?: import("./types").LoadingWorkflow;
   palletBuild?: import("./types").PalletBuildOptions;
@@ -97,7 +100,7 @@ export function parseProductInput(value: unknown): ProductInput {
     ...(v.maxTopLoadKg === undefined ? {} : { maxTopLoadKg: number(v.maxTopLoadKg) }), color });
 }
 export function parseWorkspaceBackup(contents: string): WorkspaceInputs {
-  const file = record(JSON.parse(contents));
+  const file = record(decodeLocalizedWorkspace(contents));
   if (file.format !== "cargo-fit-workspace" || file.version !== 1) {
     throw new Error("请选择“备份工作区”生成的文件；方案结果 JSON 和 CSV 不能用于恢复工作区。");
   }
@@ -111,6 +114,7 @@ export function parseWorkspaceBackup(contents: string): WorkspaceInputs {
   const preparedPalletLayout=parsePreparedPalletLayout(v.preparedPalletLayout);
   return { ...(preparedPalletLayout?{preparedPalletLayout}:{}), ...(v.palletLayerTemplates===undefined?{}:{palletLayerTemplates:parsePalletLayerTemplates(v.palletLayerTemplates)}), ...(v.workflow===undefined?{}:{workflow:parseLoadingWorkflow(v.workflow,v.mode)}), ...(v.palletBuild===undefined?{}:{palletBuild:parsePalletBuild(v.palletBuild)}), ...(v.floorPallets === undefined ? {} : {floorPallets:parseFloorPalletConfig(v.floorPallets)}), ...(v.loadingRules === undefined ? {} : { loadingRules: parseLoadingRules(v.loadingRules) }), mode: v.mode, strategy: v.strategy, practicalTargetPercent: number(v.practicalTargetPercent, 50, 95),
     container: container(v.container), clearance: number(v.clearance, 0, 50),
+    ...(v.cartonExpansion === undefined ? {} : { cartonExpansion: readCartonExpansion(v.cartonExpansion, products) }),
     products, customContainers: v.customContainers.map(container),
     targetVolumePercent: integer(v.targetVolumePercent, 1, 100), targetWeightPercent: integer(v.targetWeightPercent, 1, 100),
     lengthUnit: v.lengthUnit, weightUnit: v.weightUnit };
@@ -123,11 +127,12 @@ function workspaceCoordinateSnapshot(plan:PackingResult){
     accessConfig:plan.accessConfig,handlingTasks:plan.handlingTasks};
 }
 
-export function serializeWorkspaceBackup(inputs: WorkspaceInputs, engineVersion: string, plan?: PackingResult | null, plans?: PackingResult["strategyPlans"]): string {
+type DownloadReplacer = (key:string, value:unknown) => unknown;
+export function serializeWorkspaceBackup(inputs: WorkspaceInputs, engineVersion: string, plan?: PackingResult | null, plans?: PackingResult["strategyPlans"], labels?: DownloadReplacer): string {
   return JSON.stringify({ format: "cargo-fit-workspace", version: 1, engineVersion,
     createdAt: new Date().toISOString(), inputs,
     coordinatePlans: Object.fromEntries(Object.entries(plan?.validation.valid?(plans??plan.strategyPlans??{}):{}).filter(([,p])=>p?.validation.valid).map(([key,p])=>[key,workspaceCoordinateSnapshot(p!)])),
-    ...(plan?.validation.valid ? { coordinatePlan: workspaceCoordinateSnapshot(plan) } : {}) }, null, 2);
+    ...(plan?.validation.valid ? { coordinatePlan: workspaceCoordinateSnapshot(plan) } : {}) }, labels, 2);
 }
 
 function sameLoadingRules(a:LoadingRules|undefined,b:LoadingRules|undefined){
@@ -155,7 +160,7 @@ function loadingRulesMismatch(){
 }
 
 export function restoreWorkspacePlans(contents: string, inputs: WorkspaceInputs) {
-  const raw=record(JSON.parse(contents));
+  const raw=record(decodeLocalizedWorkspace(contents));
   const request={workflow:inputs.workflow,palletBuild:inputs.palletBuild,floorPallets:inputs.workflow==="pallet-only"||inputs.workflow==="palletized"?undefined:inputs.floorPallets,loadingRules:inputs.loadingRules,mode:inputs.mode,strategy:inputs.strategy,practicalTargetUtilization:inputs.practicalTargetPercent/100,container:inputs.container,clearance:inputs.clearance,products:inputs.products};
   const restoreCoordinates=(value:unknown)=>{
     const snapshot=record(value);
@@ -183,14 +188,14 @@ export function restoreWorkspacePlans(contents: string, inputs: WorkspaceInputs)
 }
 
 /** Do not announce or download a registered revision until its actual bytes can be restored with the same full registry. */
-export function serializeIssuedWorkspaceBackup(inputs:WorkspaceInputs,engineVersion:string,plan:PackingResult){
+export function serializeIssuedWorkspaceBackup(inputs:WorkspaceInputs,engineVersion:string,plan:PackingResult,labels?:DownloadReplacer){
   const failure=(cause?:unknown)=>{
     const error=new FieldEventError("版本备份未能还原相同箱位和编号，未登记或下载。请核对方案和输入后重试。","The version backup could not restore the same positions and IDs. Nothing was issued or downloaded. Review the plan and inputs, then try again.");
     if(cause!==undefined)Object.defineProperty(error,"cause",{value:cause,configurable:true});
     return error;
   };
   if(deliveryIdentityState(plan)!=="current")throw failure();
-  const backup=serializeWorkspaceBackup(inputs,engineVersion,plan,{[plan.strategy]:plan});
+  const backup=serializeWorkspaceBackup(inputs,engineVersion,plan,{[plan.strategy]:plan},labels);
   let restored:PackingResult|null;
   try{restored=restoreWorkspacePlans(backup,parseWorkspaceBackup(backup));}
   catch(error){throw failure(error);}

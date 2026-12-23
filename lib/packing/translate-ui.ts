@@ -1,13 +1,13 @@
+import { translateLocaleFromEnglish } from "./ui-lookup";
 import { diagnosticPair } from "./ui-diagnostic-pairs.ts";
 import { ENGLISH } from "./ui-language";
 import {
   getLanguageMeta,
   isUiLanguage,
   SUPPORTED_LANGUAGES,
-  translateLocaleFromEnglish,
   type LanguageOption,
   type UiLanguage,
-} from "./ui-locales";
+} from "./ui-registry";
 
 export { getLanguageMeta, isUiLanguage, SUPPORTED_LANGUAGES, type LanguageOption, type UiLanguage };
 

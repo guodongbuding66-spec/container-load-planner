@@ -1,3 +1,6 @@
+import {recoverKits,type Bundle} from "./manifest-search";
+import {manifestEnvelope,footprintMetrics,manifestMm} from "./manifest-envelope";
+import {canTurnLoose} from "./manifest-cover";
 import { describe, expect, it } from "vitest";
 import type { ManifestRow, ManifestSheet } from "./business-manifest";
 import { manifestDoorLimit, planManifest, planManifestDraft, prepareManifest, type ManifestSettings } from "./manifest-fleet";
@@ -210,5 +213,56 @@ describe("automatic manifest / light loose cartons",()=>{
     {lightLimitKg:1000001},{stacking:{2:{layers:2,topKg:NaN}}},{stacking:{2:{layers:2.1,topKg:10}}}])
   ("rejects invalid handling restrictions, %o",invalid=>{
     expect(()=>planManifest(example(),{...options,...invalid})).toThrow();
+  });
+});
+
+describe("sheet allowances and handling constraints",()=>{
+  it("keeps the sheet, units, weights and already measured pallets intact",()=>{
+    const input=example();
+    const original=structuredClone(input);
+    expect(manifestEnvelope(input,0)).toBe(input);
+    expect(()=>manifestEnvelope(input,-1)).toThrow();
+    const sheet=manifestEnvelope(input,1.5);
+    expect(input).toEqual(original);
+    expect(sheet.rows[0]).toBe(input.rows[0]);
+    expect(sheet.rows[1].product).toMatchObject({length:2842,width:2131.5,height:507.5,weight:7,quantity:2});
+    expect(sheet.totals).toEqual({...input.totals,volume:input.rows[0].volume+2842*2131.5*507.5*2/1e9});
+    const plan=planManifest(sheet,options).result.loads[0].plan;
+    const metrics=footprintMetrics(plan);
+    const c=plan.container;
+    expect(metrics.floor).toBeCloseTo((2800*2100+2842*2131.5)/((c.length-20)*(c.width-20)));
+    expect(metrics.volume).toBeCloseTo(sheet.totals.volume*1e9/(c.length*c.width*c.height));
+    expect(metrics.end).toBe(c.length-20-Math.max(...plan.placements.map(b=>b.x+b.dx)));
+  });
+  it("excludes pallets, fixed and restricted cargo from turning a column",()=>{
+    const [pallet,carton]=example().rows;
+    expect(canTurnLoose({...pallet.product,rotationPolicy:"any"})).toBe(false);
+    expect(canTurnLoose(carton.product)).toBe(false);
+    expect(canTurnLoose({...carton.product,rotationPolicy:"upright",allowedOrientations:["LWH"]})).toBe(false);
+    expect(canTurnLoose({...carton.product,rotationPolicy:"upright",allowedOrientations:["LWH","WLH"]})).toBe(true);
+  });
+  it("removes arithmetic noise from millimetres in the export only",()=>{
+    expect(manifestMm(39.99999999999909)).toBe(40);
+    expect(manifestMm(39.999999)).toBe(39.999999);
+    expect(manifestMm(22.123456789)).toBe(22.123456789);
+  });
+});
+
+describe("complete-set fallback",()=>{
+  it("varies handling order only, never dropping a member or bypassing a limit",()=>{
+    const kit=example();
+    const c=planManifest(kit,options).result.loads[0].plan.container;
+    const bundle:Bundle={id:1,sets:1,cartons:3,stop:2,lines:kit.rows.map((r,i)=>({
+      product:{...r.product,weight:12,length:1600,width:1050},units:i+1
+    }))};
+    const source={unplaced:[bundle],loads:[],moved:0};
+    expect(recoverKits(source,c,10,0)).toBe(source);
+    expect(recoverKits(source,{...c,maxWeight:35},10,1).loads).toHaveLength(0);
+    const result=recoverKits(source,c,10,1);
+    expect(result.unplaced).toEqual([]);
+    expect(result.loads[0].boxes).toHaveLength(3);
+    expect(result.loads[0].bundles).toEqual([bundle]);
+    expect(result.loads[0].boxes.every(b=>b.orientation==="LWH")).toBe(true);
+    expect(source.unplaced).toHaveLength(1);
   });
 });

@@ -1,8 +1,12 @@
 "use client";
 import {useCallback,useEffect,useRef,useState,useMemo} from "react";
+import {manifestEnvelope,footprintMetrics,manifestMm} from "../lib/packing/manifest-envelope";
+import {cartonExpansionLabels} from "../lib/packing/carton-expansion-labels";
+import {MAX_CARTON_EXPANSION_PERCENT} from "../lib/packing/carton-expansion";
+import {DEFAULT_CARGO_GAP,DEFAULT_LIGHT_LIMIT_KG} from "../lib/packing/manifest-defaults";
 import {ManifestSite} from "./manifest-site";
 import {taskCopy} from "../lib/packing/workbench-task-copy";
-import {canEstimate,claimManifestWorker,manifestConflicts} from "../lib/packing/manifest-client";
+import {canEstimate,claimManifestWorker,manifestConflicts,parkManifestWorker} from "../lib/packing/manifest-client";
 import {fromMillimeters,toMillimeters,type LengthUnit} from "../lib/packing/units";
 import type {ManifestSheet} from "../lib/packing/business-manifest";
 import {handlingCopy} from "../lib/packing/handling-copy";
@@ -56,9 +60,13 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
   const report=useRef<HTMLElement|null>(null);
   const limits=useRef<HTMLDivElement>(null);
   const busy=progress!==null;
-  const sheet=sheets[index];
+  const [expansion,setExpansion]=useState(0);
+  const source=sheets[index];
+  const sheet=useMemo(()=>source?manifestEnvelope(source,expansion):source,[source,expansion]);
+  const expansionCopy=cartonExpansionLabels(lang);
   const totals=sheet?.totals;
   const current=plan?.result.loads[selected]?.plan;
+  const footprint=current?footprintMetrics(current):undefined;
   const format=(v:number)=>v.toLocaleString(lang,{maximumFractionDigits:6});
   function stop(){
     action.current?.terminate();action.current=null;clearTimeout(timer.current);
@@ -77,12 +85,18 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
         clearTimeout(timer.current);timer.current=setTimeout(fail,120000);
         worker.postMessage(command);
       }
+      function done(){
+        clearTimeout(timer.current);
+        action.current=null;
+        parkManifestWorker(worker);
+        setProgress(null);
+      }
       function receive(rows:ManifestSheet[]){
         const first=Math.max(0,rows.findIndex(s=>!s.error));
         setIndex(first);setSheets(rows);
         if(canEstimate(rows[first],initial)){
           post({sheet:rows[first],settings:initial});
-        } else setProgress(null);
+        } else done();
       }
       bindWorker(worker,fail,({data})=>{
         if(action.current!==worker)return;
@@ -99,7 +113,7 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
           return;
         }
         if(!data.plan){fail();return;}
-        checkpoint.current=undefined;setSelected(0);setPlan(data.plan);setProgress(null);setRevision(n=>n+1);
+        checkpoint.current=undefined;setSelected(0);setPlan(data.plan);done();setRevision(n=>n+1);
         if("sheet" in input)requestAnimationFrame(()=>report.current?.scrollIntoView({block:"start"}));
       });
       if("file" in input&&parsed)receive(parsed);
@@ -159,19 +173,23 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
   const pending=plan?.result.remaining.filter(p=>p.quantity>0)??[];
   const missing=pending.reduce((sum,p)=>sum+contained(p.id)*p.quantity,0);
 
+  const showReport=()=>{
+    report.current?.focus({preventScroll:true});
+    report.current?.scrollIntoView({block:"start"});
+  };
   const showRules=()=>{limits.current?.focus({preventScroll:true});limits.current?.scrollIntoView({block:"start"});};
   const csvNumber=(value:number)=>Number(value.toPrecision(15));
   function exportDraft(){
     if(!plan||!mayExport)return;
     const lines:(string|number)[][]=[
       [t.draft,sheet.name,t.cartons,totals.cartons,t.unallocated,missing,t.balance,plan.review.balanceWarnings,t.missing,plan.review.unassigned],
-      [t.review,j.origin,...(retained?[msg("retained")]:[])],[j.confirm,j.bound,plan.lowerBound,"m²",plan.floorArea/1e6,t.gap+" (mm)",clearance,
-        msg("head")+" (mm)",settings.minHeadroom??0,msg("pallets"),Number(!auto&&settings.stackMode!=="loose"&&settings.allowPalletStack!==false),h.spacing+" (mm)",plan.automatic?.gap??settings.cargoGap??0,...(plan.automatic?[msg("light")+" (kg)",plan.automatic.lightLimitKg,msg("turns"),plan.automatic.turns,h.load+" (kg)",plan.automatic.topKg]:[])],[policy,settings.stackMode?h.warning:j.stackNote,j.stacked,plan.stacked,j.tailFill,csvNumber(plan.tailFill),j.sets,plan.counts.flat().reduce((n,g)=>n+g.sets,0),h.label,modeLabel],
+      [t.review,j.origin,...(expansion?[expansionCopy.title+" (%)",expansion,t.loose,sheet.totals.loose,expansionCopy.enteredVolume+" (m³)",csvNumber(source.totals.volume),expansionCopy.plannedVolume+" (m³)",csvNumber(sheet.totals.volume)]:[]),...(retained?[msg("retained")]:[])],[j.confirm,j.bound,plan.lowerBound,"m²",plan.floorArea/1e6,t.gap+" (mm)",settings.clearance,
+        msg("head")+" (mm)",settings.minHeadroom??0,msg("pallets"),Number(!auto&&settings.stackMode!=="loose"&&settings.allowPalletStack!==false),h.spacing+" (mm)",manifestMm(plan.automatic?.gap??settings.cargoGap??0),...(plan.automatic?[msg("light")+" (kg)",plan.automatic.lightLimitKg,msg("turns"),plan.automatic.turns,h.load+" (kg)",plan.automatic.topKg]:[])],[policy,settings.stackMode?h.warning:j.stackNote,j.stacked,plan.stacked,j.tailFill,csvNumber(plan.tailFill),j.sets,plan.counts.flat().reduce((n,g)=>n+g.sets,0),h.label,modeLabel],
       [t.number,t.type,t.load,t.unload,t.stop,t.row,"SKU",t.units,t.pallets,t.cartons,t.gross+" (kg)","X (mm)","Y (mm)","Z (mm)","ΔX (mm)","ΔY (mm)","ΔZ (mm)",j.support+" ("+t.load+")",j.kits,t.part,j.layers,j.rating+" (kg)",t.balance]
     ];
     plan.result.loads.forEach(({plan:load},i)=>load.placements.forEach((b,n)=>{
       const r=byId.get(b.productId)!;
-      lines.push([i+1,load.container.id.toUpperCase(),n+1,plan.unload[i].indexOf(b.id)+1,stopFor(r.row)||"",r.row,b.sku,1,r.pallets?1:0,contained(b.productId),csvNumber(b.weight),b.x,b.y,b.z,b.dx,b.dy,b.dz,
+      lines.push([i+1,load.container.id.toUpperCase(),n+1,plan.unload[i].indexOf(b.id)+1,stopFor(r.row)||"",r.row,b.sku,1,r.pallets?1:0,contained(b.productId),csvNumber(b.weight),...[b.x,b.y,b.z,b.dx,b.dy,b.dz].map(manifestMm),
         supportStep(load.placements,b)||j.floor,kitName(r.row),r.part,rule(r.row).layers,automatic(r.row)?"":rule(r.row).topKg,load.metrics.centerOfGravity.balanced?0:1]);
     }));
     for(const p of pending){
@@ -193,28 +211,48 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
       {busy&&<div className="manifest-progress" role="status"><progress max={100} value={Math.max(plan?3:0,progress)}/>{sheet?t.run+" · "+Math.max(plan?3:0,progress)+"%":t.reading+"…"} {plan&&msg("draftReady")}</div>}
       {retained&&plan&&<p className="manifest-note" data-testid="draft-retained" role="status">{msg("retained")}</p>}
       {failed&&<p role="alert">{sheet?t.failed:t.invalid} {!sheet&&<button className="button" onClick={()=>start({file})}>{t.reading}</button>}</p>}
-      {!!sheets.length&&<div className="manifest-controls">
-        <label>{t.sheet}<select disabled={frozen} value={index} onChange={e=>{setIndex(Number(e.target.value));update({stops:{},stacking:{}});setPrevious(undefined);setValid(v=>({limit:v.limit??true,light:v.light??true,gap:v.gap??true,head:v.head??true}));setReset(n=>n+1);}}>
+      {!!sheets.length&&<div className="manifest-controls manifest-inputs">
+        <label>{t.sheet}<select disabled={frozen} value={index} onChange={e=>{setIndex(Number(e.target.value));setExpansion(0);update({stops:{},stacking:{}});setPrevious(undefined);setValid(v=>({limit:v.limit??true,clearance:v.clearance??true,light:v.light??true,gap:v.gap??true,head:v.head??true}));setReset(n=>n+1);}}>
           {sheets.map((s,i)=><option key={s.name} value={i}>{s.name}{s.error?" ⚠ "+s.error:""}</option>)}
         </select></label>
         <label>{t.type}<select disabled={frozen} value={settings.containerId} onChange={e=>update({containerId:e.target.value})}>
           {["20gp","40gp","40hq"].map(id=><option key={id} value={id}>{id.toUpperCase()}</option>)}
         </select></label>
         <label>{t.limit}<NumericInput value={settings.limit} integer min={1} max={50} disabled={frozen} ariaLabel={t.limit} onValueChange={limit=>update({limit})} onValidityChange={ok=>setValid(v=>({...v,limit:ok}))}/></label>
-        <span>{t.gap} · {showLength(clearance)} {lengthUnit}</span>
+        <label data-testid="manifest-clearance">{t.gap} ({lengthUnit})
+          <NumericInput value={fromMillimeters(settings.clearance,lengthUnit)} numberLocale={lang} precision="full"
+            disabled={frozen} min={0} max={fromMillimeters(500,lengthUnit)} ariaLabel={t.gap}
+            onValueChange={n=>update({clearance:toMillimeters(n,lengthUnit)})}
+            onValidityChange={ok=>setValid(v=>({...v,clearance:ok}))} showError/>
+        </label>
+        {source?.totals.loose>0&&<label className="manifest-expansion" data-testid="manifest-expansion">
+          {expansionCopy.title} · {t.loose} (%)
+          <NumericInput key={index} precision="full" numberLocale={lang} showError describedBy="manifest-expansion-info"
+            disabled={frozen} ariaLabel={expansionCopy.title} min={0} max={MAX_CARTON_EXPANSION_PERCENT}
+            value={expansion} onValueChange={n=>{if(n!==expansion){setExpansion(n);update({});}}}
+            onValidityChange={ok=>setValid(v=>({...v,expansion:ok}))}/>
+        </label>}
       </div>}
       {sheet?.error&&<p role="alert">{sheet.name} · {sheet.error} · {t.invalid}</p>}
       {sheet&&!sheet.error&&<>
+        {source.totals.loose>0&&<div id="manifest-expansion-info" className="manifest-sizing" role="status">
+          <span>{expansionCopy.scope}</span>
+          {expansion>0&&<strong>{expansionCopy.enteredVolume} {format(source.totals.volume)} m³ → {expansionCopy.plannedVolume} {format(totals.volume)} m³</strong>}
+        </div>}
         {plan&&<div className="manifest-verdict" data-testid="fleet-summary">
           <div><strong>{Array.from(mix,([id,count])=>count+" × "+id.toUpperCase()).join(" + ")||"0"}</strong>
             <span>{t.cartons} <bdi>{format(totals.cartons-missing)} / {format(totals.cartons)}</bdi> · {j.sets} {format(plan.counts.flat().reduce((n,g)=>n+g.sets,0))}</span></div>
-          <div data-missing={missing>0}><strong>{t.unallocated} {format(missing)}</strong><span>{j.stacked} {plan.stacked} · {j.tailFill} {plan.tailFill.toLocaleString(lang,{style:"percent",maximumFractionDigits:2})}</span></div>
+          <div data-missing={missing>0}><strong>{t.unallocated} {format(missing)}</strong><span>{j.stacked} {plan.stacked}</span></div>
           <div className="manifest-jumps">
-            <button type="button" className="button primary" data-testid="fleet-preview" onClick={()=>report.current?.scrollIntoView({block:"start"})}>{j.check}</button>
+            <button type="button" className="button primary" data-testid="fleet-preview" onClick={showReport}>{j.check}</button>
+            {plan.result.loads.length>0&&<button type="button" data-testid="fleet-tail" className="button" onClick={()=>{setSelected(plan.result.loads.length-1);showReport();}}>
+              {j.tailFill} {plan.tailFill.toLocaleString(lang,{style:"percent",maximumFractionDigits:2})}
+            </button>}
             <button type="button" className="button" onClick={showRules}>{msg("rules")}</button>
           </div>
         </div>}
-        {stats&&<div className="manifest-compare" aria-label={msg("compare")}>
+        {sheet.rows.some(r=>r.uncertainPart)&&<p className="manifest-note">{t.part} · {sheet.rows.filter(r=>r.uncertainPart).map(r=>t.row+" "+r.row+" ("+r.part+")").join(", ")}</p>}
+        {stats&&previous&&<div className="manifest-compare" aria-label={msg("compare")}>
           <strong>{msg("compare")}</strong>
           <div className="manifest-table"><table><thead><tr>
             {[h.label,t.type,t.unallocated,msg("moves"),msg("lift"),h.load,h.spacing,h.headroom,j.tailFill].map(title=><th key={title} scope="col">{title}</th>)}
@@ -229,10 +267,18 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
           </tbody></table></div>
         </div>}
         {auto&&plan&&<p>{msg("draft")}</p>}
+        {plan?.automatic&&settings.cargoGap===undefined&&plan.automatic.gap+1e-6<DEFAULT_CARGO_GAP&&
+          <p role="alert" className="manifest-note" data-testid="automatic-spacing-change">
+            {msg("auto")} · {h.spacing} <strong>{showLength(DEFAULT_CARGO_GAP)} → {showLength(plan.automatic.gap)} {lengthUnit}</strong>
+          </p>}
         {plan?.automatic&&<div className="manifest-reasons" data-testid="automatic-handling">
           <span>{msg("light")} <strong>{showWeight(plan.automatic.lightLimitKg)} {weightUnit}</strong></span>
           <span>{h.load} <strong>{showWeight(plan.automatic.topKg)} {weightUnit}</strong></span>
           <span>{h.spacing} <strong>{showLength(plan.automatic.gap)} {lengthUnit}</strong></span>
+          {stats&&<>
+            <span>{msg("moves")} <strong>{stats.contact}</strong></span>
+            <span>{msg("lift")} <strong>{showLength(stats.lift)} {lengthUnit}</strong></span>
+          </>}
           <span>{msg("turns")} <strong>{plan.automatic.turns}</strong></span>
         </div>}
         <dl className="manifest-stats manifest-totals">{[
@@ -240,7 +286,6 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
           [t.gross,showWeight(totals.gross)+" "+weightUnit],[t.net,showWeight(totals.net)+" "+weightUnit],
           [t.tare,showWeight(totals.tare)+" "+weightUnit],["m³",format(totals.volume)]
         ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-        {sheet.rows.some(r=>r.uncertainPart)&&<p className="manifest-note">{t.part} · {sheet.rows.filter(r=>r.uncertainPart).map(r=>t.row+" "+r.row+" ("+r.part+")").join(", ")}</p>}
         <div className="manifest-options">
           <label><input type="checkbox" data-testid="keep-kits" disabled={frozen} checked={!!settings.keepKits} onChange={e=>update({keepKits:e.target.checked})}/>{j.kits}</label>
           {settings.containerId!=="20gp"&&<label><input type="checkbox" data-testid="small-tail" disabled={frozen} checked={!!settings.allowSmallTail} onChange={e=>update({allowSmallTail:e.target.checked})}/>{j.tail}</label>}
@@ -289,10 +334,10 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
                 onValidityChange={ok=>setValid(v=>({...v,gap:ok}))} showError/>
             </label>
         </div>
-        {auto&&<p className="auto-condition">{msg("blank")} {msg("searchLimit")} · {showWeight(25)} {weightUnit}</p>}
+        {auto&&<p className="auto-condition">{msg("blank")} {msg("searchLimit")} · {showWeight(DEFAULT_LIGHT_LIMIT_KG)} {weightUnit}</p>}
         {settings.stackMode?<p className="manifest-note">{h.warning}</p>:<p>{j.stackNote}</p>}
         {settings.allowSmallTail&&settings.containerId!=="20gp"&&<p>{j.tailNote}</p>}
-      {plan&&<section ref={report} className="manifest-results" aria-label={t.draft}>
+      {plan&&<section ref={report} tabIndex={-1} className="manifest-results" aria-label={t.draft}>
         <p>{j.bound} {plan.lowerBound} · {format(plan.floorArea/1e6)} m²</p>
         <p role="status" className={missing||plan.review.balanceWarnings||plan.review.unassigned?"manifest-note":undefined}>{t.draft} · {t.balance} {plan.review.balanceWarnings} · {t.missing} {plan.review.unassigned}</p>
         {!!pending.length&&<p className="manifest-note">{t.remaining} · {pending.map(p=>"#"+byId.get(p.id)!.row+" "+p.sku+" × "+p.quantity*contained(p.id)).join(" / ")}</p>}
@@ -302,6 +347,11 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
           <label>{t.number} <select data-testid="fleet-container" value={selected} onChange={e=>setSelected(Number(e.target.value))}>
             {plan.result.loads.map((l,i)=><option value={i} key={i}>{i+1} · {l.plan.container.id.toUpperCase()} · {t.cartons} {l.plan.placements.reduce((sum,b)=>sum+contained(b.productId),0)} · {showWeight(l.plan.metrics.grossWeight)} {weightUnit}</option>)}
           </select></label>
+          {footprint&&<dl className="manifest-stats manifest-space" data-testid="manifest-space">
+            <div><dt>{msg("floor")}</dt><dd>{format(Math.round(footprint.floor*10000)/100)}%</dd></div>
+            <div><dt>{msg("volume")}</dt><dd>{format(Math.round(footprint.volume*10000)/100)}%</dd></div>
+            <div><dt>{msg("end")}</dt><dd>{showLength(footprint.end)} {lengthUnit}</dd></div>
+          </dl>}
           {space&&<dl className="manifest-stats" data-testid="handling-clearance">
             <div><dt>{h.spacing}</dt><dd>{space.spacing==null?"—":showLength(space.spacing)+" "+lengthUnit}</dd></div>
             <div><dt>{h.headroom}</dt><dd>{showLength(space.headroom)} {lengthUnit}</dd></div>
@@ -327,9 +377,9 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
           }}>{j.reset}</button></div>
         <div className="manifest-table" key={sheet.name}><table><thead><tr>
           {[t.row,"SKU",t.pallets,t.cartons,t.size+" ("+lengthUnit+")",t.gross+" ("+weightUnit+")",t.stop,...(settings.stackMode?[msg("perRow")]:[]),j.layers,j.rating+" ("+weightUnit+")"].map(x=><th key={x}>{x}</th>)}
-        </tr></thead><tbody>{sheet.rows.map(r=><tr key={r.row+"-"+Boolean(settings.stacking?.[r.row]&&settings.stackMode)}>
+        </tr></thead><tbody>{sheet.rows.map((r,i)=><tr key={r.row+"-"+Boolean(settings.stacking?.[r.row]&&settings.stackMode)}>
           <td>{r.row}</td><td><bdi>{r.product.sku} · {r.product.name} {r.part}</bdi></td><td>{r.pallets||"—"}</td><td>{r.cartons}</td>
-          <td dir="ltr">{[r.product.length,r.product.width,r.product.height].map(showLength).join(" × ")}</td><td>{showWeight(r.gross)}</td>
+          <td dir="ltr">{expansion>0&&!r.pallets&&<small>{[source.rows[i].product.length,source.rows[i].product.width,source.rows[i].product.height].map(showLength).join(" × ")} → </small>}{[r.product.length,r.product.width,r.product.height].map(showLength).join(" × ")}</td><td>{showWeight(r.gross)}</td>
           <td><NumericInput ariaLabel={t.stop+" "+r.row} disabled={frozen} min={1} max={999} integer value={stopFor(r.row)}
             empty={!stopFor(r.row)} placeholder="—" onEmpty={()=>update({stops:{...settings.stops,[r.row]:0}})}
             onValueChange={v=>update({stops:{...settings.stops,[r.row]:v}})}
@@ -346,7 +396,7 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
         </tr>)}</tbody></table></div>
 
         <p>{t.review}</p>
-        {plan&&<button type="button" className="button" onClick={()=>report.current?.scrollIntoView({block:"start"})}>{t.draft}</button>}
+        {plan&&<button type="button" className="button" onClick={showReport}>{t.draft}</button>}
       </>}
     </div>
   </FeatureDialog>;

@@ -2,6 +2,9 @@
   "name": "container-load-planner",
   "version": "4.3.0",
   "private": true,
+  "browser": {
+    "./lib/packing/ui-lookup.ts": "./lib/packing/ui-browser-lookup.ts"
+  },
   "engines": {
     "node": "^22.13.0"
   },

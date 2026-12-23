@@ -1,0 +1,278 @@
+import type {PackingResult,PlacedBox} from "./types";
+import {forkReplay, forkStep, type SiteOptions} from "./manifest-site";
+import {fieldPath} from "./manifest-site-field";
+
+const EPS=1e-7;
+export function forkSummary(p:PackingResult,order:string[],machine:SiteOptions){
+  const rows=(["load","unload"] as const).flatMap(d=>forkReplay(p,order,d,machine));
+  const count=(flag:"corridor"|"wall"|"tip"|"capacity"|"short"|"span")=>
+    rows.filter(row=>row.issues.includes(flag)).length;
+  return {
+    moves:rows.length, flagged:rows.filter(row=>row.issues.length).length,
+    corridor:count("corridor"),wall:count("wall"),tip:count("tip"),
+    capacity:count("capacity"),short:count("short"),span:count("span"),
+    deficit:rows.reduce((sum,r)=>sum+Math.max(0,-r.side),0),
+    alerts:rows.reduce((sum,r)=>sum+r.issues.length,0),
+  };
+}
+export type ForkSummary=ReturnType<typeof forkSummary>;
+
+// A unit may require other units to be removed before it. Geometry and
+// supports are hard precedence constraints. Vehicle conflicts are preference
+// edges: a cycle stays visible as a failed replay, never as a clearance.
+export function travelOrder(p:PackingResult, order:string[], machine:SiteOptions, locked:number){
+  const boxes=p.placements;
+  if(boxes.length>240)return;
+  const ids=new Set(machine.palletIds);
+  const stops=boxes.map(b=>p.delivery?.[b.productId]?.stop||Infinity);
+  const hard=boxes.map(()=>[] as number[]);
+  const soft=boxes.map(()=>[] as number[]);
+  const byId=new Map(boxes.map((b,i)=>[b.id,i]));
+  for(const [i,b] of boxes.entries()){
+    for(const [j,a] of boxes.entries()){
+      if(i===j || a.y+a.dy<=b.y+EPS || b.y+b.dy<=a.y+EPS)continue;
+      const above=a.x+a.dx>b.x+EPS&&b.x+b.dx>a.x+EPS&&a.z>=b.z+b.dz-EPS;
+      const front=a.x>=b.x+b.dx-EPS&&a.z+a.dz>b.z+EPS&&b.z+b.dz>a.z+EPS;
+      if(above||front)hard[i].push(j);
+    }
+    if(machine.all||ids.has(b.productId)){
+      soft[i]=forkStep(p,b,0,boxes.filter(a=>a!==b),machine.forklift).blocking.map(id=>byId.get(id)!);
+    }
+  }
+  const index=order.map(id=>byId.get(id)!);
+  const schedule=(loading:boolean)=>{
+    const live=new Set(index);
+    const actions:number[]=[];
+    while(live.size>(loading?locked:0)){
+      let chosen=-1,least=Infinity;
+      // The loaded prefix remains in place throughout the suffix trial.
+      const first=loading?0:Math.min(...Array.from(live,i=>stops[i]));
+      for(const i of live){
+        if((loading?i<locked:stops[i]!==first)||hard[i].some(j=>live.has(j)))continue;
+        let hits=0;
+        for(const j of soft[i])if(live.has(j))hits++;
+        if(hits<least){chosen=i;least=hits;}
+        if(!hits)break;
+      }
+      if(chosen<0)return;
+      live.delete(chosen);
+      actions.push(chosen);
+    }
+    return actions;
+  };
+  const removal=schedule(false),reverse=locked||stops.some(v=>v!==stops[0])?schedule(true):removal?.slice();
+  if(!removal||!reverse)return;
+  const placements=[...boxes.slice(0,locked),...reverse.reverse().map(i=>boxes[i])];
+  const unload=removal.map(i=>boxes[i].id);
+  if(!fieldPath({...p,placements},unload))return;
+  return {placements,unload};
+}
+
+export type LaneColumn={base:PlacedBox;stack:PlacedBox[];fixed:boolean;pad:number};
+
+// Retain each stack and its longitudinal neighbours. Try to move narrow
+// pallets away from the door jambs, propagating changes through a whole
+// row. Greedy orders differ because opposite rows can compete for slack.
+export function* laneTrials(columns:LaneColumn[],lo:number,hi:number,gap:number,machine:SiteOptions){
+  if(columns.length>100)return;
+  const {forklift:f}=machine;
+  const ids=new Set(machine.palletIds);
+  const row=columns.slice().sort((a,b)=>a.base.y-b.base.y);
+  const need=row.map(c=>c.fixed||(!machine.all&&!ids.has(c.base.productId))?0:
+    Math.max(0,(Math.max(f.truckWidth,f.forkSpan)-c.base.dy)/2));
+  const after=row.map(()=>[] as number[]),before=row.map(()=>[] as number[]);
+  for(const [i,{base:b}] of row.entries()){
+    for(let j=i+1;j<row.length;j++){
+      const a=row[j].base;
+      if(a.x+a.dx+gap>b.x+EPS&&b.x+b.dx+gap>a.x+EPS){
+        after[i].push(j);before[j].push(i);
+      }
+    }
+  }
+  const lower=Math.max(lo,Math.min(...row.map(c=>c.base.y)));
+  const upper=Math.min(hi,Math.max(...row.map(c=>c.base.y+c.base.dy)));
+  const sequence=row.map((_,i)=>i);
+  const inward=sequence.filter(i=>need[i]>0);
+  for(const priority of [inward,inward.slice().reverse(),inward.slice().sort((a,b)=>need[a]-need[b])]){
+    const min=row.map(c=>c.fixed?c.base.y:lower);
+    const max=row.map(c=>c.fixed?c.base.y:upper-c.base.dy);
+    const propagate=(low:number[],high:number[])=>{
+      for(const i of sequence)for(const j of before[i])low[i]=Math.max(low[i],low[j]+row[j].base.dy+gap);
+      for(let i=row.length-1;i>=0;i--)for(const j of after[i])high[i]=Math.min(high[i],high[j]-row[i].base.dy-gap);
+      return low.every((v,i)=>v<=high[i]+EPS);
+    };
+    if(!propagate(min,max))continue;
+    for(const i of priority){
+      const low=min.slice(),high=max.slice();
+      low[i]=Math.max(low[i],lo+need[i]);
+      high[i]=Math.min(high[i],hi-row[i].base.dy-need[i]);
+      if(propagate(low,high))for(const j of sequence){min[j]=low[j];max[j]=high[j];}
+    }
+    for(const weight of [0,.5,1]){
+      const boxes:PlacedBox[]=[];
+      for(const [i,col] of row.entries()){
+        const y=col.fixed?col.base.y:min[i]*(1-weight)+max[i]*weight;
+        boxes.push(...col.stack.map(b=>({...b,y:y+col.pad})));
+      }
+      yield boxes;
+    }
+  }
+}
+
+type BeamState={y:number[];violations:number;deficit:number;waste:number;movement:number};
+
+// Longitudinally overlapping columns compete for the same bands across
+// the container. Retain a bounded set of alternative band assignments,
+// including positions centred on the allowable truck travel envelope.
+// This changes neither orientation, container membership nor supports.
+export function* laneSearch(columns:LaneColumn[],lo:number,hi:number,gap:number,machine:SiteOptions){
+  if(columns.length>60||columns.length<2||columns.some(c=>c.fixed))return;
+  const {forklift:f}=machine;
+  const ids=new Set(machine.palletIds);
+  const truck=Math.max(f.truckWidth,f.forkSpan);
+  for(const sign of [1,-1]){
+    const start=(b:PlacedBox)=>sign===1?b.x:-b.x-b.dx;
+    const row=columns.slice().sort((a,b)=>start(a.base)-start(b.base)||b.base.dy-a.base.dy);
+    let beam:BeamState[]=[{y:[],violations:0,deficit:0,waste:0,movement:0}];
+    const lower=Math.max(lo,Math.min(...row.map(c=>c.base.y)));
+    const upper=Math.min(hi,Math.max(...row.map(c=>c.base.y+c.base.dy)));
+    for(const [i,col] of row.entries()){
+      const b=col.base,w=b.dy;
+      const active:number[]=[];
+      for(let j=0;j<i;j++)if(start(row[j].base)+row[j].base.dx+gap>start(b)+EPS)active.push(j);
+      const min=lower,max=upper-w;
+      const need=machine.all||ids.has(b.productId)?Math.max(0,(truck-w)/2):0;
+      const left=lo+need,right=hi-w-need;
+      const unique=new Map<string,BeamState>();
+      for(const state of beam){
+        const occupied=active.slice().sort((j,k)=>state.y[j]-state.y[k]);
+        let low=min;
+        for(const j of [...occupied,-1]){
+          const high=j===-1?max:state.y[j]-w-gap;
+          if(low<=high+EPS){
+            const choices=new Set([low,high]);
+            if(left>low&&left<high)choices.add(left);
+            if(right>low&&right<high)choices.add(right);
+            for(const at of choices){
+              const deficit=Math.max(0,left-at,at-right);
+              const violations=state.violations+Number(deficit>EPS);
+              const y=[...state.y,at];
+              const key=active.map(k=>state.y[k]).join(",")+":"+at;
+              const waste=Math.min(high-at,at-low);
+              const next={y,violations,deficit:state.deficit+deficit,waste,movement:state.movement+Math.abs(at-b.y)};
+              const prev=unique.get(key);
+              if(!prev||compare(next,prev)<0)unique.set(key,next);
+            }
+          }
+          if(j!==-1)low=state.y[j]+row[j].base.dy+gap;
+        }
+      }
+      beam=[...unique.values()].sort(compare).slice(0,96);
+      if(!beam.length)break;
+    }
+    for(const state of beam.slice(0,4)){
+      yield row.flatMap((col,i)=>col.stack.map(b=>({...b,y:state.y[i]+col.pad})));
+    }
+  }
+}
+function compare(a:BeamState,b:BeamState){
+  return a.violations-b.violations||a.deficit-b.deficit||a.waste-b.waste||a.movement-b.movement;
+}
+
+// Compact the assigned lanes without passing another unit in that lane.
+// Physical sizes come from measured, padded columns, never nominal cartons.
+export function compactLanes(boxes:PlacedBox[],columns:LaneColumn[],gap:number){
+  const coords=new Map(boxes.map(b=>[b.id,b]));
+  const left=Math.min(...columns.map(c=>c.base.x));
+  const placed:PlacedBox[]=[];
+  const result:PlacedBox[]=[];
+  for(const c of columns.slice().sort((a,b)=>a.base.x-b.base.x)){
+    const b=c.base;
+    const y=coords.get(b.id)!.y-c.pad;
+    let x=left;
+    for(const other of placed){
+      if(other.y+other.dy+gap>y+EPS&&other.y<y+b.dy+gap-EPS)
+        x=Math.max(x,other.x+other.dx+gap);
+    }
+    if(c.fixed)x=b.x;
+    placed.push({...b,x,y});
+    result.push(...c.stack.map(unit=>({...unit,x:x+c.pad,y:y+c.pad})));
+  }
+  return result;
+}
+
+// Try exchanges between adjacent rows. A bounded, deterministic local
+// search can recover door space unavailable to a fixed depth assignment.
+// Final checks still re-import every shortlisted result into the solver.
+export function* deckSearch(columns:LaneColumn[],lo:number,hi:number,gap:number,machine:SiteOptions){
+  const n=columns.length;
+  if(n<3||n>42||columns.some(c=>c.fixed))return;
+  const {forklift:f}=machine;
+  const ids=new Set(machine.palletIds);
+  const truck=Math.max(f.truckWidth,f.forkSpan);
+  const deck=columns.map(({base:b})=>b);
+  const xmin=Math.min(...deck.map(b=>b.x)),xmax=Math.max(...deck.map(b=>b.x+b.dx));
+  const ymin=Math.min(...deck.map(b=>b.y)),ymax=Math.max(...deck.map(b=>b.y+b.dy));
+  const need=deck.map(b=>machine.all||ids.has(b.productId)?Math.max(0,(truck-b.dy)/2):0);
+  if(!need.some(Boolean))return;
+  const wx=new Float64Array(n),wy=new Float64Array(n);
+  let seed=1;
+  const pick=(max:number)=>{
+    seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+    return Math.floor(seed*max/4294967296);
+  };
+  type Candidate={penalty:number;door:number;loss:number;x:number[];y:number[]};
+  const winners:Candidate[]=[];
+  const compare=(a:Candidate,b:Candidate)=>a.penalty-b.penalty||b.door-a.door||a.loss-b.loss;
+  let best=Infinity,base=deck.map((_,i)=>i);
+  for(let round=0;round<1000;round++){
+    if(round%125===0){
+      best=Infinity;
+      const k=(round/125)%4;
+      const key=(b:PlacedBox)=>k===0?b.x:k===1?-b.dx*b.dy:k===2?-b.dx:-b.dy;
+      base.sort((a,b)=>key(deck[a])-key(deck[b])||deck[a].y-deck[b].y);
+    }
+    const order=base.slice();
+    for(let swap=round%125===0?0:1+pick(3);swap>0;swap--){
+      const i=pick(n),j=pick(n);
+      [order[i],order[j]]=[order[j],order[i]];
+    }
+    let end=xmin,penalty=0,loss=0;
+    const mirror=round%250>=125;
+    for(let k=0;k<n;k++){
+      const i=order[k],b=deck[i];
+      let x=Infinity,y=0,minimum=Infinity;
+      // For a given band, place the column against the skyline. Prefer
+      // leaving unoccupied strips along the edge for the loose cartons.
+      for(let edge=-3;edge<k;edge++){
+        const side=edge===-3?b.y:edge===-2?(mirror?ymax-b.dy:ymin):
+          edge===-1?(mirror?hi-b.dy-need[i]:lo+need[i]):
+          mirror?wy[order[edge]]-gap-b.dy:wy[order[edge]]+deck[order[edge]].dy+gap;
+        if(side<ymin-EPS||side>ymax-b.dy+EPS)continue;
+        let depth=xmin;
+        for(let j=0;j<k;j++){
+          const p=order[j],other=deck[p];
+          if(wy[p]+other.dy+gap>side+EPS&&wy[p]<side+b.dy+gap-EPS)
+            depth=Math.max(depth,wx[p]+other.dx+gap);
+        }
+        const missing=Math.max(0,lo+need[i]-side,side+b.dy+need[i]-hi);
+        const value=depth+(missing>EPS?Math.min(260,missing*2)*(Math.floor(round/125)%4)/3:0);
+        if(value<minimum){minimum=value;x=depth;y=side;}
+      }
+      wx[i]=x;wy[i]=y;
+      end=Math.max(end,x+b.dx);
+      const deficit=Math.max(0,lo+need[i]-y,y+b.dy+need[i]-hi);
+      if(deficit>EPS)penalty++;
+      loss+=deficit;
+    }
+    const grade=Math.max(end-xmax,0)*20+penalty*300+loss+end*.15;
+    if(grade<=best){base=order;best=grade;}
+    if(end>xmax+EPS)continue;
+    const item={penalty,door:xmax-end,loss,x:Array.from(wx),y:Array.from(wy)};
+    if(winners.some(a=>compare(a,item)===0))continue;
+    winners.push(item);
+    winners.sort(compare);
+    if(winners.length>5)winners.pop();
+  }
+  for(const best of winners)yield columns.flatMap(({stack,pad},i)=>stack.map(b=>({...b,x:best.x[i]+pad,y:best.y[i]+pad})));
+}

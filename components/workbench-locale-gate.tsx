@@ -1,4 +1,5 @@
-import { SUPPORTED_LANGUAGES } from "../lib/packing/ui-locales";
+import { taskCopy } from "../lib/packing/workbench-task-copy";
+import { SUPPORTED_LANGUAGES } from "../lib/packing/ui-registry";
 
 const id = "cargo-workbench-locale-gate";
 const copies = {
@@ -40,10 +41,21 @@ const style = `
 }
 `;
 const noticeStyle = `
+section { width:min(29rem,calc(100vw - 2rem)); display:grid; gap:1rem; justify-items:start; text-align:start; }
+strong { font-size:1.3rem; font-weight:700; }
+.select { position:relative;display:inline-flex;align-items:center;box-sizing:border-box;background:#0f766e; color:white; border:none; border-radius:.5rem; padding:.8rem 1rem; min-height:44px; font:inherit; font-weight:600; cursor:pointer; }
+input {position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;}
+.select:focus-within,a:focus-visible { outline:3px solid #0284c7; outline-offset:4px; }
+small,p { font-size:.875rem; margin:0; line-height:1.55; }
+p { font-variant-numeric:tabular-nums; }
 a { visibility: hidden; color: inherit; }
 :host([data-slow]) a { visibility: visible; }
 `;
 const titles = Object.fromEntries(SUPPORTED_LANGUAGES.map(({code,title})=>[code,title]));
+const intake = Object.fromEntries(SUPPORTED_LANGUAGES.map(({code})=>{
+  const words=taskCopy(code);
+  return [code,[words("quick"),words("hint")]];
+}));
 const bootstrap = `(() => {
   try {
     let saved;
@@ -70,7 +82,44 @@ const bootstrap = `(() => {
       event.preventDefault();
       location.reload();
     });
-    notice.replaceChildren(css, status, reload);
+    // This button and file picker work even while React and the 3D viewer
+    // are still downloading. Never persist a file or send it to the server.
+    const [label,hint] = ${JSON.stringify(intake)}[language];
+    const section = document.createElement("section");
+    const brand = document.createElement("strong");
+    brand.textContent="CargoFit";
+    const button=document.createElement("label");
+    const file=document.createElement("input");
+    const detail=document.createElement("small");
+    detail.textContent=hint;
+    file.type="file";file.accept=".xlsx";file.setAttribute("aria-label",label);
+    file.dataset.testid="startup-upload";
+    button.className="select";
+    button.textContent=label;
+    button.append(file);
+    const workerUrl=${JSON.stringify(process.env.NEXT_PUBLIC_MANIFEST_WORKER??"")};
+    file.onfocus=file.onpointerenter=()=>{
+      if(workerUrl && !gate.warmWorker && gate.hasAttribute("data-pending")){
+        try {
+          const worker=new Worker(workerUrl,{type:"module"});
+          gate.warmWorker=worker;
+          worker.onerror=()=>{ if(gate.warmWorker===worker){worker.terminate();delete gate.warmWorker;} };
+        }catch{}
+      }
+    };
+    file.onchange=()=>{
+      const chosen=file.files && file.files[0];
+      if(!chosen)return;
+      file.value="";
+      if(!gate.hasAttribute("data-pending")){
+        gate.dispatchEvent(new CustomEvent("cargofit-file",{detail:chosen}));
+        return;
+      }
+      gate.intakeFile=chosen;
+      status.textContent=chosen.name+" · "+copy[language][0];
+    };
+    section.append(brand,button,detail,status,reload);
+    notice.replaceChildren(css,section);
     gate.lang = language;
     gate.dir = language === "ar" ? "rtl" : "ltr";
     gate.setAttribute("data-pending", "");
@@ -90,13 +139,24 @@ export function WorkbenchLocaleGate() {
 }
 
 /** Called after the localized workbench, not just the language store, commits. */
-export function finishWorkbenchLocaleGate() {
-  const gate = document.getElementById(id);
+export function finishWorkbenchLocaleGate(accept:(file:File)=>void,park:(worker:Worker)=>void) {
+  const gate = document.getElementById(id) as (HTMLElement & {intakeFile?:File;warmWorker?:Worker})|null;
   if (!gate) return;
+  const receive=(event:Event)=>{
+    const file=(event as CustomEvent<File>).detail;
+    if(file instanceof File)accept(file);
+  };
+  // A native chooser can finish after the localized workbench has mounted.
+  gate.addEventListener("cargofit-file",receive);
+  if(gate.warmWorker){park(gate.warmWorker);delete gate.warmWorker;}
+  if(gate.intakeFile){accept(gate.intakeFile);delete gate.intakeFile;}
+  const restoreFocus=gate.shadowRoot?.activeElement?.tagName==="INPUT";
   gate.removeAttribute("data-pending");
   gate.removeAttribute("data-slow");
   gate.removeAttribute("lang");
   gate.removeAttribute("dir");
   // Do not retain any strings from the previous language after startup.
   gate.shadowRoot?.replaceChildren();
+  if(restoreFocus)document.querySelector<HTMLButtonElement>('[data-testid="quick-manifest"]')?.focus({preventScroll:true});
+  return ()=>gate.removeEventListener("cargofit-file",receive);
 }

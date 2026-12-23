@@ -3,7 +3,7 @@ import { ULD_PREFIX, uldProfile } from "../lib/packing/uld-profile";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DimensionControls } from "./dimension-controls";
 import { useTransportAppearance } from "./transport-appearance";
-import { formatDimension, rulerGraduations } from "../lib/packing/scene-dimensions";
+import { formatDimension, rulerGraduations } from "../lib/packing/dimension-ruler";
 import { WorkbenchMeasureInput, useDisplayMeasures } from "./workbench-units";
 import {displayContainer} from "../lib/packing/display-examples";
 import { tr, useLanguage } from "./language";
@@ -21,7 +21,8 @@ import {
 } from "../lib/packing/site-exclusions";
 import type { ContainerSpec } from "../lib/packing/types";
 import { useWebGLSupport } from "./use-webgl-support";
-import { SiteExclusion3DViewport } from "./site-exclusion-3d-viewport";
+import dynamic from "next/dynamic";
+const SiteExclusion3DViewport = dynamic(() => import("./site-exclusion-3d-viewport").then(m=>m.SiteExclusion3DViewport),{ssr:false,loading:()=> <div role="status" className="scene-loading">{tr("正在准备三维视图…")}</div>});
 import { WizardGpuSlot } from "./wizard-gpu-surfaces";
 
 const axes = ["x", "y", "z", "dx", "dy", "dz"] as const;

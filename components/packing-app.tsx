@@ -22,28 +22,17 @@ import {cargoEntryColumns,cargoEntryExportColumns,cargoEntryRows} from "./cargo-
 import {WorkspaceDraftNotice} from "./workspace-draft-notice";
 import {DEMO_PRODUCTS,DEMO_ACCESS,demoPalletBuild,isDemoOrder} from "../lib/packing/demo-order";
 import {CargoSpaceWarnings} from "./cargo-space-warnings";
-import {SmartPasteImporter} from "./smart-paste-importer";
-import {SkuLibraryDrawer} from "./sku-library-drawer";
-import {TradeProWorkbench} from "./trade-pro-workbench";
-import { EngineeringAnalyticsPanel } from "./engineering-analytics-panel";
 import {CrewShareButton} from "./crew-share-panel";
 import {ROAD_WEIGHT_PRESETS,recommendedPayloadLimitKg,type RoadWeightPreset} from "../lib/packing/trade-compliance";
 import {issueDeliveryIdentity} from "../lib/packing/delivery-identity";
 import {FieldEventError,type FieldCopy} from "../lib/packing/field-notice";
 import {renderFieldNotice} from "../lib/packing/ui-field-notice-render";
-import {OrderCapacityTrial} from "./order-capacity-trial";
 import {oneLayerPalletCeilings} from "../lib/packing/pallet-height";
 import {withPalletRecipe} from "../lib/packing/pallet-recipe";
 import {palletSpecifications} from "../lib/packing/pallet-specifications";
-import {EngineeringChecks} from "./engineering-checks";
 import type {EngineeringDocument} from "../lib/packing/engineering-checks";
-import {QualityBenchmarks} from "./quality-benchmarks";
-import {WeighingPanel} from "./weighing-panel";
 import type {WeighingRecords} from "../lib/packing/weighing";
-import {OperationsPanel} from "./operations-panel";
 import type {OperationRecords} from "../lib/packing/operations";
-import {DeliveryVersionPanel} from "./delivery-version-panel";
-import {FieldJournalPanel} from "./field-journal-panel";
 import {guardFieldRevision,lockLoadedFieldPositions,readRevisionFieldRecords,readVersionFieldRecords,rememberFieldRecords,requireKnownFieldHandover,type FieldRecords} from "../lib/packing/field-records";
 import {ContainerAccessorySettings} from "./container-accessory-settings";
 import {ContainerAccessoryManifest} from "./container-accessory-manifest";
@@ -85,7 +74,6 @@ import {
   X,
 } from "lucide-react";
 import dynamic from "next/dynamic";
-import {OrderLineEditor} from "./order-line-editor";
 import { parseShippingMark } from "../lib/packing/shipping-mark";
 import {adoptOrderDelivery,inheritOrderDelivery,orderDelivery,copyOrderRows,importOrderRows,updateOrderQuantities,assertOrderReferences,parseOrderLine} from "../lib/packing/order-lines";
 import { shapeDetails, shapeCanSupport } from "../lib/packing/cargo-shape";
@@ -157,37 +145,28 @@ import {
 } from "../lib/packing/units";
 import { NumericInput } from "./numeric-input";
 import { finishWorkbenchLocaleGate } from "./workbench-locale-gate";
-import { ProductCatalog, CustomerReportPanel } from "./product-catalog";
 import { CrateStackPreflight } from "./crate-stack-preflight";
-import { DimensionScenarios } from "./dimension-scenarios";
 import { WorkflowTools, type WorkflowToolGroup } from "./workflow-tools";
 import type { GuideTarget } from "../lib/help/topics";
-import {ContinuousRefill} from "./continuous-refill";
-import {TopTrialPanel} from "./top-trial";
-import {RowTrial} from "./row-trial";
 import {supportsRowTrial} from "../lib/packing/row-trial";
-import { ArchiveLibrary, BearingRules, UnloadedReasons, ManualPlan, FieldGuide, FleetPlanner } from "./planning-upgrades";
 import type {FleetSnapshot} from "../lib/packing/fleet-tail";
 import { RemainingCapacity } from "./remaining-capacity";
-import { SpaceModelPreview } from "./space-model-preview";
 import { WizardGpuSlot, WizardGpuSurfaces } from "./wizard-gpu-surfaces";
 import { usePlanEditor } from "./use-plan-editor";
 import {parseSiteExclusions} from "../lib/packing/site-exclusions";
 import {SiteExclusionSettings} from "./site-exclusion-settings";
-import {VehicleEngineeringReview,VehicleEngineeringSettings} from "./vehicle-engineering";
 import {parseVehicleEngineering} from "../lib/packing/vehicle-engineering";
 import { CargoLoadingAllocation } from "./cargo-loading-allocation";
+import { CartonExpansion } from "./carton-expansion";
+import { canExpandCarton, cartonBackupRows, cartonsForCalculation, editableCartons, isCartonExpansionPercent, nominalForCartonTarget, withNominalCartonSizes } from "../lib/packing/carton-expansion";
+import { cartonExpansionLabels } from "../lib/packing/carton-expansion-labels";
 import { WorkbenchUnits } from "./workbench-units";
-import { PalletBuildSettings } from "./pallet-build-settings";
 import {parsePreparedPalletLayout,type PreparedPalletLayout} from "../lib/packing/prepared-pallet-layout";
 import { DEFAULT_PALLET_BUILD, parseLoadingWorkflow, parsePalletBuild } from "../lib/packing/loading-workflow";
 import type { LoadingWorkflow, PalletBuildOptions } from "../lib/packing/types";
 import { PrebuiltPalletPanel } from "./prebuilt-pallet-panel";
 import {parsePalletLayerTemplates,type PalletLayerTemplate} from "../lib/packing/pallet-layer";
-import { PalletManifest } from "./pallet-manifest";
 import { PalletOrderConsolidationButton } from "./pallet-order-consolidation";
-import { PlacementManifest } from "./placement-manifest";
-import { LongSupportPanel } from "./long-support-panel";
 import { PlanReviewPanel, ResultAuditPanel, SecuringReviewSignoffPanel } from "./result-audit-panel";
 import {usePlanReview,useWorkbenchReleasePolicy} from "./use-plan-review";
 import type { PlanReviewEvidence } from "../lib/packing/plan-review";
@@ -206,10 +185,11 @@ import { assertPlanAdoption } from "../lib/packing/optimization-source";
 import { auditPackingResult } from "../lib/packing/result-audit";
 import { WorkflowSteps, workflowStepLabel, type WorkflowStep } from "./workflow-steps";
 import { focusResultReviewFinding } from "./review-navigation";
+import { whenWorkspaceTargetReady } from "./workspace-target";
 import { isSimpleStep, modeSwitchTarget, navigationMode } from "../lib/packing/workflow-navigation";
 import { palletOnlyDefaults } from "../lib/packing/packaging-presets";
 import { MAX_WORKSPACE_BYTES, parseWorkspaceBackup, restoreWorkspaceForEditing, serializeIssuedWorkspaceBackup, serializeWorkspaceBackup, type WorkspaceInputs } from "../lib/packing/workspace-file";
-import { PlanViews } from "./plan-views";
+import { localizedDownloadReplacer, localizedOrderRow, localizedReleaseReason } from "../lib/packing/download-labels";
 import { WorkbenchTabs } from "./workbench-tabs";
 import { SceneErrorBoundary } from "./scene-error-boundary";
 import { ManifestDialog } from "./manifest-dialog";
@@ -217,28 +197,63 @@ import { manifestCopy } from "../lib/packing/manifest-copy";
 import { FeatureDialog } from "./feature-dialog";
 import { WorkspaceFileMenu } from "./workspace-file-menu";
 
-import { CargoSettings } from "./cargo-settings";
 import { ZeroLoadNotice } from "./cargo-fit-notice";
 import { LoadingShortfall } from "./loading-shortfall";
-import { LoadingRuleSettings } from "./loading-rule-settings";
 import { TransportPicker, transportSpaceName } from "./transport-picker";
 import { LearningHub } from "./learning-hub";
 import { CloudAccount } from "./cloud-account";
-import { PlanViewer } from "./plan-viewer";
 import {reviewResultLayoutStrategy, chooseCachedResultLayout, resultLayoutSnapshot, samePhysicalSlots, RESULT_LAYOUTS, type ResultLayout, type LayoutStrategyChecks, type LayoutCacheChoice} from "../lib/packing/result-layout-options";
 import { DEFAULT_LOADING_RULES, parseLoadingRules } from "../lib/packing/loading-rules";
 import { TransportProfileNote } from "./transport-profile-note";
 import { previewCapacity, TRANSPORT_PRESETS } from "../lib/packing/transport-library";
-import {warmManifestWorker} from "../lib/packing/manifest-client";
+import {warmManifestWorker,parkManifestWorker} from "../lib/packing/manifest-client";
 import {taskCopy} from "../lib/packing/workbench-task-copy";
 import type {ManifestSheet} from "../lib/packing/business-manifest";
 import { importSpreadsheet, PackingListImport } from "../lib/packing/spreadsheet-client";
-import { FloorPalletSettings } from "./floor-pallet-settings";
 import { parseFloorPalletConfig } from "../lib/packing/floor-pallets";
 import type { FloorPalletConfig, LoadingRules } from "../lib/packing/types";
 import type { IndustryCase } from "../lib/packing/industry-cases";
 import {catalogName,tr, useLanguage, useInitialLocaleReady, getAppLanguage, tt, trText} from "./language";
 
+// Keep the solver and editable draft available while specialised viewers load.
+function loadingPanel(){return <span role="status" className="workbench-loading">{taskCopy(getAppLanguage())("loading")}</span>;}
+function loadingPreview(){return <div className="scene-loading" role="status">{tr("正在准备三维视图…")}</div>;}
+const SpaceModelPreview = dynamic(() => import("./space-model-preview").then(m => m.SpaceModelPreview), { ssr:false, loading: loadingPreview });
+const ProductCatalog = dynamic(() => import("./product-catalog").then(m => m.ProductCatalog), { ssr:false, loading: loadingPanel });
+const CustomerReportPanel = dynamic(() => import("./product-catalog").then(m => m.CustomerReportPanel), { ssr:false, loading: loadingPanel });
+const DimensionScenarios = dynamic(() => import("./dimension-scenarios").then(m => m.DimensionScenarios), { ssr:false, loading: loadingPanel });
+const ArchiveLibrary = dynamic(() => import("./planning-upgrades").then(m => m.ArchiveLibrary), { ssr:false, loading: loadingPanel });
+const BearingRules = dynamic(() => import("./planning-upgrades").then(m => m.BearingRules), { ssr:false, loading: loadingPanel });
+const UnloadedReasons = dynamic(() => import("./planning-upgrades").then(m => m.UnloadedReasons), { ssr:false, loading: loadingPanel });
+const ManualPlan = dynamic(() => import("./planning-upgrades").then(m => m.ManualPlan), { ssr:false, loading: loadingPanel });
+const FieldGuide = dynamic(() => import("./planning-upgrades").then(m => m.FieldGuide), { ssr:false, loading: loadingPanel });
+const FleetPlanner = dynamic(() => import("./planning-upgrades").then(m => m.FleetPlanner), { ssr:false, loading: loadingPanel });
+const PalletBuildSettings = dynamic(() => import("./pallet-build-settings").then(m => m.PalletBuildSettings), { ssr:false, loading: loadingPanel });
+const PalletManifest = dynamic(() => import("./pallet-manifest").then(m => m.PalletManifest), { ssr:false, loading: loadingPanel });
+const PlanViews = dynamic(() => import("./plan-views").then(m => m.PlanViews), { ssr:false, loading: loadingPanel });
+const CargoSettings = dynamic(() => import("./cargo-settings").then(m => m.CargoSettings), { ssr:false, loading: loadingPanel });
+const PlanViewer = dynamic(() => import("./plan-viewer").then(m => m.PlanViewer), { ssr:false, loading: loadingPanel });
+const FloorPalletSettings = dynamic(() => import("./floor-pallet-settings").then(m => m.FloorPalletSettings), { ssr:false, loading: loadingPanel });
+const OrderCapacityTrial = dynamic(() => import("./order-capacity-trial").then(m => m.OrderCapacityTrial), { ssr:false, loading: loadingPanel });
+const EngineeringAnalyticsPanel = dynamic(() => import("./engineering-analytics-panel").then(m => m.EngineeringAnalyticsPanel), { ssr:false, loading: loadingPanel });
+const TradeProWorkbench = dynamic(() => import("./trade-pro-workbench").then(m => m.TradeProWorkbench), { ssr:false, loading: loadingPanel });
+const EngineeringChecks = dynamic(() => import("./engineering-checks").then(m => m.EngineeringChecks), { ssr:false, loading: loadingPanel });
+const OperationsPanel = dynamic(() => import("./operations-panel").then(m => m.OperationsPanel), { ssr:false, loading: loadingPanel });
+const WeighingPanel = dynamic(() => import("./weighing-panel").then(m => m.WeighingPanel), { ssr:false, loading: loadingPanel });
+const QualityBenchmarks = dynamic(() => import("./quality-benchmarks").then(m => m.QualityBenchmarks), { ssr:false, loading: loadingPanel });
+const LoadingRuleSettings = dynamic(() => import("./loading-rule-settings").then(m => m.LoadingRuleSettings), { ssr:false, loading: loadingPanel });
+const FieldJournalPanel = dynamic(() => import("./field-journal-panel").then(m => m.FieldJournalPanel), { ssr:false, loading: loadingPanel });
+const ContinuousRefill = dynamic(() => import("./continuous-refill").then(m => m.ContinuousRefill), { ssr:false, loading: loadingPanel });
+const TopTrialPanel = dynamic(() => import("./top-trial").then(m => m.TopTrialPanel), { ssr:false, loading: loadingPanel });
+const RowTrial = dynamic(() => import("./row-trial").then(m => m.RowTrial), { ssr:false, loading: loadingPanel });
+const DeliveryVersionPanel = dynamic(() => import("./delivery-version-panel").then(m => m.DeliveryVersionPanel), { ssr:false, loading: loadingPanel });
+const LongSupportPanel = dynamic(() => import("./long-support-panel").then(m => m.LongSupportPanel), { ssr:false, loading: loadingPanel });
+const PlacementManifest = dynamic(() => import("./placement-manifest").then(m => m.PlacementManifest), { ssr:false, loading: loadingPanel });
+const OrderLineEditor = dynamic(() => import("./order-line-editor").then(m => m.OrderLineEditor), { ssr:false, loading: loadingPanel });
+const VehicleEngineeringReview = dynamic(() => import("./vehicle-engineering").then(m => m.VehicleEngineeringReview), { ssr:false, loading: loadingPanel });
+const VehicleEngineeringSettings = dynamic(() => import("./vehicle-engineering").then(m => m.VehicleEngineeringSettings), { ssr:false, loading: loadingPanel });
+const SmartPasteImporter = dynamic(() => import("./smart-paste-importer").then(m => m.SmartPasteImporter), { ssr:false, loading: loadingPanel });
+const SkuLibraryDrawer = dynamic(() => import("./sku-library-drawer").then(m => m.SkuLibraryDrawer), { ssr:false, loading: loadingPanel });
 const ContainerScene = dynamic(() => import("./container-scene").then((module) => module.ContainerScene), {
   ssr: false,
   loading: () => <div className="scene-loading" role="status">{tr("正在准备三维视图…")}</div>,
@@ -498,6 +513,7 @@ export function PackingApp() {
   );
   const [container, setContainer] = useState<ContainerSpec>({ ...CONTAINER_PRESETS[2] });
   const [clearance, setClearance] = useState(10);
+  const [cartonExpansionPercent, setCartonExpansionPercent] = useState(0);
   const [products, setProducts] = useState<ProductInput[]>(() => structuredClone(DEMO_PRODUCTS));
   const [palletLayerTemplates,setPalletLayerTemplates]=useState<PalletLayerTemplate[]>([]);
   const [autoCalculate, setAutoCalculate] = useState(false);
@@ -546,7 +562,7 @@ export function PackingApp() {
   const setMessage = useCallback((text: WorkbenchNotice, status?: "done" | "error") => setNotice({text, status}), []);
   const [workspaceConfirmation, setWorkspaceConfirmation] = useState<(
     | { kind: "sample" | "restore"; description: string; fileName?: string; apply: () => void }
-    | { kind: "tool" | "case"; description: string; fileName?: never; input: Pick<IndustryCase, "container" | "products"> & {onePallet?:PalletBuildOptions} }
+    | { kind: "tool" | "case"; description: () => string; fileName?: never; input: Pick<IndustryCase, "container" | "products"> & {onePallet?:PalletBuildOptions} }
   ) | null>(null);
   const restoreAttempt = useRef(0);
   const [dirty, setDirty] = useState(false);
@@ -555,7 +571,10 @@ export function PackingApp() {
     if (hydrated && initialLocaleReady && language === getAppLanguage() && document.documentElement.lang === numberLocale) {
       // Next can replace the prerendered title as it hydrates the workbench.
       document.title = getLanguageMeta(language).title;
-      finishWorkbenchLocaleGate();
+      return finishWorkbenchLocaleGate(file=>{
+        setParsedManifest(undefined);
+        setManifestFile(file);
+      },parkManifestWorker);
     }
   }, [hydrated, initialLocaleReady, language, numberLocale]);
   const [restoredLocalDraft,setRestoredLocalDraft] = useState(false);
@@ -704,6 +723,7 @@ export function PackingApp() {
             practicalTargetPercent?: number;
             container?: ContainerSpec;
             clearance?: number;
+            cartonExpansionPercent?: number;
             products?: ProductInput[];
             customContainers?: ContainerSpec[];
             targetVolumePercent?: number;
@@ -724,6 +744,7 @@ export function PackingApp() {
             setPracticalTargetPercent(clampNumber(data.practicalTargetPercent, DEFAULT_PRACTICAL_TARGET * 100, 50, 95));
           }
           if (data.container) setContainer(normalizeContainerDraft(data.container, CONTAINER_PRESETS[2]));
+          if (isCartonExpansionPercent(data.cartonExpansionPercent)) setCartonExpansionPercent(data.cartonExpansionPercent);
           if (typeof data.clearance === "number") setClearance(clampNumber(data.clearance, 10, 0, 50));
           if (Array.isArray(data.products) && data.products.length) {
             setProducts(normalizeProductList(data.products));
@@ -749,11 +770,11 @@ export function PackingApp() {
     return () => window.clearTimeout(timer);
   }, [setMessage]);
 
-  const lastSavedDraftRef = useRef<Partial<WorkspaceInputs>>({});
+  const lastSavedDraftRef = useRef<Partial<WorkspaceInputs> & { cartonExpansionPercent?: number }>({});
   const persistDraft = useCallback((patch: Partial<WorkspaceInputs> = {}) => {
     if (!hydrated) return;
     try {
-      const snapshot = { palletLayerTemplates, workflow, palletBuild, preparedPalletLayout, floorPallets, loadingRules, mode, strategy, practicalTargetPercent, container, clearance, products, customContainers, targetVolumePercent, targetWeightPercent, lengthUnit, weightUnit, ...patch };
+      const snapshot = { palletLayerTemplates, workflow, palletBuild, preparedPalletLayout, floorPallets, loadingRules, mode, strategy, practicalTargetPercent, container, clearance, cartonExpansionPercent, products, customContainers, targetVolumePercent, targetWeightPercent, lengthUnit, weightUnit, ...patch };
       lastSavedDraftRef.current = snapshot;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
       setStorageState("saved");
@@ -761,16 +782,16 @@ export function PackingApp() {
       setStorageState("error");
       setMessage("本机草稿保存失败：浏览器存储不可用或空间不足");
     }
-  }, [palletLayerTemplates,workflow,palletBuild,preparedPalletLayout,floorPallets,loadingRules, clearance, container, customContainers, hydrated, lengthUnit, mode, practicalTargetPercent, products, strategy, targetVolumePercent, targetWeightPercent, weightUnit, setMessage]);
+  }, [palletLayerTemplates,workflow,palletBuild,preparedPalletLayout,floorPallets,loadingRules, clearance, cartonExpansionPercent, container, customContainers, hydrated, lengthUnit, mode, practicalTargetPercent, products, strategy, targetVolumePercent, targetWeightPercent, weightUnit, setMessage]);
 
   useEffect(() => {
     if (!hydrated) return;
-    lastSavedDraftRef.current = { palletLayerTemplates, workflow, palletBuild, preparedPalletLayout, floorPallets, loadingRules, mode, strategy, practicalTargetPercent, container, clearance, products, customContainers, targetVolumePercent, targetWeightPercent, lengthUnit, weightUnit };
+    lastSavedDraftRef.current = { palletLayerTemplates, workflow, palletBuild, preparedPalletLayout, floorPallets, loadingRules, mode, strategy, practicalTargetPercent, container, clearance, cartonExpansionPercent, products, customContainers, targetVolumePercent, targetWeightPercent, lengthUnit, weightUnit };
     const saveTimer = window.setTimeout(() => persistDraft(), STORAGE_SAVE_DELAY_MS);
     const saveBeforeLeaving = () => persistDraft(lastSavedDraftRef.current);
     window.addEventListener("pagehide", saveBeforeLeaving);
     return () => { window.clearTimeout(saveTimer); window.removeEventListener("pagehide", saveBeforeLeaving); };
-  }, [palletLayerTemplates,hydrated, persistDraft, workflow, palletBuild, preparedPalletLayout, floorPallets, loadingRules, mode, strategy, practicalTargetPercent, container, clearance, products, customContainers, targetVolumePercent, targetWeightPercent, lengthUnit, weightUnit]);
+  }, [palletLayerTemplates,hydrated, persistDraft, workflow, palletBuild, preparedPalletLayout, floorPallets, loadingRules, mode, strategy, practicalTargetPercent, container, clearance, cartonExpansionPercent, products, customContainers, targetVolumePercent, targetWeightPercent, lengthUnit, weightUnit]);
 
   useEffect(() => () => {
     terminateActiveWorkers();
@@ -902,7 +923,21 @@ export function PackingApp() {
     setMessage(cachedPlan.validation.valid?strategyNoticeOf(cachedPlan):{code:"invalid",detail:cachedPlan.validation.errors[0]});
   };
 
-  const enteredProducts = useMemo(() => selectProductsForMode(products, mode), [mode, products]);
+  // Edit nominal sizes only. Solver, review and scene consumers share physical sizes.
+  const nominalProducts = useMemo(() => selectProductsForMode(products, mode), [mode, products]);
+  const enteredProducts = useMemo(() => cartonsForCalculation(nominalProducts, cartonExpansionPercent), [nominalProducts, cartonExpansionPercent]);
+  const backupRows = useMemo(() => cartonBackupRows(products, cartonExpansionPercent), [products, cartonExpansionPercent]);
+  const changeCartonExpansion = (percent: number) => {
+    if (percent === cartonExpansionPercent) return;
+    setCartonExpansionPercent(percent);
+    // Prepared positions, including suspended workflow drafts, refer to the old geometry.
+    setPreparedPalletLayout(undefined);
+    for (const saved of Object.values(modePackagingDrafts.current)) if (saved) saved.layout = undefined;
+    markDirty();
+  };
+  const expansionControls = <CartonExpansion products={nominalProducts} unit={lengthUnit} value={cartonExpansionPercent}
+    onChange={changeCartonExpansion} resetToken={numericResetVersion} locked={hasManualPreparation}
+    invalid={invalidNumericFields.has("carton-expansion")} onValidity={valid => setNumericFieldValidity("carton-expansion", valid)} />;
   const canAutoQuantities = mode === "mixed" && (workflow === "direct" || workflow === "palletized");
   const hasAutoQuantities = enteredProducts.some(p => p.autoQuantity);
   const specifiedProducts = useMemo(() => resolveKitQuantities(enteredProducts), [enteredProducts]);
@@ -914,6 +949,7 @@ export function PackingApp() {
       : enteredProducts,
     [canAutoQuantities, enteredProducts, hasAutoQuantities, result],
   );
+  const cargoFitWarnings = <CargoSpaceWarnings products={activeProducts} container={container} clearance={clearance} palletBuild={workflow==="pallet-only"||workflow==="palletized"?palletBuild:undefined} includeVehicleCheck={workflow!=="pallet-only"}/>;
   const [reviewPick,setReviewPick]=useState<{planId:string;fingerprint:string;pick:ReviewPick}|null>(null);
   // A peer progress message can replace the envelope without changing this selected snapshot.
   const reviewSource=result?.strategyPlans?.[result.strategy]??result;
@@ -935,7 +971,7 @@ export function PackingApp() {
   };
   const activeReviewEvidence = currentPlanFingerprint ? reviewEvidenceByFingerprint[currentPlanFingerprint] : undefined;
   const {report:planReview,pending:reviewPending,failed:reviewUnavailable}=usePlanReview(reviewSource,activeProducts,resultAudit,activeReviewEvidence);
-  const demoOrder=isDemoOrder(activeProducts);
+  const demoOrder=isDemoOrder(nominalProducts);
   const exampleOrder=demoOrder||activeProducts.length===SAMPLE_PRODUCTS.length&&activeProducts.every((p,i)=>{
     const sample=SAMPLE_PRODUCTS[i];
     return p.sku===sample.sku&&p.length===sample.length&&p.width===sample.width&&p.height===sample.height&&p.quantity===sample.quantity&&p.weight===sample.weight;
@@ -1365,6 +1401,7 @@ export function PackingApp() {
     setTargetWeightPercent(90);
     setContainer({ ...CONTAINER_PRESETS[2] });
     setPracticalTargetPercent(recommendedPracticalTarget(CONTAINER_PRESETS[2]) * 100);
+    setCartonExpansionPercent(0);
     setClearance(10);
     setProducts(structuredClone(DEMO_PRODUCTS));
     setProductPage(0);
@@ -1404,6 +1441,7 @@ export function PackingApp() {
     setTargetWeightPercent(90);
     setContainer({ ...CONTAINER_PRESETS[2] });
     setPracticalTargetPercent(recommendedPracticalTarget(CONTAINER_PRESETS[2]) * 100);
+    setCartonExpansionPercent(0);
     setClearance(10);
     setProducts(DIMENSION_TEST_PRODUCTS.map((item) => ({ ...item })));
     setResultBundle(null);
@@ -1426,6 +1464,7 @@ export function PackingApp() {
     setTargetWeightPercent(90);
     setContainer({ ...CONTAINER_PRESETS[2] });
     setPracticalTargetPercent(recommendedPracticalTarget(CONTAINER_PRESETS[2]) * 100);
+    setCartonExpansionPercent(0);
     setClearance(10);
     setProducts(TWO_CARTON_SET_PRODUCTS.map((item) => ({ ...item })));
     setResultBundle(null);
@@ -1448,6 +1487,7 @@ export function PackingApp() {
     setTargetWeightPercent(90);
     setContainer({ ...CONTAINER_PRESETS[2] });
     setPracticalTargetPercent(recommendedPracticalTarget(CONTAINER_PRESETS[2]) * 100);
+    setCartonExpansionPercent(0);
     setClearance(10);
     setProducts(MULTI_CARTON_SET_PRODUCTS.map((item) => ({ ...item })));
     setResultBundle(null);
@@ -1468,6 +1508,7 @@ export function PackingApp() {
     setTargetVolumePercent(85);
     setTargetWeightPercent(90);
     setContainer({ ...CONTAINER_PRESETS[2] });
+    setCartonExpansionPercent(0);
     setClearance(10);
     setProducts(REAL_WORLD_A64M_PRODUCTS.map((item) => ({ ...item })));
     setResultBundle(null);
@@ -1491,6 +1532,7 @@ export function PackingApp() {
     setPracticalTargetPercent(recommendedPracticalTarget(CONTAINER_PRESETS[2]) * 100);
     setTargetVolumePercent(85);
     setTargetWeightPercent(90);
+    setCartonExpansionPercent(0);
     setClearance(10);
     setProducts(record.cartons.map((carton, index) => ({
       id: `real-supplied-${index}-${carton.length}-${carton.width}-${carton.height}`,
@@ -1774,7 +1816,7 @@ export function PackingApp() {
       return;
     }
     const suggestedByProduct = new Map(reversePlan.quantities.map((item) => [item.productId, item.suggestedQuantity]));
-    const nextProducts = activeProducts.map((product) => ({
+    const nextProducts = nominalProducts.map((product) => ({
       ...product,
       quantity: suggestedByProduct.get(product.id) ?? 0,
       autoQuantity: undefined,
@@ -1830,8 +1872,9 @@ export function PackingApp() {
       return;
     }
     const contents = serializeWorkspaceBackup(
-      { palletLayerTemplates, workflow, palletBuild, preparedPalletLayout, floorPallets, loadingRules, mode, strategy, practicalTargetPercent, container, clearance, products, customContainers,
+      { palletLayerTemplates, workflow, palletBuild, preparedPalletLayout, floorPallets, loadingRules, mode, strategy, practicalTargetPercent, container, clearance, ...backupRows, customContainers,
         targetVolumePercent, targetWeightPercent, lengthUnit, weightUnit }, ENGINE_VERSION, dirty?null:result, resultBundle?.strategyPlans,
+      localizedDownloadReplacer(language,true),
     );
     downloadFile(tt`装柜工作区_${new Date().toISOString().slice(0, 10)}.json`, contents, "application/json");
     setMessage("工作区已导出，可跨设备恢复；已完成方案的箱位会在恢复时重新校验。", "done");
@@ -1877,7 +1920,8 @@ export function PackingApp() {
       setPracticalTargetPercent(restored.practicalTargetPercent);
       setContainer(restored.container);
       setClearance(restored.clearance);
-      setProducts(normalizeProductList(restored.products));
+      setCartonExpansionPercent(restored.cartonExpansion?.percent ?? 0);
+      setProducts(normalizeProductList(editableCartons(restored)));
       setCustomContainers(restored.customContainers);
       setTargetVolumePercent(restored.targetVolumePercent);
       setTargetWeightPercent(restored.targetWeightPercent);
@@ -1924,13 +1968,12 @@ export function PackingApp() {
         draftStamp: releasePolicy.draftStamp,
         canFormalRelease: releasePolicy.canFormalRelease,
         planFingerprint: releasePolicy.planFingerprint,
-        reasonZh: releasePolicy.formalBlockReasonZh ?? null,
-        reasonEn: releasePolicy.formalBlockReasonEn ?? null,
+        ...localizedReleaseReason(language, releasePolicy.formalBlockReasonZh, releasePolicy.formalBlockReasonEn),
       },
     };
     downloadFile(
       humanExportFilename(language,"plan",[result.container.id,new Date().toISOString().slice(0,10)].join(" - "),releasePolicy.draftStamp),
-      JSON.stringify(selectedPlanOnly, null, 2),
+      JSON.stringify(selectedPlanOnly, localizedDownloadReplacer(language), 2),
       "application/json",
     );
   };
@@ -1980,6 +2023,7 @@ export function PackingApp() {
       const importedMode = orderImportMode==="replace"&&!isPalletWorkflow?inferImportedPackingMode(next):"mixed";
       clearNumericDraftErrors();
       if(importedMode==="mixed"&&workflow==="single-capacity")setLoadingWorkflow("direct");
+      if(orderImportMode==="replace") setCartonExpansionPercent(0);
       setProducts(next);
       setMode(importedMode);
       setResultBundle(null);
@@ -2019,6 +2063,13 @@ export function PackingApp() {
     while(disclosure){disclosure.open=true;disclosure=disclosure.parentElement?.closest("details")??null;}
   };
 
+  const cancelTarget = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => cancelTarget.current?.(), []);
+  const visitTarget = (resolve: () => HTMLElement | null, reveal: (target: HTMLElement) => void) => {
+    cancelTarget.current?.();
+    cancelTarget.current = whenWorkspaceTargetReady(resolve, reveal);
+  };
+
   const scrollTo = (id: string, focusDestination = false) => {
     if(id==="result")setResultPane("view");
     if(id==="loading-diagnosis")setResultPane("optimize");
@@ -2026,13 +2077,13 @@ export function PackingApp() {
     if(id==="coordinates"||id==="loaded-pallets")setResultPane("exports");
     const tradeDestination = id === "trade-dunnage-estimate" || id === "trade-special-container-screen" || id === "trade-freight-split";
     if (tradeDestination) setResultPane("optimize");
-    window.requestAnimationFrame(()=>{
-      const target=document.getElementById(id);
-      if(!target)return;
+    visitTarget(()=>document.getElementById(id), target=>{
       revealDetails(target);
       const records=target.querySelector<HTMLDetailsElement>(":scope > details.record-disclosure");
       if(records)records.open=true;
       const focus = id === "pallet-recipe" ? document.getElementById("pallet-recipe-count")
+        : id === "rating-entry" ? target.querySelector<HTMLElement>("textarea:enabled") ?? target
+        : target.tagName === "DETAILS" && focusDestination ? target.querySelector<HTMLElement>(":scope > summary") ?? target
         : id === "coordinates" ? target
         : focusDestination ? target.querySelector<HTMLElement>(tradeDestination ? "h4" : "h2,h3") ?? target : null;
       if (focus) {
@@ -2103,14 +2154,14 @@ export function PackingApp() {
     setProductPage(0);
     markDirty();
   };
-  const workspaceBackup = useMemo(() => serializeWorkspaceBackup({palletLayerTemplates,workflow,palletBuild,preparedPalletLayout,floorPallets,loadingRules,mode,strategy,practicalTargetPercent,container,clearance,products,customContainers,targetVolumePercent,targetWeightPercent,lengthUnit,weightUnit},ENGINE_VERSION,dirty?null:result,resultBundle?.strategyPlans), [palletLayerTemplates,workflow,palletBuild,preparedPalletLayout,floorPallets,loadingRules,mode,strategy,practicalTargetPercent,container,clearance,products,customContainers,targetVolumePercent,targetWeightPercent,lengthUnit,weightUnit,dirty,result,resultBundle?.strategyPlans]);
+  const workspaceBackup = useMemo(() => serializeWorkspaceBackup({palletLayerTemplates,workflow,palletBuild,preparedPalletLayout,floorPallets,loadingRules,mode,strategy,practicalTargetPercent,container,clearance,...backupRows,customContainers,targetVolumePercent,targetWeightPercent,lengthUnit,weightUnit},ENGINE_VERSION,dirty?null:result,resultBundle?.strategyPlans), [palletLayerTemplates,workflow,palletBuild,preparedPalletLayout,floorPallets,loadingRules,mode,strategy,practicalTargetPercent,container,clearance,backupRows,customContainers,targetVolumePercent,targetWeightPercent,lengthUnit,weightUnit,dirty,result,resultBundle?.strategyPlans]);
   const upgradesDisabled = importingOrder || hasPendingDimensionChanges || isEditingDimensions || invalidNumericFields.size > 0 || status === "working";
   const capacityRequest: PackingRequest = {workflow,palletBuild:isPalletWorkflow?palletBuild:undefined,floorPallets:isPalletWorkflow?undefined:floorPallets,loadingRules,mode,strategy,practicalTargetUtilization:practicalTargetPercent/100,container,clearance,products:activeProducts};
   const applyCapacityStock=(next:ProductInput[])=>{if(result?.deliveryIdentity||hasManualPreparation)return;clearActiveCalculation();setAutoCalculate(false);setProducts(next);clearNumericDraftErrors();rulesDraftRef.current=null;markDirty();setToolsOpen(false);setResultPane("view");setWorkflowStep(7);setManualRun(value=>value+1);};
   const applyPalletBuildTrial=(next:PalletBuildOptions)=>{if(result?.deliveryIdentity||hasManualPreparation)return;clearActiveCalculation();setAutoCalculate(false);setPalletBuild(next);persistDraft({palletBuild:next});clearNumericDraftErrors();palletDraftRef.current=null;rulesDraftRef.current=null;markDirty();setToolsOpen(false);setResultPane("view");setWorkflowStep(7);setManualRun(value=>value+1);};
   const palletPreviewRequest = workflow==="palletized" && hasAutoQuantities
     ? {...capacityRequest,products:enteredProducts,loadingRules:previewRuleDraft?.rules??loadingRules}
-    : previewRuleDraft ? {...capacityRequest, loadingRules:previewRuleDraft.rules, products:selectProductsForMode(previewRuleDraft.products,mode)} : capacityRequest;
+    : previewRuleDraft ? {...capacityRequest, loadingRules:previewRuleDraft.rules, products:cartonsForCalculation(selectProductsForMode(previewRuleDraft.products,mode),cartonExpansionPercent)} : capacityRequest;
   const changePreparedLayout=(layout:PreparedPalletLayout|undefined)=>{
     setPreparedPalletLayout(layout);
     markDirty();
@@ -2129,7 +2180,7 @@ export function PackingApp() {
     if(!canFormalRelease){setMessage(tr(releasePolicy.formalBlockReasonZh ?? "当前方案未通过正式签发门禁，禁止登记正式交付版本。", releasePolicy.formalBlockReasonEn ?? "Formal release gate not passed; cannot issue a formal delivery version."), "error");return;}
     if(result?.deliveryIdentity&&next.deliveryIdentity?.planId===result.deliveryIdentity.planId){const id=result.deliveryIdentity,known=fieldRecordsRef.current.get(`${id.planId}/${id.revisionId}`)??readVersionFieldRecords(id,localStorage),prior=id.previousRevisionId?(fieldRecordsRef.current.get(`${id.planId}/${id.previousRevisionId}`)??readRevisionFieldRecords({planId:id.planId,revisionId:id.previousRevisionId},localStorage)):null;requireKnownFieldHandover(result,known,prior);guardFieldRevision(result,next,known);}
     const inputs=parseWorkspaceBackup(workspaceBackup);
-    const backup=serializeIssuedWorkspaceBackup(inputs,ENGINE_VERSION,next);
+    const backup=serializeIssuedWorkspaceBackup(inputs,ENGINE_VERSION,next,localizedDownloadReplacer(language,true));
     downloadFile(`delivery-${next.deliveryIdentity!.planId}-v${next.deliveryIdentity!.revision}.json`,backup,"application/json");
     clearActiveCalculation();setAutoCalculate(false);setResultBundle(next);setDirty(false);presentPlan(next);setStatus("done");
     setMessage({source:"交付版本已登记并发起下载；请确认文件已保存，或显示版本备份文本。修改后重新发布版本。",english:"Delivery version issued and download started. Confirm the file was saved, or show the version backup text. Issue a new revision after edits."});
@@ -2305,7 +2356,7 @@ export function PackingApp() {
   };
   const downloadPdf = async () => { if(!canExport||!result)return;setExportingPdf(true);try{const {downloadPdfGuide}=await import("../lib/packing/pdf-guide");await downloadPdfGuide(result,getAppLanguage(),activeProducts,{draftStamp:releasePolicy.draftStamp,reasonZh:releasePolicy.formalBlockReasonZh,reasonEn:releasePolicy.formalBlockReasonEn},{lengthUnit,weightUnit});}catch(e){setMessage(e instanceof Error?e.message:tr("PDF 导出失败。","The PDF could not be exported."), "error");}finally{setExportingPdf(false);} };
   const loadIndustryCase = (example: Pick<IndustryCase, "container" | "products"> & {onePallet?:PalletBuildOptions}, step: WorkflowStep = 1) => {
-    setRestoredLocalDraft(false);setToolsOpen(false);setPreparedPalletLayout(undefined);setWorkflowStep(step);modePackagingDrafts.current={};setPalletSetupSpec("primary");palletDraftRef.current=null;rulesDraftRef.current=null;clearNumericDraftErrors();setMode("mixed");setLoadingWorkflow(example.onePallet?"pallet-only":"direct");if(example.onePallet)setPalletBuild(example.onePallet);setContainer({...example.container});setProducts(example.products.map(p=>({...p})));setFloorPallets(undefined);setLoadingRules({...DEFAULT_LOADING_RULES});setClearance(example.onePallet?0:10);setProductPage(0);setAutoCalculate(false);setPracticalTargetPercent(recommendedPracticalTarget(example.container)*100);markDirty();scrollTo("workspace");
+    setRestoredLocalDraft(false);setToolsOpen(false);setPreparedPalletLayout(undefined);setWorkflowStep(step);modePackagingDrafts.current={};setPalletSetupSpec("primary");palletDraftRef.current=null;rulesDraftRef.current=null;clearNumericDraftErrors();setMode("mixed");setLoadingWorkflow(example.onePallet?"pallet-only":"direct");if(example.onePallet)setPalletBuild(example.onePallet);setContainer({...example.container});setProducts(example.products.map(p=>({...p})));setFloorPallets(undefined);setLoadingRules({...DEFAULT_LOADING_RULES});setCartonExpansionPercent(0);setClearance(example.onePallet?0:10);setProductPage(0);setAutoCalculate(false);setPracticalTargetPercent(recommendedPracticalTarget(example.container)*100);markDirty();scrollTo("workspace");
   };
 
   // Both the public demo link and the in-app case library replace a persisted draft.
@@ -2313,7 +2364,8 @@ export function PackingApp() {
     setWorkspaceConfirmation({
       kind: "case",
       input,
-      description: tr("载入案例将替换本机当前草稿；取消可继续原工作。", "Loading this case replaces the current draft. Cancel to continue your current work."),
+      // A preset can open before the saved locale has finished loading.
+      description: () => tr("载入案例将替换本机当前草稿；取消可继续原工作。", "Loading this case replaces the current draft. Cancel to continue your current work."),
     });
   }, []);
 
@@ -2375,7 +2427,7 @@ export function PackingApp() {
         };
         setWorkspaceConfirmation({
           kind: "tool",
-          description: onePallet && transfer.onePallet ? onePalletSummary(getAppLanguage(),transfer.onePallet,product.sku,[transfer.length,transfer.width,transfer.height].join(" × "),transfer.weight,transfer.quantity) : quickTransferSummary(getAppLanguage(),target,product),
+          description: () => onePallet && transfer.onePallet ? onePalletSummary(getAppLanguage(),transfer.onePallet,product.sku,[transfer.length,transfer.width,transfer.height].join(" × "),transfer.weight,transfer.quantity) : quickTransferSummary(getAppLanguage(),target,product),
           input: { container: target, products: [product], ...(onePallet?{onePallet}:{}) },
         });
       } catch {
@@ -2619,11 +2671,8 @@ export function PackingApp() {
     oneLayerPalletCeilings(capacityRequest,result).some(s=>palletSpecifications(palletBuild).some(spec=>spec.id===s.id));
   const reviewPalletRecipe=()=>{
       setResultPane("view");
-      requestAnimationFrame(()=>{
       setMessage({source:"当前尺寸只能放一层。请在下方确认打托预览，再点击“采用此打托并重新计算”。",english:"Current dimensions allow only one layer. Review the pallet preview below and apply it to recalculate."});
-      document.getElementById("pallet-recipe")?.scrollIntoView({block:"center",behavior:"smooth"});
-      document.getElementById("pallet-recipe-count")?.focus({preventScroll:true});
-      });
+      scrollTo("pallet-recipe",true);
   };
   const recalculatePlan=()=>{
     if(orderImportActive.current||palletRecipePending||!commitSetup())return;
@@ -2633,28 +2682,27 @@ export function PackingApp() {
   };
   const capacityTrial=mode==="mixed"&&workflow!=="pallet-only"?<OrderCapacityTrial request={capacityRequest} plan={dirty?null:result} measuredEnvelope={!!result?.pallets?.some(p=>p.measuredEnvelope)} volume={targetVolumePercent/100} weight={targetWeightPercent/100} disabled={upgradesDisabled||setupInvalid} canApply={!result?.deliveryIdentity&&!hasManualPreparation}
     adoptionBlockedReason={hasManualPreparation?tr("当前使用人工托内布置。恢复自动打托后可采用试算结果。","The manual pallet layout is active. Return to automatic palletizing to adopt trial results."):undefined}
-    onApply={applyCapacityStock} onApplyBuild={applyPalletBuildTrial} onRecalculateCurrent={()=>setManualRun(v=>v+1)} onDesignPallet={(specId,patch)=>{
+    onApply={next=>applyCapacityStock(cartonExpansionPercent ? withNominalCartonSizes(next,products) : next)} onApplyBuild={applyPalletBuildTrial} onRecalculateCurrent={()=>setManualRun(v=>v+1)} onDesignPallet={(specId,patch)=>{
     if(hasManualPreparation)return;
     if(patch){const next=withPalletRecipe(palletBuild,specId,patch,activeProducts);setPalletBuild(next);persistDraft({palletBuild:next});markDirty();}
     setPalletSetupSpec(specId);
     goToStep(4,"pallet-recipe");
   }}/>:null;
-  const openFleet=mode==="mixed"&&workflow!=="pallet-only"&&!upgradesDisabled&&!setupInvalid?()=>{
+  const canOpenFleet=mode==="mixed"&&workflow!=="pallet-only"&&!upgradesDisabled&&!setupInvalid;
+  const openFleet=()=>{
     setToolGroup("loading");setToolsOpen(true);setToolsVisited(true);setMobileMenuOpen(false);
-    window.requestAnimationFrame(()=>{
-      const panel=document.querySelector<HTMLDetailsElement>(".fleet-workspace");
-      if(!panel)return;
-      panel.open=true;
+    visitTarget(()=>document.querySelector<HTMLDetailsElement>(".fleet-workspace"),panel=>{
+      revealDetails(panel);
       panel.querySelector("summary")?.focus({preventScroll:true});
       panel.scrollIntoView({block:"start"});
     });
-  }:undefined;
+  };
   const openTrial=capacityTrial&&!result?.deliveryIdentity&&!hasManualPreparation?()=>scrollTo("loading-diagnosis",true):undefined;
   const openLoadDiagnosis=()=>{
     if(result?.palletization&&capacityTrial){scrollTo("loading-diagnosis");return;}
     setToolGroup("loading");
     setToolsOpen(true);setToolsVisited(true);
-    scrollTo("unloaded-reasons");
+    scrollTo("unloaded-reasons",true);
   };
 
   return (
@@ -2682,7 +2730,8 @@ export function PackingApp() {
           }}>{workspaceConfirmation.kind==="restore" ? tr("确认恢复") : workspaceConfirmation.kind==="tool" ? tr("导入参数", "Import parameters") : workspaceConfirmation.kind==="case" ? tr("载入案例", "Load case") : tr("载入示例")}</button>
         </>}>
         {workspaceConfirmation.fileName && <p className="workspace-confirm-file">{workspaceConfirmation.fileName}</p>}
-        <p className="workspace-confirm-description">{workspaceConfirmation.description}</p>
+        <p className="workspace-confirm-description">{typeof workspaceConfirmation.description === "function"
+          ? workspaceConfirmation.description() : workspaceConfirmation.description}</p>
       </FeatureDialog>}
       <div className="app-main">
         <header className="topbar">
@@ -2987,7 +3036,7 @@ export function PackingApp() {
             <h3>{tr("订单箱规","Order cartons")}</h3>
             <div className="panel-actions">
               <button type="button" className="button primary" onPointerEnter={warmManifestWorker} onFocus={warmManifestWorker} title={task("hint")} data-testid="business-manifest" disabled={!hydrated||importingOrder} onClick={()=>manifestInput.current?.click()}><FileSpreadsheet size={15}/>{manifestLabels.title}</button>
-              {mode==="mixed"&&workflow!=="pallet-only"&&<button type="button" className="button order-fleet" disabled={!openFleet} onClick={openFleet}>{manifestLabels.fleet}</button>}
+              {mode==="mixed"&&workflow!=="pallet-only"&&<button type="button" className="button order-fleet" disabled={!canOpenFleet} onClick={openFleet}>{manifestLabels.fleet}</button>}
               <input ref={fileInputRef} hidden type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importCsv(file); event.currentTarget.value = ""; }} />
                 <button className="button small" disabled={importingOrder||hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={() => fileInputRef.current?.click()}><Upload size={15} />{tr("导入 CSV / Excel")}</button>
               {mode === "mixed" && <button className="button small" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={addProduct}><Plus size={15} />{tr("添加 SKU")}</button>}
@@ -3002,7 +3051,7 @@ export function PackingApp() {
                   </label>
                   <button className="button ghost small" disabled={!hydrated} onClick={() => void downloadExcelTemplate()}><FileSpreadsheet size={15}/>{sheetLabels.download.replace("%", "Excel")}</button>
                   <button className="button ghost small" onClick={downloadTemplate}><Download size={15} />{sheetLabels.download.replace("%", "CSV")}</button>
-                  <button className="button ghost small" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={()=>downloadFile(`CargoFit-${sheetLabels.order}.csv`,"\uFEFF"+buildOrderRowsCsv(inheritOrderDelivery(products,result?.delivery),language),"text/csv;charset=utf-8")}>{tr("导出订单行 CSV","Export order-row CSV")}</button>
+                  <button className="button ghost small" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={()=>downloadFile(`CargoFit-${sheetLabels.order}.csv`,"\uFEFF"+buildOrderRowsCsv(inheritOrderDelivery(products,result?.delivery).map(p=>localizedOrderRow(p,language)),language),"text/csv;charset=utf-8")}>{tr("导出订单行 CSV","Export order-row CSV")}</button>
                 </div>
               </details>
               <details className="product-examples-menu" name="order-menus"><summary className="button small"><Sparkles size={14}/>{tr("示例与真实记录")}</summary><div className="product-examples-panel">
@@ -3020,6 +3069,8 @@ export function PackingApp() {
               <button className="button small" aria-pressed={showProductRules} disabled={invalidNumericFields.size>0} onClick={()=>setShowProductRules(v=>!v)}>{showProductRules?tr("收起详细规则"):tr("显示详细规则")}</button>
             </div>
           </div>
+          {expansionControls}
+          {cargoFitWarnings}
           {demoOrder&&<p className="helper-text">{tr("此演示使用 1200 × 2300 mm 宽托、1800 mm 货物限高及有限装卸路径搜索。承重资料和运输固定仍须现场核验。","This demo uses 1200 × 2300 mm pallets, 1800 mm cargo ceilings and bounded access search. Bearing evidence and transport securing still require on-site verification.")}</p>}
           {exampleOrder&&<p className="example-order-note">{tr("当前显示示例订单。可编辑下表，或用 Excel / CSV 导入自己的订单。","This is a sample order. Edit the rows or import your own order with Excel or CSV.")}</p>}
           {(() => {
@@ -3155,15 +3206,15 @@ export function PackingApp() {
           <div style={{ marginBottom: 10 }}>
             <SmartPasteImporter existingCount={products.length} disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} onImport={(items, importMode) => {
               const next = importMode === "replace" ? items : [...products, ...items];
+              if(importMode==="replace") setCartonExpansionPercent(0);
               replaceProductInputs(next);
               setMessage(tr("已智能导入 {0} 行货物。", "Imported {0} cargo rows.", [items.length]), "done");
             }} />
           </div>
-          <SkuLibraryDrawer currentProducts={activeProducts} onAppendProducts={(rows)=>{const next=[...products,...rows];setProducts(next);persistDraft({products:next});clearNumericDraftErrors();markDirty();}}/>
-          <CargoSpaceWarnings products={activeProducts} container={container} clearance={clearance} palletBuild={workflow==="pallet-only"||workflow==="palletized"?palletBuild:undefined} includeVehicleCheck={workflow!=="pallet-only"}/>
+          <SkuLibraryDrawer currentProducts={nominalProducts} onAppendProducts={(rows)=>{const next=[...products,...rows];setProducts(next);persistDraft({products:next});clearNumericDraftErrors();markDirty();}}/>
           {workflow==="palletized" ? <p className="helper-text">{tr("留空一个产品或一整套的需求箱数，按每托配方自动试算还能补几托。先装指定数量，填 0 跳过。","Leave one product or a whole kit blank to try additional full pallets after fixed cargo. Enter 0 to skip.")}</p> : canAutoQuantities && <p className="helper-text">{tr("需求箱数留空即自动补装，填 0 跳过。整套自动测算时，各组成箱型都留空；同一套装只填写部分箱型时，空白箱型按已填写箱型的套内比例补齐。", "Leave quantities blank to auto-fill or enter 0 to skip. Leave every component blank to calculate a kit. If only some components have quantities, the blank rows follow the entered kit ratio.")}</p>}
           <div className="mobile-cargo-cards" aria-label={tr("移动端货物卡片列表","Mobile cargo cards")}>
-            {enteredProducts.map((product) => (
+            {nominalProducts.map((product) => (
               <div key={`mc-${product.id}`} className="mobile-cargo-line">
               <details className={`mobile-cargo-card ${mode==="mixed"&&!product.autoQuantity&&product.quantity===0?"is-zero-qty":""}`}>
                 <summary>
@@ -3192,7 +3243,7 @@ export function PackingApp() {
               </div>
             ))}
           </div>
-          <ExcelDataGrid searchResetKey={`${mode}:${enteredProducts.length}`} rows={cargoEntryRows(enteredProducts)} columns={cargoEntryColumns(lengthUnit,weightUnit,mode==="mixed",isSingleProductSet)} exportColumns={cargoEntryExportColumns(lengthUnit,weightUnit)} exportWorkbook={async()=>{const {createOrderSpreadsheet}=await import("../lib/packing/spreadsheet");return createOrderSpreadsheet(enteredProducts, language);}} label={tr("货物清单表格","Cargo Manifest Table")} searchPlaceholder={tr("搜索 SKU、套装或订单行","Search SKU, Kit or Order Row")} fileName={`CargoFit-${sheetLabels.order}.xlsx`} tableClassName="product-table compact-cargo-table" scrollClassName="product-table-wrap" className="cargo-entry-grid" pageSize={PRODUCT_PAGE_SIZE} pageIndex={productPage} onPageChange={setProductPage} exportDisabled={hasPendingDimensionChanges||invalidNumericFields.size>0} navigationDisabled={invalidNumericFields.size>0} renderRow={product=>{
+          <ExcelDataGrid searchResetKey={`${mode}:${enteredProducts.length}`} rows={cargoEntryRows(nominalProducts)} columns={cargoEntryColumns(lengthUnit,weightUnit,mode==="mixed",isSingleProductSet)} exportColumns={cargoEntryExportColumns(lengthUnit,weightUnit)} exportWorkbook={async()=>{const {createOrderSpreadsheet}=await import("../lib/packing/spreadsheet");return createOrderSpreadsheet(nominalProducts, language);}} label={tr("货物清单表格","Cargo Manifest Table")} searchPlaceholder={tr("搜索 SKU、套装或订单行","Search SKU, Kit or Order Row")} fileName={`CargoFit-${sheetLabels.order}.xlsx`} tableClassName="product-table compact-cargo-table" scrollClassName="product-table-wrap" className="cargo-entry-grid" pageSize={PRODUCT_PAGE_SIZE} pageIndex={productPage} onPageChange={setProductPage} exportDisabled={hasPendingDimensionChanges||invalidNumericFields.size>0} navigationDisabled={invalidNumericFields.size>0} renderRow={product=>{
                   const rowLabel=(skuCounts.get(product.sku)??0)>1?`${product.sku} [${product.id}]`:product.sku;
                   const dimensionsInvalid=(["length","width","height"] as const).some(field=>invalidNumericFields.has(`product:${product.id}:${field}`));
                   const volumePending=dimensionsInvalid||pendingDimensionProducts.has(product.id);
@@ -3247,6 +3298,8 @@ export function PackingApp() {
         </section>}
         {workflowStep===5&&<section className="wizard-page" aria-label={tr("第五步：装载规则","Step 5: Loading rules")}>
           <div className="wizard-page-heading"><div><h2>{tr("核对装载规则","Review loading rules")}</h2><p>{tr("按货物和现场要求核对朝向、承托及装载顺序。","Review orientation, support and loading order for this shipment.")}</p></div></div>
+          {expansionControls}
+          {cartonExpansionPercent>0 && cargoFitWarnings}
           {workflow !== "pallet-only" && <section id="planning-targets" className="task-targets"><h3>{tr("计算偏好与计划目标")}</h3><div className="wizard-preference-grid">            <article className="panel mode-panel">
               <div className="panel-head compact"><div><span className="section-kicker">01</span><h2>{tr("计算偏好","Solver preferences")}</h2></div></div>
               <div className="strategy-divider" />
@@ -3335,6 +3388,8 @@ export function PackingApp() {
         </section>}
         {workflowStep===6&&<section className="wizard-page" aria-label={tr("第六步：核对计算","Step 6: Review and calculate")}>
           <div className="wizard-page-heading"><div><h2>{tr("核对后开始计算","Review and calculate")}</h2><p>{tr("确认柜型、包装、订单数量和装载规则。","Confirm the container, packaging, order quantities and loading rules.")}</p></div></div>
+          <CartonExpansion products={nominalProducts} unit={lengthUnit} value={cartonExpansionPercent} />
+          {cartonExpansionPercent>0 && cargoFitWarnings}
           <div className="workflow-review-grid">
             <article className="panel"><h3>{tr("柜型与装载方式","Container and method")}</h3>
               <strong>{workflow==="pallet-only"?tr("只打托","Palletize only"):transportSpaceName(container)}</strong>
@@ -3359,6 +3414,7 @@ export function PackingApp() {
         </section>}
         {workflowStep===7 && <section className="wizard-page" aria-label={tr("第七步：查看方案","Step 7: Results")}>
           <div className="wizard-page-heading"><div><h2>{tr(workflow === "pallet-only" ? "打托方案" : "装箱方案", workflow === "pallet-only" ? "Pallet plan" : "Loading plan")}</h2><p>{workflow==="pallet-only"?tr("独立托盘编组","Independent pallet layout"): <>{transportSpaceName(result?.container ?? container)} · {isPalletWorkflow?tr("先打托，再装柜","Palletize first, then load"):floorPallets?tt`使用托盘 ${showDims(floorPallets.length,floorPallets.width,floorPallets.height)}`:tr("直接装柜，无底层托盘")}</>}</p></div><button className="button" onClick={()=>goToStep(3)}><ChevronLeft size={16}/>{tr("修改货物或布置","Edit cargo or layout")}</button></div>
+          {cartonExpansionPercent>0 && <div className="helper-text"><strong>{cartonExpansionLabels(language).title} <bdi dir="ltr">{cartonExpansionPercent.toLocaleString(numberLocale,{maximumFractionDigits:12})}%</bdi></strong> · {cartonExpansionLabels(language).exports}</div>}
           {result&&<div id="result-navigation" className="result-task-nav"><WorkbenchTabs label={tr("装柜结果","Loading results")} value={resultPane} onChange={pane=>{
             setResultPane(pane);
             requestAnimationFrame(()=>{
@@ -3369,7 +3425,7 @@ export function PackingApp() {
             ["view",workflow==="pallet-only"?tr("打托预览","Pallet preview"):tr("装柜预览","Load preview")],["review",tr("装载明细与复核","Breakdown & review")],["optimize",tr("优化试算","Optimization")],["exports",tr("清单与导出","Manifests & exports")],
           ]}/>
             <div className="result-task-count"><strong><bdi dir="ltr">{formatNumber(result.metrics.loadedCount)} / {formatNumber(result.metrics.requestedCount)}</bdi> {tr("箱","cartons")}</strong>
-          {result&&openFleet&&!dirty&&result.summaries.some(s=>s.requested>s.loaded)&&
+          {result&&canOpenFleet&&!dirty&&result.summaries.some(s=>s.requested>s.loaded)&&
             <div className="manifest-remainder"><span>{manifestLabels.unallocated} · {formatNumber(result.summaries.reduce((n,s)=>n+Math.max(0,s.requested-s.loaded),0))} {tr("箱")}</span>
               <button className="button primary small" data-testid="continue-order" type="button" onClick={openFleet}>{manifestLabels.fleet}</button></div>}
             </div>
@@ -3428,7 +3484,7 @@ export function PackingApp() {
             <div className="fill-order-heading">
               <strong>{tr("自动补装结果", "Auto-fill result")}</strong>
               <button type="button" className="button small" disabled={status==="working" || upgradesDisabled || !result.validation.valid || !result.metrics.loadedCount || result.summaries.some(s => s.unloaded > 0)}
-                onClick={() => downloadFile(`CargoFit-${sheetLabels.order}.csv`, "\uFEFF" + buildOrderRowsCsv(activeProducts, language), "text/csv;charset=utf-8")}>
+                onClick={() => downloadFile(`CargoFit-${sheetLabels.order}.csv`, "\uFEFF" + buildOrderRowsCsv((cartonExpansionPercent ? withNominalCartonSizes(activeProducts,products) : activeProducts).map(p=>localizedOrderRow(p,language)), language), "text/csv;charset=utf-8")}>
                 <Download size={15} aria-hidden="true"/>{tr("导出补装后订单", "Export filled order")}
               </button>
             </div>
@@ -3773,7 +3829,7 @@ export function PackingApp() {
                       products={activeProducts}
                       onAdoptPlan={adoptManualPlan}
                       onReplaceProducts={(next, note) => {
-                        replaceProductInputs(next);
+                        replaceProductInputs(cartonExpansionPercent ? withNominalCartonSizes(next,products,cartonExpansionPercent) : next);
                         setMessage(note ?? tr("已更新货物列表，请重新计算装柜方案。", "Updated order lines; recalculate to verify in 3D."), "done");
                       }}
                       onSelectContainerPreset={(spec) => {
@@ -3830,9 +3886,8 @@ export function PackingApp() {
                     data-testid="export-jump-to-review"
                     onClick={() => {
                       setResultPane("review");
-                      window.requestAnimationFrame(() => {
-                        const section = document.getElementById("plan-review");
-                        if (section) focusResultReviewFinding(section, releasePolicy.draftStamp === "DRAFT_REVIEW_FAILED");
+                      visitTarget(() => document.getElementById("plan-review"), section => {
+                        focusResultReviewFinding(section, releasePolicy.draftStamp === "DRAFT_REVIEW_FAILED");
                       });
                     }}
                   >
@@ -3877,13 +3932,13 @@ export function PackingApp() {
                       download={contents=>downloadFile("CargoFit-added-pallets.json",contents,"application/json")}/>}
                   <TradeProWorkbench initialTab={tradeEntryTab} plan={result} products={activeProducts} disabled={!canExport}
                     onAdoptPlan={adoptManualPlan}
-                    review={activeReview} onContinueOrder={openFleet} onOpenTrial={openTrial}
+                    review={activeReview} onContinueOrder={canOpenFleet?openFleet:undefined} onOpenTrial={openTrial}
                     onApplyPayloadLimit={limitKg=>{
                       updateContainer("maxWeight",limitKg);
                       setMessage(tr("已套用公路限重 {0} kg，请重新计算装柜。", "Applied {0} kg road payload limit; recalculate to verify.", [limitKg]),"done");
                     }}
                     onTryCartonDimensions={result.deliveryIdentity||hasManualPreparation?undefined:(id,dimensions)=>{
-                      applyCapacityStock(products.map(p=>p.id===id?{...p,...dimensions}:p));
+                      applyCapacityStock(products.map(p=>p.id===id?{...p,...(canExpandCarton(p)?nominalForCartonTarget(dimensions,cartonExpansionPercent):dimensions)}:p));
                     }}/>
 
             </section>}
@@ -3928,9 +3983,9 @@ export function PackingApp() {
           <button type="button" className="button" onClick={()=>setToolsOpen(false)}><ChevronLeft size={16}/>{tr("返回装柜工作区","Back to loading workspace")}</button></div>
         <WorkflowTools active={toolGroup} onGroupChange={setToolGroup}
           projects={<>
-          <ArchiveLibrary backup={workspaceBackup} disabled={upgradesDisabled} onRestore={backup=>{void restoreWorkspace(new File([backup],tr("工作区归档.json"),{type:"application/json"}));}} onProducts={replaceProductInputs}/>
+          <ArchiveLibrary backup={workspaceBackup} disabled={upgradesDisabled} onRestore={backup=>{void restoreWorkspace(new File([backup],tr("工作区归档.json"),{type:"application/json"}));}} onProducts={next=>{setCartonExpansionPercent(0);replaceProductInputs(next);}}/>
           <QualityBenchmarks/>
-          <ProductCatalog products={activeProducts} plan={resultAudit?.hasErrors?null:result} preparedLayout={preparedPalletLayout} disabled={upgradesDisabled} onProducts={replaceProductInputs}/>
+          <ProductCatalog products={nominalProducts} plan={resultAudit?.hasErrors?null:result} preparedLayout={preparedPalletLayout} disabled={upgradesDisabled} onProducts={next=>{setCartonExpansionPercent(0);replaceProductInputs(next);}}/>
           </>}
           loading={<>
           {!isPalletWorkflow && <PrebuiltPalletPanel key={JSON.stringify(fleetRequest)} request={fleetRequest} disabled={upgradesDisabled} onAdopt={next=>{const build=next.palletBuild??{...DEFAULT_PALLET_BUILD,config:next.palletization!.config,mix:next.palletization!.mix};palletDraftRef.current=null;setFloorPallets(undefined);setLoadingWorkflow("palletized");setPreparedPalletLayout(undefined);setPalletBuild(build);persistDraft({workflow:"palletized",palletBuild:build,preparedPalletLayout:undefined,floorPallets:undefined,strategy:next.strategy});strategyRef.current=next.strategy;setStrategy(next.strategy);setToolsOpen(false);setResultPane("view");setWorkflowStep(7);adoptManualPlan(next);}}/>}
@@ -3939,11 +3994,11 @@ export function PackingApp() {
               <Box size={15} />{tr("打开自定义建模工作台（异形 / 3D 截面）", "Open Custom Modeling Workbench (Irregular / 3D)")}
             </button>
           </div>
-          <DimensionScenarios key={JSON.stringify([fleetRequest,workflow,palletBuild,result?.id])} request={{...fleetRequest,workflow,palletBuild,floorPallets:isPalletWorkflow?undefined:floorPallets,singleCartonLimit:result?.singleCartonLimit}} result={dirty?null:result} disabled={upgradesDisabled||dirty} unit={lengthUnit} onProducts={next=>replaceProductInputs(products.map(p=>next.find(n=>n.id===p.id)??p))}/>
+          <DimensionScenarios key={JSON.stringify([fleetRequest,workflow,palletBuild,result?.id])} request={{...fleetRequest,workflow,palletBuild,floorPallets:isPalletWorkflow?undefined:floorPallets,singleCartonLimit:result?.singleCartonLimit}} result={dirty?null:result} disabled={upgradesDisabled||dirty} unit={lengthUnit} onProducts={next=>{const rows=cartonExpansionPercent?withNominalCartonSizes(next,products):next;replaceProductInputs(products.map(p=>rows.find(n=>n.id===p.id)??p));}}/>
           <BearingRules key={JSON.stringify(enteredProducts.map(p=>[p.id,p.sku,p.length,p.width,p.height,p.weight,p.source,p.packaging,p.maxTopLoadKg,p.topLoadByVerticalAxis,p.allowedAboveSkus]))}
             plan={!dirty&&gapReport?.complete&&gapReport.supportReview?result??undefined:undefined}
             products={enteredProducts} disabled={upgradesDisabled||!!result?.deliveryIdentity} onChange={next=>{
-              const changed=new Map(next.map(p=>[p.id,p]));
+              const changed=new Map((cartonExpansionPercent?withNominalCartonSizes(next,products):next).map(p=>[p.id,p]));
               replaceProductInputs(products.map(p=>changed.get(p.id)??p));
               setToolsOpen(false);setWorkflowStep(7);setResultPane("view");setManualRun(n=>n+1);
             }}/>

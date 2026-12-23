@@ -1,4 +1,4 @@
-import { getLanguageMeta, type UiLanguage } from "../packing/ui-locales";
+import { getLanguageMeta, type UiLanguage } from "../packing/ui-registry";
 
 // Locale is selected in the workbench. Browser defaults can be different
 // (for example an English browser in a warehouse using the Arabic UI).

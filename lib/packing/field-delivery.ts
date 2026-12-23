@@ -2,7 +2,7 @@ import {fieldCopy,withFieldErrorCopy} from "./field-notice";
 import {reportMeasures,type ReportUnitSelection} from "./report-units";
 import {bottomDeckKind} from "./packaging";
 import {fieldLabelCopy} from "./field-label-locales";
-import {getLanguageMeta,type UiLanguage} from "./ui-locales";
+import {getLanguageMeta,type UiLanguage} from "./ui-registry";
 import {palletLoadEnvelope} from "./unit-envelope";
 import {toCsvCell} from "./csv";
 import {analyzeFieldJournal,assertFieldContext,unitTicket,unitTicketUrl,type FieldJournal} from "./field-journal";

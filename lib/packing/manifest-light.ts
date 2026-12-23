@@ -1,8 +1,9 @@
+import {DEFAULT_CARGO_GAP,DEFAULT_LIGHT_LIMIT_KG} from "./manifest-defaults";
 import type {ManifestRow,ManifestSheet} from "./business-manifest";
 import type {ManifestSettings} from "./manifest-fleet";
-import {floorCover} from "./manifest-cover";
+import {floorCover,canTurnLoose} from "./manifest-cover";
 import {manifestClearances} from "./manifest-clearances";
-import {compactTail,stackLimit,trial,type Bundle,type RawLoad,type Trial} from "./manifest-search";
+import {compactTail,denseTrial,rebalance,recoverKits,stackLimit,trial,type Bundle,type RawLoad,type Trial} from "./manifest-search";
 import type {ContainerSpec,ProductInput,PackingResult} from "./types";
 
 export type LightPolicy={
@@ -10,11 +11,7 @@ export type LightPolicy={
   layers:Record<number,number>;trials:number;
 };
 
-/** Working room for automatic exploration only. A typed-in value, including
- * zero, is a hard constraint and is never decreased by a fallback. */
-export const DEFAULT_CARGO_GAP=40;
-/** Search preference for unrated orders, not a manual-handling certificate. */
-export const DEFAULT_LIGHT_LIMIT_KG=25;
+export {DEFAULT_CARGO_GAP,DEFAULT_LIGHT_LIMIT_KG};
 
 function withinMass(weight:number,limit:number){
   // A cached line total divided by its quantity may differ by one ULP.
@@ -80,16 +77,24 @@ export function lightOptions(sheet:ManifestSheet,s:ManifestSettings,c:ContainerS
 // Try complete reservations using inflated footprints. Restoring the original
 // dimensions, container, inventory and actual row masses precedes all audits.
 // Extending the virtual container by one gap avoids charging a gap at a wall.
-function spacedTrial(input:Bundle[],container:ContainerSpec,s:ManifestSettings,pass:number,
+function spacedTrial(input:Bundle[],container:ContainerSpec,s:ManifestSettings,pass:number|"dense",
   gap:number,small?:ContainerSpec):Trial{
   const inflate=(c:ContainerSpec)=>({...c,length:c.length+gap,width:c.width+gap,doorWidth:c.doorWidth+gap});
   const byId=new Map(input.map(b=>[b.id,b]));
   const work=gap===0?input:input.map(b=>({...b,lines:b.lines.map(({product:p,units})=>
     ({units,product:{...p,length:p.length+gap,width:p.width+gap}}))}));
-  let result=trial(work,inflate(container),s.clearance,pass,s.limit);
-  if(small&&result.loads.length&&!result.unplaced.length&&pass<2)
+  const vehicle=inflate(container);
+  let result=pass==="dense"
+    ?denseTrial(work,vehicle,s.clearance,s.limit,small&&inflate(small))
+    :trial(work,vehicle,s.clearance,pass,s.limit);
+  if(pass==="dense"||pass>=48)result=recoverKits(result,vehicle,s.clearance,s.limit);
+  if(small&&result.loads.length&&!result.unplaced.length&&pass!=="dense"&&pass<2)
     result=compactTail(result,s.clearance,inflate(small));
-  const loads=result.loads.map(l=>{
+  // Balance before deflating the virtual envelopes. A later repack using
+  // the physical dimensions alone could consume the required working gap.
+  const balance=(pass==="dense"||pass>=48)&&!result.unplaced.length;
+  const loads=result.loads.map((raw,i)=>{
+    const l=balance?rebalance(raw,s.clearance,i+1):raw;
     const boxes=l.boxes.map(b=>({...b,dx:b.dx-gap,dy:b.dy-gap}));
     return {...l,boxes,bundles:l.bundles.map(b=>byId.get(b.id)!),
       container:small&&l.container.id===small.id?small:container,
@@ -159,8 +164,13 @@ export function lightTrials(bundles:Bundle[],container:ContainerSpec,s:ManifestS
   const choices:Trial[]=[];
   if(cover&&total<=600&&target<=s.limit&&target>=2){
     const floorOnly=!gap&&bundles.every(b=>b.lines.every(l=>!l.product.stackable));
-    const full=floorOnly?floorCover(bundles,container,s.clearance,target):
+    let full=floorOnly?floorCover(bundles,container,s.clearance,target):
       floorCover(bundles,container,s.clearance,target,true,false,gap);
+    // Try another complete-kit cover before reducing an automatic gap.
+    // Keep pallet fork entries fixed. Rotate a whole column together, never
+    // a single elevated carton. The original orientations take precedence.
+    if(!full&&!floorOnly&&bundles.some(b=>b.lines.some(({product:p})=>canTurnLoose(p))))
+      full=floorCover(bundles,container,s.clearance,target,true,false,gap,true);
     if(full){
       const loads=full.loads.map(l=>lowerIntoGaps(l,s.clearance,gap));
       if(loads.some((l,i)=>l!==full.loads[i]))choices.push(dispatch({...full,loads}));
@@ -173,6 +183,17 @@ export function lightTrials(bundles:Bundle[],container:ContainerSpec,s:ManifestS
     const candidate=spacedTrial(bundles,container,s,pass,gap,draft?undefined:small);
     choices.push(dispatch(candidate));
     progress(60+Math.round(35*(pass+1)/passes));
+  }
+  // Mixed kits near the deck limit may strand one large indivisible set
+  // even when several vehicles are still available. Try admitting bundles
+  // by carton density and compare a full repack with the fast candidates.
+  if(!draft&&cover&&total<=600&&bundles.length<=120&&target>=2&&
+    choices.every(t=>t.unplaced.length||t.loads.length>target)){
+    for(const pass of [48,49,51,52,55,62,66,71,"dense"] as const){
+      const candidate=spacedTrial(bundles,container,s,pass,gap,small);
+      choices.push(dispatch(candidate));
+      if(!candidate.unplaced.length&&candidate.loads.length<=target)break;
+    }
   }
   return choices;
 }

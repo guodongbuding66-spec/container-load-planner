@@ -47,3 +47,10 @@
   .site .fields label {font-size:12px}
   .bar {gap:6px}
 }
+
+.batch {padding-block:10px;border-block:1px solid var(--border-divider)}
+.batch .bar > span {flex:1 1 260px}
+.batch .fields > span {display:grid;align-content:space-between;justify-items:start;gap:4px;min-width:0}
+.batch .fields bdi {font-weight:650;padding-block:4px;white-space:normal}
+.batch .fields {grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr))}
+@media(max-width:640px){.batch .fields {grid-template-columns:repeat(2,minmax(0,1fr))}}

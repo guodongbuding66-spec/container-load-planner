@@ -1,0 +1,86 @@
+import type { UiLanguage } from "./ui-registry";
+
+function labels(title: string, custom: string, calculated: string, original: string, scope: string, eligible: string, preview: string, locked: string, exports: string) {
+  return { title, custom, calculated, original, scope, eligible, preview, locked, exports };
+}
+
+const text = {
+  zh: labels("纸箱膨胀系数", "自定义", "计算外尺寸", "录入尺寸",
+    "长、宽、高分别增加相同比例，柜壁间隙不变。已测鼓包外尺寸请选 0%。",
+    "适用箱规", "预览箱规", "变更系数后需重新生成托内布置。",
+    "仅调整普通长方体纸箱。订单保留原尺寸，装柜方案使用计算尺寸。"),
+  "zh-TW": labels("紙箱膨脹係數", "自訂", "計算外尺寸", "輸入尺寸",
+    "長、寬、高各增加相同比例，櫃壁間隙不變。已量測膨脹後外尺寸請選 0%。",
+    "適用箱規", "預覽箱規", "變更係數後需重新產生棧板配置。",
+    "僅調整一般長方體紙箱。訂單保留原尺寸，裝櫃方案使用計算尺寸。"),
+  en: labels("Carton expansion", "Custom", "Planned outer dimensions", "Entered dimensions",
+    "Length, width and height each increase by this percentage. Wall clearance stays fixed. Use 0% if the measurements already include bulging.",
+    "Eligible carton types", "Preview carton", "Changing this value requires a new pallet layout.",
+    "Only standard rectangular cartons are adjusted. Orders keep entered sizes. Load plans use the adjusted sizes."),
+  de: labels("Ausdehnung der Kartons", "Eigener Wert", "Geplante Außenmaße", "Eingabemaße",
+    "Länge, Breite und Höhe steigen jeweils um diesen Prozentsatz. Der Wandabstand bleibt gleich. Bei bereits gemessener Ausbeulung 0 % wählen.",
+    "Geeignete Kartontypen", "Kartonvorschau", "Bei einer Änderung ist die Palettenbelegung neu zu erstellen.",
+    "Nur rechteckige Standardkartons werden angepasst. Aufträge behalten die Eingabemaße. Ladepläne verwenden die angepassten Maße."),
+  fr: labels("Gonflement des cartons", "Valeur libre", "Dimensions extérieures prévues", "Dimensions saisies",
+    "Ce taux s’applique à la longueur, à la largeur et à la hauteur. Le jeu aux parois reste inchangé. Si le gonflement est déjà mesuré, choisir 0 %.",
+    "Types de cartons concernés", "Aperçu du carton", "Toute modification impose de recalculer la disposition sur palette.",
+    "Seuls les cartons rectangulaires standard sont ajustés. La commande garde les dimensions saisies. Le plan utilise les dimensions ajustées."),
+  es: labels("Expansión de las cajas", "Personalizado", "Dimensiones exteriores previstas", "Dimensiones introducidas",
+    "El largo, el ancho y el alto aumentan en el mismo porcentaje. La holgura en las paredes se mantiene. Elija 0 % si ya midió las cajas abultadas.",
+    "Tipos de caja aplicables", "Vista previa de la caja", "Al cambiar el valor hay que recalcular la distribución en el palé.",
+    "Solo se ajustan las cajas de cartón rectangulares estándar. El pedido conserva las medidas originales. El plan usa las medidas ajustadas."),
+  pt: labels("Expansão das caixas", "Personalizado", "Dimensões externas previstas", "Dimensões informadas",
+    "O comprimento, a largura e a altura aumentam na mesma proporção. A folga junto às paredes se mantém. Se as medidas já incluem o abaulamento, use 0%.",
+    "Tipos de caixa aplicáveis", "Prévia da caixa", "Após alterar o valor, refaça a disposição no palete.",
+    "Somente caixas de papelão retangulares padrão são ajustadas. O pedido mantém as medidas informadas. O plano usa as medidas ajustadas."),
+  ja: labels("段ボール箱の膨張率", "任意の値", "計算後の外寸", "入力寸法",
+    "長さ・幅・高さをそれぞれ同じ割合で増やします。壁との隙間は変わりません。膨らみを含む実測値を入力した場合は 0% を選択してください。",
+    "適用対象の箱種", "プレビューする箱", "変更後はパレット上の配置を再作成してください。",
+    "標準の直方体の段ボール箱のみ対象です。注文には入力寸法を保持し、積付計画には計算後の寸法を使います。"),
+  ko: labels("골판지 상자 팽창률", "직접 입력", "계산된 외부 치수", "입력 치수",
+    "길이, 너비, 높이에 같은 비율을 적용합니다. 벽면 간격은 유지됩니다. 부푼 상태로 측정했다면 0%를 선택하세요.",
+    "적용 대상 상자 규격", "상자 미리 보기", "변경하면 팔레트 배치를 다시 생성해야 합니다.",
+    "일반 직육면체 골판지 상자만 조정합니다. 주문은 입력 치수를 유지하고 적재 계획에는 조정된 치수를 사용합니다."),
+  ar: labels("نسبة تمدد الصناديق الكرتونية", "قيمة مخصصة", "الأبعاد الخارجية المحسوبة", "الأبعاد المدخلة",
+    "تزداد أبعاد الطول والعرض والارتفاع بالنسبة نفسها مع ثبات الخلوص عند الجدار. اختر 0% إذا شملت القياسات الانتفاخ.",
+    "أنواع الصناديق المشمولة", "معاينة الصندوق", "عند تغيير النسبة يجب إعادة تخطيط ترتيب الصناديق على المنصة.",
+    "يقتصر التعديل على الصناديق الكرتونية المستطيلة العادية. يحتفظ الطلب بالأبعاد المدخلة وتستخدم خطة التحميل الأبعاد المعدلة."),
+  ru: labels("Коэффициент расширения коробок", "Своё значение", "Расчётные габариты", "Введённые размеры",
+    "Длина, ширина и высота увеличиваются на один и тот же процент. Зазор у стенок сохраняется. Если выпуклости уже учтены при замере, выберите 0 %.",
+    "Подходящие типы коробок", "Просмотр коробки", "После изменения нужно заново рассчитать раскладку на поддоне.",
+    "Поправка действует только для обычных прямоугольных картонных коробок. В заказе остаются исходные размеры, а в плане используются расчётные."),
+  it: labels("Rigonfiamento dei cartoni", "Personalizzato", "Dimensioni esterne previste", "Dimensioni inserite",
+    "Lunghezza, larghezza e altezza aumentano della stessa percentuale. La distanza dalle pareti resta invariata. Se si è già misurato il rigonfiamento, scegliere 0%.",
+    "Tipi di cartone interessati", "Anteprima del cartone", "Dopo la modifica, ricalcolare la disposizione sul pallet.",
+    "Si regolano solo i cartoni rettangolari standard. L’ordine conserva le misure inserite, il piano usa quelle corrette."),
+  pl: labels("Współczynnik wybrzuszenia kartonów", "Własna wartość", "Obliczone wymiary zewnętrzne", "Wprowadzone wymiary",
+    "Długość, szerokość i wysokość rosną o ten sam procent. Odstęp od ścian się nie zmienia. Jeśli pomiar uwzględnia wybrzuszenie, wybierz 0%.",
+    "Objęte typy kartonów", "Podgląd kartonu", "Po zmianie trzeba ponownie wyznaczyć układ na palecie.",
+    "Korekta dotyczy tylko zwykłych kartonów prostopadłościennych. Zamówienie zachowuje podane wymiary, a plan wykorzystuje wymiary skorygowane."),
+  nl: labels("Uitzetting van dozen", "Eigen waarde", "Berekende buitenmaten", "Ingevoerde maten",
+    "Lengte, breedte en hoogte nemen elk met hetzelfde percentage toe. De wandafstand blijft gelijk. Kies 0% als de uitstulping al is meegemeten.",
+    "Geschikte doostypen", "Voorbeeld van de doos", "Bereken de palletindeling opnieuw na een wijziging.",
+    "Alleen gewone rechthoekige kartonnen dozen worden aangepast. De bestelling behoudt de ingevoerde maten. Het laadplan gebruikt de aangepaste maten."),
+} satisfies Record<UiLanguage, ReturnType<typeof labels>>;
+
+const volumes = {
+  zh: ["原始总体积", "计算总体积"],
+  "zh-TW": ["原始總體積", "計算總體積"],
+  en: ["Original total volume", "Adjusted total volume"],
+  de: ["Ursprüngliches Gesamtvolumen", "Angepasstes Gesamtvolumen"],
+  fr: ["Volume total initial", "Volume total ajusté"],
+  es: ["Volumen total original", "Volumen total ajustado"],
+  pt: ["Volume total original", "Volume total ajustado"],
+  ja: ["補正前の総体積", "補正後の総体積"],
+  ko: ["조정 전 총부피", "조정 후 총부피"],
+  ar: ["الحجم الإجمالي الأصلي", "الحجم الإجمالي بعد التعديل"],
+  ru: ["Исходный общий объём", "Общий объём с поправкой"],
+  it: ["Volume totale iniziale", "Volume totale corretto"],
+  pl: ["Pierwotna objętość całkowita", "Skorygowana objętość całkowita"],
+  nl: ["Oorspronkelijk totaalvolume", "Aangepast totaalvolume"],
+} satisfies Record<UiLanguage, [string, string]>;
+
+export function cartonExpansionLabels(language: UiLanguage) {
+  const [enteredVolume, plannedVolume] = volumes[language];
+  return { ...text[language], enteredVolume, plannedVolume };
+}
