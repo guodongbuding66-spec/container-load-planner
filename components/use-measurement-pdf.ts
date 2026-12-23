@@ -1,4 +1,5 @@
 "use client";
+import { MEASUREMENT_COPY } from "../lib/packing/measurement-copy";
 import {useEffect,useRef,useState} from "react";
 import {createMeasurementReport,type MeasurementReportOptions} from "../lib/packing/measurement-report";
 import type {PackingResult} from "../lib/packing/types";
@@ -12,7 +13,7 @@ export function useMeasurementPdf(){
       const report=createMeasurementReport(plan,items,options),{renderMeasurementPdf}=await import("../lib/packing/measurement-pdf"),bytes=await renderMeasurementPdf(report);
       if(!live.current)return;
       const url=URL.createObjectURL(new Blob([bytes as BlobPart],{type:"application/pdf"}));
-      try{const a=document.createElement("a");a.href=url;a.download=`CargoFit_measurements_${report.generatedAt.slice(0,10)}_${report.scope}_${report.language}.pdf`;a.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),10000);}
+      try{const a=document.createElement("a");a.href=url;a.download=`CargoFit_${MEASUREMENT_COPY[report.language].file}_${report.generatedAt.slice(0,10)}_${report.scope}_${report.language}.pdf`;a.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),10000);}
       setStatus("done");
     }catch{if(live.current)setStatus("error");}finally{busy.current=false;}
   };

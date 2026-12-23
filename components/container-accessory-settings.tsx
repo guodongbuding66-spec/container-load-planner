@@ -14,7 +14,7 @@ export function ContainerAccessorySettings({container,products,only=false,prebui
   for (const row of rows) {
     const conflict = collidingSiteRegion(row, container.exclusions ?? []);
     if (!conflict) continue;
-    error = tr(`「${row.name}」与「${conflict.name}」相交，请调整安装位置或尺寸。`, `“${row.name}” overlaps “${conflict.name}”. Adjust the installation position or size.`);
+    error = tr("「{0}」与「{1}」相交，请调整安装位置或尺寸。", "“{0}” overlaps “{1}”. Adjust the installation position or size.", [row.name, conflict.name]);
     break;
   }
   if(accessoryProductErrors(container,new Set(products.map(p=>p.id))).length)error=tr("附件关联货物已不存在，请重新选择或清除关联。","An associated product no longer exists; update or clear the association.");
@@ -65,7 +65,7 @@ export function ContainerAccessorySettings({container,products,only=false,prebui
       {z.kind==="obstacle"&&<div className="accessory-support-settings">
         <label className="accessory-check"><input type="checkbox" aria-label={`${label} ${tr("实心支承声明","solid support declaration")}`} checked={!!a.support} onChange={e=>{onValidityChange(`accessory-${z.id}-support-load`,true);edit(z,{support:e.target.checked?{version:1,surface:"solid-rectangle",maxLoadKg:null}:undefined});}}/>{tr("声明为单件落地、实心平顶支承件","Declare one solid, flat-top floor support")}</label>
         {a.support&&<>
-          {z.z!==0&&<p className="workflow-field-status" role="alert">{tr(`落地支承件要求安装包络的 Z = 0 ${units.lengthUnit}。请修正 Z 或取消落地支承声明。`,`A floor support requires an installation-envelope Z of 0 ${units.lengthUnit}. Correct Z or clear the floor-support declaration.`)}</p>}
+          {z.z!==0&&<p className="workflow-field-status" role="alert">{tr("落地支承件要求安装包络的 Z = 0 {0}。请修正 Z 或取消落地支承声明。", "A floor support requires an installation-envelope Z of 0 {0}. Correct Z or clear the floor-support declaration.", [units.lengthUnit])}</p>}
           <div className="accessory-support-rating">
             <label className="accessory-check"><input type="checkbox" aria-label={`${label} ${tr("已知静载上限","known static load limit")}`} checked={a.support.maxLoadKg!==null} onChange={e=>{onValidityChange(`accessory-${z.id}-support-load`,true);edit(z,{support:{...a.support!,maxLoadKg:e.target.checked?0:null}});}}/>{tr("已填写上方静载上限（0 表示禁止承载）","Entered upper static load limit (0 prohibits load)")}</label>
             {a.support.maxLoadKg!==null&&<label className="accessory-rating-input">{tr("上方静载上限","Upper static load limit")}<WorkbenchMeasureInput unit="kg" canonicalPrecision={3} ariaLabel={`${label} ${tr("静载上限","static load limit")}`} value={a.support.maxLoadKg} min={0} max={1000000} resetToken={resetToken} onValidityChange={v=>onValidityChange(`accessory-${z.id}-support-load`,v)} onValueChange={maxLoadKg=>edit(z,{support:{...a.support!,maxLoadKg}})}/></label>}

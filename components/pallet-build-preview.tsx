@@ -14,7 +14,7 @@ import { FeatureDialog } from "./feature-dialog";
 import { PalletManifest } from "./pallet-manifest";
 import { PalletUnitPreviewScene, PalletUnitViewer } from "./pallet-unit-viewer";
 import { PalletOrderConsolidationButton } from "./pallet-order-consolidation";
-import { tr, trText, useLanguage } from "./language";
+import {catalogName, tr, trText, useLanguage } from "./language";
 
 type Props = {
   request: PackingRequest; value: PalletBuildOptions; specId: string; disabled: boolean; active?: boolean;
@@ -135,7 +135,7 @@ export function PalletBuildPreview({request,value,specId,disabled,active=true,re
       <div className="pallet-preview-selection">
         <label className="pallet-preview-sample">{tr("预览托盘","Preview pallet")}
           <select value={sample.id} onChange={e=>setSampleId(e.target.value)}>
-            {units.map((p,i)=><option key={p.id} value={p.id}>{tr("第","Pallet")} {i+1} {tr("托","")} · {p.name}</option>)}
+            {units.map((p,i)=><option key={p.id} value={p.id}>{tr("第 {0} 托","Pallet {0}",[i+1])} · {catalogName(p)}</option>)}
           </select>
         </label>
         <div className="packaging-preview-actions">

@@ -89,6 +89,8 @@ export function NumericInput({
     <>
     <input
       aria-label={ariaLabel}
+      title={expandPrecisionOnFocus && valid && !empty && draft !== formatEditableNumber(value, "full")
+        ? formatEditableNumber(value, "full") : undefined}
       aria-invalid={!valid}
       aria-describedby={[describedBy,error?errorId:undefined].filter(Boolean).join(" ")||undefined}
       className={["numeric-input", className].filter(Boolean).join(" ")}

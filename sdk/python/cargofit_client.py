@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import urllib.request
+from urllib.parse import urlsplit
 from dataclasses import dataclass, asdict
 from typing import Any, Dict, List, Optional
 
@@ -24,10 +25,20 @@ class CargoItem:
     maxStackLayers: int = 0
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class CargoFitClient:
     """Lightweight zero-dependency Python client for CargoFit Container Load Planner."""
 
     def __init__(self, base_url: str, api_key: Optional[str] = None, timeout_sec: int = 30) -> None:
+        url = urlsplit(base_url)
+        if not url.hostname or url.username or url.password or url.query or url.fragment:
+            raise ValueError("Invalid API host")
+        if url.scheme != "https" and not (url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}):
+            raise ValueError("Use HTTPS for remote API calls")
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.timeout_sec = timeout_sec
@@ -58,5 +69,5 @@ class CargoFitClient:
             headers=headers,
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=self.timeout_sec) as resp:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=self.timeout_sec) as resp:
             return json.loads(resp.read().decode("utf-8"))

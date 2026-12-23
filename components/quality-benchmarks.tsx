@@ -145,7 +145,7 @@ export function QualityBenchmarks(){
      <button type="button" className="button primary" disabled={pubRunning} onClick={runPublic}>
       {pubRunning ? tr(`正在运行 ${pubProgress.done}/${pubProgress.total}…`, `Running ${pubProgress.done}/${pubProgress.total}…`) : tr("一键运行 BR1–BR7 公开基准","Run BR1–BR7 Public Benchmarks")}
      </button>
-     {pubRunning && <button type="button" className="button" onClick={stopPublic}>{tr("停止","Stop")}</button>}
+     {pubRunning && <button type="button" className="button" onClick={stopPublic}>{tr("停止计算","Stop calculation")}</button>}
      <button type="button" className="button" disabled={!pubSummary} onClick={()=>pubSummary && downloadJsonFile({ engineVersion: ENGINE_VERSION, suite: "BR1-BR7 + Extreme (12)", strategy: pubStrategy, generatedAt: new Date().toISOString(), brMeanVolumeUtilPct: brMeanUtil, summary: pubSummary }, `cargofit-br-benchmark-v${ENGINE_VERSION}.json`)}>
       {tr("导出基准报告 JSON","Export Benchmark JSON")}
      </button>

@@ -114,7 +114,7 @@ export function ContinuousRefill({backup,plan,products,gaps,download}:Props){
     {matches&&!r&&<div role="alert">{tr("试算未完成，请检查原方案和箱规。","Unable to complete the trial. Check the original plan and carton.")}</div>}
     {r&&<>
       <div role="status"><b>{r.sku} · {r.moves.length?
-        tr(`副本补入 ${r.moves.length} 箱`,`Draft adds ${r.moves.length} carton(s)`):
+        tr("副本补入 {0} 箱", "Draft adds {0} carton(s)", [r.moves.length]):
         tr("本轮未生成补装副本","No draft from this search")}</b> · {tr("复核位置","Positions tested")} {r.attempts}
         {short&&<> · {tr("订单还缺","Still missing")} {r.remaining-r.moves.length}</>}</div>
       {r.first&&<div>{tr("全柜搜索 · 补箱底面支撑要求 100%","Whole container · 100% base support required")} · {r.first.planes} {tr("个高度","levels")}

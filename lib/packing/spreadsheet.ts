@@ -1,6 +1,10 @@
 import ExcelJS from "exceljs";
-import { MAX_CSV_BYTES, MAX_CSV_ROWS, buildOrderRowsCsv, parseCsvRecords, parseProductsCsv, parseOrderQuantityCsv, toCsvCell } from "./csv";
-export const SPREADSHEET_COLUMNS = ["sku", "name", "length", "width", "height", "lengthUnit", "weight", "weightUnit", "quantity", "priority", "setCode", "unitsPerSet", "rotationPolicy", "stackable", "maxStackLayers", "mustLoad", "bottomOnly", "color", "maxTopLoadKg", "topLoadLengthKg", "topLoadWidthKg", "topLoadHeightKg", "allowedAboveSkus", "cargoType", "allowedOrientations", "minimumSupportRatio", "palletBaseHeight", "cargoShape", "shapeAxis", "shapeTopRatio", "shapeWallRatio", "shapeWallHeightRatio", "shapeStepLengthRatio", "shapeStepHeightRatio","solidModel","protectionGap","longSupport","orderLineId","orderReference","orderLineReference","batch","customer","destination","unloadStop"];
+import { MAX_CSV_BYTES, MAX_CSV_ROWS, buildOrderRowsCsv, buildOrderTemplateCsv, parseCsvRecords, parseProductsCsv, parseOrderQuantityCsv, toCsvCell } from "./csv";
+import { ORDER_COLUMNS, orderCellChoices, orderSheetLabels, type OrderColumn, type SheetExample } from "./order-sheet-language";
+import type { UiLanguage } from "./ui-locales";
+import type { LengthUnit, WeightUnit } from "./units";
+import type { ProductInput } from "./types";
+export const SPREADSHEET_COLUMNS = ORDER_COLUMNS;
 
 /** Validate ZIP directory sizes before ExcelJS inflates any entry. */
 export function validateSpreadsheetZip(buffer: ArrayBuffer) {
@@ -20,28 +24,79 @@ export function validateSpreadsheetZip(buffer: ArrayBuffer) {
     if (cursor > offset + size) throw new Error("Excel 压缩目录越界。");
   }
 }
-export async function createSpreadsheetTemplate() {
-  const book = new ExcelJS.Workbook(); const sheet = book.addWorksheet("Products");
-  sheet.addRow(SPREADSHEET_COLUMNS);
-  sheet.addRow(["SET-A", "主箱 / Main carton", 1800, 150, 100, "mm", 15, "kg", 100, 100, "SET-2", 1, "upright", true, 0, true, false, "#2f7f89", "", "", "", "", "", "carton", '["LWH","WLH"]', 1, ""]);
-  sheet.addRow(["SET-B", "面板箱 / Panel carton", 1270, 550, 290, "mm", 31, "kg", 100, 100, "SET-2", 1, "upright", true, 0, true, false, "#c66a3d", "", "", "", "", "", "carton", '["LWH","WLH"]', 1, ""]);
-  sheet.views = [{ state: "frozen", ySplit: 1 }]; sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } }; sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF277F8D" } };
-  sheet.columns.forEach(col => { col.width = 22; });
-  const help = book.addWorksheet("Instructions"); help.addRows([
-    ["Use the Products sheet. Required columns: sku,name,length,width,height,weight,quantity."],
-    ["Direct loading: leave quantity blank to auto-fill or enter 0 to skip the carton type."],
-    ["Length units: mm,cm,m,in. Weight units: kg,lb. Layer limit 0 means no artificial limit."],
-    ["allowedOrientations: JSON array containing at least one of LWH,LHW,WLH,WHL,HLW,HWL."],
-    ["minimumSupportRatio: >0 to 1. Pallet base is already included in outer height."],
-    ["cargoShape: box,cylinder,wedge,trapezoid,frustum,l-profile,u-profile,t-profile,step,irregular. shapeAxis: L,W,H."],
-    ["shapeTopRatio: trapezoid >0–1, frustum 0–1; wall and step ratios >0 and <1; U vertical wall <0.5 (minimum ratio 0.000001)."],
-    ["Profiles use solid blocks and horizontal support faces. Curved cargo reserves bounding envelopes and cannot support top loads."],
-    ["solidModel: validated model JSON (model dimensions are always mm). protectionGap uses lengthUnit; supporting contact is exempt."],
-    ["Additional shapes: polygon,tube,reel,bend,ellipsoid,capsule,custom-prism,compound,mesh. Advanced shapes require solidModel."],
-    ["longSupport: versioned original-bottom support profile JSON. All profile dimensions are always mm; independent preflight only, no strength certification."],
-    ["No formulas; import validates every row before replacing the current manifest."],
-  ]); help.getColumn(1).width = 110;
+const numeric = new Set<OrderColumn>([
+  "length","width","height","weight","quantity","priority","unitsPerSet","maxStackLayers","maxTopLoadKg",
+  "topLoadLengthKg","topLoadWidthKg","topLoadHeightKg","minimumSupportRatio","palletBaseHeight","shapeTopRatio",
+  "shapeWallRatio","shapeWallHeightRatio","shapeStepLengthRatio","shapeStepHeightRatio","protectionGap","unloadStop",
+]);
+
+const hints: Partial<Record<OrderColumn, string>> = {
+  allowedOrientations: '["LWH","LHW","WLH","WHL","HLW","HWL"]',
+  allowedAboveSkus: '["A-01","A-02"]',
+  minimumSupportRatio: "0 < x ≤ 1",
+  quantity: "0 – 1 000 000",
+  unitsPerSet: "1 – 99",
+  maxStackLayers: "0 – 99",
+  priority: "0 – 100",
+  unloadStop: "0 – 999",
+  shapeWallRatio: "0 < x < 1  (U < 0.5)",
+  shapeWallHeightRatio: "0 < x < 1",
+  shapeStepLengthRatio: "0 < x < 1",
+  shapeStepHeightRatio: "0 < x < 1",
+  solidModel: "JSON · mm", longSupport: "JSON · mm", dimensionAllowance: "JSON",
+  color: "#2f7f89",
+};
+
+function styleHeading(row: ExcelJS.Row) {
+  row.font = { bold: true, color: { argb: "FFFFFFFF" } };
+  row.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF116E73" } };
+  row.alignment = { vertical: "middle", wrapText: true };
+  row.height = 36;
+}
+
+async function orderWorkbook(csv: string, language: UiLanguage, example?: SheetExample) {
+  const labels = orderSheetLabels(language);
+  const [headers, ...records] = parseCsvRecords(csv);
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet(labels.products);
+  const rightToLeft = language === "ar";
+  sheet.views = [{ state: "frozen", xSplit: 2, ySplit: 1, rightToLeft }];
+  sheet.addRow(headers);
+  styleHeading(sheet.getRow(1));
+  sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: Math.max(1, records.length + 1), column: headers.length } };
+  ORDER_COLUMNS.forEach((key, i) => {
+    const column = sheet.getColumn(i + 1);
+    column.width = Math.max(key === "name" ? 26 : 17, Math.min(34, headers[i].length + 5));
+    if (!numeric.has(key)) column.numFmt = "@";
+  });
+  for (const row of records) {
+    sheet.addRow(row.map((v, i) => v !== "" && numeric.has(ORDER_COLUMNS[i]) ? Number(v) : v));
+  }
+
+  const help = book.addWorksheet(labels.instructions);
+  help.views = [{ state: "frozen", ySplit: 1, rightToLeft }];
+  help.getColumn(1).width = 34;
+  help.getColumn(2).width = 72;
+  styleHeading(help.addRow([labels.products, example ? labels[example] : labels.order + " · mm · kg"]));
+  for (const text of [labels.guide, labels.delivery]) {
+    const row = help.addRow([text]);
+    help.mergeCells(row.number, 1, row.number, 2);
+    row.height = 64;
+    row.getCell(1).alignment = { wrapText: true, vertical: "middle" };
+  }
+  ORDER_COLUMNS.forEach((key, i) => {
+    const text = hints[key] ?? orderCellChoices(key, language).join(" · ");
+    if (!text) return;
+    const row = help.addRow([headers[i], text]);
+    row.alignment = { wrapText: true, vertical: "middle" };
+    row.height = 28 + 16 * Math.floor(text.length / 50);
+    row.getCell(1).font = { bold: true, color: { argb: "FF116E73" } };
+  });
   return new Uint8Array(await book.xlsx.writeBuffer());
+}
+
+export async function createSpreadsheetTemplate(language: UiLanguage = "en", example: SheetExample = "kit", lengthUnit: LengthUnit = "mm", weightUnit: WeightUnit = "kg") {
+  return orderWorkbook(buildOrderTemplateCsv(language, example, lengthUnit, weightUnit), language, example);
 }
 async function spreadsheetText(source: ArrayBuffer | Uint8Array) {
   const buffer = source instanceof ArrayBuffer ? source : source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength) as ArrayBuffer;
@@ -63,23 +118,7 @@ async function spreadsheetText(source: ArrayBuffer | Uint8Array) {
 export async function parseSpreadsheet(source:ArrayBuffer|Uint8Array,colors:readonly string[]){return parseProductsCsv(await spreadsheetText(source),colors);}
 export async function parseSpreadsheetQuantities(source:ArrayBuffer|Uint8Array){return parseOrderQuantityCsv(await spreadsheetText(source));}
 
-/** Canonical, lossless order data; independent of display language and selected UI units. */
-export async function createOrderSpreadsheet(products: readonly import("./types").ProductInput[]) {
-  const records = parseCsvRecords(buildOrderRowsCsv(products));
-  const book = new ExcelJS.Workbook();
-  const sheet = book.addWorksheet("Products");
-  const numeric = new Set(["length","width","height","weight","quantity","priority","unitsPerSet","maxStackLayers","maxTopLoadKg","topLoadLengthKg","topLoadWidthKg","topLoadHeightKg","minimumSupportRatio","palletBaseHeight","shapeTopRatio","shapeWallRatio","shapeWallHeightRatio","shapeStepLengthRatio","shapeStepHeightRatio","protectionGap","unloadStop"]);
-  sheet.addRow(records[0]);
-  for (const row of records.slice(1)) sheet.addRow(row.map((v,i)=>v!==""&&numeric.has(records[0][i])?Number(v):v));
-  sheet.views=[{state:"frozen",ySplit:1}];
-  sheet.columns.forEach(c=>{c.width=22;});sheet.getRow(1).font={bold:true};
-  const help=book.addWorksheet("Instructions");
-  help.addRows([
-    ["可直接导入 CargoFit / Import the Products sheet back into CargoFit."],
-    ["数据页长度始终为毫米 mm，重量始终为千克 kg；保留原始精度，不受界面显示单位影响。"],
-    ["Data length is always mm and mass is kg, retaining original precision regardless of display units."],
-    ["保留 orderLineId、套装比例、朝向、形状JSON及订单元数据；公式不作为输入。"],
-    ["Preserves orderLineId, kit ratios, orientations, solid geometry JSON and order metadata. No formulas."],
-  ]);help.getColumn(1).width=110;
-  return new Uint8Array(await book.xlsx.writeBuffer());
+/** The data sheet always contains canonical mm and kg, independent of display units. */
+export async function createOrderSpreadsheet(products: readonly ProductInput[], language: UiLanguage = "en") {
+  return orderWorkbook(buildOrderRowsCsv(products, language), language);
 }

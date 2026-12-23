@@ -208,7 +208,8 @@ test("offers a worker-executable strategy and a unit-safe real loading benchmark
   const estimator = await readFile(new URL("../lib/packing/quote-estimator.ts", import.meta.url), "utf8");
 
   assert.match(source, /aria-label=\{tr\("装柜执行策略"\)\}/);
-  assert.match(source, /现场易执行/);
+  assert.match(source, /manifestLabels\.practical/);
+  assert.doesNotMatch(source, /现场可执行上限|现场易执行/);
   assert.match(source, /高密度参考/);
   assert.match(source, /载入真实 A64M/);
   assert.match(source, /报价轨按已确认的 396 套/);
@@ -219,7 +220,8 @@ test("offers a worker-executable strategy and a unit-safe real loading benchmark
   assert.match(engine, /function buildPracticalZonedSet/);
   assert.match(engine, /function buildPracticalSingleSideStrip/);
   assert.match(engine, /function orderForLoading/);
-  assert.match(engine, /assignPalletReferences\(orderForLoading\(output\.placements\.filter/);
+  assert.match(engine, /const fresh = alignFreshLoadToDoor\(normalized, output\.placements\.filter\(b => !b\.supportOnly\)\)/);
+  assert.match(engine, /assignPalletReferences\(orderForLoading\(fresh,normalized\.products\)/);
   assert.match(engine, /PRACTICAL_SUPPORT_RATIO = 0\.995/);
   assert.match(presets, /"40hq": \{ cartons: 792, sets: 396 \}/);
   assert.match(estimator, /loadingSets: \{ "20gp": 110, "40gp": 230, "40hq": 275 \}/);
@@ -318,8 +320,8 @@ test("separates utilization planning from the selected strategy capacity ceiling
   assert.match(source, /计划量 ≠ 最大量/);
   assert.match(source, /统一建议量/);
   assert.match(source, /feasibleRecommendation\(reversePlan, selectedCachedPlan\)/);
-  assert.match(source, /现场计划方案 · \$\{formatNumber\(resultLoadedDisplay\)\}/);
-  assert.match(source, /算术上限 \$\{formatNumber\(resultPlanLimitDisplay\)\}/);
+  assert.match(source, /formatNumber\(resultLoadedDisplay\)\} \/ \{formatNumber\(resultPlanLimitDisplay\)/);
+  assert.match(source, /result\.metrics\.solveTimeMs>0/);
   assert.match(source, /singleCartonLimit: mode === "single" \? reversePlan\.recommendedTotal/);
   assert.match(source, /现场方案预测/);
   assert.match(source, /高密度参考预测/);

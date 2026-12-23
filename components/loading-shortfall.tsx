@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { BookOpen } from "lucide-react";
 import { inspectLoadShortfall } from "../lib/packing/load-shortfall";
 import type { PackingResult, ProductInput } from "../lib/packing/types";
-import { tr, trText, useLanguage } from "./language";
+import {catalogName, tr, trText, useLanguage } from "./language";
 
 export function LoadingShortfall({plan, products, onDetails, onGuide}: {
   plan: PackingResult;
@@ -19,14 +19,13 @@ export function LoadingShortfall({plan, products, onDetails, onGuide}: {
   const {remaining, only, prepared, waiting, loadedPallets, totalLimit, usedStock, floorOnly, ceiling, weightBlocked, fitBlocked} = report;
   const facts = [
     prepared !== undefined && waiting > 0 && tr(
-      `已备 ${number(prepared)} 托 · 入柜 ${number(loadedPallets)} 托 · 待入柜 ${number(waiting)} 托`,
-      `${number(prepared)} pallets prepared · ${number(loadedPallets)} loaded · ${number(waiting)} awaiting loading`,
+      "已备 {0} 托 · 入柜 {1} 托 · 待入柜 {2} 托", "{0} pallets prepared · {1} loaded · {2} awaiting loading", [number(prepared), number(loadedPallets), number(waiting)],
     ),
-    totalLimit !== undefined && tr(`已达到总备托上限 ${number(totalLimit)} 托`, `Total preparation limit reached (${number(totalLimit)} pallets)`),
-    !!usedStock && tr(`${tr(usedStock.config.name)} · 已用完 ${number(usedStock.maxPallets)} 托备货数量`, `${tr(usedStock.config.name)} · all ${number(usedStock.maxPallets)} units of packaging allocated`),
-    !!floorOnly && tr(`${tr(floorOnly.config.name)} · 当前整托规则仅允许底置`, `${tr(floorOnly.config.name)} · current rules keep loaded units at floor level`),
-    !!ceiling && tr(`${tr(ceiling.name)} · 托内净高 ${number(ceiling.current)} mm，${ceiling.sku} 只够一层纸箱`, `${tr(ceiling.name)} · ${number(ceiling.current)} mm allows one layer of ${ceiling.sku}`),
-    !!weightBlocked && tr(`${weightBlocked.sku} 单箱 ${number(weightBlocked.weight)} kg，剩余载重 ${number(report.remainingKg)} kg`, `${weightBlocked.sku} weighs ${number(weightBlocked.weight)} kg per carton with ${number(report.remainingKg)} kg of payload remaining`),
+    totalLimit !== undefined && tr("已达到总备托上限 {0} 托", "Total preparation limit reached ({0} pallets)", [number(totalLimit)]),
+    !!usedStock && tr("{0} · 已用完 {1} 托备货数量", "{0} · all {1} units of packaging allocated", [catalogName(usedStock.config), number(usedStock.maxPallets)]),
+    !!floorOnly && tr("{0} · 当前整托规则仅允许底置", "{0} · current rules keep loaded units at floor level", [catalogName(floorOnly.config)]),
+    !!ceiling && tr("{0} · 托内净高 {1} mm，{2} 只够一层纸箱", "{0} · {1} mm allows one layer of {2}", [tr(ceiling.name), number(ceiling.current), ceiling.sku]),
+    !!weightBlocked && tr("{0} 单箱 {1} kg，剩余载重 {2} kg", "{0} weighs {1} kg per carton with {2} kg of payload remaining", [weightBlocked.sku, number(weightBlocked.weight), number(report.remainingKg)]),
     !!fitBlocked && `${fitBlocked.sku} · ${trText(fitBlocked.reason)}`,
     report.limitedSearch && tr("已达到打托搜索数量上限", "The pallet preparation search reached its quantity limit"),
   ].filter((entry): entry is string => typeof entry === "string");
@@ -46,9 +45,8 @@ export function LoadingShortfall({plan, products, onDetails, onGuide}: {
       <strong>{tr("固定原箱位 · 100% 箱底支撑","Fixed positions · full base support")}</strong>
       {" · "}{tr(`已查 ${number(report.geometry.planes)} 个高度`,`Checked ${number(report.geometry.planes)} base ${report.geometry.planes===1?"level":"levels"}`)}
       {report.geometry.strips.map(s=><span key={s.width}><br/>
-        {tr(`宽 ${number(s.width)}\u00a0mm，可用连续长度 ${number(s.length)}\u00a0mm，需 ${number(s.need)}\u00a0mm`,
-          `Width ${number(s.width)}\u00a0mm · continuous length ${number(s.length)}\u00a0mm · needs ${number(s.need)}\u00a0mm`)}
-        {s.length<s.need && <b> · {tr(`差 ${number(s.need-s.length)}\u00a0mm`,`${number(s.need-s.length)}\u00a0mm short`)}</b>}
+        {tr("宽 {0} mm，可用连续长度 {1} mm，需 {2} mm", "Width {0} mm · continuous length {1} mm · needs {2} mm", [number(s.width), number(s.length), number(s.need)])}
+        {s.length<s.need && <b> · {tr("差 {0} mm", "{0} mm short", [number(s.need-s.length)])}</b>}
       </span>)}
       <br/>{report.geometry.hasSpace ?
         tr("存在几何候选位，仍需核对承载、堆叠和装入路径。","A geometric candidate exists. Check bearing, stacking and access.") :

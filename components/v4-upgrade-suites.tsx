@@ -425,7 +425,7 @@ export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuite
                 </label>
               )}
               <label style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 4 }}>
-                Seed
+                {tr("种子","Seed")}
                 <input
                   type="number"
                   value={seed}
@@ -628,7 +628,7 @@ export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuite
                   {unpackedItems.slice(0, 3).map((u) => (
                     <div key={u.productId} style={{ padding: 6, background: "var(--surface-subtle, #f8fafc)", borderRadius: 6 }}>
                       <div>
-                        <strong>{u.productName}</strong> ({tr(`未装 ${u.unloadedQty} 箱`, `${u.unloadedQty} unpacked`)})
+                        <strong>{u.productName}</strong> ({tr("未装 {0} 箱", "{0} unpacked", [u.unloadedQty])})
                       </div>
                       <div style={{ fontSize: 11, color: "var(--muted, #475569)" }}>{tr(u.reasonZh, u.reasonEn)}</div>
                       <button
@@ -711,9 +711,9 @@ export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuite
                   onChange={(e) => setFefcoCode(e.target.value as FefcoCode)}
                   style={{ padding: "4px 8px", borderRadius: 6, border: "1px solid var(--border, #cbd5e1)", fontSize: 12 }}
                 >
-                  <option value="0201">FEFCO 0201 (RSC 对口箱)</option>
-                  <option value="0203">FEFCO 0203 (FOL 全搭盖重型箱)</option>
-                  <option value="0421">FEFCO 0421 (模切飞机盒)</option>
+                  <option value="0201">{tr("FEFCO 0201 (RSC 对口箱)","FEFCO 0201 (RSC regular slotted carton)")}</option>
+                  <option value="0203">{tr("FEFCO 0203 (FOL 全搭盖重型箱)","FEFCO 0203 (FOL full overlap carton)")}</option>
+                  <option value="0421">{tr("FEFCO 0421 (模切飞机盒)","FEFCO 0421 (die-cut mailer)")}</option>
                 </select>
                 <select
                   aria-label={tr("瓦楞楞型", "Flute Grade")}
@@ -771,7 +771,7 @@ export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuite
                         <line x1="112" y1={52 - lift * 0.4} x2="112" y2="76" stroke="#2563eb" strokeWidth="2" strokeDasharray="3 2" />
                         <line x1="148" y1={52 - lift * 0.4} x2="148" y2="76" stroke="#2563eb" strokeWidth="2" strokeDasharray="3 2" />
                         <text x="10" y="16" fontSize="9.5" fill="#334155" fontWeight="600">
-                          {tr(`外径 ${workstationPlan.outerLengthMm}×${workstationPlan.outerWidthMm}×${workstationPlan.outerHeightMm} mm · 蓝虚线=打包带`, `Outer ${workstationPlan.outerLengthMm}×${workstationPlan.outerWidthMm}×${workstationPlan.outerHeightMm} mm · Blue=Straps`)}
+                          {tr("外径 {0}×{1}×{2} mm · 蓝虚线=打包带", "Outer {0}×{1}×{2} mm · Blue=Straps", [workstationPlan.outerLengthMm, workstationPlan.outerWidthMm, workstationPlan.outerHeightMm])}
                         </text>
                       </g>
                     );
@@ -864,7 +864,7 @@ export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuite
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <strong>{tr(st.labelZh, st.labelEn)}</strong>
                   <span style={{ fontSize: 11, color: st.maxCartonWeightKg <= 32 ? "#16a34a" : "#d97706" }}>
-                    {tr(`最重 ${st.maxCartonWeightKg}kg`, `Max ${st.maxCartonWeightKg}kg`)}
+                    {tr("最重 {0}kg", "Max {0}kg", [st.maxCartonWeightKg])}
                   </span>
                 </div>
                 <div>{tr("整柜最大装量", "Max Sets/Ctr")}: <strong>{st.maxSetsInContainer}</strong></div>
@@ -899,7 +899,7 @@ export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuite
               </div>
               <label style={{ fontSize: 11, display: "block", marginBottom: 6 }}>
                 {tr("嵌套垂向间距 (mm)", "Nesting Z-Offset (mm)")}: <strong>{nestGapMm} mm</strong> (
-                {tr(`网格 ${meshCheckReport.triCountA}+${meshCheckReport.triCountB} 三角面`, `${meshCheckReport.triCountA}+${meshCheckReport.triCountB} tris`)})
+                {tr("网格 {0}+{1} 三角面", "{0}+{1} tris", [meshCheckReport.triCountA, meshCheckReport.triCountB])})
                 <input type="range" min={0} max={70} value={nestGapMm} onChange={(e) => setNestGapMm(Number(e.target.value))} style={{ width: "100%" }} />
               </label>
               <div style={{ color: meshCheckReport.report.colliding ? "#dc2626" : "#16a34a", fontWeight: 600, fontSize: 11 }}>
@@ -994,10 +994,10 @@ export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuite
                   <strong style={{ fontSize: 12 }}>{tr("全球运输法规数据库", "Global Transport Regulations DB")}</strong>
                   <div style={{ display: "flex", gap: 4 }}>
                     <select value={regRegion} onChange={(e) => setRegRegion(e.target.value as typeof regRegion)} style={{ fontSize: 11, padding: "2px 4px" }}>
-                      <option value="CN">中国 GB1589</option>
-                      <option value="US">美国 FHWA</option>
-                      <option value="EU">欧盟 96/53/EC</option>
-                      <option value="GLOBAL">海运 SOLAS/IMDG</option>
+                      <option value="CN">{tr("中国 GB1589","China GB1589")}</option>
+                      <option value="US">{tr("美国 FHWA","US FHWA")}</option>
+                      <option value="EU">{tr("欧盟 96/53/EC","EU 96/53/EC")}</option>
+                      <option value="GLOBAL">{tr("海运 SOLAS/IMDG","Maritime SOLAS/IMDG")}</option>
                       <option value="UNVERIFIED_REGION">{tr("未收录地区(阻断)", "Unverified Region")}</option>
                     </select>
                     <select value={regMode} onChange={(e) => setRegMode(e.target.value as typeof regMode)} style={{ fontSize: 11, padding: "2px 4px" }}>
@@ -1160,7 +1160,7 @@ export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuite
             </div>
             {selectedHeatmapInfo && (
               <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: "var(--surface-subtle, #f8fafc)", border: "1px solid var(--border, #cbd5e1)", fontSize: 12 }}>
-                <strong>{selectedHeatmapInfo.title}</strong> · {tr(`区域 R${selectedHeatmapInfo.row}C${selectedHeatmapInfo.col}`, `Zone R${selectedHeatmapInfo.row}C${selectedHeatmapInfo.col}`)} ·{" "}
+                <strong>{selectedHeatmapInfo.title}</strong> · {tr("区域 R{0}C{1}", "Zone R{0}C{1}", [selectedHeatmapInfo.row, selectedHeatmapInfo.col])} ·{" "}
                 <strong>{selectedHeatmapInfo.value} {selectedHeatmapInfo.unit}</strong> ·{" "}
                 {tr("建议：点击上方「执行真实重平衡求解对比」由重平衡引擎重新排布重货沉底并复核热力图。", "Suggestion: click 'Run Real Rebalance & Compare' above to re-solve heavy-bottom placement.")}
               </div>
@@ -1245,7 +1245,7 @@ export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuite
               <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 4 }}>
                 <div>
                   {tr("推荐方式", "Recommended")}: <strong style={{ color: "#2563eb" }}>{fclLcl.recommendation}</strong> (
-                  {tr(`预计省 $${fclLcl.savingsUsd}`, `Est. save $${fclLcl.savingsUsd}`)}) · MOQ: <strong>{fclLcl.economicMoqCartons} {tr("箱", "pcs")}</strong>
+                  {tr("预计省 ${0}", "Est. save ${0}", [fclLcl.savingsUsd])}) · MOQ: <strong>{fclLcl.economicMoqCartons} {tr("箱", "pcs")}</strong>
                 </div>
                 <div style={{ fontSize: 11, color: "var(--muted, #475569)" }}>
                   LCL ({fclLcl.totalCbm} m³): ${fclLcl.lclEstimatedCostUsd} vs FCL ({fclLcl.bestFclContainerName}): ${fclLcl.fclEstimatedCostUsd}
@@ -1267,7 +1267,7 @@ export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuite
               <strong style={{ fontSize: 13 }}>{tr("整套出货资料中心 (11 类标准文件全部真实导出)", "Complete 11-Document Shipment Export Center (All 11 Real Exports)")}</strong>
               {lastExportedDocId && (
                 <span style={{ fontSize: 11, color: "#16a34a", fontWeight: 600 }}>
-                  ✓ {tr(`已触发下载：${lastExportedDocId}`, `Downloaded: ${lastExportedDocId}`)}
+                  ✓ {tr("已触发下载：{0}", "Downloaded: {0}", [lastExportedDocId])}
                 </span>
               )}
             </div>
@@ -1287,7 +1287,7 @@ export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuite
                     onClick={() => handleExportShipmentDoc(doc.id)}
                     style={{ width: "100%", fontSize: 11 }}
                   >
-                    {tr(`导出 ${doc.format}`, `Export ${doc.format}`)}
+                    {tr("导出 {0}", "Export {0}", [doc.format])}
                   </button>
                 </div>
               ))}
@@ -1416,8 +1416,8 @@ export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuite
               <div style={{ width: `${(BUILD_METADATA.ledgerSummary.partialExternalCount / BUILD_METADATA.ledgerSummary.totalDirections) * 100}%`, background: "#f59e0b" }} />
             </div>
             <div style={{ display: "flex", gap: 16, fontSize: 11, marginBottom: 6, flexWrap: "wrap" }}>
-              <span><strong style={{ color: "#10b981" }}>●</strong> {tr(`软件内核已完成 ${BUILD_METADATA.ledgerSummary.coreVerifiedCount}`, `Core Verified ${BUILD_METADATA.ledgerSummary.coreVerifiedCount}`)}</span>
-              <span><strong style={{ color: "#f59e0b" }}>●</strong> {tr(`外部硬件/实厂/商用凭据边界 ${BUILD_METADATA.ledgerSummary.partialExternalCount}`, `External Hardware/Live Boundaries ${BUILD_METADATA.ledgerSummary.partialExternalCount}`)}</span>
+              <span><strong style={{ color: "#10b981" }}>●</strong> {tr("软件内核已完成 {0}", "Core Verified {0}", [BUILD_METADATA.ledgerSummary.coreVerifiedCount])}</span>
+              <span><strong style={{ color: "#f59e0b" }}>●</strong> {tr("外部硬件/实厂/商用凭据边界 {0}", "External Hardware/Live Boundaries {0}", [BUILD_METADATA.ledgerSummary.partialExternalCount])}</span>
             </div>
             <div style={{ fontSize: 11, color: "var(--muted, #64748b)" }}>
               {tr(BUILD_METADATA.ledgerSummary.noteZh, BUILD_METADATA.ledgerSummary.noteEn)}

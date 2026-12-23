@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { prepareUiLanguage } from "./ui-supplement";
+import { SUPPORTED_LANGUAGES, translateDiagnostic, translateUi } from "./translate-ui";
+import { translateLocaleFromEnglish, type UiLanguage } from "./ui-locales";
+
+// Supplements are split by language. The same key may already be defined by a
+// higher-priority catalogue, so validate the effective value returned to the UI.
+const locales = SUPPORTED_LANGUAGES.map(({ code }) => code).filter(code => code !== "zh" && code !== "en");
+const allKeys = Promise.all(locales.map(async code => {
+  const dictionary = await import(`./ui-supplement/${code}.ts`);
+  return Object.keys(dictionary.default);
+})).then(groups => new Set(groups.flat()));
+const tokens = (text: string) => (text.match(/\{\d+\}|\{\{[A-Za-z0-9_]+\}\}/gu) ?? []).sort().join(" ");
+const foreignScript = (language: UiLanguage, value: string) =>
+  (language !== "ar" && /[\u0600-\u06ff]/u.test(value)) ||
+  (language !== "ru" && /[\u0400-\u04ff]/u.test(value)) ||
+  (language !== "ko" && /[\uac00-\ud7a3]/u.test(value)) ||
+  (language !== "ja" && /[\u3040-\u30ff]/u.test(value)) ||
+  (!["ja","zh","zh-TW"].includes(language) && /[\u3400-\u9fff]/u.test(value));
+
+describe("display text and round-trip file formats", () => {
+  for (const code of locales) {
+    it(code + " retains variables, example records, file extensions and script boundaries", async () => {
+      const keys = await allKeys;
+      await prepareUiLanguage(code);
+      const defects: string[] = [];
+      for (const key of keys) {
+        const text = translateLocaleFromEnglish(key, code);
+        if (!text?.trim() || tokens(key) !== tokens(text) || foreignScript(code, text) ||
+            /&\s*(?:amp|apos|quot|lt|gt)\s*;|^-\s/iu.test(text)) {
+          defects.push(key);
+          continue;
+        }
+        if (/^CargoFit_.*\.(json|html|csv|xlsx|zip|pdf)$/iu.test(key)) {
+          expect(text).toMatch(/^CargoFit_[^\\/:*?"<>|]+$/u);
+          expect(text.slice(text.lastIndexOf("."))).toBe(key.slice(key.lastIndexOf(".")));
+        }
+        if (key.startsWith("SET5-")) {
+          // Only the sample name in column two may vary between languages.
+          const machineFields = (row: string) => row.split(",").filter((_, i) => i !== 1);
+          expect(machineFields(text)).toEqual(machineFields(key));
+        }
+      }
+      expect(defects).toEqual([]);
+    }, 25000);
+
+    it(code + " keeps mutually exclusive actions, weights and states distinct", async () => {
+      await prepareUiLanguage(code);
+      const t = (name: string) => translateLocaleFromEnglish(name, code);
+      for (const group of [
+        ["Payment pending", "Payment failed", "Reconciled", "Refunded", "Partially refunded", "Disputed", "Expired"],
+        ["Trial", "Trials", "Team", "Pro"],
+        ["Sign in with password", "Sign out here", "Sign out everywhere"],
+        ["Shipper", "Consignee"], ["Quoted", "Not quoted"], ["Tare", "Gross Weight"],
+        ["ctns", "pallets", "containers"], ["No top load", "No top load; rating unspecified", "Not applicable"],
+      ]) {
+        const values = group.map(t);
+        expect(values.every(Boolean)).toBe(true);
+        expect(new Set(values).size).toBe(group.length);
+      }
+      expect(t("Start {0}-day trial")).not.toMatch(/day trial|судебн|裁判|محاكم|procès|julgamento|juicio/iu);
+      expect(t("8-digit email code")).toContain("8");
+      expect(t("Rated top load kg (0 forbids load)")).toMatch(/0/u);
+      expect(t("Run local API contract")).toContain("API");
+      expect(t("Open Stripe test checkout")).toContain("Stripe");
+      for (const key of ["Carton to side wall", "Carton to container end", "Export all gap sections (CSV)", "Download integration example"]) {
+        expect(t(key)).not.toBe(key);
+      }
+    });
+  }
+
+  it("resolves slash-separated legacy diagnostics without shortening corrected translations or changing customer text", async () => {
+    const chinese = "支承件必须为装货前安装的单件实心垫木、支架或其他实体";
+    const english = "Support requires one physical timber / brace / other piece installed before cargo";
+    const message = english + " / " + chinese;
+    for (const {code} of SUPPORTED_LANGUAGES) {
+      await prepareUiLanguage(code);
+      const resolved = translateDiagnostic(message, code);
+      expect(foreignScript(code,resolved)).toBe(false);
+      if (code === "zh") expect(resolved).toBe(chinese);
+      if (code === "en") expect(resolved).toBe(english + ".");
+      if (code !== "en") expect(resolved).not.toContain("before cargo");
+      expect(translateUi("SKU / Customer name / 客户", code)).toBe("SKU / Customer name / 客户");
+    }
+    expect(translateUi("导入 CSV / Excel","zh")).toBe("导入 CSV / Excel");
+  });
+});

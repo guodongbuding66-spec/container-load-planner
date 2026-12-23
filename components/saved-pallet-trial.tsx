@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {tr,useLanguage} from "./language";
+import {catalogName,tr,useLanguage} from "./language";
 import type {PackingResult} from "../lib/packing/types";
 import type {SavedTrial} from "../lib/packing/saved-unit-trial";
 
@@ -33,7 +33,7 @@ export function SavedPalletTrial({plan,backup,download}:{
   const second=options.find(p=>p.id===secondId&&p.id!==selected?.id);
   const third=second&&options.find(p=>p.id===thirdId&&p.id!==selected?.id&&p.id!==second.id);
   const option=(p:typeof options[number])=><option key={p.id} value={p.id}>
-    #{decks.indexOf(p)+1} · {p.dx}×{p.dy} mm · {p.name}
+    #{decks.indexOf(p)+1} · {p.dx}×{p.dy} mm · {catalogName(p)}
   </option>;
   const result=outcome?.source===backup?outcome.result:undefined;
   const error=outcome?.source===backup?outcome.error:undefined;
@@ -88,7 +88,7 @@ export function SavedPalletTrial({plan,backup,download}:{
       </div>
       <div className="saved-pallet-totals" data-testid="template-gross" aria-live="polite">
         {[selected,second,third].map(p=>p&&<p key={p.id} style={{overflowWrap:"anywhere"}}>
-          <b>#{decks.indexOf(p)+1} {p.name}</b> · {counts.get(p.id)??0} {tr("箱",counts.get(p.id)===1?"carton":"cartons")}
+          <b>#{decks.indexOf(p)+1} {catalogName(p)}</b> · {counts.get(p.id)??0} {tr("箱",counts.get(p.id)===1?"carton":"cartons")}
           {" · "}{tr("含托毛重","Gross with pallet")} {Number((p.weight+(mass.get(p.id)??0)).toFixed(3))} kg
           {p.locked&&tr(" · 原托已锁定"," · Original locked")}
         </p>)}

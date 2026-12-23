@@ -5,6 +5,8 @@ import { calculateConsigneeFreightSplit, type FreightSplitMethod } from "./trade
 import { auditPackingResult } from "./result-audit";
 import { reviewPlan } from "./plan-review";
 import {draftStampLabel,exportLabels,spreadsheetExportLabels} from "./export-locales";
+import {jointCopy} from "./joint-load-copy";
+import {displayContainer,displayDemoField,displayExample} from "./display-examples";
 import type {UiLanguage} from "./ui-locales";
 import { evaluateReleasePolicy, formatReleaseStampLabel, type DraftStamp } from "./release-policy";
 
@@ -95,7 +97,7 @@ export function buildPackingListLines(plan: PackingResult, products: readonly Pr
 export async function createPackingListWorkbook(
   plan: PackingResult,
   products: readonly ProductInput[],
-  meta: { invoiceNo?: string; containerNo?: string; sealNo?: string; draftStamp?: DraftStamp; releaseNote?: string; locale?:UiLanguage } = {},
+  meta: { invoiceNo?: string; containerNo?: string; sealNo?: string; draftStamp?: DraftStamp; releaseNote?: string; locale?:UiLanguage; localizedSheetNames?:boolean } = {},
 ): Promise<Uint8Array> {
   const ExcelJS = (await import("exceljs")).default;
   const derivedPolicy = evaluateReleasePolicy({
@@ -120,7 +122,9 @@ export async function createPackingListWorkbook(
   wb.keywords = resolvedStamp;
   wb.created = new Date();
 
-  const ws = wb.addWorksheet("PACKING LIST");
+  const localized = meta.localizedSheetNames && meta.locale;
+  const vehicle = localized ? displayContainer(plan.container,localized) : plan.container.name;
+  const ws = wb.addWorksheet(localized && labels ? labels.packingList.replace(/[\\/:*?\[\]]/g," ").trim().slice(0,31) : "PACKING LIST");
   ws.columns = [
     { header: l?.carton ?? "Carton No. / 箱号", key: "cartonNoRange", width: 16 },
     { header: l ? "SKU" : "SKU / 货号", key: "sku", width: 18 },
@@ -139,7 +143,7 @@ export async function createPackingListWorkbook(
   // Insert trade header block above table (with V10 P0-02 release status stamp row)
   ws.spliceRows(1, 0,
     [labels ? (resolvedStamp==="FORMAL_VALIDATED" ? labels.packingList : `${labels.packingList} (${localizedStamp})`) : resolvedStamp === "FORMAL_VALIDATED" ? "COMMERCIAL PACKING LIST / 外贸装箱单" : `COMMERCIAL PACKING LIST / 外贸装箱单 [${resolvedStamp}]`],
-    [`${labels?.vehicle??"Container Type"}: ${plan.container.name}`, "", `${l?.container??"Container No."}: ${meta.containerNo || "____________"}`, "", `${l?.seal??"Seal No."}: ${meta.sealNo || "____________"}`, "", `${l?.invoice??"Invoice No."}: ${meta.invoiceNo || "____________"}`],
+    [`${labels?.vehicle??"Container Type"}: ${vehicle}`, "", `${l?.container??"Container No."}: ${meta.containerNo || "____________"}`, "", `${l?.seal??"Seal No."}: ${meta.sealNo || "____________"}`, "", `${l?.invoice??"Invoice No."}: ${meta.invoiceNo || "____________"}`],
     labels ? [`${labels.release}: ${localizedStamp}`, "", "", "", "", "", releaseReason || (resolvedStamp==="FORMAL_VALIDATED" ? "" : labels.warning)] : [`Release Status / 签发状态: ${resolvedStamp}`, formatReleaseStampLabel(resolvedStamp, "zh"), "", "", formatReleaseStampLabel(resolvedStamp, "en"), "", releaseReason],
   );
 
@@ -164,7 +168,10 @@ export async function createPackingListWorkbook(
   const lines = buildPackingListLines(plan, products);
   const dataStartRow = 5;
   for (const line of lines) {
-    ws.addRow(line);
+    const demo=localized && products.find(p=>p.id===line.productId)?.orderLine?.orderReference==="DEMO";
+    ws.addRow(localized?{...line,productName:displayExample(line.productId,line.sku,line.productName,localized),
+      customer:demo?displayDemoField(line.productId,line.customer,localized):line.customer,
+      destination:demo?displayDemoField(line.productId,line.destination,localized):line.destination}:line);
   }
   const dataEndRow = dataStartRow + lines.length - 1;
 
@@ -181,7 +188,7 @@ export async function createPackingListWorkbook(
 
   ws.addRow([l?.netNote ?? "N.W. not recorded / 未录入净重，留空待实测"]);
   ws.addRow([l?.volumeNote ?? "Carton CBM excludes transport packaging / 外箱体积不含托盘与围护包络"]);
-  appendShipmentMassSummary(wb, plan, lines, meta.locale);
+  appendShipmentMassSummary(wb, plan, lines, meta.locale, meta.localizedSheetNames);
 
   const buffer = await wb.xlsx.writeBuffer();
   return new Uint8Array(buffer as ArrayBuffer);
@@ -375,10 +382,10 @@ export async function createTradeDocBundleWorkbook(
   return new Uint8Array(buffer as ArrayBuffer);
 }
 
-function appendShipmentMassSummary(wb: import("exceljs").Workbook, plan: PackingResult, lines: PackingListLine[],locale?:UiLanguage): void {
+function appendShipmentMassSummary(wb: import("exceljs").Workbook, plan: PackingResult, lines: PackingListLine[],locale?:UiLanguage,localizedSheetNames?:boolean): void {
   const l=locale?spreadsheetExportLabels(locale):undefined;
   const labels=locale?exportLabels(locale):undefined;
-  const ws = wb.addWorksheet("SHIPMENT MASS");
+  const ws = wb.addWorksheet(localizedSheetNames && locale ? jointCopy(locale).mass.slice(0,31) : "SHIPMENT MASS");
   ws.columns = [{header:l?.item??"Item / 项目",key:"item",width:62},{header:l?.value??"Value / 数值",key:"value",width:24}];
   const cartonGross = lines.reduce((n,l)=>n+l.totalGrossWeightKg,0);
   const palletTare = (plan.pallets ?? []).reduce((n,p)=>n+p.weight,0);

@@ -1,3 +1,4 @@
+import { supplementalLabel } from "./ui-supplement.ts";
 import { REAR_PATH_COPY } from "./rear-path-copy.ts";
 import { gapFindingKindFromEnglish, gapFindingText } from "./gap-finding-copy.ts";
 import { MIXED_GAP_COPY, mixedGapText } from "./mixed-gap-copy.ts";
@@ -12,6 +13,7 @@ import { translateWorkbenchResultTab } from "./ui-workbench-result-tabs.ts";
 import { freightLabel } from "./annual-freight-labels.ts";
 import { translateResultOverview } from "./ui-result-overview-locales.ts";
 import { translatePublicRouteEntry } from "./ui-public-route-locales.ts";
+import { translateWorkspaceLabel } from "./ui-workspace-labels.ts";
 import {UNIT_TRANSLATIONS} from "./ui-unit-locales.ts";
 
 export type UiLanguage =
@@ -636,7 +638,7 @@ const TRANSLATIONS: Record<string, Record<LegacySixLanguage, string>> = {
     es: "Capacidad estimada en vivo", de: "Live-Kapazitätsschätzung", fr: "Capacité estimée en direct",
     ja: "リアルタイム積載目安", ko: "실시간 적재량 예측", pt: "Estimativa de capacidade",
   },
-  "Total cartons": { es: "Total cajas", de: "Kartons gesamt", fr: "Total cartons", ja: "合計箱数", ko: "총 박스 수", pt: "Total de caixas" },
+  "Total cartons": { es: "Total cajas", de: "Kartons gesamt", fr: "Nombre total de cartons", ja: "合計箱数", ko: "총 박스 수", pt: "Total de caixas" },
   "Gross volume": { es: "Volumen total", de: "Gesamtvolumen", fr: "Volume total", ja: "合計容積", ko: "총 부피", pt: "Volume total" },
   "Fits 20GP well": { es: "Ideal para 20GP", de: "Passt gut in 20GP", fr: "Adapté au 20GP", ja: "20GP 推奨", ko: "20GP 적합", pt: "Ideal para 20GP" },
   "Fits 40HQ well": { es: "Ideal para 40HQ", de: "Passt gut in 40HQ", fr: "Adapté au 40HQ", ja: "40HQ 推奨", ko: "40HQ 적합", pt: "Ideal para 40HQ" },
@@ -1190,6 +1192,8 @@ const QUICK_TOOL_REPORT_TRANSLATIONS: Record<string, Record<Exclude<UiLanguage, 
 
 export function translateLocaleFromEnglish(englishText: string, language: UiLanguage): string | undefined {
   if (language === "zh" || language === "en") return undefined;
+  const workspaceLabel = translateWorkspaceLabel(englishText, language);
+  if (workspaceLabel !== undefined) return workspaceLabel;
   if(englishText===REAR_PATH_COPY.en)return REAR_PATH_COPY[language];
   const gapFinding=gapFindingKindFromEnglish(englishText);
   if(gapFinding)return gapFindingText(language,gapFinding);
@@ -1221,8 +1225,8 @@ export function translateLocaleFromEnglish(englishText: string, language: UiLang
   if (resultOverview !== undefined) return resultOverview;
   if (language === "es" || language === "de" || language === "fr" || language === "ja" || language === "ko" || language === "pt") {
     const entry = Object.hasOwn(TRANSLATIONS, englishText) ? TRANSLATIONS[englishText] : undefined;
-    return entry ? entry[language] : undefined;
+    return entry?.[language] ?? supplementalLabel(englishText, language);
   }
   const ext = Object.hasOwn(EXTENDED_TRANSLATIONS, englishText) ? EXTENDED_TRANSLATIONS[englishText] : undefined;
-  return ext ? ext[language] : undefined;
+  return ext?.[language] ?? supplementalLabel(englishText, language);
 }

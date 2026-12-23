@@ -1,3 +1,4 @@
+import { MEASUREMENT_COPY } from "./measurement-copy";
 import {buildRasterPdf,type RasterPage} from "./pdf-raster";
 import {layoutMeasurementReport,MEASUREMENT_PAGE} from "./measurement-report-layout";
 import {measurementReportProjection} from "./measurement-report-projection";
@@ -8,11 +9,12 @@ export async function renderMeasurementPdf(report:MeasurementReport):Promise<Uin
   await document.fonts.ready;
   const canvas=document.createElement("canvas");canvas.width=MEASUREMENT_PAGE.width;canvas.height=MEASUREMENT_PAGE.height;
   const ctx=canvas.getContext("2d");if(!ctx)throw Error("PDF canvas unavailable");
+  const rtl = report.language === "ar";
   const pages=layoutMeasurementReport(report,(text,size,bold)=>{ctx.font=font(size,bold);return ctx.measureText(text).width;}),images:RasterPage[]=[];
   for(const [pageIndex,page] of pages.entries()){
     ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);
     for(const b of page.blocks){
-      if(b.kind==="text"){ctx.font=font(b.size,b.bold);ctx.fillStyle=b.color;ctx.fillText(b.text,b.x,b.y);continue;}
+      if(b.kind==="text"){ctx.font=font(b.size,b.bold);ctx.fillStyle=b.color;ctx.direction=rtl?"rtl":"ltr";ctx.textAlign=rtl?"right":"left";ctx.fillText(b.text,rtl?MEASUREMENT_PAGE.right:b.x,b.y);ctx.direction="ltr";ctx.textAlign="left";continue;}
       for(const [i,view] of (["top","side","door"] as const).entries()){
         const rect={x:b.x+i*(b.width/3+6),y:b.y,width:b.width/3-12,height:b.height},p=measurementReportProjection(report.entries[b.entry],view,rect);
         ctx.strokeStyle="#d9e7ea";ctx.lineWidth=2;ctx.strokeRect(rect.x,rect.y,rect.width,rect.height);ctx.font=font(23,true);ctx.fillStyle="#234653";ctx.fillText(p.axes,rect.x+14,rect.y+28);
@@ -23,7 +25,7 @@ export async function renderMeasurementPdf(report:MeasurementReport):Promise<Uin
       }
     }
     ctx.strokeStyle="#d9e7ea";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(100,2400);ctx.lineTo(1700,2400);ctx.stroke();ctx.font=font(22);ctx.fillStyle="#234653";
-    ctx.fillText(`${report.language==="en"?"Page":"页"} ${pageIndex+1} / ${pages.length} | ${report.generatedAt} | ${report.unit}`,100,2460);
+    ctx.fillText(`${MEASUREMENT_COPY[report.language].page} ${pageIndex+1} / ${pages.length} | ${report.generatedAt} | ${report.unit}`,100,2460);
     const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error("PDF image encoding failed")),"image/jpeg",.95));images.push({jpeg:new Uint8Array(await blob.arrayBuffer()),width:canvas.width,height:canvas.height});
   }
   return buildRasterPdf(images);

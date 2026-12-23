@@ -150,7 +150,7 @@ function CrewSharePanel({payloadJson,disabled}:{payloadJson:string;disabled:bool
           {qrState === "ready" && qrUrl ? (
             <>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={qrUrl} alt="Crew View QR Code" width={384} height={384} className="crew-share-qr" />
+              <img src={qrUrl} alt={tr("现场作业二维码","Crew View QR Code")} width={384} height={384} className="crew-share-qr" />
               {shortUrl ? (
                 <p className="helper-text" style={{ marginTop: 6, fontSize: 12 }}>
                   {tr("已启用免费云端短链（30 天有效）", "Short link active (valid 30 days)")}

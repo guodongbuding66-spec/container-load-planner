@@ -24,6 +24,8 @@ import { palletSpecifications, mixedInspectionContainer, independentPalletVolume
 import { cargoShapeOf } from "./cargo-shape";
 import { packagingGroupKey, packagingLoads, choosePackaging, type PackagingCandidate, type PackagingChoice } from "./packaging-choice";
 import {palletPreparationRequest,parsePreparedPalletLayout} from "./prepared-pallet-layout";
+import {doorPalletRows} from "./door-pallet-rows";
+import {auditAccess} from "./access";
 import type { ContainerSpec, PackingRequest, PackingResult, PlacedBox, PlacedPallet, ProductInput, FloorPalletConfig, PalletBuildOptions } from "./types";
 
 export type PreparedUnit = { specificationId: string; id: string; cargo: PlacedBox[]; height: number; weight: number; tail: boolean; topCapacity: number };
@@ -315,15 +317,32 @@ function buildPalletCandidate(request: PackingRequest, input: FloorPalletConfig,
   const outerRequest:PackingRequest={...request,delivery:undefined,container:{...request.container,engineering:undefined,exclusions:request.container.exclusions?.map(z=>z.accessory?{...z,accessory:{...z.accessory,relatedProductIds:[]}}:z)},workflow:undefined,palletBuild:undefined,floorPallets:undefined,products:loadable.length?loadable:units.map(p=>({...p,quantity:0,allowedOrientations:["LWH"]})),loadingRules:request.loadingRules?{...request.loadingRules,supportByType:undefined}:undefined,mode:"mixed",strategy};
   const resolveCrate=(b:PlacedBox)=>{const unit=prepared.find(p=>p.id===b.productId);if(!unit)return undefined;const c=bySpecification.get(unit.specificationId)!.config;return isCrate(c)?{config:c,cargoKg:unit.weight-c.weight,pallet:{...b,id:b.productId,presetId:c.presetId,name:c.name,dz:c.height,enclosureHeight:unit.height,weight:c.weight,maxLoad:c.maxLoad,orientation:b.orientation as "LWH"|"WLH",packaging:c.packaging}}:undefined;};
   const unitById=new Map(prepared.map(u=>[u.id,u]));
+  // Ordinary loaded pallets require one complete lower unit. Two adjoining
+  // pallets can give a proxy box 100% contact area yet fail that requirement.
+  // Certified crate bridges retain their separate support rules.
+  const fullBase = (candidate: PlacedBox, placed: readonly PlacedBox[]) =>
+    candidate.z <= .0001 || placed.some(b => unitById.has(b.productId) &&
+      Math.abs(b.z + b.dz - candidate.z) < .0001 &&
+      candidate.x >= b.x - .0001 && candidate.y >= b.y - .0001 &&
+      candidate.x + candidate.dx <= b.x + b.dx + .0001 &&
+      candidate.y + candidate.dy <= b.y + b.dy + .0001);
   const candidateAllowed=(candidate:PlacedBox,placed:readonly PlacedBox[])=>{
     const own=unitById.get(candidate.productId);
+    if (own && !isCrate(bySpecification.get(own.specificationId)!.config) && !fullBase(candidate, placed)) return false;
     for(const other of placed){const otherUnit=unitById.get(other.productId);if(!!own===!!otherUnit)continue;
       const unit=own??otherUnit!,loose=own?other:candidate,envelope=own?candidate:other,c=bySpecification.get(unit.specificationId)!.config;
       if(!looseOutsideUnit(loose,envelope,Math.max(c.gap,sourceProducts.get(loose.productId)?.protectionGap??0)))return false;
     }
     return crateCandidateAllowed(candidate,placed,resolveCrate);
   };
-  const packOuter=(r:PackingRequest)=>looseProducts.length||prepared.some(u=>isCrate(bySpecification.get(u.specificationId)!.config))?searchRigidUnits(r,candidateAllowed):pack(r);
+  const packOuter = (r: PackingRequest) => {
+    if (looseProducts.length || prepared.some(u => isCrate(bySpecification.get(u.specificationId)!.config))) {
+      return searchRigidUnits(r, candidateAllowed);
+    }
+    const normal = pack(r);
+    return normal.placements.every(b => fullBase(b, normal.placements))
+      ? normal : searchRigidUnits(r, candidateAllowed);
+  };
   const extraIds=new Set(prepared.slice(fixedUnits).map(u=>u.id));
   const fixedLoad=outerRequest.products.filter(p=>!extraIds.has(p.id));
   let outer=only?null:packOuter(fixedLoad.length?{...outerRequest,products:fixedLoad}:outerRequest),compactOrderImproved=false;
@@ -350,6 +369,7 @@ function buildPalletCandidate(request: PackingRequest, input: FloorPalletConfig,
     used.set(autoSpec,used.get(autoSpec)!+prepared.length-fixedUnits);
   }
   const outerBoxes:PlacedBox[]=loaded??prepared.map((u,i)=>{const c=bySpecification.get(u.specificationId)!.config;return {id:u.id,productId:u.id,sku:u.id,name:c.name,color:"#997947",x:i%columns*(cellLength+200),y:Math.floor(i/columns)*(cellWidth+200),z:0,dx:c.length,dy:c.width,dz:u.height,weight:u.weight,layer:1,orientation:"LWH"};});
+  const assemble = (outerBoxes: PlacedBox[]) => {
   const selectionChoices:PackagingChoice[]=[];
   const placements:PlacedBox[]=[],pallets:PlacedPallet[]=[],setCounters=new Map<string,number>();
   for(const b of outerBoxes.filter(b=>unitById.has(b.productId))){
@@ -385,6 +405,34 @@ function buildPalletCandidate(request: PackingRequest, input: FloorPalletConfig,
   if(!only&&specifications.some(s=>s.stackLayers>1))plan.warnings.unshift("整托堆叠按声明的整托上压和已提供的箱体承重核验；缺少箱体承重资料时不能视为逐箱承重已核验");
   plan.metrics.solveTimeMs=performance.now()-started;
   return {plan,prepared,loadedPallets:pallets.length,unloadedPallets:prepared.length-pallets.length,remaining:plan.summaries.filter(s=>s.unloaded>0),bounded};
+  };
+  const baseline = assemble(outerBoxes);
+  let selected = baseline;
+  if (!only && !autoGroup && !manual && !looseProducts.length && !compactOrderImproved &&
+      !prepared.some(u => isCrate(bySpecification.get(u.specificationId)!.config))) {
+    for (const alternative of doorPalletRows(request, units, unitById, outerBoxes,
+      !baseline.plan.metrics.centerOfGravity.balanced)) {
+      // Rebuild actual carton and pallet coordinates, including stack bearing,
+      // complete kits and original SKU quantities, before testing both routes.
+      try {
+        const candidate = assemble(alternative);
+        if(!candidate.plan.validation.valid || !auditAccess(candidate.plan).valid)continue;
+        const current=selected.plan, next=candidate.plan;
+        if(next.metrics.loadedCount<current.metrics.loadedCount)continue;
+        const restoresAccess = !auditAccess(current).valid;
+        const balanced=next.metrics.centerOfGravity.balanced;
+        const currentBalanced=current.metrics.centerOfGravity.balanced;
+        if(!restoresAccess && (!retainsLoadedRows(next.placements,current.placements) ||
+            (currentBalanced&&!balanced)))continue;
+        if(restoresAccess || next.metrics.loadedCount>current.metrics.loadedCount || (!currentBalanced&&balanced))selected=candidate;
+      } catch {
+        // A proxy stack can still fail detailed carton-contact validation.
+        // Keep the validated baseline and expose its original access issues.
+      }
+    }
+  }
+  selected.plan.metrics.solveTimeMs = performance.now() - started;
+  return selected;
 }
 
 

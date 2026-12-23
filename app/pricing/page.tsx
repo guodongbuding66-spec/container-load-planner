@@ -13,7 +13,7 @@ import {
 const TIERS = [
   {
     id: "free",
-    nameZh: "FREE 免费版",
+    nameZh: "免费版",
     nameEn: "Free",
     priceZh: "$0",
     priceEn: "$0",
@@ -27,7 +27,7 @@ const TIERS = [
   },
   {
     id: "pro",
-    nameZh: "PRO 专业版（规划中）",
+    nameZh: "专业版（规划中）",
     nameEn: "Pro (Planned)",
     priceZh: "$19 / 月（参考）",
     priceEn: "$19 / mo (Target)",
@@ -42,7 +42,7 @@ const TIERS = [
   },
   {
     id: "business",
-    nameZh: "BUSINESS 团队版（规划中）",
+    nameZh: "团队版（规划中）",
     nameEn: "Business (Planned)",
     priceZh: "$79 / 月起（参考）",
     priceEn: "From $79 / mo (Target)",
@@ -56,7 +56,7 @@ const TIERS = [
   },
   {
     id: "enterprise",
-    nameZh: "ENTERPRISE 企业定制",
+    nameZh: "企业定制",
     nameEn: "Enterprise",
     priceZh: "定制报价",
     priceEn: "Custom",
@@ -151,8 +151,8 @@ export default function PricingPage() {
               <div style={{ fontSize: 28, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{tr(tier.priceZh, tier.priceEn)}</div>
               <p style={{ margin: 0, fontSize: 13, color: "#475569", lineHeight: 1.55 }}>{tr(tier.descZh, tier.descEn)}</p>
               <ul style={{ margin: "6px 0", paddingLeft: 18, fontSize: 13, color: "#334155", display: "grid", gap: 8, flex: 1 }}>
-                {(tr("zh", "en") === "zh" ? tier.featuresZh : tier.featuresEn).map((feat) => (
-                  <li key={feat}>{feat}</li>
+                {tier.featuresEn.map((feat, i) => (
+                  <li key={feat}>{tr(tier.featuresZh[i], feat)}</li>
                 ))}
               </ul>
               <Link
@@ -177,8 +177,9 @@ export default function PricingPage() {
 
         <p style={{ marginTop: 28, fontSize: 12, color: "#64748b" }}>
           {tr(
-            `版本基线：CargoFit v${BUILD_METADATA.appVersion}（Engine ${BUILD_METADATA.engineVersion}）。公开测试证据与外部边界详见`,
-            `Build baseline: CargoFit v${BUILD_METADATA.appVersion} (Engine ${BUILD_METADATA.engineVersion}). See honest verification boundaries at`,
+            "版本基线：CargoFit v{0}（引擎 {1}）。公开测试证据与外部边界详见",
+            "Build baseline: CargoFit v{0} (Engine {1}). See honest verification boundaries at",
+            [BUILD_METADATA.appVersion, BUILD_METADATA.engineVersion],
           )}{" "}
           <Link href="/benchmarks" style={{ color: "#0f766e", fontWeight: 600 }}>
             /benchmarks

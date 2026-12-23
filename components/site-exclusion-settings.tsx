@@ -5,6 +5,7 @@ import { DimensionControls } from "./dimension-controls";
 import { useTransportAppearance } from "./transport-appearance";
 import { formatDimension, rulerGraduations } from "../lib/packing/scene-dimensions";
 import { WorkbenchMeasureInput, useDisplayMeasures } from "./workbench-units";
+import {displayContainer} from "../lib/packing/display-examples";
 import { tr, useLanguage } from "./language";
 import {
   EXCLUSION_SHAPES,
@@ -50,7 +51,7 @@ function RegionMeasure({region, axis, index, disabled, resetToken, onValue, onVa
   const key = `site:${region.id}:${axis}`;
   useEffect(()=>()=>onValidityChange(key,true), [key,resetToken,onValidityChange]);
   return <WorkbenchMeasureInput unit="mm" canonicalPrecision={3} resetToken={resetToken}
-    ariaLabel={tr(`区域 ${index + 1} ${axis}`, `Region ${index + 1} ${axis}`)}
+    ariaLabel={tr("区域 {0} {1}", "Region {0} {1}", [index + 1, axis])}
     value={region[axis]} min={axis.startsWith("d") ? 1 : 0} max={100000}
     disabled={disabled} showError onValueChange={onValue}
     onValidityChange={valid=>onValidityChange(key,valid)}/>;
@@ -79,7 +80,7 @@ export function SiteExclusionSettings({
   onChange: (v: ContainerSpec) => void;
   onValidityChange: (key: string, valid: boolean) => void;
 }) {
-  useLanguage();
+  const displayLocale=useLanguage();
   const appearance = useTransportAppearance();
   const units = useDisplayMeasures();
   const webglSupported = useWebGLSupport();
@@ -206,7 +207,7 @@ export function SiteExclusionSettings({
       ? { id, ...preset }
       : {
           id,
-          name: tr(`障碍区域 ${zones.length + 1}`, `Region ${zones.length + 1}`),
+          name: tr("障碍区域 {0}", "Region {0}", [zones.length + 1]),
           kind: "obstacle",
           shape: "box",
           x: 0,
@@ -366,7 +367,7 @@ export function SiteExclusionSettings({
           }}
         >
           <div style={{ fontSize: 12, fontVariantNumeric: "tabular-nums" }}>
-            <strong>{container.name}</strong> ({units.dimensions(container.length,container.width,container.height)}) ·{" "}
+            <strong>{displayContainer(container,displayLocale)}</strong> ({units.dimensions(container.length,container.width,container.height)}) ·{" "}
             {tr("坐标起点为物理内壁柜头/左壁/地板", "Coordinates from physical inner nose / left / floor")} ({units.lengthUnit})
             <div style={{ marginTop: 2, opacity: 0.85 }}>
               {tr("并集占用", "Union occupied")}: <strong>{reservedM3.toFixed(4)} m³</strong> ·{" "}
@@ -592,13 +593,13 @@ export function SiteExclusionSettings({
                       <div className="site-exclusion-entry-fields">
                         <input
                           type="text"
-                          aria-label={tr(`区域 ${idx + 1} 名称`, `Region ${idx + 1} name`)}
+                          aria-label={tr("区域 {0} 名称", "Region {0} name", [idx + 1])}
                           value={z.name}
                           onChange={(e) => updateZone(z.id, { name: e.target.value })}
                           style={{ height: 30, padding: "0 6px", fontSize: 12, minWidth: 0 }}
                         />
                         <select
-                          aria-label={tr(`区域 ${idx + 1} 类型`, `Region ${idx + 1} purpose`)}
+                          aria-label={tr("区域 {0} 类型", "Region {0} purpose", [idx + 1])}
                           value={z.kind}
                           onChange={(e) => updateZone(z.id, { kind: e.target.value as "obstacle" | "reserved" })}
                           style={{ height: 30, fontSize: 12 }}
@@ -607,7 +608,7 @@ export function SiteExclusionSettings({
                           <option value="reserved">{tr("预留禁占", "Reserved")}</option>
                         </select>
                         <select
-                          aria-label={tr(`区域 ${idx + 1} 形状`, `Region ${idx + 1} shape`)}
+                          aria-label={tr("区域 {0} 形状", "Region {0} shape", [idx + 1])}
                           value={z.shape ?? "box"}
                           onChange={(e) => updateZone(z.id, { shape: e.target.value as ExclusionShape })}
                           style={{ height: 30, fontSize: 12 }}
@@ -647,12 +648,10 @@ export function SiteExclusionSettings({
                           <div style={{ fontSize: 11, color: isExact ? "#065f46" : "#92400e", background: isExact ? "rgba(236,253,245,0.85)" : "rgba(254,243,199,0.65)", padding: "3px 6px", borderRadius: 5 }}>
                             {isExact
                               ? tr(
-                                  `真实子盒几何碰撞（0% AABB 浪费）：实占 ${collM3.toFixed(4)} m³，较整盒包络回收 +${savedM3.toFixed(4)} m³ 可装空间。`,
-                                  `Exact sub-box collision (0% AABB waste): reserves ${collM3.toFixed(4)} m³, reclaiming +${savedM3.toFixed(4)} m³ usable recess.`,
+                                  "真实子盒几何碰撞（0% AABB 浪费）：实占 {0} m³，较整盒包络回收 +{1} m³ 可装空间。", "Exact sub-box collision (0% AABB waste): reserves {0} m³, reclaiming +{1} m³ usable recess.", [collM3.toFixed(4), savedM3.toFixed(4)],
                                 )
                               : tr(
-                                  `紧致阶梯几何碰撞：实占 ${collM3.toFixed(4)} m³（实体几何 ${exactVolM3.toFixed(4)} m³，较整盒包络回收 +${savedM3.toFixed(4)} m³）。`,
-                                  `Tight stepped collision: reserves ${collM3.toFixed(4)} m³ (exact ${exactVolM3.toFixed(4)} m³, reclaiming +${savedM3.toFixed(4)} m³ vs AABB).`,
+                                  "紧致阶梯几何碰撞：实占 {0} m³（实体几何 {1} m³，较整盒包络回收 +{2} m³）。", "Tight stepped collision: reserves {0} m³ (exact {1} m³, reclaiming +{2} m³ vs AABB).", [collM3.toFixed(4), exactVolM3.toFixed(4), savedM3.toFixed(4)],
                                 )}
                           </div>
                         );

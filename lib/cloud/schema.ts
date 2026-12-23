@@ -16,6 +16,12 @@ CREATE TABLE IF NOT EXISTS cargofit_cloud.cf_org (
   trial_until timestamptz,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS cargofit_cloud.cf_plan_usage (
+  org_id uuid NOT NULL REFERENCES cargofit_cloud.cf_org(id),
+  period char(7) NOT NULL,
+  total integer NOT NULL CHECK (total >= 0),
+  PRIMARY KEY (org_id,period)
+);
 CREATE TABLE IF NOT EXISTS cargofit_cloud.cf_member (
   org_id uuid NOT NULL REFERENCES cargofit_cloud.cf_org(id),
   user_id text NOT NULL,

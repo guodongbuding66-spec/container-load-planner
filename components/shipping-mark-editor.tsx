@@ -1,5 +1,6 @@
 "use client";
 
+import {LocalFilePicker} from "./local-file-picker";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { ArrowDown, ArrowUp, Barcode, Box, Copy, Download, ExternalLink, Frame, ImagePlus, Package, Pencil, QrCode, Redo2, Trash2, Type, Undo2, Upload } from "lucide-react";
 import { MARK_FACES, MARK_IMAGE_LIMIT, MARK_MAX_ELEMENTS, MARK_SAFE_AREA, isCode39, keepMarkOnBoard, markArtworkUrl, markBoardSvg, markElement, outsideMarkSafeArea, parseMarkArtwork, resolveMarkBoard, markFaceDimensions, markProjectText, parseMarkProject, MARK_PROJECT_LIMIT, type MarkArtwork, type MarkBoard, type MarkElement, type MarkFace, type MarkKind } from "../lib/packing/shipping-mark-artwork";
@@ -711,7 +712,7 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
             {batchOpen&&<div style={{display:"grid",gap:6,marginTop:8}}>
               <label style={{fontSize:11}}>
                 {tr("导入 CSV/TSV 文件（≤5 MB，≤10,000 行）","Import CSV/TSV file (≤5 MB, ≤10,000 rows)")}
-                <input type="file" accept=".csv,.tsv,.txt" onChange={async e=>{
+                <LocalFilePicker type="file" accept=".csv,.tsv,.txt" onChange={async e=>{
                   const f=e.target.files?.[0];
                   e.target.value="";
                   if(!f)return;
@@ -748,11 +749,11 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
               </div>
               {batchResult.errors.length>0&&<ul style={{margin:0,paddingLeft:16,fontSize:11,color:"#b91c1c"}}>
                 {batchResult.errors.slice(0,8).map((err,idx)=><li key={`csv-${idx}`}>Row {err.rowNumber}: {err.message}</li>)}
-                {batchResult.errors.length>8&&<li>{tr(`另有 ${batchResult.errors.length-8} 条表格错误未展开`,`+${batchResult.errors.length-8} more table errors`)}</li>}
+                {batchResult.errors.length>8&&<li>{tr("另有 {0} 条表格错误未展开", "+{0} more table errors", [batchResult.errors.length-8])}</li>}
               </ul>}
               {batchBindingErrors.length>0&&<ul style={{margin:0,paddingLeft:16,fontSize:11,color:"#b91c1c"}} role="alert">
                 {batchBindingErrors.slice(0,8).map((err,idx)=><li key={`bind-${idx}`}>Row {err.rowNumber} · {faceLabel(err.face as MarkFace)} · {err.layerKind} ({err.layerId.slice(0,8)}): {err.message}</li>)}
-                {batchBindingErrors.length>8&&<li>{tr(`另有 ${batchBindingErrors.length-8} 条箱面绑定错误未展开`,`+${batchBindingErrors.length-8} more board binding errors`)}</li>}
+                {batchBindingErrors.length>8&&<li>{tr("另有 {0} 条箱面绑定错误未展开", "+{0} more board binding errors", [batchBindingErrors.length-8])}</li>}
               </ul>}
               {batchTemplateBoards[face]&&<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",fontSize:11,gap:6}}>
                 <span style={{color:"#0f766e"}}>{tr("已保留原画板变量模板（切换记录不丢失）","Original board template preserved across row switches")}</span>

@@ -3,12 +3,16 @@ import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { crewDraftKey, decodeCrewHash, isCrewPayload, type CrewSlicePayload } from "../../lib/packing/crew-payload";
 import { crewPageLabel, type CrewPageLabel } from "../../lib/packing/crew-page-locales";
+import { crewReportLabels } from "../../lib/packing/crew-report-locales";
+import { CONTAINER_PRESETS } from "../../lib/packing/presets";
+import { CartonCodes } from "../../lib/carton-studio";
 import { isCrewShareId } from "../../lib/packing/crew-share-contract";
 import { buildZipArchive, dataUrlToBytes } from "../../lib/packing/mini-zip";
 import {
   aggregatePlannedSkus,
   applyCrewScan,
   buildCrewAuditCsv,
+  estimatedCrewDispatch,
   DISCREPANCY_LABELS,
   type CrewDiscrepancy,
   type DiscrepancyKind,
@@ -105,12 +109,13 @@ async function stampWatermark(file: File, watermarkText: string): Promise<string
   ctx.fillRect(0, canvas.height - barH, canvas.width, barH);
   ctx.fillStyle = "#FFFFFF";
   ctx.font = "600 15px sans-serif";
-  ctx.fillText(watermarkText, 14, canvas.height - 13);
+  ctx.fillText(watermarkText, 14, canvas.height - 13, Math.max(1, canvas.width - 28));
   return canvas.toDataURL("image/jpeg", 0.82);
 }
 
 export default function CrewViewPage() {
   const language = useLanguage();
+  const labels = crewReportLabels(language);
   const crewLabel = (key: CrewPageLabel) => crewPageLabel(language, key);
   useEffect(() => {
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
@@ -177,12 +182,13 @@ export default function CrewViewPage() {
   const [draftOverrides, setDraftOverrides] = useState<Record<string, CrewDraftState>>({});
   const [quotaWarn, setQuotaWarn] = useState(false);
   const [scanInput, setScanInput] = useState("");
-  const [scanFeedback, setScanFeedback] = useState<{ tone: "ok" | "warn" | "err"; text: string } | null>(null);
+  const [scanFeedback, setScanFeedback] = useState<{ tone: "ok" | "warn" | "err"; text: () => string } | null>(null);
   const [discSku, setDiscSku] = useState("");
   const [discKind, setDiscKind] = useState<DiscrepancyKind>("damaged");
   const [discDelta, setDiscDelta] = useState("-1");
   const [discNote, setDiscNote] = useState("");
   const [receiptCopied, setReceiptCopied] = useState(false);
+  const [photoError, setPhotoError] = useState("");
 
   const draft = useMemo(
     () => draftOverrides[storageKey] ?? readDraft(storageKey),
@@ -201,13 +207,20 @@ export default function CrewViewPage() {
 
   const handlePhoto = async (nodeId: string, file?: File) => {
     if (!file) return;
-    const stamp = `CargoFit | ${draft.containerNo || "CNTR-TBD"} | Seal: ${draft.sealNo || "TBD"} | ${new Date().toLocaleString()}`;
-    const stamped = await stampWatermark(file, stamp);
-    updateDraft((prev) => ({ ...prev, photos: { ...prev.photos, [nodeId]: stamped } }));
+    const stamp = `CargoFit | ${labels.container}: ${draft.containerNo || labels.pending} | ${labels.seal}: ${draft.sealNo || labels.pending} | ${new Date().toLocaleString(language)}`;
+    setPhotoError("");
+    try {
+      const stamped = await stampWatermark(file, stamp);
+      updateDraft((prev) => ({ ...prev, photos: { ...prev.photos, [nodeId]: stamped } }));
+    } catch {
+      setPhotoError(nodeId);
+    }
   };
 
   const clearLocalDraft = () => {
     setQuotaWarn(false);
+    setScanFeedback(null);
+    setScanInput("");
     setDraftOverrides((prevMap) => ({ ...prevMap, [storageKey]: EMPTY_DRAFT }));
     try {
       localStorage.removeItem(storageKey);
@@ -259,6 +272,12 @@ export default function CrewViewPage() {
   }
 
   const { checkedSlices, containerNo, sealNo, photos, scanCounts, scanHistory, discrepancies } = draft;
+  const equipment = CONTAINER_PRESETS.some(p => p.name === payload.c) ? tr(payload.c) : payload.c;
+  const fileId = containerNo.replace(/[^A-Za-z0-9_-]/g, "");
+  const filename = (title: string, ext: string) =>
+    [payload.draft ? labels.draft : "", "CargoFit", title, fileId].filter(Boolean).join("_").replace(/[<>:"/\\|?*]/g, "_") + "." + ext;
+  const barcode = /^[\x20-\x7e]{1,64}$/.test(containerNo.trim())
+    ? CartonCodes.code128Bars(containerNo.trim(), { moduleMm: 0.33, heightMm: 15 }) : null;
   const plannedSkuMap = aggregatePlannedSkus(payload);
   const plannedSkuList = Object.keys(plannedSkuMap);
   const totalScanned = Object.values(scanCounts).reduce((s, n) => s + n, 0);
@@ -274,25 +293,19 @@ export default function CrewViewPage() {
       }));
       setScanFeedback({
         tone: "ok",
-        text: tr(
-          `✓ 已核销 ${res.matchedSku}（${res.scannedCount} / ${res.plannedCount}）`,
-          `✓ Scanned ${res.matchedSku} (${res.scannedCount} / ${res.plannedCount})`,
-        ),
+        text: () => `✓ ${tr("已扫码核销", "Scanned")} ${res.matchedSku} (${res.scannedCount} / ${res.plannedCount})`,
       });
       setScanInput("");
     } else if (res.status === "over-scan" && res.matchedSku) {
       setScanFeedback({
         tone: "err",
-        text: tr(
-          `⚠ 超扫拦截：${res.matchedSku} 已达计划数 ${res.plannedCount} 箱，请核对是否重复扫码。`,
-          `⚠ Over-scan blocked: ${res.matchedSku} already reached planned qty (${res.plannedCount}).`,
-        ),
+        text: () => tr("⚠ 超扫拦截：{0} 已达计划数 {1} 箱，请核对是否重复扫码。", "⚠ Over-scan blocked: {0} already reached planned qty ({1}).", [res.matchedSku, res.plannedCount]),
       });
       setScanInput("");
     } else {
       setScanFeedback({
         tone: "warn",
-        text: tr(`未在当前装柜清单中找到 SKU「${rawValue.trim()}」。`, `SKU "${rawValue.trim()}" not found in this loading plan.`),
+        text: () => tr("未在当前装柜清单中找到 SKU「{0}」。", "SKU \"{0}\" not found in this loading plan.", [rawValue.trim()]),
       });
     }
   };
@@ -310,7 +323,7 @@ export default function CrewViewPage() {
     });
     setScanFeedback({
       tone: "warn",
-      text: tr(`已撤销最近一次扫码：${lastSku}`, `Undid last scan: ${lastSku}`),
+      text: () => tr("已撤销最近一次扫码：{0}", "Undid last scan: {0}", [lastSku]),
     });
   };
 
@@ -323,30 +336,51 @@ export default function CrewViewPage() {
       sku: effectiveDiscSku,
       kind: discKind,
       qtyDelta: Number.isFinite(delta) ? delta : 0,
-      note: discNote.trim() || tr(...DISCREPANCY_LABELS[discKind]),
+      note: discNote.trim(),
     };
     updateDraft((prev) => ({ ...prev, discrepancies: [entry, ...prev.discrepancies] }));
     setDiscNote("");
   };
   const doneCount = payload.slices.filter((s) => checkedSlices[s.idx]).length;
   const draftStamp = payload.draft ? crewLabel("draft") : "";
+  const receiptText = (title: string) => [
+    ...(draftStamp ? [draftStamp] : []),
+    `[CargoFit ${title}] ${equipment}`,
+    `${labels.container}: ${containerNo || labels.pending} | ${labels.seal}: ${sealNo || labels.pending}`,
+    `${labels.completed}: ${doneCount} / ${payload.slices.length}`,
+    `${labels.planned}: ${payload.tot} / ${payload.wt} kg / ${payload.vol} m³`,
+    `${labels.scanned}: ${totalScanned} | ${labels.exception}: ${discrepancies.length}`,
+    `${labels.photos}: ${Object.keys(photos).length} / 8`,
+    `${labels.time}: ${new Date().toISOString()}`,
+  ].join("\n");
 
   return (
-    <main style={{ maxWidth: 760, width: "100%", boxSizing: "border-box", overflowX: "clip", margin: "0 auto", padding: "16px 12px 64px", fontFamily: "sans-serif", color: "#0F172A", overflowWrap: "anywhere" }}>
+    <main className="crew-sheet" style={{ maxWidth: 760, width: "100%", boxSizing: "border-box", overflowX: "clip", margin: "0 auto", padding: "16px 12px 64px", fontFamily: "sans-serif", color: "#0F172A", overflowWrap: "anywhere" }}>
+      <style>{`
+        .crew-photo-picker:focus-within { outline: 2px solid #0f766e; outline-offset: 3px; }
+        @page crewThermal { size: 100mm 150mm; margin: 4mm; }
+        @media print {
+          .crew-photo-picker { display: none; }
+          .crew-sheet[data-thermal] { page: crewThermal; padding: 0 !important; }
+          .crew-sheet[data-thermal] *:not(:has(.crew-thermal)):not(.crew-thermal):not(.crew-thermal *) { display: none !important; }
+          .crew-sheet[data-thermal] *:has(.crew-thermal) { margin: 0 !important; padding: 0 !important; border: 0 !important; }
+          .crew-sheet[data-thermal] .crew-thermal { max-width: 100% !important; width: 100%; box-sizing: border-box; }
+        }
+      `}</style>
       <header style={{ borderBottom: "2px solid #0F766E", paddingBottom: 14, marginBottom: 18 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <h1 style={{ margin: "0 0 6px", fontSize: 22 }}>
-            {crewLabel("title")} · {payload.c}
+            {crewLabel("title")} · {equipment}
           </h1>
           {langPicker}
         </div>
         {draftStamp && <p role="status" style={{ background: "#FFF1DB", color: "#7C2D12", padding: "8px 10px", borderRadius: 6 }}>{draftStamp}</p>}
         <p style={{ margin: 0, fontSize: 14, color: "#475569" }}>
-          {payload.tot} ctns · {payload.wt} kg · {payload.vol} CBM · {payload.L}×{payload.W}×{payload.H} mm
+          {labels.quantity}: <bdi dir="ltr">{payload.tot} · {payload.wt} kg · {payload.vol} m³ · {payload.L}×{payload.W}×{payload.H} mm</bdi>
         </p>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
           <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: "#0F766E" }}>
-            {crewLabel("progress")}: {doneCount} / {payload.slices.length} · {crewLabel("autosave")}
+            {crewLabel("progress")}: <bdi dir="ltr">{doneCount} / {payload.slices.length}</bdi> · {crewLabel("autosave")}
           </p>
           <button
             type="button"
@@ -382,7 +416,7 @@ export default function CrewViewPage() {
             }}
           >
             <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, cursor: "pointer" }}>
-              <strong style={{ fontSize: 16 }}>
+              <strong dir="ltr" style={{ fontSize: 16 }}>
                 #{s.idx} ({s.xFrom}–{s.xTo} mm)
               </strong>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 14 }}>
@@ -404,7 +438,7 @@ export default function CrewViewPage() {
               {s.items.map((it, idx) => (
                 <li key={idx}>
                   <span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, background: it.col, marginRight: 6 }} />
-                  <strong>{it.sku}</strong> × <strong>{it.qty}</strong> ({it.dx}×{it.dy}×{it.dz} mm)
+                  <bdi dir="ltr"><strong>{it.sku}</strong> × <strong>{it.qty}</strong> ({it.dx}×{it.dy}×{it.dz} mm)</bdi>
                 </li>
               ))}
             </ul>
@@ -418,7 +452,7 @@ export default function CrewViewPage() {
             {tr("扫码枪实时核销与四账对账明细", "Barcode Scan Verification & 4-Way Reconciliation")}
           </h2>
           <span style={{ fontSize: 13, fontWeight: 600, color: totalScanned >= payload.tot ? "#0F766E" : "#334155" }}>
-            {tr("已扫码核销", "Scanned")}: {totalScanned} / {payload.tot} · {tr("异常件数", "Exceptions")}: {discrepancies.length} · {tr("预计净发", "Net Ship")}: {Math.max(0, totalScanned - discrepancies.length)}
+            {tr("已扫码核销", "Scanned")}: <bdi dir="ltr">{totalScanned} / {payload.tot}</bdi> · {tr("异常件数", "Exceptions")}: {discrepancies.length} · {tr("预计净发", "Net Ship")}: {estimatedCrewDispatch(scanCounts, discrepancies)}
           </span>
         </div>
         <form
@@ -428,12 +462,16 @@ export default function CrewViewPage() {
           }}
           style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}
         >
+          <label htmlFor="crew-scan-code" style={{ flex: "1 0 100%", minWidth: 0, overflowWrap: "anywhere", fontSize: 13, color: "#475569" }}>
+            {tr("扫描或输入 SKU 条码后按 Enter（兼容蓝牙扫码枪）", "Scan or type SKU barcode and press Enter")}
+          </label>
           <input
+            id="crew-scan-code"
             type="text"
             value={scanInput}
             onChange={(e) => setScanInput(e.target.value)}
             aria-label={tr("扫描或输入 SKU 条码", "Scan or enter SKU barcode")}
-            placeholder={tr("扫描或输入 SKU 条码后按 Enter（兼容蓝牙扫码枪）", "Scan or type SKU barcode and press Enter")}
+            placeholder="SKU"
             style={{ flex: "1 1 220px", minWidth: 0, padding: "9px 11px", border: "1px solid #94A3B8", borderRadius: 8, fontSize: 14 }}
           />
           <button type="submit" style={{ padding: "9px 14px", background: "#0F766E", color: "#FFFFFF", border: 0, borderRadius: 8, fontWeight: 600, cursor: "pointer" }}>
@@ -450,12 +488,12 @@ export default function CrewViewPage() {
           <button
             type="button"
             onClick={() => {
-              const csv = buildCrewAuditCsv(payload, containerNo, sealNo, scanCounts, discrepancies);
+              const csv = buildCrewAuditCsv(payload, containerNo, sealNo, scanCounts, discrepancies, language);
               const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
               const url = URL.createObjectURL(blob);
               const a = document.createElement("a");
               a.href = url;
-              a.download = `CargoFit_ScanAudit_${(containerNo || "CNTR").replace(/[^A-Za-z0-9_-]/g, "")}.csv`;
+              a.download = filename(labels.audit, "csv");
               a.click();
               setTimeout(() => URL.revokeObjectURL(url), 5000);
             }}
@@ -477,7 +515,7 @@ export default function CrewViewPage() {
               color: scanFeedback.tone === "ok" ? "#065F46" : scanFeedback.tone === "err" ? "#B91C1C" : "#92400E",
             }}
           >
-            {scanFeedback.text}
+            {scanFeedback.text()}
           </p>
         )}
         <div style={{ display: "grid", gap: 6, marginBottom: 14 }}>
@@ -490,14 +528,14 @@ export default function CrewViewPage() {
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 13 }}>
                   <strong>{sku}</strong>
                   <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                    <span>{scanned} / {planned} ({pct}%)</span>
+                    <span dir="ltr">{scanned} / {planned} ({pct}%)</span>
                     <button
                       type="button"
                       disabled={scanned >= planned}
                       onClick={() => submitScan(sku)}
                       style={{ padding: "2px 8px", fontSize: 12, borderRadius: 6, border: "1px solid #0F766E", background: scanned >= planned ? "#E2E8F0" : "#FFFFFF", color: "#0F766E", cursor: scanned >= planned ? "not-allowed" : "pointer" }}
                     >
-                      +1
+                      <bdi dir="ltr">+1</bdi>
                     </button>
                   </div>
                 </div>
@@ -517,26 +555,33 @@ export default function CrewViewPage() {
                 <option key={sku} value={sku}>{sku}</option>
               ))}
             </select>
-            <select aria-label={tr("异常类型", "Discrepancy type")} value={discKind} onChange={(e) => setDiscKind(e.target.value as DiscrepancyKind)} style={{ padding: "7px 8px", border: "1px solid #CBD5E1", borderRadius: 6, fontSize: 13 }}>
+            <select aria-label={tr("异常类型", "Discrepancy type")} value={discKind} onChange={(e) => {
+              const next = e.target.value as DiscrepancyKind;
+              setDiscKind(next);
+              setDiscDelta(next === "damaged" || next === "shortage" ? "-1" : "0");
+            }} style={{ padding: "7px 8px", border: "1px solid #CBD5E1", borderRadius: 6, fontSize: 13 }}>
               {(Object.keys(DISCREPANCY_LABELS) as DiscrepancyKind[]).map((k) => (
                 <option key={k} value={k}>{tr(...DISCREPANCY_LABELS[k])}</option>
               ))}
             </select>
             <input
               type="number"
+              dir="ltr"
               aria-label={tr("数量偏差", "Qty delta")}
               value={discDelta}
               onChange={(e) => setDiscDelta(e.target.value)}
               style={{ width: 72, padding: "7px 8px", border: "1px solid #CBD5E1", borderRadius: 6, fontSize: 13 }}
             />
-            <input
-              type="text"
-              aria-label={tr("异常备注", "Discrepancy note")}
-              value={discNote}
-              onChange={(e) => setDiscNote(e.target.value)}
-              placeholder={tr("备注说明（如：叉车碰伤外箱边角）", "Note (e.g., carton corner damaged)")}
-              style={{ flex: "1 1 180px", minWidth: 0, padding: "7px 8px", border: "1px solid #CBD5E1", borderRadius: 6, fontSize: 13 }}
-            />
+            <label style={{ flex: "1 1 180px", minWidth: 0, display: "grid", gap: 4, fontSize: 13, color: "#475569", overflowWrap: "anywhere" }}>
+              {tr("备注说明（如：叉车碰伤外箱边角）", "Note (e.g., carton corner damaged)")}
+              <input
+                type="text"
+                aria-label={tr("异常备注", "Discrepancy note")}
+                value={discNote}
+                onChange={(e) => setDiscNote(e.target.value)}
+                style={{ minWidth: 0, padding: "7px 8px", border: "1px solid #CBD5E1", borderRadius: 6, fontSize: 13 }}
+              />
+            </label>
             <button type="button" onClick={addDiscrepancy} style={{ padding: "7px 12px", background: "#B45309", color: "#FFFFFF", border: 0, borderRadius: 6, fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
               {tr("登记异常", "Log Issue")}
             </button>
@@ -566,7 +611,7 @@ export default function CrewViewPage() {
         </h2>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 10, marginBottom: 14 }}>
           <label style={{ fontSize: 13, minWidth: 0 }}>
-            Container No.
+            {labels.container}
             <input
               value={containerNo}
               onChange={(e) => updateDraft((prev) => ({ ...prev, containerNo: e.target.value }))}
@@ -575,7 +620,7 @@ export default function CrewViewPage() {
             />
           </label>
           <label style={{ fontSize: 13, minWidth: 0 }}>
-            Seal No.
+            {labels.seal}
             <input
               value={sealNo}
               onChange={(e) => updateDraft((prev) => ({ ...prev, sealNo: e.target.value }))}
@@ -590,13 +635,22 @@ export default function CrewViewPage() {
             <div key={node.id} style={{ border: "1px solid #E2E8F0", borderRadius: 8, padding: 12 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <strong style={{ fontSize: 14 }}>{tr(node.zh, node.en)}</strong>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  style={{ width: "100%", maxWidth: "100%", boxSizing: "border-box", fontSize: 12 }}
-                  onChange={(e) => void handlePhoto(node.id, e.target.files?.[0])}
-                />
+                <label className="crew-photo-picker" style={{ position: "relative", padding: "7px 12px", border: "1px solid #94a3b8", borderRadius: 6, background: "#fff", color: "#0f766e", fontSize: 13, fontWeight: 600 }}>
+                  {photos[node.id] ? tr("更换照片", "Replace photo") : tr("拍照或选择照片", "Take or choose photo")}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    aria-label={`${tr(node.zh, node.en)} · ${photos[node.id] ? tr("更换照片", "Replace photo") : tr("拍照或选择照片", "Take or choose photo")}`}
+                    style={{ position: "absolute", inset: 0, opacity: 0, width: "100%", height: "100%", cursor: "pointer" }}
+                    onChange={(e) => {
+                      const file = e.currentTarget.files?.[0];
+                      e.currentTarget.value = "";
+                      void handlePhoto(node.id, file);
+                    }}
+                  />
+                </label>
+                {photoError === node.id && <span role="alert">{tr("无法读取照片，请重新选择。", "Cannot read photo. Choose another image.")}</span>}
               </div>
               {photos[node.id] && (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -615,22 +669,28 @@ export default function CrewViewPage() {
             <strong style={{ fontSize: 13 }}>{tr("热敏箱托条码标签预览 (100×150 mm)", "Thermal Pallet / Carton Label Preview (100×150 mm)")}</strong>
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={(event) => {
+                const sheet = event.currentTarget.closest("main");
+                sheet?.setAttribute("data-thermal", "");
+                const restore = () => sheet?.removeAttribute("data-thermal");
+                window.addEventListener("afterprint", restore, { once: true });
+                try { window.print(); } finally { restore(); }
+              }}
               style={{ padding: "6px 12px", background: "#1E293B", color: "#FFFFFF", border: 0, borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
             >
               {tr("打印热敏标签", "Print Thermal Label")}
             </button>
           </div>
-          <div style={{ marginTop: 8, padding: 10, background: "#FFFFFF", border: "1px solid #CBD5E1", borderRadius: 6, maxWidth: 320, fontFamily: "monospace", fontSize: 11 }}>
-            <div style={{ fontWeight: 700, fontSize: 13 }}>{draftStamp || "CARGOFIT DISPATCH LABEL"}</div>
-            <div>CNTR: {containerNo || "PENDING"} | SEAL: {sealNo || "PENDING"}</div>
-            <div>EQUIP: {payload.c} | PLAN: {payload.tot} CTNS / {payload.wt} KG</div>
-            <div>SCANNED: {Object.values(scanCounts).reduce((a, b) => a + b, 0)} | EXCEP: {discrepancies.length}</div>
-            <svg viewBox="0 0 240 34" width="100%" height="34" aria-label="Barcode" style={{ marginTop: 6 }}>
-              {[4,10,14,22,26,34,40,46,52,58,66,72,78,86,92,98,106,114,120,128,136,142,150,158,166,174,182,190,198,206,214,224].map((x, idx) => (
-                <rect key={x} x={x} y={2} width={idx % 3 === 0 ? 4 : 2} height={28} fill="#0F172A" />
+          <div className="crew-thermal" style={{ marginTop: 8, padding: 10, background: "#FFFFFF", border: "1px solid #CBD5E1", borderRadius: 6, maxWidth: 320, fontFamily: "monospace", fontSize: 11 }}>
+            <div style={{ fontWeight: 700, fontSize: 13 }}>{draftStamp || `CargoFit · ${labels.dispatch}`}</div>
+            <div>{labels.container}: {containerNo || labels.pending} | {labels.seal}: {sealNo || labels.pending}</div>
+            <div>{labels.equipment}: {equipment} | {labels.planned}: <bdi dir="ltr">{payload.tot} / {payload.wt} kg</bdi></div>
+            <div>{labels.scanned}: {totalScanned} | {labels.exception}: {discrepancies.length}</div>
+            {barcode ? <svg viewBox={`0 0 ${barcode.widthMm} ${barcode.heightMm}`} role="img" width="100%" aria-label={`${tr("条码", "Barcode")} · ${labels.container}: ${containerNo}`} style={{ marginTop: 6 }}>
+              {barcode.bars.map((b: {x:number; w:number; h:number}) => (
+                <rect key={b.x} x={b.x} y={0} width={b.w} height={b.h} fill="#000" />
               ))}
-            </svg>
+            </svg> : <div>{tr("条码", "Barcode")} · {labels.container}: {containerNo.trim() ? "Code 128-B (ASCII 1–64)" : labels.pending}</div>}
           </div>
         </div>
 
@@ -638,15 +698,7 @@ export default function CrewViewPage() {
           <button
             type="button"
             onClick={async () => {
-              const receipt = [
-                ...(draftStamp ? [draftStamp] : []),
-                `[CargoFit Actual Load Receipt] ${payload.c}`,
-                `Container No: ${containerNo || "TBD"} | Seal No: ${sealNo || "TBD"}`,
-                `Completed Rows: ${doneCount} / ${payload.slices.length}`,
-                `Planned Total: ${payload.tot} ctns / ${payload.wt} kg / ${payload.vol} CBM`,
-                `Photos Attached: ${Object.keys(photos).length} / 8`,
-                `Timestamp: ${new Date().toISOString()}`,
-              ].join("\n");
+              const receipt = receiptText(labels.receipt);
               try {
                 await navigator.clipboard.writeText(receipt);
                 setReceiptCopied(true);
@@ -661,28 +713,21 @@ export default function CrewViewPage() {
             type="button"
             onClick={() => {
               const entries = PHOTO_NODES.filter((n) => photos[n.id]).map((n) => ({
-                name: `${n.id}.jpg`,
+                name: `${n.id.slice(0, 2)}.jpg`,
                 data: dataUrlToBytes(photos[n.id]),
               }));
-              const summary = [
-                ...(draftStamp ? [draftStamp] : []),
-                `CargoFit 8-Slot Inspection Bundle`,
-                `Container: ${payload.c} | Container No: ${containerNo || "TBD"} | Seal No: ${sealNo || "TBD"}`,
-                `Completed Rows: ${doneCount} / ${payload.slices.length}`,
-                `Total: ${payload.tot} ctns / ${payload.wt} kg / ${payload.vol} CBM`,
-                `Photos Included: ${entries.length} / 8`,
-              ].join("\n");
-              entries.push({ name: "loading-receipt.txt", data: new TextEncoder().encode(summary) });
-              entries.push({ name: "scan-audit.csv", data: new TextEncoder().encode(buildCrewAuditCsv(payload, containerNo, sealNo, scanCounts, discrepancies)) });
+              const summary = receiptText(labels.inspection);
+              entries.push({ name: filename(labels.receipt, "txt"), data: new TextEncoder().encode(summary) });
+              entries.push({ name: filename(labels.audit, "csv"), data: new TextEncoder().encode(buildCrewAuditCsv(payload, containerNo, sealNo, scanCounts, discrepancies, language)) });
               if (discrepancies.length > 0) {
-                entries.push({ name: "discrepancies.json", data: new TextEncoder().encode(JSON.stringify(discrepancies, null, 2)) });
+                entries.push({ name: filename(labels.exception, "json"), data: new TextEncoder().encode(JSON.stringify(discrepancies, null, 2)) });
               }
               const zipBytes = buildZipArchive(entries);
               const blob = new Blob([zipBytes.buffer as ArrayBuffer], { type: "application/zip" });
               const url = URL.createObjectURL(blob);
               const a = document.createElement("a");
               a.href = url;
-              a.download = `${payload.draft ? "DRAFT_" : ""}CargoFit_Inspection_${(containerNo || "CNTR").replace(/[^A-Za-z0-9_-]/g, "")}.zip`;
+              a.download = filename(labels.inspection, "zip");
               a.click();
               setTimeout(() => URL.revokeObjectURL(url), 10000);
             }}

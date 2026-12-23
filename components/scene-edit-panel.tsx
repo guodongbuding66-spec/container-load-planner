@@ -528,7 +528,7 @@ function SceneEditBody({editor, onLocateBox, onLocalUnitChange}: SceneEditProps 
                     data-testid="cad-locate-error-btn"
                     onClick={() => onLocateBox(diagnosticBox.id)}
                   >
-                    {tr(`定位箱体 ${diagnosticBox.sku}`, `Locate ${diagnosticBox.sku}`)}
+                    {tr("定位箱体 {0}", "Locate {0}", [diagnosticBox.sku])}
                   </button>
                 )}
                 <button

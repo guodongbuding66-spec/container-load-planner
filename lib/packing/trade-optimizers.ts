@@ -2,6 +2,8 @@ import type { ContainerSpec, PackingResult, ProductInput } from "./types";
 import {usableCargoLength} from "./site-exclusions";
 import {inspectCargoFit} from "./engine";
 import {normalizedSetCode, normalizedUnitsPerSet} from "./set-utils";
+import { gapFillBlock } from "./gap-fill-eligibility";
+import { auditMultiStopLifo, planStop, validUnloadStop, type MultiStopAuditReport } from "./multi-stop-auditor";
 
 /* ==================== M1: 一键凑满柜 (Gap-Fill Optimizer) ==================== */
 export interface GapFillOptions {
@@ -50,6 +52,13 @@ export function suggestGapFill(
   const currentWeightKg = plan.metrics.grossWeight;
   const beforeVolumePct = usableVolCbm > 0 ? Number(((currentVolCbm / usableVolCbm) * 100).toFixed(1)) : 0;
   const beforeWeightPct = maxWeightKg > 0 ? Number(((currentWeightKg / maxWeightKg) * 100).toFixed(1)) : 0;
+  const block = gapFillBlock(plan, products);
+  if (block) return {
+    beforeVolumePct, afterVolumePct: beforeVolumePct, beforeWeightPct, afterWeightPct: beforeWeightPct,
+    suggestions: [], limitingFactor: "none",
+    messageZh: block.pending ? `原单尚有 ${block.pending} 箱未装，暂停补单。` : "请先重新计算并复核原单。",
+    messageEn: block.pending ? `Top-ups paused. ${block.pending} original cartons remain unloaded.` : "Recalculate and review the original order first.",
+  };
   let remVolCbm = Math.max(0, usableVolCbm * targetPct / 100 - currentVolCbm);
   let remWeightKg = Math.max(0, maxWeightKg - currentWeightKg);
   const summaries = new Map(plan.summaries.map(row => [row.productId, row]));
@@ -383,7 +392,8 @@ export interface ConsigneeSplitReport {
   method: FreightSplitMethod;
   totalFreight: number;
   currency: string;
-  lifoCompliant: boolean;
+  lifoCompliant: boolean | null;
+  lifoStatus: MultiStopAuditReport["status"];
   lifoNoteZh: string;
   lifoNoteEn: string;
   rows: ConsigneeSplitRow[];
@@ -414,9 +424,10 @@ export function calculateConsigneeFreightSplit(
 
   for (const box of plan.placements) {
     const prod = prodMap.get(box.productId);
-    const customer = prod?.orderLine?.customer?.trim() || "默认客户 / Default";
-    const destination = prod?.orderLine?.destination?.trim() || "主目的港 / Main POD";
-    const unloadStop = prod?.orderLine?.stop || 1;
+    const delivery = prod?.orderLine ?? plan.delivery?.[box.productId];
+    const customer = delivery?.customer?.trim() || "—";
+    const destination = delivery?.destination?.trim() || "—";
+    const unloadStop = validUnloadStop(delivery?.stop ?? planStop(plan, box.productId));
     const key = `${unloadStop}::${customer}::${destination}`;
     const vol = (box.dx * box.dy * box.dz) / 1e9;
     const centerX = box.x + box.dx / 2;
@@ -490,26 +501,18 @@ export function calculateConsigneeFreightSplit(
     };
   });
 
-  // Check LIFO: stop 1 should have >= avgCenterXMm than stop 2 (closer to rear door x = container.length)
-  let lifoCompliant = true;
-  for (let i = 1; i < rows.length; i++) {
-    if (rows[i].unloadStop > rows[i - 1].unloadStop && rows[i].avgCenterXMm > rows[i - 1].avgCenterXMm) {
-      lifoCompliant = false;
-      break;
-    }
-  }
-
+  const lifo = auditMultiStopLifo(plan, Object.fromEntries(products.map(p =>
+    [p.id, validUnloadStop(p.orderLine?.stop ?? planStop(plan, p.id))])));
   return {
     method,
     totalFreight,
     currency,
-    lifoCompliant,
-    lifoNoteZh: lifoCompliant
-      ? "多站点卸货顺序（LIFO）满足“先卸靠门、后卸靠里”。"
-      : "检测到后卸站点货物重心比先卸站点更靠柜门，建议调高先卸站点的装载优先级或启用分批隔离。",
-    lifoNoteEn: lifoCompliant
-      ? "Multi-stop LIFO order verified (first stop closest to door)."
-      : "Later stop cargo is placed closer to the door than an earlier stop; adjust priorities or partition stops.",
+    lifoCompliant: lifo.lifoCompliant,
+    lifoStatus: lifo.status,
+    lifoNoteZh: lifo.lifoCompliant === null ? "无法判定跨站遮挡。" :
+      lifo.lifoCompliant ? "未检出跨站遮挡，过门与设备路径另行核验。" : "发现跨站遮挡，请复核卸货顺序。",
+    lifoNoteEn: lifo.lifoCompliant === null ? "Cross-stop obstructions undetermined." :
+      lifo.lifoCompliant ? "No cross-stop obstruction found. Check door and equipment access separately." : "Cross-stop obstruction found. Review unloading order.",
     rows,
   };
 }

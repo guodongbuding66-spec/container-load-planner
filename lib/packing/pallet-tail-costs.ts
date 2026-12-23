@@ -1,3 +1,4 @@
+import {type ReportLanguage, reportLabel, reportHeaders, reportValue} from "./trial-csv-language";
 import {parseTailCostQuote,type TailCostQuote} from "./tail-cost-quote";
 import {priceTailCandidates} from "./tail-cost-table";
 import {fleetCosts} from "./fleet-costs";
@@ -43,20 +44,20 @@ export function buildTailCostReport(input:TailReportInput,quote:TailCostQuote,cr
 }
 export type TailCostReport=ReturnType<typeof buildTailCostReport>;
 
-export function buildTailCostCsv(report:TailCostReport,en=false){
+export function buildTailCostCsv(report:TailCostReport,en:ReportLanguage=false){
  const c=report.comparison,rows:(string|number|null)[][]=[];
- const add=(id:string,label:string,unit:string,before:number|null,after:number|null)=>rows.push([en?"Preview - not applied":"试算预览－未采用",report.engineVersion,report.createdAt,c.currency,c.scope,id,label,unit,before,after,before!==null&&after!==null?after-before:null]);
- add("loaded",en?"Loaded cartons":"已装箱数",en?"cartons":"箱",c.before.loaded,c.after.loaded);
- add("loose",en?"Loaded loose cartons":"实际散箱",en?"cartons":"箱",c.before.loose,c.after.loose);
- add("gross-weight",en?"Planned gross weight":"计划毛重","kg",c.before.grossWeightKg,c.after.grossWeightKg);
- for(const p of c.packages){add(`packaging:${p.id}:quantity`,p.name,en?"units":"个",p.beforeQuantity,p.quantity);add(`packaging:${p.id}:price`,p.name,c.currency,p.unitPrice,p.unitPrice);add(`packaging:${p.id}:subtotal`,p.name,c.currency,p.beforeSubtotal,p.subtotal);}
- add("freight",en?"Freight (zero means unquoted)":"运费（0 为未报价）",c.currency,c.quote.freight||null,c.quote.freight||null);
+ const add=(id:string,label:string,unit:string,before:number|null,after:number|null)=>rows.push([reportLabel(en,"试算预览－未采用","Preview - not applied"),report.engineVersion,report.createdAt,c.currency,reportValue(en,c.scope),id,label,unit,before,after,before!==null&&after!==null?after-before:null]);
+ add("loaded",reportLabel(en,"已装箱数","Loaded cartons"),reportLabel(en,"箱","cartons"),c.before.loaded,c.after.loaded);
+ add("loose",reportLabel(en,"实际散箱","Loaded loose cartons"),reportLabel(en,"箱","cartons"),c.before.loose,c.after.loose);
+ add("gross-weight",reportLabel(en,"计划毛重","Planned gross weight"),"kg",c.before.grossWeightKg,c.after.grossWeightKg);
+ for(const p of c.packages){add(`packaging:${p.id}:quantity`,p.name,reportLabel(en,"个","units"),p.beforeQuantity,p.quantity);add(`packaging:${p.id}:price`,p.name,c.currency,p.unitPrice,p.unitPrice);add(`packaging:${p.id}:subtotal`,p.name,c.currency,p.beforeSubtotal,p.subtotal);}
+ add("freight",reportLabel(en,"运费（0 为未报价）","Freight (zero means unquoted)"),c.currency,c.quote.freight||null,c.quote.freight||null);
  for(const [i,line] of (c.after.costs.lines??[]).entries()){
-  const b=c.before.costs.lines![i];add(`charge:${line.id}:quantity`,line.label,line.basis,b.quantity,line.quantity);add(`charge:${line.id}:price`,line.label,line.currency,line.amount,line.amount);add(`charge:${line.id}:rate`,line.label,en?"base / foreign":"本位币／外币",b.exchangeRate,line.exchangeRate);add(`charge:${line.id}:subtotal`,line.label,c.currency,b.subtotal,line.subtotal);
+  const b=c.before.costs.lines![i];add(`charge:${line.id}:quantity`,line.label,line.basis,b.quantity,line.quantity);add(`charge:${line.id}:price`,line.label,line.currency,line.amount,line.amount);add(`charge:${line.id}:rate`,line.label,reportLabel(en,"本位币／外币","base / foreign"),b.exchangeRate,line.exchangeRate);add(`charge:${line.id}:subtotal`,line.label,c.currency,b.subtotal,line.subtotal);
  }
- add("known-subtotal",en?"Known subtotal (incomplete quotes remain unknown)":"已知小计（缺报价仍未核算）",c.currency,c.before.costs.knownSubtotal,c.after.costs.knownSubtotal);
- add("quoted-total",en?"Total of configured quotes":"已配置项目完整合计",c.currency,c.before.costs.total,c.after.costs.total);
- add("per-loaded-carton",en?"Configured cost per loaded carton":"已装每箱配置费用",c.currency,c.before.costPerLoadedCarton,c.after.costPerLoadedCarton);
- const header=en?["Status","Engine","Created","Currency","Scope","Item ID","Item","Unit","Before","Candidate","Difference"]:["报告状态","引擎","生成时间","币种","核算范围","项目ID","项目","单位","原方案","候选","差额"];
+ add("known-subtotal",reportLabel(en,"已知小计（缺报价仍未核算）","Known subtotal (incomplete quotes remain unknown)"),c.currency,c.before.costs.knownSubtotal,c.after.costs.knownSubtotal);
+ add("quoted-total",reportLabel(en,"已配置项目完整合计","Total of configured quotes"),c.currency,c.before.costs.total,c.after.costs.total);
+ add("per-loaded-carton",reportLabel(en,"已装每箱配置费用","Configured cost per loaded carton"),c.currency,c.before.costPerLoadedCarton,c.after.costPerLoadedCarton);
+ const header=reportHeaders(en,["报告状态","引擎","生成时间","币种","核算范围","项目ID","项目","单位","原方案","候选","差额"],["Status","Engine","Created","Currency","Scope","Item ID","Item","Unit","Before","Candidate","Difference"]);
  return "\uFEFF"+[header,...rows].map(r=>r.map(v=>toCsvCell(v??"")).join(",")).join("\r\n");
 }

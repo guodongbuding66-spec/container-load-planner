@@ -1,3 +1,4 @@
+import {type ReportLanguage, reportLabel, reportHeaders, reportValue} from "./trial-csv-language";
 import {buildTailTrialReport,type TailReportInput} from "./pallet-tail-report";
 import {buildTailCostReport,buildTailCostCsv} from "./pallet-tail-costs";
 import {parseTailCostQuote,type TailCostQuote} from "./tail-cost-quote";
@@ -41,10 +42,10 @@ export function reviewEconomicTailTrial(prepared:EconomicTailTrial,raw:PackingRe
 export type EconomicTailReport=ReturnType<typeof reviewEconomicTailTrial>;
 
 /** The ordinary accounting CSV plus explicit economic selection and quote totals. */
-export function buildEconomicTailCsv(report:EconomicTailReport,en=false){
+export function buildEconomicTailCsv(report:EconomicTailReport,en:ReportLanguage=false){
  const base=buildTailCostCsv(report.costReport,en);
- const labels=en?["Economic choice versus quantity candidate","Quantity candidate configured total","Economic candidate configured total","Configured savings","Comparable candidates","Economic allocation"]:["经济候选与数量候选对照","数量候选配置费用","经济候选配置费用","配置费用节省","可比候选数","经济配额"];
+ const labels=reportHeaders(en,["经济候选与数量候选对照","数量候选配置费用","经济候选配置费用","配置费用节省","可比候选数","经济配额"],["Economic choice versus quantity candidate","Quantity candidate configured total","Economic candidate configured total","Configured savings","Comparable candidates","Economic allocation"]);
  const values=[report.selection,report.quantityCandidate.configuredTotal,report.economicCandidate.configuredTotal,report.savings,report.comparableCount,report.economicCandidate.allocation];
- const extra=labels.map((label,i)=>[en?"Preview - not applied":"试算预览－未采用",report.engineVersion,report.createdAt,report.currency,report.scope,`economic:${i}`,label,i===4?(en?"candidates":"候选"):i===0||i===5?"":report.currency,"",values[i],""].map(toCsvCell).join(","));
+ const extra=labels.map((label,i)=>[reportLabel(en,"试算预览－未采用","Preview - not applied"),report.engineVersion,report.createdAt,report.currency,reportValue(en,report.scope),`economic:${i}`,label,i===4?(reportLabel(en,"候选","candidates")):i===0||i===5?"":report.currency,"",values[i],""].map(toCsvCell).join(","));
  return base+"\r\n"+extra.join("\r\n");
 }

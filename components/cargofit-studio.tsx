@@ -808,7 +808,7 @@ export function CargoFitStudio({ result, products, comparisonResult }: CargoFitS
               cursor: "pointer",
             }}
           >
-            {tr(`历史树 (${history.length})`, `History (${history.length})`)}
+            {tr("历史树 ({0})", "History ({0})", [history.length])}
           </button>
           <button
             type="button"
@@ -1120,7 +1120,7 @@ export function CargoFitStudio({ result, products, comparisonResult }: CargoFitS
               {renderIsoViewport(
                 comparisonResult ? comparisonResult.placements : visiblePlacements,
                 comparisonResult
-                  ? tr(`对比方案 (${comparisonResult.metrics.loadedCount} 箱 · 同步相机)`, `Compare Plan (${comparisonResult.metrics.loadedCount} · Synced)`)
+                  ? tr("对比方案 ({0} 箱 · 同步相机)", "Compare Plan ({0} · Synced)", [comparisonResult.metrics.loadedCount])
                   : tr("镜像对比视口 (同步相机)", "Mirror Compare (Synced Cam)"),
                 true,
                 false
@@ -1151,7 +1151,7 @@ export function CargoFitStudio({ result, products, comparisonResult }: CargoFitS
           {/* Batch Operations Bar */}
           <div style={{ borderTop: "1px solid #1e293b", paddingTop: 10 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: "#94a3b8", marginBottom: 6 }}>
-              {tr(`批量编辑 (${selectedIds.length} 箱选中)`, `Batch Edit (${selectedIds.length} selected)`)}
+              {tr("批量编辑 ({0} 箱选中)", "Batch Edit ({0} selected)", [selectedIds.length])}
             </div>
             <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
               <button type="button" onClick={() => batchNudgeSelected("x", 50)} style={{ padding: "3px 6px", fontSize: 10, borderRadius: 4, border: "1px solid #334155", background: "#1e293b", color: "#e2e8f0", cursor: "pointer" }}>
@@ -1317,7 +1317,7 @@ export function CargoFitStudio({ result, products, comparisonResult }: CargoFitS
         >
           {liveOracle.passed
             ? `✓ ${tr("校验通过 (0 碰撞)", "Validation Passed (0 Collisions)")}`
-            : `⚠ ${tr(`碰撞 ${liveOracle.collisions} / 越界 ${liveOracle.oobCount}`, `Collisions ${liveOracle.collisions} / OOB ${liveOracle.oobCount}`)}`}
+            : `⚠ ${tr("碰撞 {0} / 越界 {1}", "Collisions {0} / OOB {1}", [liveOracle.collisions, liveOracle.oobCount])}`}
         </span>
       </div>
     </section>

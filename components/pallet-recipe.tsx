@@ -207,7 +207,7 @@ export function PalletRecipe(props:Props) {
         onChange={e=>suggest(e.target.value)}/></label>
     </div>
     {kitCartons>0&&<div className="packaging-preview-actions">
-      <button type="button" className="button small" disabled={disabled||!canSuggest&&!canRedesign} onClick={()=>suggest(String(kitCartons))}>{tr(`按一整套推荐尺寸 · ${kitCartons} 箱`,`Size for one complete kit · ${kitCartons} cartons`)}</button>
+      <button type="button" className="button small" disabled={disabled||!canSuggest&&!canRedesign} onClick={()=>suggest(String(kitCartons))}>{tr("按一整套推荐尺寸 · {0} 箱", "Size for one complete kit · {0} cartons", [kitCartons])}</button>
     </div>}
     {group?.length===1&&<p className="recipe-size-line">
       <b>{group[0].sku}</b> · {measure.dimensions(group[0].length,group[0].width,group[0].height)} · {measure.weight(group[0].weight)} {measure.weightUnit}
@@ -233,11 +233,11 @@ export function PalletRecipe(props:Props) {
         <div><small>{tr("整托毛重","Gross pallet weight")}</small><strong>{measure.weight(preview.grossWeight)} {measure.weightUnit}</strong></div>
       </div>
       {!onTrialPreview&&<PalletLoadViews {...preview}/>}
-      {request.workflow!=="pallet-only"&&stacking.enabled&&(pending||!onTrialPreview)&&<p><strong>{tr(`按净高可放 ${tiers} 层整托`,`${tiers} pallet tiers by available height`)}</strong> · {tr("实际层数受承托、载重和上压限制。","Actual tiers depend on support, payload and top load.")}</p>}
+      {request.workflow!=="pallet-only"&&stacking.enabled&&(pending||!onTrialPreview)&&<p><strong>{tr("按净高可放 {0} 层整托", "{0} pallet tiers by available height", [tiers])}</strong> · {tr("实际层数受承托、载重和上压限制。","Actual tiers depend on support, payload and top load.")}</p>}
       <p>{preview.placements.length < preview.sampleCartons
-        ? tr(`当前尺寸可打 ${preview.placements.length} 箱，目标 ${cartons} 箱。调整尺寸或限高可刷新预览。`, `Current dimensions fit ${preview.placements.length} of the target ${cartons} cartons. Edit dimensions or height to refresh.`)
+        ? tr("当前尺寸可打 {0} 箱，目标 {1} 箱。调整尺寸或限高可刷新预览。", "Current dimensions fit {0} of the target {1} cartons. Edit dimensions or height to refresh.", [preview.placements.length, cartons])
         : group?.every(p=>p.autoQuantity) ? tr("按柜内余位补整托，不拆托。","Only complete pallets fill the remaining space.")
-        : tr(`本单所选货物有 ${preview.orderCartons} 箱待打托，尾托按实际余量生成。`, `This order has ${preview.orderCartons} cartons of the selected cargo to palletize. Tail units use the remaining quantity.`)}</p>
+        : tr("本单所选货物有 {0} 箱待打托，尾托按实际余量生成。", "This order has {0} cartons of the selected cargo to palletize. Tail units use the remaining quantity.", [preview.orderCartons])}</p>
       {mode === "suggest" && <small>{tr("底座高、自重和承重采用当前填写值，请按实际托盘核对。","Deck height, tare and payload use the current inputs. Verify them against the actual pallet.")}</small>}
     </div>}
     </div></div>
@@ -267,7 +267,7 @@ export function PalletRecipe(props:Props) {
     {cartons!==undefined&&group&&(pending||!onTrialPreview)&&<div className="recipe-trial-options">
       {request.workflow!=="pallet-only"&&<UnitStackingSettings value={stacking} onChange={setStacking} disabled={disabled} onValidityChange={setStackingValid}/>}
       <label className="pallet-recipe-quantity"><input type="checkbox" checked={automaticQuantity} disabled={disabled} onChange={e=>setAutomaticQuantity(e.target.checked)}/>{tr("按订单生成托盘（本规格与总上限改为 200 托）","Prepare pallets for the order (set this specification and total limits to 200)")}</label>
-      <small>{tr(`此规格可用 ${spec.maxPallets} 托 · 总上限 ${request.palletBuild?.maxPallets??50} 托`,`Available for this spec: ${spec.maxPallets} · Total limit: ${request.palletBuild?.maxPallets??50}`)}</small>
+      <small>{tr("此规格可用 {0} 托 · 总上限 {1} 托", "Available for this spec: {0} · Total limit: {1}", [spec.maxPallets, request.palletBuild?.maxPallets??50])}</small>
     </div>}
   </section>;
 }

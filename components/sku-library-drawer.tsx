@@ -42,7 +42,7 @@ export function SkuLibraryDrawer({
     setItems(next);
     const saved = saveSkuLibrary(next);
     if (!saved) { setNotice(tr("产品库未写入本机存储，请备份当前工作区。", "Product library could not be saved. Back up the current workspace.")); return; }
-    setNotice(tr(`已将当前 ${currentProducts.length} 个 SKU 存入产品库。`, `Saved ${currentProducts.length} SKUs to library.`));
+    setNotice(tr("已将当前 {0} 个 SKU 存入产品库。", "Saved {0} SKUs to library.", [currentProducts.length]));
   };
 
   const removeItem = (id: string) => {
@@ -55,7 +55,7 @@ export function SkuLibraryDrawer({
     const list = SAMPLE_CLIENT_TEMPLATES[tplName];
     if (!list) return;
     onAppendProducts(list.map((it, idx) => savedSkuToProduct(it, idx)));
-    setNotice(tr(`已载入老客户模板「${tplName}」（${list.length} 个 SKU）。`, `Loaded client template "${tplName}" (${list.length} SKUs).`));
+    setNotice(tr("已载入老客户模板「{0}」（{1} 个 SKU）。", "Loaded client template \"{0}\" ({1} SKUs).", [tplName, list.length]));
   };
 
   if (!open) {
@@ -153,7 +153,7 @@ export function SkuLibraryDrawer({
                     <button
                       type="button"
                       className="button ghost small"
-                      aria-label={tr(`删除 ${item.sku}`, `Delete ${item.sku}`)}
+                      aria-label={tr("删除 {0}", "Delete {0}", [item.sku])}
                       onClick={() => removeItem(item.id)}
                     >
                       <Trash2 size={12} aria-hidden="true" />

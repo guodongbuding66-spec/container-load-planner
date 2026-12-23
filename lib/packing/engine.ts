@@ -2871,6 +2871,35 @@ function calculateExecutionComplexity(
   };
 }
 
+// The packing origin is the usable floor's left edge, while a narrower rear
+// door is inset from that edge. Translate a fresh direct load as one rigid body
+// by the smallest feasible amount. Never clamp individual cartons: doing so
+// can create overlaps or remove support. Fixed geometry has its own solver.
+function alignFreshLoadToDoor(request: PackingRequest, boxes: PlacedBox[]): PlacedBox[] {
+  const {container, clearance} = request;
+  if (!boxes.length || request.mode !== "mixed" ||
+      (request.workflow && request.workflow !== "direct") ||
+      (container.loadingAccess !== "rear" && !(container.category === "container" && container.loadingAccess === undefined)) ||
+      container.doorWidth >= container.width || container.engineering || container.exclusions?.length ||
+      uldProfile(container) || request.accessConfig?.maneuver || request.floorPallets || request.palletBuildStage ||
+      request.preparedPalletLayout || request.products.some(p => cargoShapeOf(p) !== "box" ||
+        (p.cargoType && p.cargoType !== "carton" &&
+          !(request.workflow === "direct" && (p.cargoType === "pallet" || p.cargoType === "crate"))) ||
+        p.solidModel || p.longSupport ||
+        p.protectionGap || p.nestingDeltaHeightMm)) return boxes;
+
+  const left = doorLeft(container), right = left + container.doorWidth - 2 * clearance;
+  let lo = -Infinity, hi = Infinity;
+  for (const b of boxes) {
+    if (b.locked || b.supportOnly || b.palletIds?.length || b.nestedDepth) return boxes;
+    lo = Math.max(lo, left - b.y);
+    hi = Math.min(hi, right - (b.y + b.dy));
+  }
+  if (lo > hi + EPS || (lo <= EPS && hi >= -EPS)) return boxes;
+  const shift = lo > EPS ? lo : hi;
+  return boxes.map(b => ({...b, y: b.y + shift}));
+}
+
 export function pack(request: PackingRequest): PackingResult {
   const started = performance.now();
   assertValidRequest(request);
@@ -2951,7 +2980,8 @@ export function pack(request: PackingRequest): PackingResult {
   // and field instructions must instead follow a physically executable route:
   // finish the container nose first, load every direct support before the box
   // above it, and then advance toward the doors.
-  let orderedPlacements = assignPalletReferences(orderForLoading(output.placements.filter(b=>!b.supportOnly),normalized.products), pallets, normalized.products);
+  const fresh = alignFreshLoadToDoor(normalized, output.placements.filter(b => !b.supportOnly));
+  let orderedPlacements = assignPalletReferences(orderForLoading(fresh,normalized.products), pallets, normalized.products);
   let validation = validatePacking(
     orderedPlacements,
     normalized.container,

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { buildBenchmarkBaseline } from "../app/benchmarks/baseline";
 import { setAppLanguage, SUPPORTED_LANGUAGES, tr, useLanguage, type UiLanguage } from "./language";
-import type { BenchmarkSuiteSummary } from "../lib/packing/public-benchmarks";
+import type { BenchmarkRunRow, BenchmarkSuiteSummary } from "../lib/packing/public-benchmarks";
 import {
   exportCompetitorBenchmarkPacket,
 } from "../lib/packing/competitor-benchmark-harness";
@@ -12,6 +12,45 @@ import { BUILD_METADATA } from "../lib/packing/version-meta";
 import { FieldHoldoutPanel } from "./field-holdout-panel";
 import { BENCHMARK_TOP_COPY } from "./benchmark-top-copy";
 import { PUBLIC_SITE_COPY } from "./public-site-copy";
+
+function suiteLabel(suite: BenchmarkRunRow["suite"]) {
+  switch (suite) {
+    case "BR-weak": return tr("低异质性", "Low diversity");
+    case "BR-strong": return tr("高异质性", "High diversity");
+    case "extreme": return tr("极端案例", "Extreme cases");
+    case "random": return tr("随机混装", "Random mix");
+  }
+}
+
+function benchmarkTitle(row: BenchmarkRunRow) {
+  const br = /^br(\d+)-(\d+)types$/.exec(row.id);
+  if (br) return `BR${br[1]} · ${tr("箱型数", "Carton types")} ${br[2]}`;
+  const random = /#(\d+)（(\d+) SKU）/.exec(row.title);
+  if (random) return `${suiteLabel(row.suite)} #${random[1]} · ${random[2]} SKU`;
+  switch (row.id) {
+    case "ext-long-rods": return tr("长杆与填充箱", "Rods and filler cartons") + " · 4800 mm";
+    case "ext-flat-sheets": return tr("扁平大板堆叠", "Stacked flat panels") + " · 2000 × 1100 × 45 mm";
+    case "ext-heavy-payload": return tr("重货限载测试", "Payload stress test") + " · 950 kg × 40 > 28 t";
+    case "ext-kit-atomic": return tr("套件完整性", "Kit integrity") + " · 1:2:3";
+    case "ext-door-clearance": return tr("箱高超过门高", "Carton taller than doorway") + " · 2180 mm > 2100 mm";
+    default: return tr(row.title);
+  }
+}
+
+function industryLabel(industry: string) {
+  switch (industry) {
+    case "家电电子": return tr(industry, "Electronics and appliances");
+    case "重型机械": return tr(industry, "Heavy machinery");
+    case "储能设备": return tr(industry, "Energy storage");
+    case "风电设备": return tr(industry, "Wind power");
+    case "办公家具": return tr(industry, "Office furniture");
+    default: return tr(industry);
+  }
+}
+
+function checkStatus(passed: boolean) {
+  return passed ? tr("通过", "Passed") : tr("失败", "Failed");
+}
 
 function downloadJson(filename: string, obj: unknown) {
   if (typeof window === "undefined") return;
@@ -197,20 +236,20 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
                   <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>{tr("装载 / 需求", "Loaded / Req")}</th>
                   <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>{tr("容积率", "Vol %")}</th>
                   <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>{tr("耗时", "Time")}</th>
-                  <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>Oracle</th>
+                  <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>{tr("独立校验", "Independent check")}</th>
                 </tr>
               </thead>
               <tbody>
                 {brAndExtremeSummary.rows.slice(0, 18).map((r) => (
                   <tr key={r.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
                     <td style={{ padding: 7, fontFamily: "ui-monospace, monospace" }}>{r.id}</td>
-                    <td style={{ padding: 7 }}>{r.suite}</td>
-                    <td style={{ padding: 7 }}>{r.title}</td>
+                    <td style={{ padding: 7 }}>{suiteLabel(r.suite)}</td>
+                    <td style={{ padding: 7 }}>{benchmarkTitle(r)}</td>
                     <td style={{ padding: 7 }}>{r.loadedCount} / {r.requestedCount}</td>
                     <td style={{ padding: 7, fontWeight: 700 }}>{r.volumeUtilPct.toFixed(1)}%</td>
                     <td style={{ padding: 7 }}>{r.elapsedMs} ms</td>
                     <td style={{ padding: 7, color: r.oracle.passed && r.engineValid && r.auditErrors === 0 ? "#16a34a" : "#dc2626", fontWeight: 700 }}>
-                      {r.oracle.passed && r.engineValid && r.auditErrors === 0 ? "PASS" : "FAIL"} · {r.oracle.collisions}/{r.oracle.oobCount}/{r.oracle.floatingCount}
+                      {checkStatus(r.oracle.passed && r.engineValid && r.auditErrors === 0)} · {r.oracle.collisions}/{r.oracle.oobCount}/{r.oracle.floatingCount}
                     </td>
                   </tr>
                 ))}
@@ -227,7 +266,7 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10 }}>
             {industryRows.map((c) => (
               <div key={c.id} style={{ padding: 12, borderRadius: 8, border: "1px solid #e2e8f0", background: "#f8fafc", fontSize: 12 }}>
-                <div style={{ fontSize: 11, color: "#0f766e", fontWeight: 700 }}>{c.industry} · {c.containerName}</div>
+                <div style={{ fontSize: 11, color: "#0f766e", fontWeight: 700 }}>{industryLabel(c.industry)} · {c.containerName.replace(/^案例 (\w+) \/ Case \1$/, "$1")}</div>
                 <strong style={{ display: "block", margin: "4px 0" }}>{tr(c.title, c.titleEn)}</strong>
                 <div>{tr("装载", "Loaded")}: <strong>{c.loadedCount}</strong> · {tr("利用率", "Util")}: <strong>{c.volumeUtilPct}%</strong> · {c.grossWeightKg} kg</div>
                 <div style={{ fontSize: 11, marginTop: 4, color: c.oraclePassed ? "#16a34a" : "#dc2626", fontWeight: 600 }}>
@@ -269,11 +308,11 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
               </thead>
               <tbody>
                 <tr style={{ background: cargoFitScorecard.hardConstraintsPassed ? "#f0fdf4" : "#fef2f2", fontWeight: 600 }}>
-                  <td style={{ padding: 8 }}>CargoFit v{BUILD_METADATA.appVersion} (Local Live Run)</td>
+                  <td style={{ padding: 8 }}>CargoFit v{BUILD_METADATA.appVersion} ({tr("本机实测", "Local Live Run")})</td>
                   <td style={{ padding: 8 }}>{cargoFitScorecard.loadedCount} / {cargoFitScorecard.requestedCount}</td>
                   <td style={{ padding: 8 }}>{cargoFitScorecard.volumeUtilizationPct}%</td>
                   <td style={{ padding: 8 }}>{cargoFitScorecard.latencyP50Ms} ms</td>
-                  <td style={{ padding: 8, color: cargoFitScorecard.hardConstraintsPassed ? "#15803d" : "#dc2626" }}>{cargoFitScorecard.hardConstraintsPassed ? tr("基础校验通过", "Basic checks passed") : tr("校验失败", "Checks failed")} · {tr("时间预算", "Timing budget")}: {cargoFitScorecard.timingBudgetPassed ? "PASS" : "FAIL"}</td>
+                  <td style={{ padding: 8, color: cargoFitScorecard.hardConstraintsPassed ? "#15803d" : "#dc2626" }}>{cargoFitScorecard.hardConstraintsPassed ? tr("基础校验通过", "Basic checks passed") : tr("校验失败", "Checks failed")} · {tr("时间预算", "Timing budget")}: {checkStatus(cargoFitScorecard.timingBudgetPassed)}</td>
                 </tr>
                 {["EasyCargo", "CargoWiz", "Cube-IQ"].map((comp) => (
                   <tr key={comp} style={{ borderBottom: "1px solid #f1f5f9", color: "#64748b" }}>

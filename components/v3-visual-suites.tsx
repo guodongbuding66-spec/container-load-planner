@@ -1,5 +1,6 @@
 "use client";
 
+import {LocalFilePicker} from "./local-file-picker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   analyzeCargoFeaturesAndDispatch,
@@ -640,7 +641,7 @@ export function V3VisualSuites({
                 <span>{tr("分支定界", "Exact B&B")}: <strong>{currentReport.exactNodesVisited}</strong></span>
                 <span>BRKGA: <strong>{currentReport.brkgaGenerations} {tr("代", "gens")}</strong></span>
                 <span>SA: <strong>{currentReport.saAcceptedMoves}</strong></span>
-                <span>Oracle: <strong style={{ color: "#15803d" }}>{currentReport.oraclePassedCandidates}/{currentReport.candidatesEvaluated}</strong></span>
+                <span>{tr("对照值","Reference")} <strong style={{ color: "#15803d" }}>{currentReport.oraclePassedCandidates}/{currentReport.candidatesEvaluated}</strong></span>
               </div>
 
               {/* Actionable Pareto Frontier Cards -> One-click Apply to 3D Workspace */}
@@ -873,8 +874,8 @@ export function V3VisualSuites({
             {irregularTab === "cone" && (
               <div style={{ display: "grid", gap: 6 }}>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 11 }}>
-                  <label>{tr("上口径 mm", "Top Ø")} <input type="number" min={50} value={coneTopDia} onChange={(e) => setConeTopDia(Number(e.target.value) || 320)} style={{ width: 60 }} /></label>
-                  <label>{tr("下底径 mm", "Bot Ø")} <input type="number" min={30} value={coneBotDia} onChange={(e) => setConeBotDia(Number(e.target.value) || 220)} style={{ width: 60 }} /></label>
+                  <label>{tr("上口径 mm", "Top Ø (mm)")} <input type="number" min={50} value={coneTopDia} onChange={(e) => setConeTopDia(Number(e.target.value) || 320)} style={{ width: 60 }} /></label>
+                  <label>{tr("下底径 mm", "Bot Ø (mm)")} <input type="number" min={30} value={coneBotDia} onChange={(e) => setConeBotDia(Number(e.target.value) || 220)} style={{ width: 60 }} /></label>
                   <label>{tr("单高 mm", "Height")} <input type="number" min={40} value={coneH} onChange={(e) => setConeH(Number(e.target.value) || 280)} style={{ width: 60 }} /></label>
                   <label>{tr("套叠步距 mm", "Nest Step")} <input type="number" min={5} value={coneStep} onChange={(e) => setConeStep(Number(e.target.value) || 45)} style={{ width: 54 }} /></label>
                 </div>
@@ -887,7 +888,7 @@ export function V3VisualSuites({
             {irregularTab === "ut" && (
               <div style={{ display: "grid", gap: 6 }}>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 11 }}>
-                  <label>{tr("截面", "Profile")} <select value={utShape} onChange={(e) => setUtShape(e.target.value as "U" | "T")}><option value="U">U 型</option><option value="T">T 型</option></select></label>
+                  <label>{tr("截面", "Profile")} <select value={utShape} onChange={(e) => setUtShape(e.target.value as "U" | "T")}><option value="U">{tr("U 型","U shape")}</option><option value="T">{tr("T 型","T shape")}</option></select></label>
                   <label>L <input type="number" min={100} value={utL} onChange={(e) => setUtL(Number(e.target.value) || 600)} style={{ width: 60 }} /></label>
                   <label>W <input type="number" min={100} value={utW} onChange={(e) => setUtW(Number(e.target.value) || 400)} style={{ width: 60 }} /></label>
                   <label>H <input type="number" min={100} value={utH} onChange={(e) => setUtH(Number(e.target.value) || 450)} style={{ width: 60 }} /></label>
@@ -967,7 +968,7 @@ export function V3VisualSuites({
           </header>
 
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginTop: 8, fontSize: 12 }}>
-            <input
+            <LocalFilePicker
               type="file"
               accept=".obj,.stl,.fbx,.step,.stp,.iges,.igs,.dxf"
               aria-label={tr("上传 CAD 或 3D 模型文件", "Upload CAD or 3D file")}
@@ -1138,7 +1139,7 @@ export function V3VisualSuites({
                     <th>{tr("零件号", "Part No")}</th>
                     <th>{tr("名称", "Component")}</th>
                     <th>{tr("数量", "Qty")}</th>
-                    <th>{tr("小计 kg", "Wt")}</th>
+                    <th>{tr("小计 kg", "Subtotal kg")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1195,7 +1196,7 @@ export function V3VisualSuites({
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, opacity: 0.75, marginTop: 5 }}>
                     <span style={{ color: "#dc2626" }}>{tr("高风险", "High Risk")}</span>
-                    <span>Peak: {grid.maxValue} {grid.unit}</span>
+                    <span>{tr("峰值","Peak")} {grid.maxValue} {grid.unit}</span>
                     <span style={{ color: "#2563eb" }}>{tr("低风险", "Low Risk")}</span>
                   </div>
                 </div>
@@ -1224,7 +1225,7 @@ export function V3VisualSuites({
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 {(globalFleet.unlockedOptimization.portfolios.find(p => p.id === "pure-40hq")?.legs ?? []).map((leg, idx) => (
                   <div key={idx} style={{ flex: "1 1 120px" }}>
-                    <div style={{ fontSize: 11 }}>{tr("柜", "Ctn")} {idx + 1} ({leg.type.toUpperCase()}) · {Math.round(leg.volumeUtilPct)}%</div>
+                    <div style={{ fontSize: 11 }}>{tr("柜", "container")} {idx + 1} ({leg.type.toUpperCase()}) · {Math.round(leg.volumeUtilPct)}%</div>
                     <div style={{ height: 10, borderRadius: 5, background: "rgba(148,163,184,0.25)", overflow: "hidden" }}>
                       <div style={{ width: `${Math.min(100, leg.volumeUtilPct)}%`, height: "100%", background: "#64748b" }} />
                     </div>

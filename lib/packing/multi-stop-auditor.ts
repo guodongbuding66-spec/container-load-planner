@@ -1,5 +1,8 @@
 import type { PackingResult } from "./types";
-type Placement = PackingResult["placements"][number];
+import { LIFO_COPY } from "./multi-stop-labels";
+import type { UiLanguage } from "./ui-locales";
+import type { PlanReview, ReviewState } from "./plan-review";
+
 
 export type BlockReason = "door-path" | "top-stack";
 
@@ -29,12 +32,16 @@ export interface StopSummaryRow {
 }
 
 export interface MultiStopAuditReport {
+  status: "unavailable" | "missing" | "single" | "multi";
+  unassignedCount: number;
+  simulated: boolean;
+  revision: string;
   totalStops: number;
   totalBoxes: number;
-  conflictCount: number;
-  blockedBoxCount: number;
-  directUnloadablePct: number;
-  lifoCompliant: boolean;
+  conflictCount: number | null;
+  blockedBoxCount: number | null;
+  directUnloadablePct: number | null;
+  lifoCompliant: boolean | null;
   stops: StopSummaryRow[];
   conflicts: StopBlockingConflict[];
 }
@@ -45,41 +52,53 @@ function overlap1D(a0: number, a1: number, b0: number, b1: number): number {
   return Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
 }
 
-function getStopForPlacement(p: Placement, stopByProductId: Readonly<Record<string, number>>): number {
-  const raw = stopByProductId[p.productId] ?? stopByProductId[p.sku] ?? 1;
-  return Number.isInteger(raw) && raw >= 1 ? raw : 1;
+export function validUnloadStop(raw: number | undefined): number {
+  return raw && Number.isInteger(raw) && raw >= 1 && raw <= 999 ? raw : 0;
+}
+
+export function planStop(result: PackingResult, productId: string) {
+  return validUnloadStop(result.delivery?.[productId]?.stop ?? result.cargoDetails?.[productId]?.orderLine?.stop);
 }
 
 /**
- * Real 3D physical LIFO multi-stop unloading auditor.
+ * Only checks carton envelopes against later stops. Never certifies access.
  * Assumes container door is at L+ (maximum X).
  * Stop 1 unloads first (closest to door); higher stop numbers unload later (deeper toward nose).
  */
 export function auditMultiStopLifo(
   result: PackingResult,
-  stopByProductId: Readonly<Record<string, number>>,
+  stopByProductId?: Readonly<Record<string, number>>,
 ): MultiStopAuditReport {
   const boxes = result.placements;
-  if (!boxes.length) {
+  const annotated = boxes.map((box) => {
+    const saved = planStop(result, box.productId);
+    const stop = stopByProductId ? validUnloadStop(stopByProductId[box.productId]) : saved;
+    return { box, stop, saved };
+  });
+  const uniqueStops = [...new Set(annotated.map(a => a.stop).filter(Boolean))].sort((a, b) => a - b);
+  const unassignedCount = annotated.filter(a => !a.stop).length;
+  const metadata = {
+    unassignedCount, simulated: annotated.some(a => a.saved !== a.stop),
+    revision: result.deliveryIdentity?.revisionId ?? result.id,
+    totalStops: uniqueStops.length, totalBoxes: boxes.length,
+  };
+  // Avoid unbounded pair scans or a partial audit of a clipped snapshot.
+  const unavailable = !boxes.length || result.metrics.loadedCount !== boxes.length || !result.validation.valid ||
+    result.container.loadingAccess === "open" || result.workflow === "pallet-only" || boxes.length > 2000;
+  if (unavailable || unassignedCount || uniqueStops.length < 2) {
     return {
-      totalStops: 0,
-      totalBoxes: 0,
-      conflictCount: 0,
-      blockedBoxCount: 0,
-      directUnloadablePct: 100,
-      lifoCompliant: true,
+      ...metadata,
+      status: unavailable ? "unavailable" : unassignedCount ? "missing" : "single",
+      conflictCount: null,
+      blockedBoxCount: null,
+      directUnloadablePct: null,
+      lifoCompliant: null,
       stops: [],
       conflicts: [],
     };
   }
-
-  const annotated = boxes.map((box) => ({
-    box,
-    stop: getStopForPlacement(box, stopByProductId),
-  }));
-
-  const uniqueStops = [...new Set(annotated.map((a) => a.stop))].sort((a, b) => a - b);
   const conflicts: StopBlockingConflict[] = [];
+  let conflictCount = 0;
   const blockedIds = new Set<string>();
 
   for (let i = 0; i < annotated.length; i++) {
@@ -97,7 +116,8 @@ export function auditMultiStopLifo(
         overlap1D(a.x, a.x + a.dx, b.x, b.x + b.dx) *
         overlap1D(a.y, a.y + a.dy, b.y, b.y + b.dy);
       if (xyOverlap > EPS && b.z >= a.z + a.dz - EPS) {
-        conflicts.push({
+        conflictCount++;
+        if (conflicts.length < 120) conflicts.push({
           blockedPlacementId: a.id,
           blockedSku: a.sku,
           blockedStop: target.stop,
@@ -116,7 +136,8 @@ export function auditMultiStopLifo(
         overlap1D(a.y, a.y + a.dy, b.y, b.y + b.dy) *
         overlap1D(a.z, a.z + a.dz, b.z, b.z + b.dz);
       if (yzOverlap > EPS && b.x >= a.x + a.dx - EPS) {
-        conflicts.push({
+        conflictCount++;
+        if (conflicts.length < 120) conflicts.push({
           blockedPlacementId: a.id,
           blockedSku: a.sku,
           blockedStop: target.stop,
@@ -172,48 +193,70 @@ export function auditMultiStopLifo(
   );
 
   return {
-    totalStops: uniqueStops.length,
-    totalBoxes: boxes.length,
-    conflictCount: conflicts.length,
+    ...metadata,
+    status: "multi",
+    conflictCount,
     blockedBoxCount: blockedIds.size,
     directUnloadablePct,
-    lifoCompliant: conflicts.length === 0,
+    lifoCompliant: conflictCount === 0,
     stops,
-    conflicts: conflicts.slice(0, 120),
+    conflicts,
   };
 }
 
-export function multiStopReportToCsv(report: MultiStopAuditReport): string {
-  const headers = [
-    "Stop",
-    "LoadOrderRank",
-    "BoxCount",
-    "WeightKg",
-    "VolumeM3",
-    "XRangeMm",
-    "BlockedBoxes",
-    "DirectUnloadablePct",
-    "RemainingWeightKg",
-    "RemainingCogXPct",
+export function stopReviewLabels(report: MultiStopAuditReport, language: UiLanguage, review?: PlanReview) {
+  const { modes, states, status, checks, fields } = LIFO_COPY[language];
+  const path = review?.checks.find(c => c.id === "path");
+  const state = (s?: ReviewState) => states[s === "pass" ? 0 : s === "fail" ? 1 : s === "not-applicable" ? 3 : 2];
+  const issues = path?.pathIssues;
+  const counts = (reason: "door" | "support" | "blocked") => {
+    if (!issues) return state(path?.state);
+    const count = (phase: "load" | "unload") => issues.filter(i => i.reason === reason && i.phase === phase).length;
+    return `${checks[6]} ${count("load")} / ${checks[7]} ${count("unload")}`;
+  };
+  const mode = modes[report.simulated ? 2 : 1];
+  const summary = status[report.status === "missing" ? 0 : report.status === "single" ? 1 : report.status === "multi" ? 3 : 2];
+  const details = [
+    [checks[0], state(review?.state)],
+    [checks[1], state(path?.state)],
+    [checks[2], state(review?.checks.find(c => c.id === "bearing")?.state)],
+    [checks[3], counts("door")],
+    [checks[4], counts("support")],
+    [checks[5], counts("blocked")],
   ];
-  const lines = [headers.join(",")];
-  for (const s of report.stops) {
-    lines.push(
-      [
-        `Stop ${s.stop}`,
-        s.loadOrderRank,
-        s.boxCount,
-        s.weightKg.toFixed(2),
-        s.volumeM3.toFixed(3),
-        `${s.xMinMm}-${s.xMaxMm}`,
-        s.blockedBoxCount,
-        `${s.directUnloadablePct}%`,
-        s.remainingWeightAfterUnloadKg.toFixed(2),
-        s.remainingCogXPct === null ? "Empty" : `${s.remainingCogXPct}%`,
-      ].join(","),
-    );
-  }
-  return lines.join("\n");
+  const ratio = report.directUnloadablePct === null ? status[2] : `${report.directUnloadablePct}%`;
+  const totals = [
+    [fields[0], String(report.totalStops)],
+    [fields[2], String(report.totalBoxes)],
+    [status[0], String(report.unassignedCount)],
+    [fields[6], String(report.blockedBoxCount ?? "—")],
+    [fields[7], ratio],
+  ];
+  return { mode, summary, details, totals };
+}
+
+export function multiStopReportToCsv(report: MultiStopAuditReport, language: UiLanguage = "en", review?: PlanReview): string {
+  const { modes, title, fields, scope } = LIFO_COPY[language];
+  const { mode, summary, details, totals } = stopReviewLabels(report, language, review);
+  const units = ["", "", "", "kg", "m³", "mm", "", "%", "kg", "%"];
+  const rows: (string | number)[][] = [
+    [title, modes[0], report.revision, mode, summary],
+    [scope],
+    ...totals, ...details,
+    fields.map((f, i) => units[i] ? `${f} (${units[i]})` : f),
+    ...report.stops.map(s => [
+      `${fields[0]} ${s.stop}`, s.loadOrderRank, s.boxCount, s.weightKg.toFixed(2), s.volumeM3.toFixed(3),
+      `${s.xMinMm}-${s.xMaxMm}`, s.blockedBoxCount, `${s.directUnloadablePct}%`,
+      s.remainingWeightAfterUnloadKg.toFixed(2), s.remainingCogXPct === null ? "—" : `${s.remainingCogXPct}%`,
+    ]),
+    [modes[0], report.revision, mode, summary, scope],
+  ];
+  const cell = (v: string | number) => {
+    const raw = String(v);
+    const safe = /^\s*[=+@-]/.test(raw) ? "'" + raw : raw;
+    return /[",\r\n]/.test(safe) ? '"' + safe.replaceAll('"', '""') + '"' : safe;
+  };
+  return "\uFEFF" + rows.map(row => fields.map((_, i) => cell(row[i] ?? "")).join(",")).join("\r\n");
 }
 
 
@@ -235,13 +278,10 @@ export interface PostUnloadSupportRisk {
 export function auditPostUnloadSupportStability(result: PackingResult): PostUnloadSupportRisk[] {
   const boxes = result.placements;
   const risks: PostUnloadSupportRisk[] = [];
-  const getStop = (productId: string) => {
-    const s = result.delivery?.[productId]?.stop;
-    return typeof s === "number" && Number.isFinite(s) && s > 0 ? Math.round(s) : 1;
-  };
+  const getStop = (productId: string) => planStop(result, productId);
 
   const uniqueStops = Array.from(new Set(boxes.map((b) => getStop(b.productId)))).sort((a, b) => a - b);
-  if (uniqueStops.length <= 1) return risks;
+  if (uniqueStops.includes(0) || uniqueStops.length <= 1) return risks;
 
   for (const upper of boxes) {
     if (upper.z <= 5) continue; // floor-resting

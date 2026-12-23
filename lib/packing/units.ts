@@ -85,6 +85,14 @@ export function lengthUnitPrecision(unit: LengthUnit) {
   return 1;
 }
 
+export function editableLengthPrecision(unit: LengthUnit) {
+  // A 0.01 mm shortfall must remain visible in every display unit.
+  if (unit === "m" || unit === "ft") return 5;
+  if (unit === "in") return 4;
+  if (unit === "cm") return 3;
+  return 2;
+}
+
 export function weightUnitPrecision(unit: WeightUnit) {
   return unit === "t" ? 5 : unit === "lb" ? 3 : 2;
 }

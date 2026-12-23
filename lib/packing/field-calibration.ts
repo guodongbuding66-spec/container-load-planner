@@ -1,3 +1,5 @@
+import { parseCsvRecords } from "./csv";
+import { crewRecordKind } from "./crew-report-locales";
 import { estimateAxleLoad } from "./axle-load-estimator";
 import { analyzeSecuringVoids } from "./securing-void-analyzer";
 import type { PackingResult } from "./types";
@@ -58,52 +60,25 @@ export interface PlanSnapshotEntry {
 export const FIELD_CALIBRATION_STORAGE_KEY = "cargofit-field-calibration-v1";
 export const PLAN_SNAPSHOTS_STORAGE_KEY = "cargofit-plan-snapshots-v1";
 
-function splitCsvLine(line: string): string[] {
-  const out: string[] = [];
-  let cur = "";
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (inQuotes) {
-      if (ch === '"' && line[i + 1] === '"') {
-        cur += '"';
-        i += 1;
-      } else if (ch === '"') {
-        inQuotes = false;
-      } else {
-        cur += ch;
-      }
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ",") {
-      out.push(cur);
-      cur = "";
-    } else {
-      cur += ch;
-    }
-  }
-  out.push(cur);
-  return out;
-}
-
 /** Parses CSV exported by /crew (buildCrewAuditCsv) into aggregated actuals. */
 export function parseCrewAuditCsv(csvText: string): ParsedCrewCsvSummary {
-  const lines = csvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const lines = parseCsvRecords(csvText.replace(/^\uFEFF/, ""));
   let containerNo = "";
   let plannedCartons = 0;
   let actualCartons = 0;
   let discrepancyCount = 0;
 
   for (let i = 1; i < lines.length; i++) {
-    const cols = splitCsvLine(lines[i]);
-    const recType = cols[0];
+    const cols = lines[i];
+    const recType = crewRecordKind(cols[0]);
+    if (!recType) continue;
     if (!containerNo && cols[1] && cols[1] !== "TBD") containerNo = cols[1];
-    if (recType === "SKU_SCAN") {
+    if (recType === "scan") {
       const p = Number.parseInt(cols[4] ?? "0", 10);
       const a = Number.parseInt(cols[5] ?? "0", 10);
       if (Number.isFinite(p) && p > 0) plannedCartons += p;
       if (Number.isFinite(a) && a >= 0) actualCartons += a;
-    } else if (recType === "DISCREPANCY") {
+    } else if (recType === "exception") {
       discrepancyCount += 1;
     }
   }

@@ -1,3 +1,4 @@
+import {type ReportLanguage, reportLabel, reportHeaders, reportValue, reportBool} from "./trial-csv-language";
 import {fleetCostsFromUsage,planCostUsage} from "./fleet-costs";
 import {parsePalletBuild} from "./loading-workflow";
 import {palletSpecifications} from "./pallet-specifications";
@@ -40,8 +41,8 @@ export function priceTailCandidates(request:PackingRequest,baseline:PackingResul
 }
 export type TailCandidateCosts=ReturnType<typeof priceTailCandidates>;
 
-export function buildTailCandidateCostCsv(table:TailCandidateCosts,engineVersion:string,createdAt:string,en=false){
- const header=en?["Status","Engine","Created","Currency","Allocation","Loaded cartons","Loose cartons","Packaging units","Same order-row quantities","Known subtotal","Configured total","Difference from quantity candidate","Lowest in comparable batch","Review"]:["报告状态","引擎","生成时间","币种","配额组合","已装箱数","实际散箱","包装单元","各订单行数量相同","已知小计","配置费用合计","较数量优先候选差额","可比批次最低","复核"];
- const rows=table.rows.map(r=>[en?"Preview - not applied":"试算预览－未采用",engineVersion,createdAt,table.currency,r.allocation,r.loaded,r.loose,r.available?r.packages.reduce((n,p)=>n+p.quantity,0):null,r.sameDelivery,r.costs?.knownSubtotal,r.costs?.total,r.difference,r.lowest,r.reason??(r.costs?.complete?"quoted":"incomplete-quotes")]);
- return "\uFEFF"+[header,...rows].map(r=>r.map(v=>toCsvCell(typeof v==="boolean"?String(v):v??"")).join(",")).join("\r\n");
+export function buildTailCandidateCostCsv(table:TailCandidateCosts,engineVersion:string,createdAt:string,en:ReportLanguage=false){
+ const header=reportHeaders(en,["报告状态","引擎","生成时间","币种","配额组合","已装箱数","实际散箱","包装单元","各订单行数量相同","已知小计","配置费用合计","较数量优先候选差额","可比批次最低","复核"],["Status","Engine","Created","Currency","Allocation","Loaded cartons","Loose cartons","Packaging units","Same order-row quantities","Known subtotal","Configured total","Difference from quantity candidate","Lowest in comparable batch","Review"]);
+ const rows=table.rows.map(r=>[reportLabel(en,"试算预览－未采用","Preview - not applied"),engineVersion,createdAt,table.currency,r.allocation,r.loaded,r.loose,r.available?r.packages.reduce((n,p)=>n+p.quantity,0):null,r.sameDelivery,r.costs?.knownSubtotal,r.costs?.total,r.difference,r.lowest,reportValue(en,r.reason??(r.costs?.complete?"quoted":"incomplete-quotes"))]);
+ return "\uFEFF"+[header,...rows].map(r=>r.map(v=>toCsvCell(typeof v==="boolean"?reportBool(en,v):v??"")).join(",")).join("\r\n");
 }

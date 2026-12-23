@@ -1,3 +1,4 @@
+import {type ReportLanguage, reportLabel, reportHeaders, reportValue} from "./trial-csv-language";
 import {ENGINE_VERSION} from "./engine";
 import {toCsvCell} from "./csv";
 import {parsePalletBuild} from "./loading-workflow";
@@ -39,10 +40,10 @@ export function buildTailTrialReport({request,baseline,mode,groups,rows,best,can
 }
 export type TailTrialReport=ReturnType<typeof buildTailTrialReport>;
 
-export function buildTailTrialCsv(report:TailTrialReport,en=false){
+export function buildTailTrialCsv(report:TailTrialReport,en:ReportLanguage=false){
  if(!report.selectedCandidate)throw Error("No selected candidate for row CSV");
- const header=en?["Status","Engine","Created","Baseline plan ID","Scope","Order row ID","SKU / row label","Demand cartons","Loaded before","Loaded candidate","Reserved before","Reserved candidate","Actual loose","Palletized","Unloaded","Candidate-wide data review","Candidate-wide geometry review","Candidate-wide bearing review","Candidate-wide access review","Candidate-wide securing review"]:["报告状态","引擎","生成时间","原方案ID","搜索范围","订单行ID","SKU／订单行标识","原订单箱数","原已装箱数","候选已装箱数","原散箱预留","候选散箱预留","实际散箱","托内箱","未装箱","候选整体－数据复核","候选整体－几何复核","候选整体－承重复核","候选整体－路径复核","候选整体－固定复核"];
- const checks=["data","geometry","bearing","path","securing"].map(id=>{const state=report.selectedCandidate!.review.checks.find(c=>c.id===id)?.state??"unverified";return REVIEW_STATES[state][en?1:0];});
- const rows=report.selectedCandidate.orderRows.map(r=>[en?"Preview - not applied":"试算预览－未采用",report.engineVersion,report.createdAt,report.baseline.id,report.scope.mode,r.id,r.label,r.requested,r.beforeLoaded,r.loaded,r.beforeReserved,r.reserved,r.loose,r.palletized,r.unloaded,...checks]);
+ const header=reportHeaders(en,["报告状态","引擎","生成时间","原方案ID","搜索范围","订单行ID","SKU／订单行标识","原订单箱数","原已装箱数","候选已装箱数","原散箱预留","候选散箱预留","实际散箱","托内箱","未装箱","候选整体－数据复核","候选整体－几何复核","候选整体－承重复核","候选整体－路径复核","候选整体－固定复核"],["Status","Engine","Created","Baseline plan ID","Scope","Order row ID","SKU / row label","Demand cartons","Loaded before","Loaded candidate","Reserved before","Reserved candidate","Actual loose","Palletized","Unloaded","Candidate-wide data review","Candidate-wide geometry review","Candidate-wide bearing review","Candidate-wide access review","Candidate-wide securing review"]);
+ const checks=["data","geometry","bearing","path","securing"].map(id=>{const state=report.selectedCandidate!.review.checks.find(c=>c.id===id)?.state??"unverified";return reportLabel(en,...REVIEW_STATES[state]);});
+ const rows=report.selectedCandidate.orderRows.map(r=>[reportLabel(en,"试算预览－未采用","Preview - not applied"),report.engineVersion,report.createdAt,report.baseline.id,reportValue(en,report.scope.mode),r.id,r.label,r.requested,r.beforeLoaded,r.loaded,r.beforeReserved,r.reserved,r.loose,r.palletized,r.unloaded,...checks]);
  return "\uFEFF"+[header,...rows].map(r=>r.map(toCsvCell).join(",")).join("\r\n");
 }

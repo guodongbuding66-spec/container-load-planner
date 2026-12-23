@@ -6,13 +6,14 @@ import { PublicSiteFooter, PublicSiteHeader } from "../../components/public-site
 import { tr, useLanguage } from "../../components/language";
 import { BUILD_METADATA } from "../../lib/packing/version-meta";
 
-const SDK_SNIPPETS: Record<"ts" | "py" | "mcp" | "webhook", { label: string; code: string }> = {
+function localizedSnippets() {
+  return {
   ts: {
     label: "TypeScript SDK",
     code: `import { CargoFitClient } from "./lib/sdk/cargofit-sdk";
 import { CONTAINER_PRESETS, SAMPLE_PRODUCTS } from "./lib/packing/presets";
 
-const client = new CargoFitClient(); // Local engine
+const client = new CargoFitClient(); // ${tr("本地引擎", "Local engine")}
 const response = await client.calculatePlan({
   schema: "cargo-fit-api-v4.1",
   request: {
@@ -28,7 +29,7 @@ console.log(response.result!.metrics.loadedCount);`,
     code: `from cargofit_client import CargoFitClient, CargoItem
 import os
 
-# Requires a separately deployed, compatible /api/v1/plan API.
+# ${tr("需单独部署兼容的 /api/v1/plan API。", "Requires a separately deployed, compatible /api/v1/plan API.")}
 client = CargoFitClient(
     base_url=os.environ["CARGOFIT_BASE_URL"],
     api_key=os.environ["CARGOFIT_API_KEY"],
@@ -42,7 +43,7 @@ response = client.calculate_plan(
 print(response)`,
   },
   mcp: {
-    label: "MCP Server",
+    label: tr("MCP 服务器", "MCP Server"),
     code: `{
   "mcpServers": {
     "cargofit": {
@@ -53,8 +54,8 @@ print(response)`,
 }`,
   },
   webhook: {
-    label: "Webhook HMAC",
-    code: `// Example for a custom gateway that sends SHA-256 hex signatures.
+    label: tr("回调 HMAC", "Webhook HMAC"),
+    code: `// ${tr("适用于发送 SHA-256 十六进制签名的自定义网关。", "Example for a custom gateway that sends SHA-256 hex signatures.")}
 import crypto from "node:crypto";
 
 export function verifyWebhook(rawBody: string, signature: string, secret: string) {
@@ -63,10 +64,12 @@ export function verifyWebhook(rawBody: string, signature: string, secret: string
   return crypto.timingSafeEqual(Buffer.from(signature, "hex"), Buffer.from(expected, "hex"));
 }`,
   },
-};
+  };
+}
 
 export default function IntegrationsPage() {
   useLanguage();
+  const SDK_SNIPPETS = localizedSnippets();
   const [tab, setTab] = useState<"ts" | "py" | "mcp" | "webhook">("ts");
 
   return (
@@ -100,10 +103,10 @@ export default function IntegrationsPage() {
               ))}
             </div>
             <div style={{ padding: "12px 16px", borderRadius: 8, background: "#f1f5f9", textAlign: "center", fontSize: 13, color: "#334155" }}>
-              <strong>{tr("接入协议层", "Protocol Layer")}</strong>: REST API (<code>cargo-fit-api-v4.1</code>) · TypeScript SDK · Python SDK · MCP Server · Webhook HMAC
+              <strong>{tr("接入协议层", "Protocol Layer")}</strong>: REST API (<code>cargo-fit-api-v4.1</code>) · {Object.values(SDK_SNIPPETS).map(item => item.label).join(" · ")}
             </div>
             <div style={{ padding: "14px 16px", borderRadius: 8, background: "#0f766e", color: "#ffffff", textAlign: "center", fontWeight: 700, fontSize: 14 }}>
-              CargoFit Core Engine v{BUILD_METADATA.engineVersion} ({tr("统一装柜求解器 + 独立几何/承重/门洞校验器", "Unified Packing Solver + Independent Oracle")})
+              CargoFit {tr("核心引擎", "Core engine")} v{BUILD_METADATA.engineVersion} ({tr("统一装柜求解器 + 独立几何/承重/门洞校验器", "Unified Packing Solver + Independent Oracle")})
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8 }}>
               {[
@@ -148,7 +151,7 @@ export default function IntegrationsPage() {
               {tr("说明：生产网络 API / Webhook 需配置独立服务端与 API Key 鉴权。", "Note: Hosted API & webhooks require server deployment and API key auth.")}
             </span>
           </div>
-          <pre style={{ margin: 0, overflowX: "auto", fontSize: 13, lineHeight: 1.6, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+          <pre dir="ltr" style={{ margin: 0, overflowX: "auto", fontSize: 13, lineHeight: 1.6, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
             {SDK_SNIPPETS[tab].code}
           </pre>
         </section>

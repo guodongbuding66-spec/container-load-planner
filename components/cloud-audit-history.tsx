@@ -18,7 +18,7 @@ const labels: Record<string, [string, string]> = {
   "asset-saved": ["归档附件", "Asset saved"], "share-created": ["创建分享", "Share created"],
   "share-revoked": ["撤销分享", "Share revoked"], "trial-started": ["开始试用", "Trial started"],
   "writes-paused": ["暂停写入", "Writes paused"], "writes-resumed": ["恢复写入", "Writes resumed"],
-  paid: ["付款完成", "Paid"], failed: ["支付失败", "Failed"], expired: ["订单过期", "Expired"],
+  paid: ["付款完成", "Paid"], failed: ["支付失败", "Payment failed"], expired: ["订单过期", "Expired"],
   partial_refund: ["部分退款", "Partial refund"], refunded: ["退款", "Refunded"], disputed: ["支付争议", "Disputed"],
 };
 export function CloudAuditHistory({ command, run, disabled }: { command: CloudCommand; run: CloudAction; disabled: boolean }) {

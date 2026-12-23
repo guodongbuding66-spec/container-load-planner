@@ -65,12 +65,19 @@ describe("multi-carton set helpers", () => {
     expect(selectProductsForMode([...firstKit, unrelated], "mixed")).toHaveLength(3);
   });
 
-  it("imports one common set as a single multi-carton product without misclassifying mixed data", () => {
+  it("keeps imported quantities even for one common set unless capacity is explicitly requested", () => {
     const oneProduct = [component("a", 10, 1), component("b", 10, 1)];
     const anotherSet = { ...component("c", 10, 1), id: "other", setCode: "OTHER-KIT" };
     const loose = { ...component("d", 10, 1), id: "loose", setCode: "" };
 
-    expect(inferImportedPackingMode(oneProduct)).toBe("single");
+    expect(inferImportedPackingMode(oneProduct)).toBe("mixed");
+    expect(inferImportedPackingMode(oneProduct, "single")).toBe("single");
+    for (const quantity of [0, 1, 3]) {
+      const pair = [component("a", quantity, 1), component("b", 1, 1)];
+      expect(inferImportedPackingMode(pair)).toBe("mixed");
+      expect(summarizeSetInputs(pair)[0].completeSets).toBe(Math.min(1, quantity));
+    }
+    expect(inferImportedPackingMode([{...oneProduct[0],autoQuantity:true}], "single")).toBe("mixed");
     expect(inferImportedPackingMode([...oneProduct, anotherSet])).toBe("mixed");
     expect(inferImportedPackingMode([...oneProduct, loose])).toBe("mixed");
     expect(inferImportedPackingMode([])).toBe("mixed");

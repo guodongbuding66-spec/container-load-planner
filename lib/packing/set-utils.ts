@@ -74,12 +74,11 @@ export function selectProductsForMode(products: ProductInput[], mode: PackingMod
 }
 
 /**
- * A CSV whose every row belongs to one non-empty set code describes one
- * sellable multi-carton product. Keep it in single-product mode so the user is
- * shown complete sets instead of being asked for a mixed-order carton demand.
+ * Kit membership describes composition. Capacity mode discards demand, so
+ * only a deliberate capacity request may override imported quantities.
  */
-export function inferImportedPackingMode(products: ProductInput[]): PackingMode {
-  if(products.some(p=>p.orderLine || p.autoQuantity))return "mixed";
+export function inferImportedPackingMode(products: ProductInput[], intent: PackingMode = "mixed"): PackingMode {
+  if(intent !== "single" || products.some(p=>p.orderLine || p.autoQuantity))return "mixed";
   if (!products.length) return "mixed";
   const firstCode = normalizedSetCode(products[0]);
   return firstCode && products.every((product) => normalizedSetCode(product) === firstCode)

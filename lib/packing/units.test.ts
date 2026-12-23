@@ -4,12 +4,19 @@ import {
   fromKilograms,
   fromMillimeters,
   isLengthUnit,
+  editableLengthPrecision,
   isWeightUnit,
   toKilograms,
   toMillimeters,
 } from "./units";
 
 describe("packing unit conversions", () => {
+  it("keeps clearance differences of one hundredth of a millimeter visible", () => {
+    for (const unit of ["mm", "cm", "m", "ft", "in"] as const) {
+      const display = (n: number) => fromMillimeters(n, unit).toFixed(editableLengthPrecision(unit));
+      expect(display(5999.99)).not.toBe(display(6000));
+    }
+  });
   it("keeps millimeters and kilograms as the canonical engine units", () => {
     expect(toMillimeters(127, "cm")).toBe(1270);
     expect(toMillimeters(1.8, "m")).toBe(1800);

@@ -1583,3 +1583,29 @@ input:focus, select:focus { border-color: rgba(52, 137, 148, 0.68) !important; b
   .public-site-navigation a { display: inline-flex; align-items: center; min-height: 34px; }
   .public-site-header-actions select { max-width: 102px; }
 }
+
+.local-file-picker {
+  display: inline-flex;
+  position: relative;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 7px 12px;
+  border: 1px solid #a6bec8;
+  border-radius: 6px;
+  background: #fff;
+  color: #16505c;
+  font-weight: 600;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.local-file-picker:focus-within { outline: 2px solid #087b80; outline-offset: 2px; }
+.local-file-picker:has(:disabled) { opacity: .6; }
+.local-file-picker input[type="file"] {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  opacity: 0;
+  cursor: pointer;
+  margin: 0;
+}
