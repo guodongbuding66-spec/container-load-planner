@@ -238,14 +238,14 @@ const TRANSLATIONS: Record<string, Record<LegacySixLanguage, string>> = {
   "Palletize all cargo or mix pallets with selected loose cartons": {
     es: "Paletiza toda la carga o mezcla palets con cajas sueltas seleccionadas",
     de: "Alles palettieren oder Paletten mit ausgewählten losen Kartons mischen",
-    fr: "Palettisez tout ou mixez palettes et cartons en vrac",
-    ja: "全貨物をパレット化、またはパレットとバラ積みを混載",
-    ko: "전체 팔레트화 또는 팔레트와 일부 벌크 박스 혼적",
+    fr: "Palettisez tout ou combinez palettes et cartons non palettisés",
+    ja: "全貨物をパレットに積むか、一部の箱をバラ積みで混載",
+    ko: "전량을 팔레트에 싣거나 일부 상자를 따로 혼적합니다",
     pt: "Paletize toda a carga ou misture paletes com caixas soltas",
   },
   "Load loose cartons": {
-    es: "Cargar cajas sueltas", de: "Lose Kartons laden", fr: "Charger en vrac",
-    ja: "バラ積み（直接積載）", ko: "벌크 적재 (직접 선적)", pt: "Carregar caixas soltas",
+    es: "Cargar cajas sueltas", de: "Lose Kartons laden", fr: "Charger les cartons sans palette",
+    ja: "バラ積み（直接積載）", ko: "상자 직접 적재", pt: "Carregar caixas soltas",
   },
   "Place ordered cartons directly in the container": {
     es: "Coloca las cajas directamente en el contenedor",
@@ -268,16 +268,16 @@ const TRANSLATIONS: Record<string, Record<LegacySixLanguage, string>> = {
     pt: "Planeje o conteúdo e o total de paletes",
   },
   "Single-product capacity": {
-    es: "Capacidad de un producto", de: "Einzelprodukt-Kapazität", fr: "Capacité mono-produit",
-    ja: "単品最大積載数", ko: "단일 품목 최대 적재", pt: "Capacidade de produto único",
+    es: "Capacidad de carga de un solo producto", de: "Ladekapazität für ein Produkt", fr: "Capacité de chargement par produit",
+    ja: "単品最大積載数", ko: "단일 품목 최대 적재 수량", pt: "Capacidade de carga de um produto",
   },
   "Estimate capacity for one product": {
-    es: "Calcula el máximo para un solo SKU",
-    de: "Maximale Menge für ein Produkt schätzen",
-    fr: "Estimez la capacité maximale pour un seul produit",
+    es: "Calcula cuántas unidades de un producto caben",
+    de: "Maximale Stückzahl eines Produkts abschätzen",
+    fr: "Estimez le nombre maximal d’unités à charger",
     ja: "1品目の最大積載可能数を試算",
     ko: "단일 품목의 최대 적재 수량 산출",
-    pt: "Estime a capacidade máxima de um produto",
+    pt: "Estime quantas unidades de um produto cabem",
   },
   "Obstacles, accessories and weight distribution": {
     es: "Obstáculos, accesorios y reparto de peso",

@@ -19,6 +19,7 @@ type Language = UiLanguage;
 const listeners = new Set<() => void>();
 let current: Language = "zh";
 let initialized = false;
+let initialLocaleReady = false;
 const notify = () => listeners.forEach(fn => fn());
 
 function applyHtmlLang(language: Language) {
@@ -36,6 +37,7 @@ function activate(language: Language, persist: boolean) {
   const token = ++selection;
   const commit = () => {
     if (token !== selection) return;
+    initialLocaleReady = true;
     current = language;
     applyHtmlLang(language);
     if (persist) {
@@ -48,6 +50,7 @@ function activate(language: Language, persist: boolean) {
   else void pending.then(commit, () => {
     // Leave the working locale intact. A failed chunk must remain retryable.
     if (token === selection) {
+      initialLocaleReady = true;
       applyHtmlLang(current);
       notify();
     }
@@ -72,6 +75,9 @@ export function setAppLanguage(language: Language) {
 }
 const subscribe = (fn: () => void) => { listeners.add(fn); initialize(); return () => { listeners.delete(fn); }; };
 export const useLanguage = () => useSyncExternalStore(subscribe, getAppLanguage, () => "zh" as Language);
+// Server-rendered controls cannot process input yet. A stored lazy locale may
+// still be loading on the first client render. Later switches stay interactive.
+export const useInitialLocaleReady = () => useSyncExternalStore(subscribe, () => initialLocaleReady, () => false);
 export function AppLanguageTitle() {
   const language = useLanguage();
   const pathname = usePathname();

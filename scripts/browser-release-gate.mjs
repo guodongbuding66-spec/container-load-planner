@@ -161,7 +161,7 @@ try{
    await page.locator('[data-testid="engineering-heatmap-card"]').waitFor({state:'visible',timeout:15000});
    await verifySecuringFields(page,capture,width);
    await capture('result-review');
-   await page.getByRole('tab',{name:/清单与导出|exports/i}).click().catch(async()=>{await page.getByRole('button',{name:/清单与导出|exports/i}).first().click();});
+   await page.getByRole('group',{name:/装柜结果|Loading results/}).getByRole('button',{name:/清单与导出|exports/i}).click();
    await page.locator('[data-testid="export-status-gate"]').waitFor({state:'visible',timeout:15000});
    assert.equal(await page.locator('[data-testid="result-task-extensions"]').count(),0,'Exports tab must not mount task extensions');
    const exportPane=page.getByTestId('result-export-pane');
