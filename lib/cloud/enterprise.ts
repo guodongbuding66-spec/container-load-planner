@@ -1,14 +1,14 @@
 import type { Pool } from "pg";
 import { randomUUID } from "node:crypto";
-import { transaction } from "./db.ts";
+import { transaction, type Query } from "./db.ts";
 import { one, entitlement, type Org } from "./store.ts";
 import { badInput, CloudFault, denied, jsonObject, object, readCloudBody, sha256, text, TOKEN, unavailable, UUID } from "./validation.ts";
 import { CONTAINER_PRESETS } from "../packing/presets";
 import { packLoadingWorkflow } from "../packing/pack-loading";
 import type { PackingRequest, ProductInput } from "../packing/types";
 
-type Grant = {orgId:string; monthlyLimit:number; validUntil:number};
-type Context = {pool:Pool; mode:"private"|"sandbox"; trialDays:number};
+export type Grant = {orgId:string; monthlyLimit:number; validUntil:number};
+export type Context = {pool:Pool; mode:"private"|"sandbox"; trialDays:number};
 const responseHeaders={"cache-control":"no-store, private","x-content-type-options":"nosniff"};
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:responseHeaders});
 
@@ -72,35 +72,47 @@ export function enterpriseInput(data:Record<string,unknown>):PackingRequest{
   return {container,products,mode,strategy,workflow:"direct",clearance:number(clearanceMm,0,500)};
 }
 
-async function reserve(context:Context,grant:Grant) {
-  return transaction(context.pool,async db=>{
+export function enterpriseAuthorization(request:Request,grants:Map<string,Grant>){
+  if(!grants.size)throw unavailable();
+  const token=request.headers.get("authorization")?.match(/^Bearer ([A-Za-z0-9_-]{43})$/i)?.[1];
+  const grant=token&&TOKEN.test(token)?grants.get(sha256(token)):undefined;
+  if(!grant||grant.validUntil<=Date.now())throw new CloudFault(401,"unauthorized");
+  return grant;
+}
+
+export async function enterpriseAccess(db:Query,context:Context,grant:Pick<Grant,"orgId"|"validUntil">,lock=true) {
     const environment=await one<{mode:string}>(db,"SELECT mode FROM cf_environment WHERE singleton");
     if(environment?.mode!==context.mode)throw unavailable();
     const org=await one<Omit<Org,"role">>(db,
-      'SELECT id,name,paused,trial_until AS "trialUntil" FROM cf_org WHERE id=$1 FOR UPDATE',[grant.orgId]);
+      'SELECT id,name,paused,trial_until AS "trialUntil" FROM cf_org WHERE id=$1'+(lock?" FOR UPDATE":""),[grant.orgId]);
     if(!org||org.paused||grant.validUntil<=Date.now())throw denied();
     const access=await entitlement(db,{...org,role:"viewer"},context.trialDays);
     if(access.plan!=="team")throw denied();
+}
+
+/** The single-container route and durable jobs share this atomic monthly counter. */
+export async function enterpriseDebit(db:Query,grant:Grant,units=1){
+    if(!Number.isSafeInteger(units)||units<1||units>grant.monthlyLimit)throw new CloudFault(429,"quota-exceeded");
     const usage=await one<{total:number}>(db,`
       INSERT INTO cf_plan_usage(org_id,period,total)
-      VALUES($1,to_char(now() AT TIME ZONE 'UTC','YYYY-MM'),1)
-      ON CONFLICT(org_id,period) DO UPDATE SET total=cf_plan_usage.total+1
-      WHERE cf_plan_usage.total < $2 RETURNING total`,[grant.orgId,grant.monthlyLimit]);
+      VALUES($1,to_char(now() AT TIME ZONE 'UTC','YYYY-MM'),$3)
+      ON CONFLICT(org_id,period) DO UPDATE SET total=cf_plan_usage.total+EXCLUDED.total
+      WHERE cf_plan_usage.total + EXCLUDED.total <= $2 RETURNING total`,[grant.orgId,grant.monthlyLimit,units]);
     if(!usage)throw new CloudFault(429,"quota-exceeded");
     return grant.monthlyLimit-usage.total;
-  });
 }
 
 export async function enterprisePlan(request:Request,context:Context|null,grants:Map<string,Grant>){
   try{
     if(request.method!=="POST")return reply({error:"method-not-allowed"},405);
     if(!context||!grants.size)throw unavailable();
-    const token=request.headers.get("authorization")?.match(/^Bearer ([A-Za-z0-9_-]{43})$/i)?.[1];
-    const grant=token&&TOKEN.test(token)?grants.get(sha256(token)):undefined;
-    if(!grant||grant.validUntil<=Date.now())throw new CloudFault(401,"unauthorized");
+    const grant=enterpriseAuthorization(request,grants);
     if(!/^application\/json(?:;|$)/i.test(request.headers.get("content-type")??""))throw badInput();
     const input=enterpriseInput(jsonObject(await readCloudBody(request,64*1024)));
-    const remaining=await reserve(context,grant);
+    const remaining=await transaction(context.pool,async db=>{
+      await enterpriseAccess(db,context,grant);
+      return enterpriseDebit(db,grant);
+    });
     const start=performance.now();
     const result=packLoadingWorkflow(input);
     return reply({schema:"cargo-fit-api-v1.8",requestId:randomUUID(),ok:true,mode:context.mode,

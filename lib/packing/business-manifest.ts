@@ -1,10 +1,12 @@
 import ExcelJS from "exceljs";
-import { validateSpreadsheetZip } from "./spreadsheet";
+import { validateSpreadsheetZip } from "./spreadsheet-zip";
 import type {ProductInput} from "./types";
 
 export type ManifestRow = {
   row:number; product: ProductInput; cartons:number; pallets:number; part:string;
   gross:number; net:number; volume:number; tare:number; uncertainPart:boolean;
+  /** The conservative single-layer product was synthesized, not a supplier prohibition. */
+  stackingUnspecified?:boolean;
 };
 export type ManifestSheet = {
   name:string; rows:ManifestRow[]; error?:string;
@@ -135,7 +137,7 @@ function inspect(sheet:ExcelJS.Worksheet):ManifestSheet {
         color:["#0f766e","#2563eb","#b45309","#7c3aed","#be185d","#0369a1"][rows.length%6],
         orderLine:{orderReference:name,lineReference:String(i),batch:"",customer:"",destination:"",stop:0}
       };
-      rows.push({row:i,product,cartons,pallets,part,gross,net,volume,tare,uncertainPart});
+      rows.push({row:i,product,cartons,pallets,part,gross,net,volume,tare,uncertainPart,stackingUnspecified:true});
       totals.cartons+=cartons;totals.pallets+=pallets;totals.loose+=pallets?0:cartons;
       totals.units+=quantity;totals.gross+=gross;totals.net+=net;totals.volume+=volume;totals.tare+=tare;
       if(totals.units>10000)fail(cell(10).address);

@@ -5,7 +5,24 @@ import { CLOUD_BASE } from "./protocol.ts";
 import type { Actor } from "./store.ts";
 import { badInput, CloudFault, email, text } from "./validation.ts";
 
-type OtpMail = { email: string; otp: string; type: string };
+const mailLabels:Readonly<Record<string,readonly [string,string,string]>>={
+  zh:["邮箱验证码","重置密码","验证码 10 分钟内有效。"],
+  "zh-TW":["電子郵件驗證碼","重設密碼","驗證碼於 10 分鐘內有效。"],
+  en:["Email verification code","Password reset","This code expires in 10 minutes."],
+  de:["Bestätigungscode","Passwort zurücksetzen","Dieser Code ist 10 Minuten gültig."],
+  fr:["Code de vérification","Réinitialisation du mot de passe","Ce code expire dans 10 minutes."],
+  es:["Código de verificación","Restablecer la contraseña","Este código caduca en 10 minutos."],
+  pt:["Código de verificação","Redefinir senha","Este código expira em 10 minutos."],
+  ja:["メール認証コード","パスワードの再設定","このコードの有効期限は 10 分です。"],
+  ko:["이메일 인증 코드","비밀번호 재설정","이 코드는 10분 동안 유효합니다."],
+  ar:["رمز التحقق من البريد الإلكتروني","إعادة تعيين كلمة المرور","تنتهي صلاحية الرمز بعد 10 دقائق."],
+  ru:["Код подтверждения","Сброс пароля","Код действителен 10 минут."],
+  it:["Codice di verifica","Reimposta la password","Questo codice scade tra 10 minuti."],
+  pl:["Kod weryfikacyjny","Resetowanie hasła","Kod jest ważny przez 10 minut."],
+  nl:["Verificatiecode","Wachtwoord opnieuw instellen","Deze code is 10 minuten geldig."],
+};
+const mailLanguage=(raw:unknown)=>typeof raw==="string"&&Object.hasOwn(mailLabels,raw)?raw:"zh";
+type OtpMail = { email: string; otp: string; type: string; language?:string };
 export type AuthSettings = { secret: string; origins: readonly string[]; secure: boolean; sendMail: (mail: OtpMail) => Promise<void> };
 
 export function cloudAuthOptions(pool: Pool, settings: AuthSettings) {
@@ -23,7 +40,8 @@ export function cloudAuthOptions(pool: Pool, settings: AuthSettings) {
     logger: { disabled: true },
     rateLimit: { enabled: true, storage: "database" as const, window: 60, max: 60 },
     plugins: [emailOTP({
-      otpLength: 8, expiresIn: 600, allowedAttempts: 5, storeOTP: "hashed", sendVerificationOTP: settings.sendMail,
+      otpLength: 8, expiresIn: 600, allowedAttempts: 5, storeOTP: "hashed",
+      sendVerificationOTP: (data,ctx)=>settings.sendMail({...data,language:mailLanguage(ctx?.request?.headers.get("x-cargofit-language"))}),
     })],
   };
 }
@@ -64,6 +82,7 @@ export async function forwardAuth(auth: CloudAuth, route: string, raw: Record<st
   if (route === "/email-otp/send-verification-otp") data.type = "sign-in";
 
   const headers = new Headers({ "content-type": "application/json", origin });
+  headers.set("x-cargofit-language",mailLanguage(raw.language));
   const cookie = request.headers.get("cookie");
   if (cookie) headers.set("cookie", cookie);
   if (clientIp) headers.set("x-vercel-forwarded-for", clientIp);
@@ -83,13 +102,14 @@ export async function forwardAuth(auth: CloudAuth, route: string, raw: Record<st
 }
 
 export function resendMail(apiKey: string, from: string, send = fetch): AuthSettings["sendMail"] {
-  return async ({ email, otp, type }) => {
-    const subject = type === "forget-password" ? "CargoFit 密码重置 / Password reset" : "CargoFit 邮箱验证码 / Verification code";
+  return async ({ email, otp, type, language }) => {
+    const [verify,reset,expires]=mailLabels[mailLanguage(language)];
+    const subject = "CargoFit · "+(type === "forget-password" ? reset : verify);
     const response = await send("https://api.resend.com/emails", {
       method: "POST",
       signal: AbortSignal.timeout(8000),
       headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ from, to: [email], subject, text: `CargoFit · ${otp}\n\n验证码 10 分钟内有效。\nThis code expires in 10 minutes.` }),
+      body: JSON.stringify({ from, to: [email], subject, text: `CargoFit · ${otp}\n\n${expires}` }),
     });
     await response.body?.cancel().catch(() => {});
     if (!response.ok) throw new Error("Account mail delivery unavailable");

@@ -318,7 +318,7 @@ function SceneEditBody({editor, onLocateBox, onLocalUnitChange}: SceneEditProps 
                 }}
               >
                 <label className="cad-field-inline">
-                  <span>{tr("基准点 Pivot", "Pivot")}</span>
+                  <span>{tr("基准点", "Pivot")}</span>
                   <select
                     className="cad-select"
                     aria-label={tr("基准点", "Pivot")}

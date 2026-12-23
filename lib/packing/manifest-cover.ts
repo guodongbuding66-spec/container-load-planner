@@ -50,7 +50,7 @@ function inventory(bundles:Bundle[],length:number,width:number,height:number) {
 
 // Fill the shallowest open strip, merging equal-length neighbours. A cavity
 // may only be skipped if the entire unusable patch fits the remaining waste.
-export function stripSearch(shapes:Shape[][],length:number,width:number,random:()=>number){
+export function stripSearch(shapes:Shape[][],length:number,width:number,random:()=>number,shuffle=false){
   const need=new Int32Array(shapes.length),left=new Int32Array(shapes.length);
   const start=new Float64Array(243),end=new Float64Array(243);
   const xs=new Float64Array(240),ys=new Float64Array(240);
@@ -70,7 +70,11 @@ export function stripSearch(shapes:Shape[][],length:number,width:number,random:(
       const bias=r<2?.28+r*.22:random()*2.6,wide=r<2?.6+r*.4:random()*1.6;
       const depth=r===0?.2:random()*.62,noise=r<2?0:random()*1.5;
       const match=r<2?.3:random()*1.4,seal=r<2?2:random()*4,penalty=r===0?.5:random()*1.8;
-      for(const s of candidates)s.priority=bias*s.area*1e-6+wide*s.dy*.001+depth*s.dx*.001+noise*random();
+      // In a mass-balancing pass, square-root area and per-placement jitter
+      // keep the largest, heaviest units from always filling the nose.
+      for(const s of candidates)s.priority=shuffle?
+        Math.sqrt(s.area)*.00025+s.dy*.00015+s.dx*.00012+random()*.9:
+        bias*s.area*1e-6+wide*s.dy*.001+depth*s.dx*.001+noise*random();
       while(n<total&&waste>=-1e-5){
         let k=0;
         for(let j=1;j<size;j++)if(end[j]<end[k])k=j;
@@ -82,7 +86,10 @@ export function stripSearch(shapes:Shape[][],length:number,width:number,random:(
           const room=w-s.dy,rest=length-x-s.dx;
           const l=lo===s.dx?1:lo===Infinity?.35:Math.min(.6,60/(Math.abs(lo-s.dx)+80));
           const h=hi===s.dx?1:hi===Infinity?.35:Math.min(.6,60/(Math.abs(hi-s.dx)+80));
-          const rank=s.priority+(!room?seal:0)+match*(!room?l+h:Math.max(l,h))+
+          const rank=shuffle?
+            s.priority+random()*.95+(!room?.55:0)+Math.max(l,h)*.34+(rest<80?.24:0)
+              -(room>0&&room<140?.3:0)-(rest>0&&rest<670?.24:0):
+            s.priority+(!room?seal:0)+match*(!room?l+h:Math.max(l,h))+
             (rest<50?1:rest<100?.3:0)+noise*random()*.4-
             penalty*((room>0&&room<100?.5:0)+(room>0&&room<420?.35:0)+(rest>30&&rest<600?.25:0));
           if(rank>best){chosen=s;best=rank;right=h>l||h===l&&random()<.5;}
@@ -208,14 +215,15 @@ function offsets(boxes:PlacedBox[],c:ContainerSpec,g:number){
   }
   const tx=Math.min(l-hiX,Math.max(0,Math.round(l/2-x/mass)));
   const ty=Math.min(w-margin-hiY,Math.max(margin,Math.round(w/2-y/mass)));
-  return {tx,ty,loss:Math.max(Math.abs((x/mass+tx)/l-.5),Math.abs((y/mass+ty)/w-.5))};
+  return {tx,ty,loss:Math.max(Math.abs((x/mass+tx)/l-.5),Math.abs((y/mass+ty)/w-.5)),
+    original:Math.max(Math.abs(x/mass/l-.5),Math.abs(y/mass/w-.5))};
 }
 
 // With explicit loose stacking permission, keep pallets on the floor. Rebuild
 // each reserved load using whole columns, giving side room priority over
 // a marginally better centroid. Expanded rectangles reserve the space between
 // columns only. Exported dimensions are always the real physical dimensions.
-function refit(load:RawLoad,g:number,loose:boolean,random:()=>number):RawLoad|undefined{
+function refit(load:RawLoad,g:number,loose:boolean,random:()=>number,lightGap?:number):RawLoad|undefined{
   const c=load.container,units=new Map<string,PlacedBox[]>(),products=new Map<string,ProductInput>();
   for(const b of load.bundles)for(const {product} of b.lines)products.set(product.id,product);
   for(const b of load.boxes){
@@ -235,10 +243,11 @@ function refit(load:RawLoad,g:number,loose:boolean,random:()=>number):RawLoad|un
     a.push(col);sets.set(key,a);
   }
   const groups=[...sets.values()];
-  let best=load,loss=loose?Infinity:offsets(load.boxes,c,g).loss;
+  const auto=lightGap!==undefined;
+  let best=load,loss=auto?offsets(load.boxes,c,g).original:loose?Infinity:offsets(load.boxes,c,g).loss;
   if(!loose&&loss<.06)return load;
-  for(const clearance of loose?[40]:[0]){
-    const border=loose?Math.floor(clearance/2):0;
+  for(const clearance of loose?[lightGap??40]:[0]){
+    const border=loose?clearance/2:0;
     const L=c.length-2*(g+border)+clearance,W=Math.min(c.width,c.doorWidth)-2*(g+border)+clearance;
     const shapes:Shape[][]=[],counts:number[]=[],blocks:Block[]=[];
     let area=0,physical=0;
@@ -255,7 +264,7 @@ function refit(load:RawLoad,g:number,loose:boolean,random:()=>number):RawLoad|un
       area+=dx*dy*a.length;physical+=p.length*p.width*a.length;
     }
     if(area>L*W)continue;
-    const pack=stripSearch(shapes,L,W,random);
+    const pack=stripSearch(shapes,L,W,random,auto);
     const limit=Math.max(5,Math.floor(18000/columns.length));
     let winner:RawLoad|undefined,min=.09999;
     for(let it=0;it<limit;it++){
@@ -277,7 +286,7 @@ function refit(load:RawLoad,g:number,loose:boolean,random:()=>number):RawLoad|un
         if(min<.018)break;
       }
     }
-    if(winner&&(loose||min<loss)){best=winner;loss=min;break;}
+    if(winner&&(loose&&!auto||min<loss)){best=winner;loss=min;break;}
   }
   return loss<=.1?best:undefined;
 }
@@ -322,13 +331,42 @@ function materialise(groups:Block[],byId:Map<string,number>,patterns:Pattern[],c
   return {loads,unplaced:[],moved:0};
 }
 
+// Keep the actual fitted pattern as a fallback in case a centroid-oriented
+// repack fails. A footprint from one reserve line may stand for one pair or a
+// single unit. Never distribute an odd quantity by averaging its mass.
+function restoreColumns(raw:RawLoad,clearance:number,gap:number,index:number){
+  const columns=new Map<string,{p:ProductInput;heights:number[]}>();
+  for(const b of raw.bundles)for(const {product:p,units} of b.lines){
+    const step=p.cargoType==="pallet"?1:Math.min(2,stackLimit(p,raw.container,clearance));
+    const group=columns.get(p.id)??{p,heights:[]};
+    for(let j=0;j<units;j+=step)group.heights.push(Math.min(step,units-j));
+    columns.set(p.id,group);
+  }
+  const actual:PlacedBox[]=[];
+  let area=0;
+  for(const b of raw.boxes){
+    const group=columns.get(b.productId),layers=group?.heights.pop();
+    if(!group||!layers||b.orientation!=="LWH")return false;
+    const p=group.p;
+    area+=p.length*p.width;
+    for(let n=0;n<layers;n++)actual.push({...b,id:"auto-"+index+"-"+actual.length,
+      weight:p.weight,x:b.x+gap/2,y:b.y+gap/2,z:n*p.height,layer:n+1,dx:p.length,dy:p.width,dz:p.height});
+  }
+  if(actual.length>240||[...columns.values()].some(v=>v.heights.length))return false;
+  raw.boxes=actual;
+  raw.area=area;
+  return true;
+}
+
 /** Near the floor lower bound, enumerate complete deck patterns and cover the
  * order with whole reservations. Failure is inconclusive. The ordinary solver
  * remains available for multiple destinations, mixed layers and large inputs. */
-export function floorCover(bundles:Bundle[],c:ContainerSpec,g:number,target:number,loose=false,stackProfiles=false):Trial|undefined{
+export function floorCover(bundles:Bundle[],c:ContainerSpec,g:number,target:number,loose=false,stackProfiles=false,
+  lightGap?:number):Trial|undefined{
   if(target<2||target>15||bundles.length>120||new Set(bundles.map(b=>b.stop)).size!==1)return;
   const length=c.length-2*g,width=Math.min(c.doorWidth,c.width)-2*g,cap=length*width;
-  const reserve=loose?40:0;
+  const auto=loose&&lightGap!==undefined;
+  const reserve=loose?(lightGap??40):0;
   const footprints=loose?bundles.map(b=>({...b,lines:b.lines.map(({product:p,units})=>{
     const tiers=p.cargoType==="pallet"?1:Math.min(2,stackLimit(p,c,g));
     return {units:Math.ceil(units/tiers),product:{...p,length:p.length+reserve,width:p.width+reserve,
@@ -349,7 +387,8 @@ export function floorCover(bundles:Bundle[],c:ContainerSpec,g:number,target:numb
     if(--visits<=0||area>cap)return;
     if(i===blocks.length){
       if(area<lower)return;
-      patterns.push({counts:counts.slice(),area,slots:[],rank:Math.abs(area/avg-1)+.07*Math.abs(mass/meanMass-1)+random()*.07});
+      patterns.push({counts:counts.slice(),area,slots:[],rank:Math.abs(area/avg-1)+
+        (auto?.15:.07)*Math.abs(mass/meanMass-1)+random()*(auto?.05:.07)});
       return;
     }
     if(area+suffix[i]<lower)return;
@@ -364,33 +403,52 @@ export function floorCover(bundles:Bundle[],c:ContainerSpec,g:number,target:numb
   // Small fleets with preassembled stack footprints have few usable
   // patterns. Spend more time on each and probe for a cover early.
   const compact=stackProfiles&&target<=4;
-  const end=Math.min(patterns.length,stackProfiles?(compact?5500:9000):loose?22000:66000);
-  const first=stackProfiles?(compact?1200:400):loose?1800:15000;
-  const second=stackProfiles?3500:loose?6500:36000;
+  const end=Math.min(patterns.length,auto?39000:stackProfiles?(compact?5500:9000):loose?22000:66000);
+  const first=auto?12000:stackProfiles?(compact?1200:400):loose?1800:15000;
+  const second=auto?24000:stackProfiles?3500:loose?6500:36000;
   for(let i=0;i<end;i++){
     const p=patterns[i];
     const slots=pack(blocks,p.counts,p.area,compact?80:loose?5:14);
     if(slots){p.slots=slots;feasible.push(p);}
     if(i===first||i===second||i===end-1){
-      const cover=matchStock(feasible,req,target,random);
-      if(cover){
-        const assigned=materialise(blocks,byId,cover,c,g);
-        if(!assigned)continue;
-        const loads:RawLoad[]=[];
-        for(const [index,raw] of assigned.loads.entries()){
-          if(loose){
-            raw.bundles=raw.bundles.map(b=>bundles.find(item=>item.id===b.id)!);
-            raw.boxes=[];
-            for(const b of raw.bundles)for(const {product:p,units} of b.lines)for(let j=0;j<units;j++){
-              raw.boxes.push({id:"loose-"+index+"-"+raw.boxes.length,productId:p.id,sku:p.sku,name:p.name,color:p.color,
-                weight:p.weight,x:0,y:0,z:0,dx:p.length,dy:p.width,dz:p.height,orientation:"LWH",layer:1});
+      // Prefer vehicles close to the fleet mean gross weight. These bands are
+      // search preferences only. Every real load must still pass the engine.
+      const preferred=auto?feasible.filter(p=>
+        Math.abs(p.counts.reduce((s,n,k)=>s+blocks[k].weight*n,0)/meanMass-1)<.13):feasible;
+      for(const pool of auto&&i===end-1?[preferred,feasible]:[preferred]){
+        let candidates=pool;
+        for(let attempt=0;attempt<(auto?4:1);attempt++){
+          const cover=matchStock(candidates,req,target,random);
+          if(!cover)break;
+          const assigned=materialise(blocks,byId,cover,c,g);
+          if(!assigned)break;
+          const loads:RawLoad[]=[];
+          for(const [index,raw] of assigned.loads.entries()){
+            if(loose){
+              raw.bundles=raw.bundles.map(b=>bundles.find(item=>item.id===b.id)!);
+              if(auto){
+                if(!restoreColumns(raw,g,reserve,index))break;
+              }else{
+                raw.boxes=[];
+                for(const b of raw.bundles)for(const {product:p,units} of b.lines)for(let j=0;j<units;j++){
+                  raw.boxes.push({id:"loose-"+index+"-"+raw.boxes.length,productId:p.id,sku:p.sku,name:p.name,color:p.color,
+                    weight:p.weight,x:0,y:0,z:0,dx:p.length,dy:p.width,dz:p.height,orientation:"LWH",layer:1});
+                }
+              }
             }
+            const next=refit(raw,g,loose,random,lightGap);
+            if(!next)break;
+            loads.push(next);
           }
-          const next=refit(raw,g,loose,random);
-          if(!next)break;
-          loads.push(next);
+          if(loads.length===target)return {...assigned,loads:loads.sort((a,b)=>b.area-a.area)};
+          if(!auto)break;
+          // A poor centroid in one load should invalidate that pattern alone.
+          const rejected=assigned.loads[loads.length].bundles;
+          const bad=cover.find(p=>p.counts.every((n,k)=>
+            n===rejected.filter(b=>blocks[k].pool.some(t=>b.id===t.id)).length));
+          if(!bad)break;
+          candidates=candidates.filter(p=>p!==bad);
         }
-        if(loads.length===target)return {...assigned,loads:loads.sort((a,b)=>b.area-a.area)};
       }
     }
   }

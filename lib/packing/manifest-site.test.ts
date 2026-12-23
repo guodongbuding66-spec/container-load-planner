@@ -1,0 +1,226 @@
+import {describe,it,expect} from "vitest";
+import {siteCopy} from "./manifest-site-copy";
+import {fieldGeometry,fieldPath,fieldSteps,fieldStacks,retainFieldChecks,type SiteMeasure} from "./manifest-site-field";
+import {forkReplay,forkFrame,hasMachine,type Forklift,type SiteRequest} from "./manifest-site";
+import {reflowManifest} from "./manifest-site-reflow";
+import {planManifest,type ManifestSettings,type ManifestPlan} from "./manifest-fleet";
+import {auditAccess} from "./access";
+import {CONTAINER_PRESETS,SAMPLE_PRODUCTS} from "./presets";
+import type {ManifestSheet} from "./business-manifest";
+import type {PackingResult,PlacedBox} from "./types";
+
+const sample:Forklift={truckWidth:1000,truckLength:2000,mast:2040,forkLength:1000,forkSpan:700,
+  rise:70,maxLift:1900,payload:600,turnRadius:2500,apron:5100};
+const options={all:true,palletIds:[],forklift:sample};
+const settings:ManifestSettings={containerId:"40hq",limit:10,clearance:10,stops:{5:1,6:1},keepKits:true};
+const spec=CONTAINER_PRESETS.find(c=>c.id==="40hq")!;
+function sheet(quantity=4):ManifestSheet {
+  const rows=[0,1].map(i=>({row:i+5,cartons:quantity,pallets:0,gross:quantity*10,net:quantity*10,tare:0,volume:quantity*.5,part:(i+1)+"/2",uncertainPart:false,
+    product:{...SAMPLE_PRODUCTS[i],name:"Desk",length:1000,width:1000,height:500,weight:10,quantity,rotationPolicy:"upright" as const,
+      orderLine:{customer:"",destination:"",orderReference:"D",batch:"",lineReference:String(i),stop:1}}
+  }));
+  return {name:"S",rows,totals:{cartons:2*quantity,pallets:0,loose:2*quantity,units:2*quantity,gross:20*quantity,net:20*quantity,volume:quantity,tare:0}};
+}
+function b(id:string,x:number,y:number,z=0):PlacedBox{
+  return {id,productId:id,name:id,sku:id,x,y,z,dx:1000,dy:1000,dz:500,weight:600,orientation:"LWH",layer:1,color:"#999"};
+}
+function dock(...placements:PlacedBox[]){
+  return {container:spec,clearance:10,placements} as PackingResult;
+}
+const request:SiteRequest={locked:1,selected:0,spacing:30,reserve:100};
+describe("forklift straight sweeps",()=>{
+  it("retains order, enumerates the loaded leg and rejects stale unload lists",()=>{
+    const a=b("A",500,600);
+    const plan=dock(a);
+    expect(forkReplay(plan,["A"],"load",options)[0].issues).toEqual([]);
+    expect(forkReplay(plan,["A"],"unload",options)[0].issues).toEqual([]);
+    expect(forkFrame(plan,a,sample,"load",1)).toMatchObject({x:500,face:1500,tip:500,z:0});
+    expect(forkFrame(plan,a,sample,"unload",0)).toEqual(forkFrame(plan,a,sample,"load",1));
+    expect(forkFrame(plan,a,sample,"unload",1).x).toBe(spec.length-10);
+    expect(forkFrame(plan,a,sample,"load",.5).z).toBe(70);
+    expect(()=>forkReplay(plan,[],"load",options)).toThrow();
+    expect(()=>forkReplay(plan,["A","A"],"load",options)).toThrow();
+  });
+  it.each([
+    [{truckWidth:2500},"wall"],[{mast:spec.doorHeight-9},"roof"],[{payload:599.999},"capacity"],
+    [{maxLift:69},"lift"],[{forkLength:999},"short"],[{forkLength:1510},"tip"],
+    [{forkSpan:1001},"span"],[{turnRadius:1400},"radius"],[{apron:5019},"turn"]
+  ] as const)("flags %o as %s",(override,why)=>{
+    const plan=dock(b("A",500,600));
+    const machine={...options,forklift:{...sample,...override}};
+    expect(forkReplay(plan,["A"],"load",machine)[0].issues).toContain(why);
+  });
+  it("counts cargo in place only and checks previous loose cartons with pallets-only mode",()=>{
+    const a=b("A",500,180), other=b("X",2000,1210);
+    const machine={all:false,palletIds:["A"],forklift:{...sample,truckWidth:1200}};
+    const step=forkReplay(dock(other,a),["X","A"],"load",machine);
+    expect(step).toHaveLength(1);
+    expect(step[0]).toMatchObject({ordinal:2,blocking:["X"]});
+    expect(forkReplay(dock(other,a),["X","A"],"unload",machine)[0].blocking).toEqual([]);
+    expect(forkReplay(dock(a,other),["A","X"],"unload",machine)[0].blocking).toEqual(["X"]);
+  });
+  it("tests the raised load and door rather than only its final position",()=>{
+    const base=b("A",500,500), top=b("B",500,500,500);
+    const machine={...options,forklift:{...sample,rise:spec.doorHeight-1005}};
+    expect(forkReplay(dock(base,top),["B","A"],"unload",machine)[0].issues).toContain("roof");
+    expect(forkReplay(dock(base,top),["B","A"],"unload",options)[0].blocking).toEqual([]);
+  });
+  it("refuses missing and non-finite measurements",()=>{
+    expect(hasMachine({})).toBe(false);
+    for (const rise of [-1,NaN,Infinity,0]) expect(hasMachine({...sample,rise})).toBe(false);
+  });
+});
+describe("live reflow",()=>{
+  it("rebuilds unlocked coordinates without changing stock, kits, starts, or the input",()=>{
+    const s=sheet(), plan=planManifest(s,settings);
+    const before=structuredClone(plan);
+    const next=reflowManifest({plan,settings,sheet:s,request:{...request,padding:5}});
+    expect(next.status).toBe("ok");
+    if(next.status!=="ok")return;
+    expect(plan).toEqual(before);
+    expect(next.plan.counts).toEqual(plan.counts);
+    expect(next.plan.result.remaining).toEqual(plan.result.remaining);
+    expect(next.moved).toBeGreaterThan(0);
+    const after=next.plan.result.loads[0].plan;
+    const old=plan.result.loads[0].plan;
+    expect(after.placements[0]).toEqual(old.placements[0]);
+    expect(after.metrics.grossWeight).toBe(old.metrics.grossWeight);
+    expect(after.placements.map(x=>x.id).sort()).toEqual(old.placements.map(x=>x.id).sort());
+    expect(next.after).toBeGreaterThanOrEqual(105);
+    expect(next.plan.unload[0]).toEqual(auditAccess(after).order.map(x=>x.id));
+    expect(auditAccess(after).valid).toBe(true);
+    for (const [i,b] of after.placements.entries()){
+      if(i) expect(b.x).toBeGreaterThanOrEqual(5);
+      for (const [j,p] of after.placements.slice(0,i).entries()){
+        expect(Math.max(p.x-b.x-b.dx,b.x-p.x-p.dx,p.y-b.y-b.dy,b.y-p.y-p.dy)).toBeGreaterThanOrEqual(j?40:35);
+      }
+    }
+  });
+  it("keeps a partial column anchored and upper units above supports",()=>{
+    const s=sheet(6), cfg={...settings,stackMode:"loose" as const};
+    const plan=planManifest(s,cfg);
+    const out=reflowManifest({sheet:s,settings:cfg,plan,request});
+    expect(out.status).toBe("ok");
+    if (out.status!=="ok")return;
+    const moved=out.plan.result.loads[0].plan;
+    const first=plan.result.loads[0].plan.placements[0];
+    expect(moved.placements[0]).toEqual(first);
+    expect(moved.placements.some(b=>b.z===first.dz&&b.x===first.x&&b.y===first.y)).toBe(true);
+    expect(out.plan.stacked).toBe(plan.stacked);
+    expect(auditAccess(moved).valid).toBe(true);
+  });
+  it("does not touch other containers",()=>{
+    const s=sheet(10), cfg={...settings,containerId:"20gp"};
+    const plan=planManifest(s,cfg);
+    expect(plan.result.loads.length).toBeGreaterThan(1);
+    const out=reflowManifest({sheet:s,settings:cfg,plan,request:{...request,selected:1,locked:0,spacing:0,reserve:0}});
+    expect(out.status).toBe("ok");
+    if(out.status!=="ok")return;
+    expect(out.plan.result.loads[0]).toBe(plan.result.loads[0]);
+    expect(out.plan.counts).toEqual(plan.counts);
+  });
+  it("reports incompatible locked prefixes and impossible searches without applying them",()=>{
+    const s=sheet(),plan=planManifest(s,settings);
+    const run=(r:Partial<SiteRequest>,p:ManifestPlan=plan)=>reflowManifest({sheet:s,settings,plan:p,request:{...request,...r}});
+    expect(run({locked:999}).status).toBe("invalid");
+    expect(run({locked:1.5}).status).toBe("invalid");
+    expect(run({spacing:-1}).status).toBe("invalid");
+    expect(run({reserve:Infinity}).status).toBe("invalid");
+    expect(run({padding:-2}).status).toBe("invalid");
+    expect(run({reserve:12000}).status).toBe("fixed");
+    expect(run({locked:0,reserve:12000}).status).toBe("fit");
+    expect(run({locked:8,spacing:0,reserve:0}).status).toBe("same");
+  });
+});
+describe("field checks and measured envelopes",()=>{
+  it("aggregates one load per original footprint while keeping stop sequence",()=>{
+    const plan=dock(b("A",0,0),b("B",0,0,500),b("C",1200,0));
+    plan.delivery={A:{stop:3,customer:"",destination:""},B:{stop:2,customer:"",destination:""}};
+    expect(fieldStacks(plan).map(c=>[c.height,c.total,c.massPerArea])).toEqual([[1000,1200,1200],[500,600,600]]);
+    expect(fieldSteps(plan,["C","B","A"]).map(r=>[r.load,r.unload,r.stop])).toEqual([[3,1,0],[2,2,2],[1,3,3]]);
+    expect(()=>fieldSteps(plan,["A","B","A"])).toThrow();
+    expect(()=>fieldStacks(dock(b("A",0,0,20)))).toThrow();
+  });
+  it("does not release space for undersized measurements or distort the nominal stack",()=>{
+    const plan=dock(b("A",0,0),b("B",0,0,500),b("C",1200,0));
+    const m={id:"A",dx:900,dy:1100,dz:1100};
+    const physical=fieldGeometry(plan,[m]);
+    expect(physical.placements[0]).toMatchObject({dx:1000,dy:1100,dz:500});
+    expect(physical.placements[1]).toMatchObject({dx:1000,dy:1100,dz:600,z:500});
+    expect(plan.placements[1]).toMatchObject({dx:1000,dy:1000,dz:500});
+    expect(()=>fieldGeometry(plan,[m,m])).toThrow();
+    expect(()=>fieldGeometry(plan,[{...m,id:"B"}])).toThrow();
+    expect(()=>fieldGeometry(plan,[{...m,dy:Number.NaN}])).toThrow();
+    expect(fieldPath(physical,["C","B","A"])).toBe(true);
+    expect(fieldPath(physical,["B","A","C"])).toBe(false);
+    expect(fieldPath(physical,["C","A","B"])).toBe(false);
+    expect(fieldPath(fieldGeometry(plan,[{...m,dx:1300}]),["C","B","A"])).toBe(false);
+  });
+  it("refuses changing locked units and applies measured dimensions to unlocked floor columns only",()=>{
+    const s=sheet(),plan=planManifest(s,settings),initial=plan.result.loads[0].plan;
+    const run=(m:SiteMeasure)=>reflowManifest({sheet:s,settings,plan,request:{...request,measure:m}});
+    const m={id:initial.placements[1].id,dx:1050,dy:1010,dz:550};
+    expect(run({...m,id:initial.placements[0].id}).status).toBe("invalid");
+    expect(run({...m,dz:0}).status).toBe("invalid");
+    expect(run({...m,dz:3000}).status).toBe("fit");
+    expect(run({...m,dy:3000}).status).toBe("fit");
+    const out=run(m);
+    expect(out.status).toBe("ok");
+    if(out.status!=="ok")return;
+    const revised=out.plan.result.loads[0].plan;
+    expect(revised.placements[0]).toEqual(initial.placements[0]);
+    expect(revised.placements.find(b=>b.id===m.id)?.dx).toBe(1000);
+    expect(out.plan.siteMeasured?.[0]).toEqual([m]);
+    const actual=fieldGeometry(revised,[m]);
+    expect(actual.placements.find(b=>b.id===m.id)?.dx).toBe(1050);
+    expect(fieldPath(actual,out.plan.unload[0])).toBe(true);
+    expect(out.plan.counts).toEqual(plan.counts);
+    expect(reflowManifest({plan:out.plan,settings,sheet:s,request:{...request,reserve:12000}}).status).toBe("fixed");
+  });
+  it("enforces custom headroom and minimum gap while preserving automatic policy",()=>{
+    const s=sheet(), cfg={...settings,stackMode:"auto" as const,cargoGap:30,minHeadroom:300};
+    const plan=planManifest(s,cfg);
+    const run=(r:Partial<SiteRequest>)=>reflowManifest({sheet:s,settings:cfg,plan,request:{...request,...r}});
+    expect(run({spacing:29}).status).toBe("invalid");
+    const base=plan.result.loads[0].plan.placements.find((b,i)=>!b.z&&i>0)!;
+    expect(run({measure:{id:base.id,dx:1000,dy:1000,dz:spec.doorHeight-299}}).status).toBe("fit");
+    const revised=run({spacing:50});
+    expect(revised.status).toBe("ok");
+    if(revised.status==="ok"){
+      expect(revised.plan.automatic?.gap).toBeGreaterThanOrEqual(50);
+      expect(revised.plan.automatic?.onPallets).toBe(0);
+      expect(revised.plan.automatic?.lightLimitKg).toBe(plan.automatic?.lightLimitKg);
+    }
+  });
+  it("keeps a typed gap outside automatic mode when a unit is locked",()=>{
+    const s=sheet(),cfg={...settings,cargoGap:50};
+    const plan=planManifest(s,cfg);
+    expect(reflowManifest({sheet:s,settings:cfg,plan,request:{...request,spacing:49}}).status).toBe("invalid");
+    expect(reflowManifest({sheet:s,settings:cfg,plan,request:{...request,spacing:55}}).status).not.toBe("invalid");
+  });
+  it("invalidates stale photos and operation marks after movement, changed envelopes or reordered stops",()=>{
+    const s=sheet(),plan=planManifest(s,settings);
+    const [a,b]=plan.result.loads[0].plan.placements;
+    const mark={load:true,photos:{load:"local-only"}};
+    const saved={[a.id]:mark,[b.id]:mark};
+    expect(retainFieldChecks(plan,plan,0,saved)).toEqual(saved);
+    const after=structuredClone(plan);
+    after.result.loads[0].plan.placements[0].y+=10;
+    expect(retainFieldChecks(plan,after,0,saved)).toEqual({[b.id]:mark});
+    const measured={...plan,siteMeasured:{0:[{id:a.id,dx:a.dx+15,dy:a.dy,dz:a.dz}]}};
+    expect(retainFieldChecks(plan,measured,0,saved)).toEqual({[b.id]:mark});
+    const reversed=structuredClone(plan);
+    reversed.unload[0].reverse();
+    expect(retainFieldChecks(plan,reversed,0,saved)).toEqual({});
+  });
+  it("supplies every on-site message and localized error across all supported languages",()=>{
+    const languages=["zh","zh-TW","en","de","fr","es","pt","ja","ko","ar","ru","it","pl","nl"] as const;
+    for(const lang of languages){
+      const messages=Object.values(siteCopy(lang));
+      expect(messages).toHaveLength(73);
+      expect(messages.every(x=>x.trim()&&!x.includes("undefined"))).toBe(true);
+      if(!["zh","zh-TW","ja"].includes(lang))expect(messages.join(" ")).not.toMatch(/\p{Script=Han}/u);
+      if(lang!=="en")expect(siteCopy(lang).scope).not.toEqual(siteCopy("en").scope);
+    }
+  });
+});

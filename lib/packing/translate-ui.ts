@@ -16,8 +16,21 @@ const transportModuleLabels: Readonly<Record<string, string>> = {
   "散杂货船舱 (Breakbulk Hold 专业模块)": "Breakbulk cargo hold",
 };
 
+// Legacy preset names are also stored in customer backups. Localize only
+// these exact built-in display labels without changing the stored values.
+const simplifiedTransportNames: Readonly<Record<string, string>> = {
+  "铁路货运棚车 (P70 / 60ft Boxcar 专业模块)": "铁路货运棚车（P70 / 60 英尺）",
+  "散杂货船舱 (Breakbulk Hold 专业模块)": "散杂货船舱",
+  "13.6 米阶梯式高低板挂车 (Step-Deck)": "13.6 米阶梯式高低板挂车",
+  "北美 53 尺厢式挂车 (US 53' Dry Van)": "北美 53 英尺厢式挂车",
+  "欧洲 13.6 米高容挂车 (EU Mega Trailer)": "欧洲 13.6 米大容积挂车",
+  "标准仓储物流笼车 (Roll Cage 800×700)": "标准仓储物流笼车",
+};
+
 export function translateUi(value: string, language: UiLanguage, english?: string): string {
   const trimmed = value.trim();
+  if (language==="zh" && Object.hasOwn(simplifiedTransportNames,trimmed))
+    return value.replace(trimmed, () => simplifiedTransportNames[trimmed]);
   if (english === undefined && trimmed.includes(" / ")) {
     const pair = diagnosticPair(trimmed);
     if (pair) return value.replace(trimmed, () => translateUi(pair[0],language,pair[1]));

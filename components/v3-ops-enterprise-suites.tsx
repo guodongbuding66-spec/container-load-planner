@@ -19,8 +19,6 @@ import {
   type ApprovalStatus,
   type GovernedPlanRecord,
 } from "../lib/packing/enterprise-governance";
-import { API_SCHEMA_VERSION, executeCargoFitApiV1 } from "../lib/packing/api-contract";
-import { optimizationRequestFromPlan } from "../lib/packing/optimization-source";
 import { computePackingRoi } from "../lib/packing/multi-objective-roi";
 import type { ContainerSpec, PackingResult, ProductInput } from "../lib/packing/types";
 import type { RoleWorkbenchPreset } from "./v3-visual-suites";
@@ -83,10 +81,6 @@ export function V3OpsEnterpriseSuites({
   );
   const [govError, setGovError] = useState<string>("");
   const [localDemoOpen, setLocalDemoOpen] = useState(false);
-
-  // D22: Developer Center Live API / SDK Playground
-  const [sdkTab, setSdkTab] = useState<"ts" | "py" | "mcp" | "webhook">("ts");
-  const [apiJsonOutput, setApiJsonOutput] = useState<string>("");
 
   // D24: Economic ROI Calculator
   const liveOptUnits = Math.max(1, result.metrics.loadedCount || 450);
@@ -195,42 +189,6 @@ export function V3OpsEnterpriseSuites({
     return diffGovernedPlans(govRecord, nextSnap);
   }, [govRecord, result.metrics.grossWeight, result.metrics.loadedCount, result.metrics.volumeUtilization]);
 
-  // D22: Live API Playground execution using real api-contract + SDK class verification
-  const handleRunLiveApi = () => {
-    try {
-    const resp = executeCargoFitApiV1({
-      schema: API_SCHEMA_VERSION,
-      requestId: `req-${Date.now().toString(36)}`,
-      computeMode: "fast",
-      includeEngineeringAudit: true,
-      request: optimizationRequestFromPlan(result, products),
-    });
-    const preview = {
-      localContractExercise: true,
-      networkRequestSent: false,
-      workflow: resp.result?.workflow,
-      grossWeightKg: resp.result?.metrics.grossWeight,
-      palletCount: resp.result?.pallets?.length ?? 0,
-      schema: resp.schema,
-      engineVersion: resp.engineVersion,
-      ok: resp.ok,
-      elapsedMs: resp.elapsedMs,
-      loadedCount: resp.result?.metrics.loadedCount,
-      volumeUtilizationPct: resp.result ? Number((resp.result.metrics.volumeUtilization * 100).toFixed(2)) : 0,
-      sample3DCoordinatesMm: (resp.result?.placements ?? []).slice(0, 3).map((b) => ({
-        sku: b.sku,
-        x: b.x,
-        y: b.y,
-        z: b.z,
-        dx: b.dx,
-        dy: b.dy,
-        dz: b.dz,
-      })),
-    };
-    setApiJsonOutput(JSON.stringify(preview, null, 2));
-    } catch (e) { setApiJsonOutput(JSON.stringify({ok:false,localContractExercise:true,error:e instanceof Error?e.message:String(e)},null,2)); }
-  };
-
   // D24: Live ROI
   const roi = useMemo(
     () =>
@@ -247,7 +205,6 @@ export function V3OpsEnterpriseSuites({
   const showLogistics = focusSection === "all" && (rolePreset === "pro" || rolePreset === "packaging" || rolePreset === "field");
   const showEnterprise = process.env.NEXT_PUBLIC_CARGOFIT_APPROVAL_DEMO === "1"
     && (focusSection === "governance" || (focusSection === "all" && (rolePreset === "enterprise" || rolePreset === "pro")));
-  const showDeveloper = false; // CF-155: Developer Center migrated to /integrations only
   const showRoi = focusSection === "roi" || (focusSection === "all" && (rolePreset === "quick" || rolePreset === "pro" || rolePreset === "enterprise"));
   const showFlywheel = focusSection === "calibration" || (focusSection === "all" && (rolePreset === "pro" || rolePreset === "enterprise" || rolePreset === "field"));
 
@@ -518,66 +475,6 @@ export function V3OpsEnterpriseSuites({
             ))}
           </div>
 
-        </section>
-      )}
-
-      {/* D22: 开发者中心：4 层系统集成架构图 + 实时 API / SDK / MCP 演练场 */}
-      {showDeveloper && (
-        <section className="analytics-card" aria-label={tr("开发者中心与系统集成架构", "Developer Center & Integration Architecture")}>
-          <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <h4 style={{ margin: 0 }}>{tr("开发者中心：四层系统集成架构 · API / SDK / MCP 实时演练", "Developer Center: 4-Layer Architecture & Live API/SDK/MCP")}</h4>
-            <button type="button" className="button small" onClick={handleRunLiveApi}>
-              {tr("运行本地 API 契约演练", "Run local API contract")}
-            </button>
-          </header>
-
-          <div style={{ marginTop: 10, display: "grid", gap: 6, fontSize: 11 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 90px), 1fr))", gap: 6 }}>
-              {["ERP", "WMS", "TMS", "CRM", tr("电商平台", "E-Commerce"), tr("CAD 系统", "CAD Systems")].map((sys) => (
-                <div key={sys} style={{ padding: "5px 8px", borderRadius: 6, border: "1px solid rgba(148,163,184,0.35)", textAlign: "center", fontWeight: 600 }}>
-                  {sys}
-                </div>
-              ))}
-            </div>
-            <div style={{ textAlign: "center", opacity: 0.6 }}>↕</div>
-            <div style={{ padding: "6px 10px", borderRadius: 6, background: "rgba(37,99,235,0.08)", textAlign: "center", fontWeight: 600 }}>
-              {tr("本地引擎契约演练，不发送网络请求。网络 API / SDK / MCP 需独立配置服务端与鉴权；下方代码为集成示例。", "Local engine contract exercise; no network request is sent. Network API / SDK / MCP require a configured server and authentication. Code below is an integration example.")}
-              <br />
-              REST API ({API_SCHEMA_VERSION}) · TypeScript SDK · Python SDK · MCP Server · Webhook · Excel Plugin
-            </div>
-            <div style={{ textAlign: "center", opacity: 0.6 }}>↕</div>
-            <div style={{ padding: "7px 10px", borderRadius: 6, background: "#1d4ed8", color: "#ffffff", textAlign: "center", fontWeight: 700 }}>
-              CargoFit Engine（{tr("统一装载计算与独立合法性校验服务", "Unified Loading Solver & Independent Validator")}）
-            </div>
-            <div style={{ textAlign: "center", opacity: 0.6 }}>↓</div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
-              {[tr("装载方案", "Loading Plan"), tr("成本报告", "Cost Report"), tr("三维坐标", "3D Coordinates")].map((out) => (
-                <div key={out} style={{ padding: "5px 8px", borderRadius: 6, background: "rgba(21,128,61,0.1)", color: "#166534", textAlign: "center", fontWeight: 600 }}>
-                  {out}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
-            {(["ts", "py", "mcp", "webhook"] as const).map((t) => (
-              <button key={t} type="button" className={`button small ${sdkTab === t ? "" : "ghost"}`} onClick={() => setSdkTab(t)}>
-                {t === "ts" ? "TypeScript SDK" : t === "py" ? "Python SDK" : t === "mcp" ? "MCP Server" : "Webhook HMAC"}
-              </button>
-            ))}
-          </div>
-          <pre style={{ marginTop: 6, padding: 8, borderRadius: 6, background: "#0f172a", color: "#e2e8f0", fontSize: 11, overflowX: "auto" }}>
-            {sdkTab === "ts" && `import { CargoFitClient } from "./lib/sdk/cargofit-sdk";\nconst client = new CargoFitClient({ baseUrl: "https://container-load-planner.pages.dev", apiKey });\nconst res = await client.pack({ schema: "${API_SCHEMA_VERSION}", computeMode: "standard", request });`}
-            {sdkTab === "py" && `from cargofit_client import CargoFitClient\nclient = CargoFitClient("https://container-load-planner.pages.dev", api_key="...")\nplan = client.pack(request_payload, compute_mode="standard")`}
-            {sdkTab === "mcp" && `node server-build/cargofit-mcp.mjs  # Stdio MCP Server exposing pack_container, audit_order, reverse_packaging`}
-            {sdkTab === "webhook" && `verifyWebhookSignature(rawBody, req.headers["x-cargofit-signature"], webhookSecret) // HMAC-SHA256`}
-          </pre>
-
-          {apiJsonOutput && (
-            <pre style={{ marginTop: 6, padding: 8, borderRadius: 6, background: "rgba(15,23,42,0.06)", fontSize: 11, overflowX: "auto", maxHeight: 180 }}>
-              {apiJsonOutput}
-            </pre>
-          )}
         </section>
       )}
 

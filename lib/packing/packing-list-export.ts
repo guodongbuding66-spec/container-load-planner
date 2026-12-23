@@ -391,7 +391,7 @@ function appendShipmentMassSummary(wb: import("exceljs").Workbook, plan: Packing
   const palletTare = (plan.pallets ?? []).reduce((n,p)=>n+p.weight,0);
   ws.addRows([
     {item:l&&labels?`${labels.loaded} · ${l.quantity}`:"Loaded cartons / 已装外箱数",value:plan.metrics.loadedCount},
-    {item:l?`${l.gross} · ${l.quantity} (kg)`:"Carton gross weight / 外箱毛重 (kg)",value:cartonGross},
+    {item:l?`${l.cartonGross} (kg)`:"Carton gross weight / 外箱毛重 (kg)",value:cartonGross},
     {item:l?.palletCount??"Actual pallets / 实际已装托盘数",value:plan.pallets?.length ?? 0},
     {item:l?`${l.palletTare} (kg)`:"Pallet tare / 实际托盘自重 (kg)",value:palletTare},
     {item:l?`${l.other} (kg)`:"Other recorded loading mass / 其他已计入载重 (kg)",value:Math.round((plan.metrics.grossWeight-cartonGross-palletTare)*1e6)/1e6},

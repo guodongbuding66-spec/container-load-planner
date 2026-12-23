@@ -42,6 +42,5 @@ export function CargoModelPreview({fields,dimensions,orientation,options,unit,ac
     </svg>
     <div className="cargo-preview-legend">{annotations.map(a=><span key={a.key} className={active===a.key?"selected":""}><b>{a.code}</b> {fmt(a.value)} {unit}</span>)}</div>
     <div className="cargo-preview-orientation"><label>{tr("摆放预览","Placement preview")}<select aria-label={tr("外形预览朝向","Shape preview orientation")} value={orientation} onChange={e=>onOrientationChange(e.target.value as OrientationCode)}>{["LWH","LHW","WLH","WHL","HLW","HWL"].map(code=><option key={code} value={code}>{code} · {code[2]} ↑</option>)}</select></label><small>{tr("拖动旋转 · 滚轮缩放","Drag to orbit · Scroll to zoom")}</small></div>
-    <small className="cargo-preview-hint">{tr("转动相机只改变观察视角；允许装载方向在下方选择。","Orbit changes your viewing angle. Choose allowed loading orientations below.")}</small>
   </div>;
 }

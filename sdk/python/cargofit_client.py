@@ -5,8 +5,10 @@ Connects ERP / WMS / TMS / Python data pipelines to CargoFit REST API or local M
 from __future__ import annotations
 
 import json
+import time
 import urllib.request
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
+from uuid import UUID
 from dataclasses import dataclass, asdict
 from typing import Any, Dict, List, Optional
 
@@ -71,3 +73,60 @@ class CargoFitClient:
         )
         with urllib.request.build_opener(_NoRedirect).open(req, timeout=self.timeout_sec) as resp:
             return json.loads(resp.read().decode("utf-8"))
+
+    def _batch_request(self, method: str, *, key: str = "", payload: Optional[dict] = None,
+                       job_id: str = "", view: str = "status", timeout: Optional[float] = None) -> Dict[str, Any]:
+        if not self.api_key:
+            raise ValueError("Enterprise token required")
+        headers = {"Authorization": f"Bearer {self.api_key}", "Accept": "application/json"}
+        url = f"{self.base_url}/api/v1/jobs"
+        data = None
+        if method == "POST":
+            headers["Content-Type"] = "application/json"
+            headers["Idempotency-Key"] = str(UUID(key))
+            data = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        else:
+            if view not in {"status", "result", "audit"}:
+                raise ValueError("Invalid job view")
+            query = {"id": str(UUID(job_id))}
+            if view != "status":
+                query["view"] = view
+            url += "?" + urlencode(query)
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout or self.timeout_sec) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+            if body.get("schema") != "cargo-fit-jobs-v1":
+                raise ValueError("Unexpected job response")
+            return body
+
+    def submit_batch(self, orders: List[Dict[str, Any]], idempotency_key: str) -> Dict[str, Any]:
+        """Generate and persist one UUID per batch before the first request. Reuse it for retries."""
+        return self._batch_request("POST", key=idempotency_key, payload={"schema": "cargo-fit-jobs-v1", "orders": orders})
+
+    def get_batch(self, job_id: str, view: str = "status") -> Dict[str, Any]:
+        return self._batch_request("GET", job_id=job_id, view=view)
+
+    def cancel_batch(self, job_id: str) -> Dict[str, Any]:
+        return self._batch_request("DELETE", job_id=job_id)
+
+    def wait_for_batch(self, job_id: str, timeout_sec: float = 240, poll_sec: float = 2) -> Dict[str, Any]:
+        """Fetch the result after completion. A local timeout never cancels a server job."""
+        if timeout_sec <= 0 or poll_sec <= 0:
+            raise ValueError("Positive timeout and polling interval required")
+        until = time.monotonic() + timeout_sec
+        ready = False
+        while True:
+            remaining = until - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Job still pending or result not fetched")
+            body = self._batch_request("GET", job_id=job_id, view="result" if ready else "status",
+                                       timeout=min(self.timeout_sec, remaining))
+            if ready:
+                return body
+            state = body["job"]["state"]
+            if state == "completed":
+                ready = True
+                continue
+            if state not in {"queued", "running"}:
+                raise RuntimeError(f"CargoFit job {state}")
+            time.sleep(min(poll_sec, max(0.0, until - time.monotonic())))

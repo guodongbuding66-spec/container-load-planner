@@ -16,7 +16,7 @@ const dictionary={
  "方案 JSON","匯出座標 CSV","查看箱位明細","筆箱位 · 匯出包含完整方案","座標 CSV 與工作區 JSON 固定使用 mm / kg",
  "工程複核尚未完成，暫不可匯出或簽發方案。","複核未通過 · 僅可匯出草案","等待複核 · 僅可匯出草案",
  "匯出已阻擋：驗證或稽核未通過","複核通過，但仍有未裝貨物","複核通過，可正式簽發"),
- de:row("Fehlgeschlagene Prüfungen anzeigen","Ausstehende Prüfungen ansehen","Technische Heatmap öffnen","Planansicht","PDF herunterladen",
+ de:row("Fehlgeschlagene Prüfungen anzeigen","Ausstehende Prüfungen ansehen","Lastverteilungskarte öffnen","Planansicht","PDF herunterladen",
  "Packliste exportieren","Entwurf mit dem Ladeteam teilen","QR-Code für die Teamansicht teilen","3D-Koordinaten und Ladeliste","Ladeanleitung drucken",
  "Plan als JSON","Koordinaten als CSV exportieren","Kartonpositionen anzeigen","Kartonpositionen · Exporte enthalten den vollständigen Plan","Koordinaten-CSV und Arbeitsbereichs-JSON verwenden immer mm / kg",
  "Technische Prüfung unvollständig. Export und Freigabe sind gesperrt.","Prüfung fehlgeschlagen · nur Entwurfsexporte","Prüfung ausstehend · nur Entwurfsexporte",
