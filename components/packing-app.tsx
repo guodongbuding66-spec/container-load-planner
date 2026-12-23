@@ -87,7 +87,7 @@ import {
   resultDisplayQuantity,
   selectStrategyResult,
 } from "../lib/packing/calculation-state";
-import { buildReadablePlacementCsv, readablePlacementLabels } from "../lib/packing/readable-placement-csv";
+import { buildReadablePlacementCsv, localizePlacementCsv, readablePlacementLabels } from "../lib/packing/readable-placement-csv";
 import { buildPlacementCsv, buildOrderRowsCsv, buildOrderTemplateCsv, parseOrderQuantityCsv, MAX_CSV_BYTES, MAX_CSV_ROWS, parseProductsCsv } from "../lib/packing/csv";
 import { orderSheetLabels, type SheetExample } from "../lib/packing/order-sheet-language";
 import {
@@ -1982,7 +1982,7 @@ export function PackingApp() {
     if (!canExport || !result) return;
     downloadFile(
       humanExportFilename(language,"coordinates",result.container.id+" - "+tr("数据","Data"),releasePolicy.draftStamp),
-      `\uFEFF${buildPlacementCsv(result, releasePolicy.draftStamp)}`,
+      `\uFEFF${localizePlacementCsv(buildPlacementCsv(result, releasePolicy.draftStamp), result, language, demoOrder)}`,
       "text/csv;charset=utf-8",
     );
   };

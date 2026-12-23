@@ -3601,7 +3601,7 @@ const labels: Readonly<Record<string, string>> = {
   "Multi-container objective": "Objetivo para varios contenedores",
   "Multi-layer search": "Buscar en varias capas",
   "Multi-start free-space search": "Búsqueda de espacio libre multiinicio",
-  "Multi-start search expanded practical candidates": "Búsqueda multiinicio de candidatos prácticos ampliados",
+  "Multi-start search expanded practical candidates": "La búsqueda desde varios puntos de partida añadió más planes de carga prácticos",
   "Multiple containers": "Contenedores múltiples",
   "My Custom Weights": "Mis pesos personalizados",
   "My custom vehicles": "Mis vehículos personalizados",

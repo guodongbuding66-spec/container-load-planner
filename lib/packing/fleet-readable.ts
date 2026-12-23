@@ -2,7 +2,7 @@ import type {UiLanguage} from "./ui-locales";
 import type {FleetResult} from "./fleet";
 import {parseCsvRecords,toCsvCell} from "./csv";
 import {buildReadablePlacementCsv} from "./readable-placement-csv";
-import {displayContainer} from "./display-examples";
+import {displayPallet,displayContainer} from "./display-examples";
 import {manifestCopy} from "./manifest-copy";
 import {draftStampLabel} from "./export-locales";
 
@@ -22,6 +22,29 @@ const terms:Record<UiLanguage,string>={
  pl:"Plan załadunku|Współrzędne załadunku|Zapasy i koszty|Typ|Popyt lub zapas|Wykorzystano|Pozostało|Fracht|Pakowanie|Znane koszty|Razem|Waluta|Zapas opakowań|Rezerwa luzem|Kurs wymiany|Koszt|Materiały|Robocizna|Poprawki|Inne|Demontaż|Ponowny montaż",
  nl:"Laadplan|Laadcoördinaten|Voorraad en kosten|Type|Vraag of voorraad|Gebruikt|Resterend|Vracht|Verpakking|Bekend subtotaal|Totaal|Valuta|Verpakkingsvoorraad|Losse reserve|Wisselkoers|Kosten|Materiaal|Arbeid|Herstel|Overig|Demontage|Heropbouw"
 };
+const preparation:Record<UiLanguage,string>={
+ zh:"新增备托","zh-TW":"新增備板",en:"Additional units prepared",de:"Zusätzlich vorbereitete Ladeeinheiten",
+ fr:"Unités supplémentaires préparées",es:"Unidades adicionales preparadas",pt:"Unidades adicionais preparadas",
+ ja:"追加の荷姿を準備",ko:"추가로 준비한 적재 단위",ar:"وحدات إضافية مجهزة",ru:"Дополнительно подготовлено грузовых единиц",
+ it:"Unità aggiuntive preparate",pl:"Dodatkowo przygotowane jednostki",nl:"Extra voorbereide laadeenheden"
+};
+export function fleetChargeText(c:{id:string;label:string},locale:UiLanguage){
+ const m=/^optimization-\d+-(dismantle|rebuild)$/.exec(c.id);
+ if(!m)return c.label;
+ const amount=/^(Dismantling|Rebuilding|Preparing) (\d+) (units|additional units)$/.exec(c.label);
+ if(!amount || (m[1]==="dismantle")!==(amount[1]==="Dismantling") ||
+    (amount[1]==="Preparing")!==(amount[3]==="additional units"))return c.label;
+ const w=fleetWords(locale);
+ return (amount[1]==="Preparing"?preparation[locale]:w[amount[1]==="Dismantling"?20:21])+" × "+amount[2];
+}
+export function fleetPackageName(result:FleetResult,p:{id:string;name:string},locale:UiLanguage){
+ for(const {plan} of result.loads){
+  const build=plan.palletBuild;
+  const c=p.id==="primary"?build?.config:build?.additionalSpecs?.find(s=>s.id===p.id)?.config;
+  if(c?.presetId && c.name===p.name)return displayPallet(c,locale);
+ }
+ return p.name;
+}
 export function fleetWords(locale:UiLanguage){return terms[locale].split("|");}
 function csv(rows:(string|number|null|undefined)[][]){
  return "\uFEFF"+rows.map(row=>row.map(toCsvCell).join(",")).join("\r\n");
@@ -37,8 +60,7 @@ export function fleetReport(result:FleetResult,locale:UiLanguage){
  for(const p of result.remaining)rows.push([t.unallocated,"",p.sku,"","",p.quantity]);
  const categories={materials:w[16],labor:w[17],rework:w[18],other:w[19]};
  for(const c of result.costs?.lines??[]){
-   const m=/^optimization-\d+-(dismantle|rebuild)$/.test(c.id)&&/^(Dismantling|Rebuilding) (\d+) units$/.exec(c.label);
-   const label=m?w[m[1]==="Dismantling"?20:21]+" × "+m[2]:c.label;
+   const label=fleetChargeText(c,locale);
    rows.push([w[15]+" · "+categories[c.category],"",[c.id,label,c.currency,c.amount??"—",w[14],c.exchangeRate??"—",c.source].join(" / "),c.quantity,"","","",c.subtotal,"","",currency]);
  }
  for(const r of result.pricing?.exchangeRates??[])rows.push([w[14],"",[r.currency,r.date,r.source].join(" / "),"","","",r.rate,"","","",currency]);

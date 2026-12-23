@@ -3628,7 +3628,7 @@ const labels: Readonly<Record<string, string>> = {
   "Multi-container objective": "Doel voor meerdere containers",
   "Multi-layer search": "In meerdere lagen zoeken",
   "Multi-start free-space search": "Multi-start vrije ruimte zoeken",
-  "Multi-start search expanded practical candidates": "Multi-start zoeken uitgebreide praktische kandidaten",
+  "Multi-start search expanded practical candidates": "Zoeken vanuit meerdere startpunten leverde extra bruikbare laadplannen op",
   "Multiple containers": "Meerdere containers",
   "My Custom Weights": "Mijn aangepaste gewichten",
   "My custom vehicles": "Mijn custom voertuigen",

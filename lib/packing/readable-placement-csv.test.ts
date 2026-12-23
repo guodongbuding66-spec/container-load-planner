@@ -1,7 +1,7 @@
 import {expect,it} from "vitest";
 import {buildPlacementCsv,parseCsvRecords} from "./csv";
 import {restorePackingSnapshot} from "./engine";
-import {buildReadablePlacementCsv,readablePlacementLabels} from "./readable-placement-csv";
+import {buildReadablePlacementCsv,readablePlacementLabels,localizePlacementCsv,placementHeaders} from "./readable-placement-csv";
 import {SUPPORTED_LANGUAGES} from "./ui-locales";
 import type {PackingRequest} from "./types";
 const request:PackingRequest={
@@ -51,4 +51,20 @@ it("keeps a tolerated negative numeric coordinate numeric in the display report"
  expect(negative.validation.valid).toBe(true);
  const rows=parseCsvRecords(buildReadablePlacementCsv(negative,"de","DRAFT_UNVERIFIED"));
  expect(rows[1][7]).toBe("-1e-7");
+});
+
+it("localizes detailed headings without altering machine cells, protected user text or optional column order",()=>{
+ const negative=fixture(-0.0000001);
+ const raw=buildPlacementCsv(negative,"DRAFT_UNVERIFIED");
+ const [keys,...data]=parseCsvRecords(raw);
+ for(const {code} of SUPPORTED_LANGUAGES){
+  const labels=placementHeaders(code);
+  expect(labels.size).toBe(70);
+  expect(new Set(labels.values()).size,code).toBe(70);
+  if(!["zh","zh-TW","ja"].includes(code))expect([...labels.values()].join()).not.toMatch(/\p{Script=Han}/u);
+  const [header,...rows]=parseCsvRecords(localizePlacementCsv(raw,negative,code,true));
+  expect(header).toEqual(keys.map(k=>labels.get(k)));
+  expect(rows).toEqual(data);
+  expect(header).toHaveLength(data[0].length);
+ }
 });

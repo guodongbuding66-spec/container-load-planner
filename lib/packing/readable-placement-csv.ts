@@ -1,3 +1,4 @@
+import {detailHeaders} from "./placement-detail-headers";
 import {displayPallet,displayDemoField,displayExample} from "./display-examples";
 import {readablePlacementScope} from "./readable-placement-scope";
 import {buildPlacementCsv,parseCsvRecords,toCsvCell} from "./csv";
@@ -28,13 +29,56 @@ export function readablePlacementLabels(locale:UiLanguage){
  return [readable,fixed] as const;
 }
 
-/** A human coordinate summary. Advanced machine fields stay in the unchanged fixed-schema file. */
+function coordinateLabels(locale:UiLanguage) {
+ const [, ,no, name, type, kit, kitNo, kitItem, l,w,h,rotation,layer,mass,pallet,customer,dest,stop,workflow,frame,release]=display[locale];
+ const scope=readablePlacementScope[locale];
+ return [no,"SKU",name,type,kit,kitNo,kitItem,"X (mm)","Y (mm)","Z (mm)",l,w,h,rotation,layer,mass,pallet,customer,dest,stop,workflow,frame,release,scope.line,scope.batch];
+}
+
+export function placementHeaders(locale:UiLanguage) {
+ const labels=coordinateLabels(locale);
+ const names=new Map<string,string>(fields.map((key,i)=>[key,locale==="zh"?key:labels[i]]));
+ for(const [key,translations] of Object.entries(detailHeaders)) names.set(key,translations[locale]);
+ return names;
+}
+
+// The engine and readers retain their canonical schema. Only the downloaded copy
+// receives translated headings and built-in display names. Do not re-sanitize
+// canonical values here: they may be signed decimals or already escaped text.
+export function localizePlacementCsv(csv:string,plan:PackingResult,locale:UiLanguage,demo=false){
+ const [header,...rows]=parseCsvRecords(csv);
+ const names=placementHeaders(locale);
+ const pallets=new Map(plan.pallets?.map(p=>[p.id,p]));
+ const spec=header.indexOf("包装规格名称");
+ const product=header.indexOf("订单行ID");
+ const encode=(cell:string)=>/[",\r\n]/.test(cell)?'"'+cell.replaceAll('"','""')+'"':cell;
+ const records=rows.map(row=>{
+  const pallet=pallets.get(row[15]==="pallet"?row[1]:row[16]);
+  if(pallet){
+   const name=displayPallet(pallet,locale);
+   if(row[15]==="pallet"&&row[2]===pallet.name)row[2]=name;
+   if(spec>=0&&row[spec]===pallet.name)row[spec]=name;
+  }
+  if(row[15]==="cargo"){
+   const id=row[product]||plan.placements[Number(row[0])-1]?.productId;
+   if(id){
+    row[2]=displayExample(id,row[1],row[2],locale);
+    if(demo)for(const i of [17,18])row[i]=displayDemoField(id,row[i],locale);
+   }
+  }
+  return row.map(encode).join(",");
+ });
+ return [header.map(key=>toCsvCell(names.get(key)??key)).join(","),...records].join("\r\n");
+}
+
+/** A human coordinate summary, including readable workflow and release labels. */
 export function buildReadablePlacementCsv(plan:PackingResult, locale:UiLanguage, stamp?:DraftStamp, demo=false) {
- const [, ,no, name, type, kit, kitNo, kitItem, l,w,h,rotation,layer,mass,pallet,customer,dest,stop,workflow,frame,release,cargo,palletRecord,region]=display[locale];
+ const labels=display[locale];
+ const [cargo,palletRecord,region]=[labels[21],labels[22],labels[23]];
  const [header,...rows]=parseCsvRecords(buildPlacementCsv(plan,stamp));
  const indices=fields.map(field=>header.indexOf(field));
  const scope=readablePlacementScope[locale];
- const localized=[no,"SKU",name,type,kit,kitNo,kitItem,"X (mm)","Y (mm)","Z (mm)",l,w,h,rotation,layer,mass,pallet,customer,dest,stop,workflow,frame,release,scope.line,scope.batch];
+ const localized=coordinateLabels(locale);
  const shapes:Readonly<Record<string,string>>={cargo,pallet:palletRecord,"site-exclusion":region};
 
  const palletNames=new Map(plan.pallets?.map(p=>[p.id,displayPallet(p,locale)]));

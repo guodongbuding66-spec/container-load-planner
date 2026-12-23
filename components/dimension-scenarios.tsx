@@ -7,6 +7,7 @@ import { conservativeProduct, dimensionComparisonRows, scenarioMargins, type Dim
 import type { CameraView } from "../lib/packing/camera-fit";
 import type { PackingRequest, PackingResult, ProductInput } from "../lib/packing/types";
 import { fromMillimeters, toMillimeters, type LengthUnit } from "../lib/packing/units";
+import { localizePlacementCsv } from "../lib/packing/readable-placement-csv";
 import { buildPlacementCsv } from "../lib/packing/csv";
 import { auditPackingResult } from "../lib/packing/result-audit";
 import { reviewPlan } from "../lib/packing/plan-review";
@@ -43,7 +44,7 @@ export function DimensionAllowanceFields({value,onChange,unit,invalid,onValidity
 }
 
 export function DimensionComparisonResults({comparison,disabled=false}:{comparison:DimensionComparison;disabled?:boolean}){
-  useLanguage();const [view,setView]=useState<CameraView>("perspective");const [kind,setKind]=useState<"nominal"|"conservative">("conservative"),[viewer,setViewer]=useState(false);
+  const language=useLanguage();const [view,setView]=useState<CameraView>("perspective");const [kind,setKind]=useState<"nominal"|"conservative">("conservative"),[viewer,setViewer]=useState(false);
   const webglSupported = useWebGLSupport();
   const selected=comparison[kind],plan=selected.plan,rows=dimensionComparisonRows(comparison),margins=scenarioMargins(plan);
   const selectedAudit=auditPackingResult(plan,selected.request.products);
@@ -66,7 +67,7 @@ export function DimensionComparisonResults({comparison,disabled=false}:{comparis
     <ResultAuditPanel report={selectedAudit}/>
     <OrthographicViews key={plan.id} result={plan} visibleProducts={new Set(plan.summaries.map(s=>s.productId))} visibleCount={plan.placements.length} primaryCountLabel={`${plan.placements.length}`} activeView={view}
       onViewSelect={webglSupported ? next=>{setView(next);setViewer(true);} : undefined} renderPrintSvg/>
-    <div className="upgrade-actions"><button className="button" disabled={disabled} onClick={()=>{setView("perspective");setViewer(true);}}>{tr("查看当前方案预览","Preview selected plan")}</button><button className="button" disabled={disabled||!selectedPolicy.canExportDraft} onClick={()=>{const prefix=selectedPolicy.canFormalRelease?"":`${selectedPolicy.draftStamp}_`;saveFile(`${prefix}${plan.dimensionScenario!.id}.csv`,`\uFEFF${buildPlacementCsv(plan,selectedPolicy.draftStamp)}`,"text/csv;charset=utf-8");}}>{tr("导出当前方案坐标 CSV","Export selected coordinates CSV")}</button><button className="button" disabled={disabled} onClick={()=>saveFile(`${conservativePolicy.canFormalRelease?"":"DRAFT_"}dimension-comparison.json`,JSON.stringify({...comparison,documentClass:"COMPARISON_REFERENCE",releaseStatus:{nominal:{tier:nominalPolicy.tier,draftStamp:nominalPolicy.draftStamp,canFormalRelease:nominalPolicy.canFormalRelease,planFingerprint:nominalPolicy.planFingerprint},conservative:{tier:conservativePolicy.tier,draftStamp:conservativePolicy.draftStamp,canFormalRelease:conservativePolicy.canFormalRelease,planFingerprint:conservativePolicy.planFingerprint}}},null,2))}>{tr("导出双方案与来源 JSON","Export both plans and sources JSON")}</button></div>
+    <div className="upgrade-actions"><button className="button" disabled={disabled} onClick={()=>{setView("perspective");setViewer(true);}}>{tr("查看当前方案预览","Preview selected plan")}</button><button className="button" disabled={disabled||!selectedPolicy.canExportDraft} onClick={()=>{const prefix=selectedPolicy.canFormalRelease?"":`${selectedPolicy.draftStamp}_`;saveFile(`${prefix}${plan.dimensionScenario!.id}.csv`,`\uFEFF${localizePlacementCsv(buildPlacementCsv(plan,selectedPolicy.draftStamp),plan,language)}`,"text/csv;charset=utf-8");}}>{tr("导出当前方案坐标 CSV","Export selected coordinates CSV")}</button><button className="button" disabled={disabled} onClick={()=>saveFile(`${conservativePolicy.canFormalRelease?"":"DRAFT_"}dimension-comparison.json`,JSON.stringify({...comparison,documentClass:"COMPARISON_REFERENCE",releaseStatus:{nominal:{tier:nominalPolicy.tier,draftStamp:nominalPolicy.draftStamp,canFormalRelease:nominalPolicy.canFormalRelease,planFingerprint:nominalPolicy.planFingerprint},conservative:{tier:conservativePolicy.tier,draftStamp:conservativePolicy.draftStamp,canFormalRelease:conservativePolicy.canFormalRelease,planFingerprint:conservativePolicy.planFingerprint}}},null,2))}>{tr("导出双方案与来源 JSON","Export both plans and sources JSON")}</button></div>
     {viewer&&<PlanViewer plans={[plan]} initialView={view} exportsBlocked={disabled||!selectedPolicy.canExportDraft||!!plan.dimensionScenario?.proxyProductIds.length} release={{draftStamp:selectedPolicy.draftStamp,planFingerprint:selectedPolicy.planFingerprint,reasonZh:selectedPolicy.formalBlockReasonZh,reasonEn:selectedPolicy.formalBlockReasonEn}} onClose={()=>setViewer(false)}/>}
   </div>;
 }
