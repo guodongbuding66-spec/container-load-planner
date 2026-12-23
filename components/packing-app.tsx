@@ -234,7 +234,7 @@ import { FloorPalletSettings } from "./floor-pallet-settings";
 import { parseFloorPalletConfig } from "../lib/packing/floor-pallets";
 import type { FloorPalletConfig, LoadingRules } from "../lib/packing/types";
 import type { IndustryCase } from "../lib/packing/industry-cases";
-import {catalogName,tr, useLanguage, getAppLanguage, tt, trText} from "./language";
+import {catalogName,tr, useLanguage, useInitialLocaleReady, getAppLanguage, tt, trText} from "./language";
 
 const ContainerScene = dynamic(() => import("./container-scene").then((module) => module.ContainerScene), {
   ssr: false,
@@ -431,6 +431,7 @@ type WorkbenchNotice = string | CalculationNotice | FieldCopy | {source:string;e
 
 export function PackingApp() {
   const language = useLanguage();
+  const initialLocaleReady = useInitialLocaleReady();
   const manifestLabels=manifestCopy(language);
   const [manifestFile,setManifestFile]=useState<File|null>(null);
   const manifestInput=useRef<HTMLInputElement>(null);
@@ -547,12 +548,12 @@ export function PackingApp() {
   const [dirty, setDirty] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
-    if (hydrated && language === getAppLanguage() && document.documentElement.lang === numberLocale) {
+    if (hydrated && initialLocaleReady && language === getAppLanguage() && document.documentElement.lang === numberLocale) {
       // Next can replace the prerendered title as it hydrates the workbench.
       document.title = getLanguageMeta(language).title;
       finishWorkbenchLocaleGate();
     }
-  }, [hydrated, language, numberLocale]);
+  }, [hydrated, initialLocaleReady, language, numberLocale]);
   const [restoredLocalDraft,setRestoredLocalDraft] = useState(false);
   const [visibleProducts, setVisibleProducts] = useState<Set<string>>(new Set());
   const [customContainers, setCustomContainers] = useState<ContainerSpec[]>([]);

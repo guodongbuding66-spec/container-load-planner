@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { BUILD_METADATA } from "../lib/packing/version-meta";
-import { setAppLanguage, SUPPORTED_LANGUAGES, useLanguage, type UiLanguage } from "./language";
+import { setAppLanguage, SUPPORTED_LANGUAGES, useLanguage, useInitialLocaleReady, type UiLanguage } from "./language";
 import { PUBLIC_SITE_COPY } from "./public-site-copy";
 
 const NAV_ITEMS = [
@@ -20,6 +20,7 @@ const NAV_ITEMS = [
 
 export function PublicSiteHeader({ dark = false }: { dark?: boolean }) {
   const lang = useLanguage();
+  const interactive = useInitialLocaleReady();
   const text = PUBLIC_SITE_COPY[lang];
   const pathname = usePathname();
   const navId = useId();
@@ -158,6 +159,7 @@ export function PublicSiteHeader({ dark = false }: { dark?: boolean }) {
         <div className="public-site-header-actions" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <select
             aria-label={text.language}
+            disabled={!interactive}
             value={lang}
             onChange={(e) => setAppLanguage(e.target.value as UiLanguage)}
             style={{

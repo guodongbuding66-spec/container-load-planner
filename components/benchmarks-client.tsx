@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { buildBenchmarkBaseline } from "../app/benchmarks/baseline";
-import { setAppLanguage, SUPPORTED_LANGUAGES, tr, useLanguage, type UiLanguage } from "./language";
+import { setAppLanguage, SUPPORTED_LANGUAGES, tr, useLanguage, useInitialLocaleReady, type UiLanguage } from "./language";
 import type { BenchmarkRunRow, BenchmarkSuiteSummary } from "../lib/packing/public-benchmarks";
 import {
   exportCompetitorBenchmarkPacket,
@@ -65,6 +65,7 @@ function downloadJson(filename: string, obj: unknown) {
 
 export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitorScenario, cargoFitScorecard }: ReturnType<typeof buildBenchmarkBaseline>) {
   const language = useLanguage();
+  const interactive = useInitialLocaleReady();
   const top = BENCHMARK_TOP_COPY[language];
   const site = PUBLIC_SITE_COPY[language];
   const [stressCount, setStressCount] = useState(500);
@@ -113,6 +114,7 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
           <nav style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <select
               aria-label={site.language}
+              disabled={!interactive}
               value={language}
               onChange={(e) => setAppLanguage(e.target.value as UiLanguage)}
               style={{ padding: "5px 8px", border: "1px solid #cbd5e1", borderRadius: 6, fontSize: 12 }}
