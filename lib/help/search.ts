@@ -1,5 +1,6 @@
 import { guideCategories, guideTopics, type GuideCategory } from "./topics";
-import {translateLocaleFromEnglish,type UiLanguage} from "../packing/ui-locales";
+import {translateLocaleFromEnglish} from "../packing/ui-lookup";
+import type {UiLanguage} from "../packing/ui-registry";
 
 function normalize(text: string) {
   const folded=text.normalize("NFKC").toLowerCase().normalize("NFD")

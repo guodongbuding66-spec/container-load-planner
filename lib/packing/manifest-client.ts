@@ -2,7 +2,8 @@ import type {ManifestSheet} from "./business-manifest";
 import type {ManifestSettings} from "./manifest-fleet";
 import {buildKitGroups} from "./manifest-kits";
 
-// Preload only on intent. A new dialog owns the worker and its order exclusively.
+// A worker owns a single request at a time. Only a terminal response can
+// put a worker back in the pool. Aborted or failed searches are terminated.
 let pending:Worker|undefined;
 let expires:ReturnType<typeof setTimeout>|undefined;
 function createManifestWorker(){
@@ -10,17 +11,21 @@ function createManifestWorker(){
     return new Worker(process.env.NEXT_PUBLIC_MANIFEST_WORKER,{type:"module"});
   return new Worker(new URL("./manifest.worker.ts",import.meta.url),{type:"module"});
 }
+export function parkManifestWorker(idle:Worker){
+  if(pending===idle)return;
+  if(pending){idle.terminate();return;}
+  const release=()=>{
+    if(pending!==idle)return;
+    clearTimeout(expires);idle.terminate();pending=undefined;
+  };
+  pending=idle;
+  idle.onmessage=idle.onerror=idle.onmessageerror=release;
+  expires=setTimeout(release,45000);
+}
 export function warmManifestWorker(){
   if(pending||typeof Worker==="undefined")return;
-  try{
-    const idle=createManifestWorker();
-    const release=()=>{
-      if(pending!==idle)return;
-      clearTimeout(expires);idle.terminate();pending=undefined;
-    };
-    pending=idle;idle.onerror=release;
-    expires=setTimeout(release,45000);
-  }catch{/* Retry on file selection and present any errors in the dialog. */}
+  try{parkManifestWorker(createManifestWorker());}
+  catch{/* Retry on file selection and present any errors in the dialog. */}
 }
 export function claimManifestWorker(){
   const owned=pending;

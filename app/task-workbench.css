@@ -168,3 +168,18 @@
   .cargo-workbench #products .panel-actions .button { min-height:40px; }
   .cargo-workbench #products .panel-actions { width:100%; }
 }
+
+/* Keep the review in place as the sheet loads and data replaces progress. */
+.feature-dialog:has(.manifest-live) { height:min(960px,calc(100dvh - 32px)); }
+.manifest-live .manifest-inputs { display:grid; grid-template-columns:1.25fr 1fr 1fr 1fr 1.35fr; align-items:end; }
+.manifest-live .manifest-inputs label { display:grid; gap:5px; min-width:0; line-height:1.35; overflow-wrap:anywhere; }
+.manifest-live .manifest-inputs :is(input,select) { width:100%; min-width:0; min-height:36px; }
+.manifest-live .manifest-inputs label > * { min-width:0; }
+.manifest-live .manifest-reasons { gap:6px 18px; font-weight:400; }
+.manifest-live .manifest-jumps button { white-space:normal; overflow-wrap:anywhere; min-height:38px; height:auto; text-align:start; }
+@media (max-width:820px) {
+  .manifest-live .manifest-inputs { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .manifest-live .manifest-inputs label:first-child { grid-column:1/-1; }
+  .manifest-live .manifest-jumps { width:100%; }
+  .manifest-live .manifest-jumps button { flex:1 1 auto; }
+}

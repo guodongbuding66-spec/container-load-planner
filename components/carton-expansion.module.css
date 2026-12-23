@@ -1,0 +1,63 @@
+.panel {
+  display: grid;
+  grid-template-columns: minmax(340px, .9fr) minmax(0, 1.25fr);
+  align-items: center;
+  gap: 8px 18px;
+  margin-block: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-card);
+  border-inline-start: 4px solid var(--brand-primary);
+  border-radius: var(--radius-card);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.panel > *, .sample > *, .measures > *, .selector > * { min-width: 0; }
+.heading, .controls, .custom, .presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.heading { justify-content: space-between; }
+.heading strong { font-size: 15px; color: var(--text-primary); }
+.heading strong bdi { color: var(--brand-hover); }
+.controls { margin-block-start: 6px; }
+.presets { gap: 5px; }
+.panel .presets button { min-width: 51px; min-height: 36px; padding: 6px 10px; }
+.panel .presets button[aria-pressed="true"] { background: var(--brand-primary); color: var(--bg-surface); }
+.custom { flex: 1 1 165px; min-width: 0; gap: 6px; }
+.custom > :last-child { flex: 1 1 116px; min-width: min(100%, 116px); max-width: 160px; }
+.custom > :last-child { direction: ltr; }
+.custom > :last-child > span { grid-column: 2; grid-row: 1; }
+.sample {
+  display: grid;
+  grid-template-columns: minmax(108px, 0.75fr) minmax(0, 2fr);
+  gap: 10px;
+  align-items: center;
+}
+.selector, .measures > div { display: grid; gap: 4px; }
+.selector select { width: 100%; }
+.measures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.measures bdi { font-weight: 600; }
+.measures output { color: var(--brand-hover); }
+.hint { grid-column: 1 / -1; line-height: 1.45; }
+.hint strong { background: var(--status-warn-bg); color: var(--status-warn-fg); }
+
+@media (max-width: 1100px) {
+  .panel { grid-template-columns: minmax(0, 1fr); }
+  .setting { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .controls { margin-block-start: 0; }
+}
+@media (max-width: 600px) {
+  .panel { padding: 10px; gap: 8px; }
+  .controls { flex: 1 1 100%; }
+  .custom { flex-basis: 100%; }
+  .custom > :last-child { max-width: none; }
+  .sample { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .selector { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
+  .presets { width: 100%; }
+  .panel .presets button { flex: 1; }
+}

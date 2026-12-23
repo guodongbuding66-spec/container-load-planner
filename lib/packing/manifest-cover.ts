@@ -223,7 +223,7 @@ function offsets(boxes:PlacedBox[],c:ContainerSpec,g:number){
 // each reserved load using whole columns, giving side room priority over
 // a marginally better centroid. Expanded rectangles reserve the space between
 // columns only. Exported dimensions are always the real physical dimensions.
-function refit(load:RawLoad,g:number,loose:boolean,random:()=>number,lightGap?:number):RawLoad|undefined{
+function refit(load:RawLoad,g:number,loose:boolean,random:()=>number,lightGap?:number,turnLoose=false):RawLoad|undefined{
   const c=load.container,units=new Map<string,PlacedBox[]>(),products=new Map<string,ProductInput>();
   for(const b of load.bundles)for(const {product} of b.lines)products.set(product.id,product);
   for(const b of load.boxes){
@@ -257,7 +257,7 @@ function refit(load:RawLoad,g:number,loose:boolean,random:()=>number,lightGap?:n
       const list:Shape[]=[];
       if(!p.allowedOrientations||p.allowedOrientations.includes("LWH"))
         list.push({index,dx,dy,area:dx*dy,priority:0,orientation:"LWH"});
-      if(!loose&&p.length<W*.97&&p.rotationPolicy!=="fixed"&&(!p.allowedOrientations||p.allowedOrientations.includes("WLH")))
+      if((!loose||turnLoose&&canTurnLoose(p))&&p.length<W*.97&&p.rotationPolicy!=="fixed"&&(!p.allowedOrientations||p.allowedOrientations.includes("WLH")))
         list.push({index,dx:dy,dy:dx,area:dx*dy,priority:0,orientation:"WLH"});
       shapes.push(list);counts.push(a.length);
       blocks.push({pool:[],parts:[index],area:dx*dy,weight:p.weight});
@@ -331,6 +331,11 @@ function materialise(groups:Block[],byId:Map<string,number>,patterns:Pattern[],c
   return {loads,unplaced:[],moved:0};
 }
 
+export function canTurnLoose(p:ProductInput) {
+  return (p.cargoType??"carton")==="carton"&&p.rotationPolicy!=="fixed"&&
+    (!p.allowedOrientations||p.allowedOrientations.includes("WLH"))&&p.length!==p.width;
+}
+
 // Keep the actual fitted pattern as a fallback in case a centroid-oriented
 // repack fails. A footprint from one reserve line may stand for one pair or a
 // single unit. Never distribute an odd quantity by averaging its mass.
@@ -346,11 +351,13 @@ function restoreColumns(raw:RawLoad,clearance:number,gap:number,index:number){
   let area=0;
   for(const b of raw.boxes){
     const group=columns.get(b.productId),layers=group?.heights.pop();
-    if(!group||!layers||b.orientation!=="LWH")return false;
+    if(!group||!layers)return false;
     const p=group.p;
+    const turned=b.orientation==="WLH";
+    if(turned?!canTurnLoose(p):b.orientation!=="LWH")return false;
     area+=p.length*p.width;
     for(let n=0;n<layers;n++)actual.push({...b,id:"auto-"+index+"-"+actual.length,
-      weight:p.weight,x:b.x+gap/2,y:b.y+gap/2,z:n*p.height,layer:n+1,dx:p.length,dy:p.width,dz:p.height});
+      weight:p.weight,x:b.x+gap/2,y:b.y+gap/2,z:n*p.height,layer:n+1,dx:turned?p.width:p.length,dy:turned?p.length:p.width,dz:p.height});
   }
   if(actual.length>240||[...columns.values()].some(v=>v.heights.length))return false;
   raw.boxes=actual;
@@ -362,7 +369,7 @@ function restoreColumns(raw:RawLoad,clearance:number,gap:number,index:number){
  * order with whole reservations. Failure is inconclusive. The ordinary solver
  * remains available for multiple destinations, mixed layers and large inputs. */
 export function floorCover(bundles:Bundle[],c:ContainerSpec,g:number,target:number,loose=false,stackProfiles=false,
-  lightGap?:number):Trial|undefined{
+  lightGap?:number,turnLoose=false):Trial|undefined{
   if(target<2||target>15||bundles.length>120||new Set(bundles.map(b=>b.stop)).size!==1)return;
   const length=c.length-2*g,width=Math.min(c.doorWidth,c.width)-2*g,cap=length*width;
   const auto=loose&&lightGap!==undefined;
@@ -370,7 +377,7 @@ export function floorCover(bundles:Bundle[],c:ContainerSpec,g:number,target:numb
   const footprints=loose?bundles.map(b=>({...b,lines:b.lines.map(({product:p,units})=>{
     const tiers=p.cargoType==="pallet"?1:Math.min(2,stackLimit(p,c,g));
     return {units:Math.ceil(units/tiers),product:{...p,length:p.length+reserve,width:p.width+reserve,
-      weight:p.weight*units/Math.ceil(units/tiers),rotationPolicy:"fixed" as const}};
+      weight:p.weight*units/Math.ceil(units/tiers),rotationPolicy:auto&&turnLoose&&canTurnLoose(p)?p.rotationPolicy:"fixed" as const}};
   })})):bundles;
   const data=inventory(footprints,length,width,Math.min(c.height,c.doorHeight)-g);
   if(!data||data.blocks.length>16||data.shapes.length>40)return;
@@ -436,7 +443,7 @@ export function floorCover(bundles:Bundle[],c:ContainerSpec,g:number,target:numb
                 }
               }
             }
-            const next=refit(raw,g,loose,random,lightGap);
+            const next=refit(raw,g,loose,random,lightGap,turnLoose);
             if(!next)break;
             loads.push(next);
           }

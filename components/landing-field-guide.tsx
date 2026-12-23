@@ -5,7 +5,7 @@ import { useId, useState } from "react";
 import { ArrowDown, ArrowUpRight, Boxes, ClipboardCheck, Frame, ScanLine, Ship } from "lucide-react";
 import { guideCategories, guideTopics, type GuideCategory } from "../lib/help/topics";
 import { searchGuide } from "../lib/help/search";
-import { getLanguageMeta } from "../lib/packing/ui-locales";
+import { getLanguageMeta } from "../lib/packing/ui-registry";
 import { tr, useLanguage } from "./language";
 import { SOLVED_HERO_CASES } from "./landing-scenarios";
 import "./landing-field-guide.css";

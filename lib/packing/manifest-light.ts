@@ -1,6 +1,7 @@
+import {DEFAULT_CARGO_GAP,DEFAULT_LIGHT_LIMIT_KG} from "./manifest-defaults";
 import type {ManifestRow,ManifestSheet} from "./business-manifest";
 import type {ManifestSettings} from "./manifest-fleet";
-import {floorCover} from "./manifest-cover";
+import {floorCover,canTurnLoose} from "./manifest-cover";
 import {manifestClearances} from "./manifest-clearances";
 import {compactTail,stackLimit,trial,type Bundle,type RawLoad,type Trial} from "./manifest-search";
 import type {ContainerSpec,ProductInput,PackingResult} from "./types";
@@ -10,11 +11,7 @@ export type LightPolicy={
   layers:Record<number,number>;trials:number;
 };
 
-/** Working room for automatic exploration only. A typed-in value, including
- * zero, is a hard constraint and is never decreased by a fallback. */
-export const DEFAULT_CARGO_GAP=40;
-/** Search preference for unrated orders, not a manual-handling certificate. */
-export const DEFAULT_LIGHT_LIMIT_KG=25;
+export {DEFAULT_CARGO_GAP,DEFAULT_LIGHT_LIMIT_KG};
 
 function withinMass(weight:number,limit:number){
   // A cached line total divided by its quantity may differ by one ULP.
@@ -159,8 +156,13 @@ export function lightTrials(bundles:Bundle[],container:ContainerSpec,s:ManifestS
   const choices:Trial[]=[];
   if(cover&&total<=600&&target<=s.limit&&target>=2){
     const floorOnly=!gap&&bundles.every(b=>b.lines.every(l=>!l.product.stackable));
-    const full=floorOnly?floorCover(bundles,container,s.clearance,target):
+    let full=floorOnly?floorCover(bundles,container,s.clearance,target):
       floorCover(bundles,container,s.clearance,target,true,false,gap);
+    // Try another complete-kit cover before reducing an automatic gap.
+    // Keep pallet fork entries fixed. Rotate a whole column together, never
+    // a single elevated carton. The original orientations take precedence.
+    if(!full&&!floorOnly&&bundles.some(b=>b.lines.some(({product:p})=>canTurnLoose(p))))
+      full=floorCover(bundles,container,s.clearance,target,true,false,gap,true);
     if(full){
       const loads=full.loads.map(l=>lowerIntoGaps(l,s.clearance,gap));
       if(loads.some((l,i)=>l!==full.loads[i]))choices.push(dispatch({...full,loads}));

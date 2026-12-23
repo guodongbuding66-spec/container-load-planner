@@ -33,7 +33,7 @@ export function hasMachine(values: Partial<Forklift>):values is Forklift {
 // handling unit. The outer width of both tines is treated as one solid span.
 // The swept box extends to the door end. Vertical transfer at the final
 // position is checked separately to avoid skipping the initial/final lift.
-function step(plan:PackingResult, b:PlacedBox, ordinal:number, others:Iterable<PlacedBox>, f:Forklift):ForkStep {
+export function forkStep(plan:PackingResult, b:PlacedBox, ordinal:number, others:Iterable<PlacedBox>, f:Forklift):ForkStep {
   const {clearance:g,container:c}=plan;
   const issues=new Set<SiteIssue>();
   const blocking:string[]=[];
@@ -95,7 +95,7 @@ export function forkReplay(
     if (phase==="unload") present.delete(b);
     // Even when only pallets are lifted, the other items stay obstacles.
     if (machine.all || pallets.has(b.productId)) {
-      rows.push(step(plan,b,i+1,present,machine.forklift));
+      rows.push(forkStep(plan,b,i+1,present,machine.forklift));
     }
     if (phase==="load") present.add(b);
   });

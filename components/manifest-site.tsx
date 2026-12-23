@@ -12,7 +12,8 @@ import type {ManifestSheet} from "../lib/packing/business-manifest";
 import type {ManifestSettings} from "../lib/packing/manifest-fleet";
 import type {SiteResult} from "../lib/packing/manifest-site-reflow";
 import {forkFields,hasMachine,type Forklift,type SiteOptions} from "../lib/packing/manifest-site";
-import {siteCopy} from "../lib/packing/manifest-site-copy";
+import type {ForkBatchResult} from "../lib/packing/manifest-site-batch";
+import {siteCopy,batchCopy} from "../lib/packing/manifest-site-copy";
 import {manifestCopy} from "../lib/packing/manifest-copy";
 import {jointCopy} from "../lib/packing/joint-load-copy";
 import {fromKilograms,fromMillimeters,isLengthUnit,toKilograms,toMillimeters,type WeightUnit} from "../lib/packing/units";
@@ -32,6 +33,17 @@ type Props={
 };
 type MachineState={data:Partial<Forklift>;demo:boolean;all:boolean;reset:number};
 type Margins={spacing:number;padding:number;reserve:number};
+type BatchProps={
+  blocked:boolean;
+  margins:Record<number,Margins>;
+  applyFleet:(p:FieldPlan)=>void;
+  undoFleet?:(()=>void);
+};
+function siteWorker(){
+  return process.env.NEXT_PUBLIC_MANIFEST_SITE_WORKER
+    ?new Worker(process.env.NEXT_PUBLIC_MANIFEST_SITE_WORKER,{type:"module"})
+    :new Worker(new URL("../lib/packing/manifest-site.worker.ts",import.meta.url),{type:"module"});
+}
 type History={before:FieldPlan;after:FieldPlan;selected:number};
 const sample:Forklift={truckWidth:1000,truckLength:2000,mast:2040,forkLength:1000,forkSpan:700,
   rise:70,maxLift:1900,payload:600,turnRadius:2500,apron:5100};
@@ -58,6 +70,13 @@ export function ManifestSite(props:Props){
   const [locks,setLocks]=useState<Record<number,number>>({});
   const [margins,setMargins]=useState<Record<number,Margins>>({});
   const [history,setHistory]=useState<History>();
+  const [fleetHistory,setFleetHistory]=useState<Omit<History,"selected">>();
+  const blocked=Object.values(locks).some(n=>n>0)||Object.values(journals).some(j=>Object.keys(j.rows).length>0);
+  const applyFleet=(after:FieldPlan)=>{
+    setHistory(undefined);setFleetHistory({before:plan,after});onChange(after);
+  };
+  const undoFleet=fleetHistory?.after===plan&&!blocked?
+    ()=>{setFleetHistory(undefined);onChange(fleetHistory.before);}:undefined;
   const [rig,setRig]=useState<MachineState>({data:{},all:!sheet.rows.some(r=>r.pallets),demo:false,reset:0});
   const palletIds=sheet.rows.filter(r=>r.pallets||r.product.cargoType==="pallet").map(r=>r.product.id);
   const machine=hasMachine(rig.data)?{palletIds,all:rig.all,forklift:rig.data}:undefined;
@@ -73,7 +92,7 @@ export function ManifestSite(props:Props){
     }
     onChange(after);
   };
-  const apply=(after:FieldPlan)=>{setHistory({before:plan,after,selected});commit(after);};
+  const apply=(after:FieldPlan)=>{setFleetHistory(undefined);setHistory({before:plan,after,selected});commit(after);};
   const undo=history&&undoAllowed(history,plan,selected,locked)?
     ()=>{setHistory(undefined);commit(history.before);}:undefined;
   const measures=plan.siteMeasured?.[selected]??[];
@@ -100,13 +119,13 @@ export function ManifestSite(props:Props){
         <Reflow {...props} {...{locked,changeLock,apply,undo,machine,shifted}}
           inputs={margins[selected]} onInputs={values=>setMargins(prev=>({...prev,[selected]:values}))}
           incomplete={!machine&&Object.values(rig.data).some(n=>n!==undefined)} demo={rig.demo}/>:
-        <Equipment {...props} {...{rig,setRig,machine}}/>}
+        <Equipment {...props} {...{rig,setRig,machine,blocked,margins,applyFleet,undoFleet}}/>}
     </div>}
   </section>;
 }
 
-function Equipment({lengthUnit,weightUnit,rig,setRig,machine,plan,selected,showLength,showWeight}:
-  Props & {rig:MachineState;setRig:(next:MachineState)=>void;machine?:SiteOptions}){
+function Equipment({lengthUnit,weightUnit,rig,setRig,machine,plan,selected,showLength,showWeight,...rest}:
+  Props & BatchProps & {rig:MachineState;setRig:(next:MachineState)=>void;machine?:SiteOptions}){
   const lang=useLanguage(),s=siteCopy(lang);
   const unit=isLengthUnit(lengthUnit)?lengthUnit:"mm";
   return <>
@@ -131,10 +150,72 @@ function Equipment({lengthUnit,weightUnit,rig,setRig,machine,plan,selected,showL
         </label>;
       })}
     </div>
+    {machine&&<BatchTrial key={JSON.stringify(machine)} {...rest} {...{plan,machine,lengthUnit,showLength}}/>}
     {machine?<ManifestSiteReplay plan={fieldGeometry(plan.result.loads[selected].plan,plan.siteMeasured?.[selected]??[])} unload={plan.unload[selected]}
       {...{machine,lengthUnit,weightUnit,showLength,showWeight}}/>:<p role="status">{s.missing}</p>}
     <p className={css.hint}>{s.model}</p>
   </>;
+}
+
+function BatchTrial({sheet,plan,settings,machine,blocked,margins,applyFleet,undoFleet,lengthUnit,showLength}:
+  Pick<Props,"sheet"|"plan"|"settings"|"lengthUnit"|"showLength">&BatchProps&{machine:SiteOptions}){
+  const lang=useLanguage(),s=siteCopy(lang),t=manifestCopy(lang),copy=batchCopy(lang);
+  const [trial,setTrial]=useState<ForkBatchResult|"busy"|"applied"|"failed">();
+  const active=useRef<Worker|null>(null);
+  const timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+  function stop(){
+    active.current?.terminate();active.current=null;clearTimeout(timer.current);
+  }
+  useEffect(()=>()=>stop(),[]);
+  function start(){
+    stop();setTrial("busy");
+    try{
+      const worker=siteWorker();
+      active.current=worker;
+      const done=(r:ForkBatchResult|"failed")=>{
+        if(active.current!==worker)return;
+        stop();setTrial(r);
+      };
+      const fail=()=>done("failed");
+      timer.current=setTimeout(fail,60000);
+      worker.onerror=fail;
+      worker.onmessageerror=fail;
+      worker.onmessage=({data}:MessageEvent<ForkBatchResult>)=>done(data);
+      worker.postMessage({sheet,settings,plan,machine,margins});
+    }catch{stop();setTrial("failed");}
+  }
+  const proposal=typeof trial==="object"&&trial.status==="ok"?trial:undefined;
+  const issues=proposal?([...new Set([...Object.keys(proposal.before.counts),...Object.keys(proposal.after.counts)])] as
+    (keyof typeof proposal.before.counts)[]):[];
+  return <div className={css.batch}>
+    <div className={css.bar}>
+      {trial==="busy"?<button type="button" className="button" data-testid="site-batch-cancel"
+        onClick={()=>{stop();setTrial(undefined);}}>{t.cancel}</button>:
+        <button type="button" className="button primary" data-testid="site-batch" disabled={blocked} onClick={start}>{copy.trial}</button>}
+      {undoFleet&&<button type="button" className="button" data-testid="site-batch-undo" disabled={trial==="busy"}
+        onClick={()=>{undoFleet();setTrial(undefined);}}><RotateCcw size={15}/>{copy.undo}</button>}
+      <span className={blocked?css.warning:css.hint}>{copy.scope}</span>
+    </div>
+    {trial==="busy"?<span role="status">{jointCopy(lang).status}…</span>:
+      trial==="applied"?<span role="status">{copy.applied}</span>:
+      trial==="failed"?<span role="alert">{s.failed}</span>:
+      trial&&trial.status!=="ok"?<span role="alert">{s[trial.status]}</span>:null}
+    {proposal&&<div className={css.panel} data-testid="site-batch-trial">
+      <strong>{copy.issues} · <bdi dir="ltr">{proposal.before.flagged} → {proposal.after.flagged} / {proposal.before.units}</bdi></strong>
+      <div className={css.fields}>
+        {issues.map(k=><span key={k} data-issue={k}>{s[k]} <bdi dir="ltr" className={proposal.after.counts[k]?css.warning:undefined}>
+          {proposal.before.counts[k]??0} → {proposal.after.counts[k]??0}
+        </bdi></span>)}
+        <span>{copy.depth} <bdi dir="ltr">{showLength(proposal.before.depth)} → {showLength(proposal.after.depth)} {lengthUnit}</bdi></span>
+      </div>
+      <div className={css.bar}>
+        {proposal.changed?<><strong>{s.moved} {proposal.moved}</strong>
+          <button type="button" className="button primary" data-testid="site-batch-apply" disabled={blocked}
+            onClick={()=>{applyFleet(proposal.plan);setTrial("applied");}}>{copy.apply}</button></>:s.same}
+        <span className={css.hint}>{s.model}</span>
+      </div>
+    </div>}
+  </div>;
 }
 
 function Reflow({sheet,plan,settings,selected,lengthUnit,showLength,locked,changeLock,apply,undo,machine,incomplete,demo,inputs,onInputs,shifted}:
@@ -159,9 +240,7 @@ function Reflow({sheet,plan,settings,selected,lengthUnit,showLength,locked,chang
   function run(){
     stop();setResult("busy");
     try{
-      const worker=process.env.NEXT_PUBLIC_MANIFEST_SITE_WORKER
-        ?new Worker(process.env.NEXT_PUBLIC_MANIFEST_SITE_WORKER,{type:"module"})
-        :new Worker(new URL("../lib/packing/manifest-site.worker.ts",import.meta.url),{type:"module"});
+      const worker=siteWorker();
       active.current=worker;
       const done=(value:SiteResult)=>{
         if(active.current!==worker)return;

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
-import { useWizardCanvasActivity } from "./wizard-gpu-surfaces";
+import { useWizardCanvasActivity } from "./wizard-canvas-activity";
 import type { ContainerSpec } from "../lib/packing/types";
 import { snapSiteRegionAxis, type SiteExclusion } from "../lib/packing/site-exclusions";
 import {displayContainer} from "../lib/packing/display-examples";

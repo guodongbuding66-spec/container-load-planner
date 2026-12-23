@@ -11,7 +11,8 @@ import {auditAccess,accessReviewLimit} from "./access";
 import {doorLeft} from "./uld-profile";
 import {lightMetrics} from "./manifest-light";
 import {stackLimit} from "./manifest-search";
-import {forkReplay, type SiteRequest} from "./manifest-site";
+import type {SiteRequest} from "./manifest-site";
+import {compactLanes,deckSearch,forkSummary,laneSearch,laneTrials,travelOrder,type ForkSummary} from "./manifest-site-travel";
 import type {PackingRequest, PackingResult, PlacedBox} from "./types";
 
 const EPS=1e-7;
@@ -180,22 +181,55 @@ export function reflowManifest({sheet,plan,settings,request}:ReflowInput):SiteRe
   const prefix=source.placements.slice(0,locked);
   const byId=new Map(source.placements.map(b=>[b.id,b]));
   const pinned=new Map(prefix.map((b,i)=>[b.id,i]));
-  const trouble=(p:PackingResult,order:string[])=>machine?
-    (["load","unload"] as const).reduce((n,d)=>n+forkReplay(p,order,d,machine).filter(s=>s.issues.length).length,0):0;
-  const beforeIssues=trouble(beforeGeometry,plan.unload[selected]);
+  const trouble=(p:PackingResult,order:string[])=>machine?forkSummary(p,order,machine):undefined;
+  const baseline=trouble(beforeGeometry,plan.unload[selected]);
+  const beforeIssues=baseline?.flagged??0;
   const initialOK=feasible(columns.map(col=>col.base))&&fieldPath(adjusted,plan.unload[selected]);
-  const score=(p:PackingResult,alerts:number,door:number,moved:number)=>[
-    alerts,Number(!p.metrics.centerOfGravity.balanced),-door,moved,
+  // Count independent obstructions even if an unrelated capacity or fork
+  // reach warning already flags every move. Never use a lower issue count
+  // as permission to break a stop, locked prefix or physical constraint.
+  const score=(p:PackingResult,t:ForkSummary|undefined,door:number,moved:number)=>[
+    Number(!p.metrics.centerOfGravity.balanced),t?.alerts??0,t?.corridor??0,t?.flagged??0,
+    -door,t?.deficit??0,moved,
   ];
   const keptDoor=usable-endsAt(adjusted.placements);
-  const keptIssues=trouble(adjusted,plan.unload[selected]);
-  let rank=initialOK?score(source,keptIssues,keptDoor,0):undefined;
+  const kept=trouble(adjusted,plan.unload[selected]);
+  let rank=initialOK?score(source,kept,keptDoor,0):undefined;
   let best:{load:PackingResult;unload:string[];moved:number;after:number;afterIssues:number}|undefined;
-  if(changed&&initialOK)best={load:{...source},unload:plan.unload[selected],moved:0,after:keptDoor,afterIssues:keptIssues};
+  if(changed&&initialOK)best={load:{...source},unload:plan.unload[selected],moved:0,after:keptDoor,afterIssues:kept?.flagged??0};
   const seen=new Set<string>();
-  for (let pass=0;pass<(free.length>100?5:10);pass++){
-    const boxes=arrange(fixed,free,minY,maxY,end,spacing,pass);
-    if(!boxes || !feasible(columnsFor({...source,placements:[...prefix,...boxes.filter(b=>!pinned.has(b.id))]},locked,padding,measures).map(col=>col.base)))continue;
+  function* laneChoices(){
+    yield source.placements.slice();
+    const seenX=new Set([columns.map(c=>c.base.x).join(",")]);
+    for(const variant of deckSearch(columns,minY,maxY,spacing,machine!)){
+      yield variant;
+      const revised=columnsFor({...source,placements:variant},locked,padding,measures);
+      const key=revised.map(c=>c.base.x).join(",");
+      if(seenX.has(key))continue;
+      seenX.add(key);
+      yield* laneSearch(revised,minY,maxY,spacing,machine!);
+    }
+    yield* laneSearch(columns,minY,maxY,spacing,machine!);
+    yield* laneTrials(columns,minY,maxY,spacing,machine!);
+  }
+  function* candidates(){
+    if(machine){
+      for(const lane of laneChoices()){
+        yield lane;
+        if(columns.length<=60)yield compactLanes(lane,columnsFor({...source,placements:[...prefix,...lane.filter(b=>!pinned.has(b.id))]},locked,padding,measures),spacing);
+      }
+    }
+    for(let pass=0;pass<(free.length>100?5:10);pass++){
+      const boxes=arrange(fixed,free,minY,maxY,end,spacing,pass);
+      if(boxes)yield boxes;
+    }
+  }
+  const lo=Math.min(...columns.map(c=>c.base.y)),hi=Math.max(...columns.map(c=>c.base.y+c.base.dy));
+  const nose=Math.min(...columns.map(c=>c.base.x));
+  for(const boxes of candidates()){
+    const geometry=columnsFor({...source,placements:[...prefix,...boxes.filter(b=>!pinned.has(b.id))]},locked,padding,measures).map(col=>col.base);
+    if(!feasible(geometry))continue;
+    if(machine&&initialOK&&geometry.some(b=>b.x<nose-EPS||b.x+b.dx>usable-keptDoor+EPS||b.y<lo-EPS||b.y+b.dy>hi+EPS))continue;
     const index=new Map(boxes.map(b=>[b.id,b]));
     const key=source.placements.map(b=>index.get(b.id)!.x+"/"+index.get(b.id)!.y).join(";");
     if(seen.has(key))continue;
@@ -204,8 +238,6 @@ export function reflowManifest({sheet,plan,settings,request}:ReflowInput):SiteRe
     try {
       load=restorePackingSnapshot(local,{strategy:"practical",workflow:"direct",delivery:original.delivery,placements:boxes});
     } catch {continue;}
-    // The snapshot engine canonically sorts by depth. Keep the actual
-    // executed prefix, then re-audit both paths on that exact sequence.
     load.placements.sort((a,b)=>(pinned.get(a.id)??locked)-(pinned.get(b.id)??locked));
     if (prefix.some((b,i)=>!equalPosition(b,load.placements[i])))continue;
     const audit=auditAccess(load);
@@ -213,13 +245,24 @@ export function reflowManifest({sheet,plan,settings,request}:ReflowInput):SiteRe
     const order=audit.order.map(b=>b.id);
     const moved=load.placements.filter(b=>!equalPosition(b,byId.get(b.id)!)).length;
     const actual=fieldGeometry(load,measures);
-    if(!fieldPath(actual,order))continue;
     const after=usable-endsAt(actual.placements);
-    const afterIssues=trouble(actual,order);
-    const next=score(load,afterIssues,after,moved);
-    if(rank&&!scoreBetter(next,rank))continue;
-    rank=next;
-    best={load,unload:order,moved,after,afterIssues};
+    const normalized=new Map(load.placements.map(b=>[b.id,b]));
+    const consider=(physical:PackingResult,unload:string[])=>{
+      if(!fieldPath(physical,unload))return;
+      const summary=trouble(physical,unload);
+      if(kept&&summary&&initialOK&&(summary.corridor>kept.corridor||summary.wall>kept.wall||summary.tip>kept.tip))return;
+      const next=score(load,summary,after,moved);
+      if(rank&&!scoreBetter(next,rank))return;
+      const aligned={...load,placements:physical.placements.map(b=>normalized.get(b.id)!)};
+      if(!auditAccess(aligned).valid)return;
+      rank=next;
+      best={load:aligned,unload,moved,after,afterIssues:summary?.flagged??0};
+    };
+    consider(actual,order);
+    if(machine){
+      const alt=travelOrder(actual,order,machine,locked);
+      if(alt)consider({...actual,placements:alt.placements},alt.unload);
+    }
   }
   if (!best)return {status:initialOK?"same":"fit"};
   const {load,unload,moved,after,afterIssues}=best;

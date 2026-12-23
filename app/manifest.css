@@ -44,3 +44,8 @@
   .manifest-body .button{white-space:normal;overflow-wrap:anywhere;height:auto;min-height:38px;max-width:100%}
   .manifest-body .manifest-play input[type=range]{order:2;width:100%}
 }
+
+.manifest-sizing {display:flex;align-items:baseline;gap:4px 16px;flex-wrap:wrap;font-size:.85rem;line-height:1.45;color:var(--text-secondary);overflow-wrap:anywhere}
+.manifest-sizing strong {color:var(--text-primary);font-variant-numeric:tabular-nums}
+.manifest-controls .manifest-expansion {font-weight:600;color:var(--text-primary)}
+.manifest-body .manifest-space {grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));font-variant-numeric:tabular-nums}

@@ -14,7 +14,7 @@ function useIsDarkTheme() {
   return useSyncExternalStore(subscribeDarkTheme, getDarkThemeSnapshot, () => false);
 }
 import { Canvas } from "@react-three/fiber";
-import { PauseParkedSpacePreview } from "./wizard-gpu-surfaces";
+import { PauseParkedSpacePreview } from "./wizard-canvas-activity";
 import * as THREE from "three";
 import { Layers3, PackageOpen, Box } from "lucide-react";
 import { deckSupportHeight, completePackagingTare } from "../lib/packing/deck-support";

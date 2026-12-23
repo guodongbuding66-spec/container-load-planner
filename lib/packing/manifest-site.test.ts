@@ -1,5 +1,7 @@
 import {describe,it,expect} from "vitest";
-import {siteCopy} from "./manifest-site-copy";
+import {reflowBatch} from "./manifest-site-batch";
+import {forkSummary,travelOrder} from "./manifest-site-travel";
+import {siteCopy,batchCopy} from "./manifest-site-copy";
 import {fieldGeometry,fieldPath,fieldSteps,fieldStacks,retainFieldChecks,type SiteMeasure} from "./manifest-site-field";
 import {forkReplay,forkFrame,hasMachine,type Forklift,type SiteRequest} from "./manifest-site";
 import {reflowManifest} from "./manifest-site-reflow";
@@ -216,11 +218,65 @@ describe("field checks and measured envelopes",()=>{
   it("supplies every on-site message and localized error across all supported languages",()=>{
     const languages=["zh","zh-TW","en","de","fr","es","pt","ja","ko","ar","ru","it","pl","nl"] as const;
     for(const lang of languages){
+      const trial=Object.values(batchCopy(lang));
+      expect(trial).toHaveLength(7);
+      expect(trial.every(label=>label.trim().length>0)).toBe(true);
+      if(!["zh","zh-TW","ja"].includes(lang))expect(trial.join(" ")).not.toMatch(/\p{Script=Han}/u);
       const messages=Object.values(siteCopy(lang));
       expect(messages).toHaveLength(73);
       expect(messages.every(x=>x.trim()&&!x.includes("undefined"))).toBe(true);
       if(!["zh","zh-TW","ja"].includes(lang))expect(messages.join(" ")).not.toMatch(/\p{Script=Han}/u);
       if(lang!=="en")expect(siteCopy(lang).scope).not.toEqual(siteCopy("en").scope);
     }
+  });
+});
+
+describe("equipment-aware sequence and fleet trial",()=>{
+  const machine={all:false,palletIds:["A"],forklift:{...sample,truckWidth:1200,forkLength:900}};
+  const cargo=b("A",500,180),other=b("X",2000,1210);
+  const load=dock(other,cargo);
+  const order=["A","X"];
+  it("separates an avoidable obstruction from a reach warning on the same move",()=>{
+    expect(forkSummary(load,order,machine)).toMatchObject({flagged:2,short:2,corridor:2});
+    const next=travelOrder(load,order,machine,0)!;
+    expect(next.placements).toEqual([cargo,other]);
+    expect(next.unload).toEqual(["X","A"]);
+    expect(forkSummary({...load,placements:next.placements},next.unload,machine))
+      .toMatchObject({flagged:2,short:2,corridor:0});
+    expect(load.placements).toEqual([other,cargo]);
+  });
+  it("never bypasses locked positions, earlier stops or supporting cargo",()=>{
+    const fixed=travelOrder(load,order,machine,1)!;
+    expect(fixed.placements[0]).toBe(other);
+    expect(forkSummary({...load,placements:fixed.placements},fixed.unload,machine).corridor).toBe(1);
+    const stops={...load,delivery:{A:{stop:1,customer:"",destination:""},X:{stop:2,customer:"",destination:""}}};
+    const next=travelOrder(stops,order,machine,0)!;
+    expect(next.unload).toEqual(order);
+    expect(forkSummary({...stops,placements:next.placements},next.unload,machine).corridor).toBe(1);
+    const upper=b("B",500,180,500);
+    const stacked=travelOrder(dock(cargo,upper),["A","B"],options,0)!;
+    expect(stacked.unload).toEqual(["B","A"]);
+    expect(stacked.placements).toEqual([cargo,upper]);
+  });
+  it("counts affected units once, validates the batch, and keeps order quantities and cargo gaps",()=>{
+    const source=sheet(10),cfg={...settings,containerId:"20gp",cargoGap:40,stackMode:"auto" as const};
+    const plan=planManifest(source,cfg);
+    const baseline=structuredClone(plan);
+    const params={plan,sheet:source,settings:cfg,margins:{},machine:{...options,forklift:{...sample,forkLength:100}}};
+    const result=reflowBatch(params);
+    expect(result.status).toBe("ok");
+    if(result.status!=="ok")return;
+    expect(plan).toEqual(baseline);
+    expect(result.plan.counts).toEqual(plan.counts);
+    expect(result.before.counts.short).toBe(20);
+    expect(result.after.counts.short).toBe(20);
+    expect(result.plan.automatic?.gap).toBeGreaterThanOrEqual(40);
+    expect(result.after.depth).toBeGreaterThanOrEqual(result.before.depth);
+    for(const [i,l] of result.plan.result.loads.entries()){
+      expect(l.plan.placements.map(p=>p.id).sort()).toEqual(plan.result.loads[i].plan.placements.map(p=>p.id).sort());
+      expect(fieldPath(l.plan,result.plan.unload[i])).toBe(true);
+    }
+    expect(reflowBatch({...params,margins:{0:{reserve:20000,spacing:40}}}).status).toBe("fit");
+    expect(reflowBatch({...params,machine:{...options,forklift:{...sample,payload:NaN}}}).status).toBe("invalid");
   });
 });

@@ -6,7 +6,8 @@ import { previewCapacity, TRANSPORT_PRESETS, REFERENCE_SPEC_NOTE } from "../lib/
 import type { ContainerSpec } from "../lib/packing/types";
 import { validateContainerInput } from "../lib/packing/engine";
 import { FeatureDialog } from "./feature-dialog";
-import { SpaceModelPreview } from "./space-model-preview";
+import dynamic from "next/dynamic";
+const SpaceModelPreview = dynamic(() => import("./space-model-preview").then(m=>m.SpaceModelPreview),{ssr:false,loading:()=> <div role="status" className="scene-loading">{tr("正在准备三维视图…")}</div>});
 import {tr, trText, useLanguage} from "./language";
 import {getLanguageMeta} from "../lib/packing/translate-ui";
 import {formatEditableNumber, parseNumericDraft} from "../lib/packing/numeric-draft";

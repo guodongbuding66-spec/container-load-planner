@@ -20,13 +20,21 @@ const loaders = {
   "nl": () => import("./ui-supplement/nl.ts"),
 } satisfies Record<Language, () => Promise<{default: Labels}>>;
 const cache = new Map<UiLanguage,Labels>();
+let dictionary: typeof import("./ui-locales.ts") | undefined;
+export function preparedLocaleFromEnglish(text:string,language:UiLanguage) {
+  return dictionary?.translateLocaleFromEnglish(text,language);
+}
+
 const pending = new Map<Language,Promise<void>>();
 
 export function prepareUiLanguage(language: UiLanguage): Promise<void> | undefined {
   if (language==="zh" || language==="en" || cache.has(language)) return;
   const existing = pending.get(language);
   if (existing) return existing;
-  const ready = loaders[language]().then(module => {
+  // Start the common domain dictionary and the language-specific supplement
+  // together. Neither is required for the native Chinese and English UI.
+  const ready = Promise.all([loaders[language](),import("./ui-locales.ts")]).then(([module,shared]) => {
+    dictionary=shared;
     cache.set(language,module.default);
   }).finally(() => pending.delete(language));
   pending.set(language,ready);

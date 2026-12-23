@@ -20,6 +20,19 @@ const foreignScript = (language: UiLanguage, value: string) =>
 
 describe("display text and round-trip file formats", () => {
   for (const code of locales) {
+    it(code + " keeps example identifiers, load actions and CAD move values intact", async () => {
+      await prepareUiLanguage(code);
+      const translate = (key: string) => translateLocaleFromEnglish(key, code);
+      const record = translate("Actual SLM-A64M record loaded: quote estimate repeats 396 sets; 3D calculates a physical plan without overlaps.");
+      expect(record).toContain("SLM-A64M");
+      expect(record).toContain("396");
+      expect(translate("Three supplied dimension groups loaded in cm. CBM is calculated from dimensions to two decimal places.")).toContain("CBM");
+      expect(translate("Load case")).not.toMatch(/^(?:Load case|Lastfall|Cas de charge|Caso de carga|Нагрузка|負荷事例)$/);
+      expect(translate("Nudged {0} by {1}{2} mm.")).toContain("{1}{2}");
+      expect(translate("Nudged {0} by {1}{2} mm.")).not.toMatch(/\bNudged\b/);
+      expect(translate("Rotated {0}° and validated.")).not.toMatch(/\bRotated\b/);
+    });
+
     it(code + " retains variables, example records, file extensions and script boundaries", async () => {
       const keys = await allKeys;
       await prepareUiLanguage(code);

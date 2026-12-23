@@ -33,7 +33,16 @@ for (const [name, key] of [["spreadsheet","NEXT_PUBLIC_SHEET_WORKER"],["manifest
   if (!existsSync(entry)) continue;
   const {build:bundle} = await import("esbuild");
   const {outputFiles} = await bundle({entryPoints:[entry],bundle:true,write:false,minify:true,
-    format:"esm",platform:"browser",target:"es2020",legalComments:"inline"});
+    format:"esm",platform:"browser",target:"es2020",legalComments:"inline",
+    // Business-sheet rows only contain dimensions and handling data. Reject
+    // unexpected artwork rather than bundling the print encoder into both solvers.
+    plugins: name==="spreadsheet" ? [] : [{
+      name:"manifest-shape-contract",
+      setup(api) {
+        api.onResolve({filter:/^\.\/shipping-mark$/},args=>
+          args.importer.endsWith("cargo-shape.ts") ? {path:join(args.resolveDir,"manifest-mark-guard.ts")} : undefined);
+      },
+    }]});
   const data=outputFiles[0].contents;
   const hash=createHash("sha256").update(data).digest("hex").slice(0,24);
   const path="/_next/static/workers/"+name+"-"+hash+".js";

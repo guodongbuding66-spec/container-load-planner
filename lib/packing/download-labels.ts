@@ -1,0 +1,56 @@
+import { displayDemoField, displayExample, displayPallet } from "./display-examples";
+import { palletBaseModel } from "./pallet-base-library";
+import { CONTAINER_PRESETS } from "./presets";
+import { translateDiagnostic, translateUi, type UiLanguage } from "./translate-ui";
+import type { ProductInput } from "./types";
+import { demoProducts } from "./workspace-labels";
+
+type NamedRow = Pick<ProductInput, "id"|"sku"|"name"|"orderLine">;
+type SavedLabels = {name?:string; pallet?:number; customer?:string; destination?:string};
+
+export function localizedOrderRow<T extends NamedRow>(row:T, language:UiLanguage):T {
+  if (!demoProducts.some(p => p.id === row.id && p.sku === row.sku)) return row;
+  const name = displayExample(row.id, row.sku, row.name, language);
+  const line = row.orderLine;
+  if (!line) return name === row.name ? row : {...row, name};
+  const customer = displayDemoField(row.id,line.customer,language);
+  const destination = displayDemoField(row.id,line.destination,language);
+  return {...row, name, orderLine:{...line,customer,destination}};
+}
+
+// Translate human-facing labels, never SKU, identifiers, user-defined text,
+// coordinates, machine enums or release state. Repeated carton coordinates
+// recover their names from the source product during snapshot validation.
+export function localizedDownloadReplacer(language:UiLanguage, workspace = false) {
+  return (key:string, value:unknown) => {
+    if (!workspace && key === "warnings" && Array.isArray(value))
+      return value.map(w => typeof w === "string" ? translateDiagnostic(w, language) : w);
+    if (!value || typeof value !== "object" || !("name" in value) || typeof value.name !== "string") return value;
+    const row = value as NamedRow & {presetId?:string; productId?:string};
+    const labels:SavedLabels = {};
+    let translated: typeof row;
+    if (typeof row.presetId === "string") {
+      const pallet = palletBaseModel(row.presetId);
+      if (!pallet || !pallet.label.includes(row.name)) return value;
+      translated = {...row,name:displayPallet({name:row.name,presetId:row.presetId},language)};
+      labels.pallet = pallet.label.indexOf(row.name);
+    } else if (typeof row.sku === "string") {
+      translated = row.productId
+        ? {...row,name:displayExample(row.productId,row.sku,row.name,language)}
+        : localizedOrderRow(row,language);
+      for (const field of ["customer","destination"] as const) {
+        if (row.orderLine?.[field] !== translated.orderLine?.[field]) labels[field] = translated.orderLine?.[field];
+      }
+    } else if (CONTAINER_PRESETS.some(c => c.id === row.id && c.name === row.name)) {
+      translated = {...row, name:translateUi(row.name,language)};
+    } else return value;
+    if (row.name !== translated.name) labels.name = translated.name;
+    if (!labels.name && !labels.customer && !labels.destination) return value;
+    return workspace && !row.productId ? {...translated, _cargoFitBuiltIn:labels} : translated;
+  };
+}
+
+export function localizedReleaseReason(language:UiLanguage, zh?:string, en?:string) {
+  const reason = zh ? translateUi(zh,language,en) : en ? translateUi(en,language) : null;
+  return { locale:language, reason, reasonZh:language === "zh" ? reason : null, reasonEn:language === "en" ? reason : null };
+}
