@@ -229,7 +229,10 @@ import {reviewResultLayoutStrategy, chooseCachedResultLayout, resultLayoutSnapsh
 import { DEFAULT_LOADING_RULES, parseLoadingRules } from "../lib/packing/loading-rules";
 import { TransportProfileNote } from "./transport-profile-note";
 import { previewCapacity, TRANSPORT_PRESETS } from "../lib/packing/transport-library";
-import { importSpreadsheet } from "../lib/packing/spreadsheet-client";
+import {warmManifestWorker} from "../lib/packing/manifest-client";
+import {taskCopy} from "../lib/packing/workbench-task-copy";
+import type {ManifestSheet} from "../lib/packing/business-manifest";
+import { importSpreadsheet, PackingListImport } from "../lib/packing/spreadsheet-client";
 import { FloorPalletSettings } from "./floor-pallet-settings";
 import { parseFloorPalletConfig } from "../lib/packing/floor-pallets";
 import type { FloorPalletConfig, LoadingRules } from "../lib/packing/types";
@@ -433,6 +436,8 @@ export function PackingApp() {
   const language = useLanguage();
   const initialLocaleReady = useInitialLocaleReady();
   const manifestLabels=manifestCopy(language);
+  const task=taskCopy(language);
+  const [parsedManifest,setParsedManifest]=useState<ManifestSheet[]>();
   const [manifestFile,setManifestFile]=useState<File|null>(null);
   const manifestInput=useRef<HTMLInputElement>(null);
   const numberLocale = getLanguageMeta(language).htmlLang;
@@ -522,7 +527,6 @@ export function PackingApp() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const [bulgePresetPct,setBulgePresetPct]=useState<0|1.5|3>(0);
   const [manualRun,setManualRun]=useState(0);
   const [setupInvalid,setSetupInvalid]=useState(false);
   const [palletRecipePending,setPalletRecipePending]=useState(false);
@@ -1964,8 +1968,8 @@ export function PackingApp() {
     orderImportActive.current = true;
     setImportingOrder(true);
     setMessage({source:"正在导入订单…",english:"Importing order…"});
+    const importRevision = inputRevisionRef.current,importActionRevision=orderImportRevisionRef.current;
     try {
-      const importRevision = inputRevisionRef.current,importActionRevision=orderImportRevisionRef.current;
       const excel=file.name.toLowerCase().endsWith(".xlsx");
       const parsed=orderImportMode==="quantity"?undefined:excel?await importSpreadsheet(file,COLORS):parseProductsCsv(await file.text(),COLORS);
       const updates=orderImportMode!=="quantity"?undefined:excel?await (await import("../lib/packing/spreadsheet")).parseSpreadsheetQuantities(await file.arrayBuffer()):parseOrderQuantityCsv(await file.text());
@@ -1983,6 +1987,12 @@ export function PackingApp() {
       setStatus("idle");
       setMessage(orderImportMode==="quantity"?tr("已按稳定 ID 更新数量，箱规、客户、批次和包装规则保留。","Quantities updated by stable ID; dimensions, customer, batch and packaging rules are preserved."):orderImportMode==="append"?tr("已追加新订单行并生成新 ID，请核对数量和套装编码。","New order rows appended with new IDs; review quantities and kit codes."):tt`已导入 ${next.length} 个 SKU，请检查后计算`, "done");
     } catch (error) {
+      if(error instanceof PackingListImport){
+        if(importRevision===inputRevisionRef.current&&importActionRevision===orderImportRevisionRef.current&&!pendingDimensionChangesRef.current.size){
+          setParsedManifest(error.sheets);setManifestFile(file);setMessage(manifestLabels.title);
+        }else setMessage(tr("导入期间输入发生变化，请完成录入后重新导入。"),"error");
+        return;
+      }
       setMessage(error instanceof Error ? error.message : tr("CSV 读取失败，请检查文件后重试。"), "error");
     } finally {
       orderImportActive.current = false;
@@ -2010,7 +2020,8 @@ export function PackingApp() {
   };
 
   const scrollTo = (id: string, focusDestination = false) => {
-    if(id==="result"||id==="loading-diagnosis")setResultPane("view");
+    if(id==="result")setResultPane("view");
+    if(id==="loading-diagnosis")setResultPane("optimize");
     if(id==="plan-review"||id==="load-summary"||id==="review-heatmap")setResultPane("review");
     if(id==="coordinates"||id==="loaded-pallets")setResultPane("exports");
     const tradeDestination = id === "trade-dunnage-estimate" || id === "trade-special-container-screen" || id === "trade-freight-split";
@@ -2031,7 +2042,8 @@ export function PackingApp() {
         }
         focus.focus({ preventScroll: true });
       }
-      (tradeDestination ? focus ?? target : target).scrollIntoView({behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth",block:tradeDestination?"center":"start"});
+      const destination=id==="result"?document.getElementById("result-navigation")??target:tradeDestination?focus??target:target;
+      destination.scrollIntoView({behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth",block:tradeDestination?"center":"start"});
     });
   };
   useEffect(() => {
@@ -2142,6 +2154,8 @@ export function PackingApp() {
       : !sameStop||layoutSnapshots.some(plan=>plan.accessConfig?.maneuver||plan.handlingTasks?.length)
         ? tr("多站或设有装卸任务的方案不能在此自动替换。","Plans with multiple stops or configured handling tasks cannot be replaced here.")
         : null;
+  const layoutsPending=RESULT_LAYOUTS.some(({id})=>id!==loadingRules.layout&&
+    (!layoutReviews[id]||layoutReviews[id]?.[strategy].issues.includes("incomplete")));
   const compareLayouts=(target?:ResultLayout)=>{
     if(layoutRestriction||upgradesDisabled||dirty||!resultBundle||activeRequestRef.current)return;
     const revision=inputRevisionRef.current;
@@ -2283,7 +2297,7 @@ export function PackingApp() {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setMessage(tr("标准外贸装箱单（Packing List）已导出。", "Commercial Packing List exported."), "done");
+      setMessage(tr("外贸装箱单已导出。", "Commercial Packing List exported."), "done");
       setTimeout(() => URL.revokeObjectURL(url), 10000);
     } catch (e) {
       setMessage(e instanceof Error ? e.message : tr("装箱单导出失败。", "Packing List export failed."), "error");
@@ -2647,7 +2661,8 @@ export function PackingApp() {
     <WorkbenchUnits.Provider value={{lengthUnit,weightUnit}}>
     <WizardGpuSurfaces>
     <main className="app-shell compact-workspace cargo-workbench" data-workflow-step={workflowStep} data-loading-workflow={workflow} data-print-draft-stamp={printDraftStamp} aria-busy={!hydrated}>
-      {manifestFile&&<ManifestDialog file={manifestFile} lengthUnit={lengthUnit} weightUnit={weightUnit} showLength={showLength} showWeight={showWeight} clearance={clearance} onClose={()=>setManifestFile(null)} download={downloadFile}/>}
+      <input hidden ref={manifestInput} type="file" accept=".xlsx" onChange={event=>{const file=event.target.files?.[0];if(file){setParsedManifest(undefined);setManifestFile(file);}event.target.value="";}}/>
+      {manifestFile&&<ManifestDialog file={manifestFile} parsed={parsedManifest} lengthUnit={lengthUnit} weightUnit={weightUnit} showLength={showLength} showWeight={showWeight} clearance={clearance} onClose={()=>{setManifestFile(null);setParsedManifest(undefined);}} download={downloadFile}/>}
       {workspaceConfirmation && <FeatureDialog
         title={workspaceConfirmation.kind==="restore" ? tr("确认恢复工作区") : workspaceConfirmation.kind==="tool" ? tr("导入计算器参数？", "Import calculator parameters?") : workspaceConfirmation.kind==="case" ? tr("载入行业案例？", "Load industry case?") : tr("载入示例？", "Load the example?")}
         onClose={()=>setWorkspaceConfirmation(null)}
@@ -2834,6 +2849,13 @@ export function PackingApp() {
         {workflowStep===1 && <section id="workspace" className="wizard-page" aria-label={tr("第一步：装载空间","Step 1: Load space")}>
           <div className="wizard-page-heading">
             <div><h2>{tr("选柜型和装载方式","Choose a container and loading method")}</h2><p>{workflow==="pallet-only"?tr("只打托时可直接进入包装设置。","Continue to packaging selection for pallet-only work."):tr("请选择集装箱或车辆，并确认货物是否先打托。","Select a container or vehicle and choose how to prepare the cargo.")}</p></div>
+            <div className="manifest-entry">
+              <button type="button" className="button primary" data-testid="quick-manifest" disabled={!hydrated||importingOrder}
+                onPointerEnter={warmManifestWorker} onFocus={warmManifestWorker} onClick={()=>manifestInput.current?.click()}>
+                <FileSpreadsheet size={18} aria-hidden="true"/>{task("quick")}
+              </button>
+              <small>{task("hint")}</small>
+            </div>
           </div>
           <div className="quick-start-strip" role="region" aria-label={tr("新手快捷通道","Quick start")}>
             <span className="quick-start-label"><Sparkles size={15} aria-hidden="true"/>{tr("新手快捷通道","Quick start")}</span>
@@ -2964,9 +2986,8 @@ export function PackingApp() {
           <div className="panel-head">
             <h3>{tr("订单箱规","Order cartons")}</h3>
             <div className="panel-actions">
-              <input hidden ref={manifestInput} type="file" accept=".xlsx" onChange={event=>{const file=event.target.files?.[0];if(file)setManifestFile(file);event.target.value="";}}/>
-              <button type="button" className="button small" data-testid="business-manifest" disabled={!hydrated||importingOrder} onClick={()=>manifestInput.current?.click()}><FileSpreadsheet size={15}/>{manifestLabels.title}</button>
-              {mode==="mixed"&&workflow!=="pallet-only"&&<button type="button" className="button small" disabled={!openFleet} onClick={openFleet}>{manifestLabels.fleet}</button>}
+              <button type="button" className="button primary" onPointerEnter={warmManifestWorker} onFocus={warmManifestWorker} title={task("hint")} data-testid="business-manifest" disabled={!hydrated||importingOrder} onClick={()=>manifestInput.current?.click()}><FileSpreadsheet size={15}/>{manifestLabels.title}</button>
+              {mode==="mixed"&&workflow!=="pallet-only"&&<button type="button" className="button order-fleet" disabled={!openFleet} onClick={openFleet}>{manifestLabels.fleet}</button>}
               <input ref={fileInputRef} hidden type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importCsv(file); event.currentTarget.value = ""; }} />
                 <button className="button small" disabled={importingOrder||hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={() => fileInputRef.current?.click()}><Upload size={15} />{tr("导入 CSV / Excel")}</button>
               {mode === "mixed" && <button className="button small" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={addProduct}><Plus size={15} />{tr("添加 SKU")}</button>}
@@ -3143,7 +3164,8 @@ export function PackingApp() {
           {workflow==="palletized" ? <p className="helper-text">{tr("留空一个产品或一整套的需求箱数，按每托配方自动试算还能补几托。先装指定数量，填 0 跳过。","Leave one product or a whole kit blank to try additional full pallets after fixed cargo. Enter 0 to skip.")}</p> : canAutoQuantities && <p className="helper-text">{tr("需求箱数留空即自动补装，填 0 跳过。整套自动测算时，各组成箱型都留空；同一套装只填写部分箱型时，空白箱型按已填写箱型的套内比例补齐。", "Leave quantities blank to auto-fill or enter 0 to skip. Leave every component blank to calculate a kit. If only some components have quantities, the blank rows follow the entered kit ratio.")}</p>}
           <div className="mobile-cargo-cards" aria-label={tr("移动端货物卡片列表","Mobile cargo cards")}>
             {enteredProducts.map((product) => (
-              <details key={`mc-${product.id}`} className={`mobile-cargo-card ${mode==="mixed"&&!product.autoQuantity&&product.quantity===0?"is-zero-qty":""}`}>
+              <div key={`mc-${product.id}`} className="mobile-cargo-line">
+              <details className={`mobile-cargo-card ${mode==="mixed"&&!product.autoQuantity&&product.quantity===0?"is-zero-qty":""}`}>
                 <summary>
                   <span className="mobile-cargo-dot" style={{ background: product.color }} />
                   <strong>{product.sku || tr("未命名SKU","Unnamed SKU")}</strong>
@@ -3158,11 +3180,16 @@ export function PackingApp() {
                     {mode === "mixed" && <label>{tr("需求箱数","Cartons")}{quantityInput(product, `${product.sku} ${tr("需求箱数","Cartons")}`)}</label>}
                   </div>
                   <div className="v1-actions">
-                    <button type="button" className="button small" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={() => setActiveCargo(product.id)}><Box size={14} />{tr("外形与规则设置","Shape & Rules")}</button>
                     {mode === "mixed" && activeProducts.length > 1 && <button type="button" className="button ghost small" onClick={() => removeProduct(product.id)}><Trash2 size={14} />{tr("删除","Delete")}</button>}
                   </div>
                 </div>
               </details>
+              <button type="button" className="button small cargo-settings-button" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0}
+                onClick={()=>setActiveCargo(product.id)} aria-label={product.sku+" "+tr("朝向与规则", "Orientation & rules")}>
+                <span>{tr("摆放方向")}</span>
+                <bdi dir="ltr">{product.allowedOrientations?.length??(product.rotationPolicy==="fixed"?1:product.rotationPolicy==="upright"?2:6)}/6</bdi>
+              </button>
+              </div>
             ))}
           </div>
           <ExcelDataGrid searchResetKey={`${mode}:${enteredProducts.length}`} rows={cargoEntryRows(enteredProducts)} columns={cargoEntryColumns(lengthUnit,weightUnit,mode==="mixed",isSingleProductSet)} exportColumns={cargoEntryExportColumns(lengthUnit,weightUnit)} exportWorkbook={async()=>{const {createOrderSpreadsheet}=await import("../lib/packing/spreadsheet");return createOrderSpreadsheet(enteredProducts, language);}} label={tr("货物清单表格","Cargo Manifest Table")} searchPlaceholder={tr("搜索 SKU、套装或订单行","Search SKU, Kit or Order Row")} fileName={`CargoFit-${sheetLabels.order}.xlsx`} tableClassName="product-table compact-cargo-table" scrollClassName="product-table-wrap" className="cargo-entry-grid" pageSize={PRODUCT_PAGE_SIZE} pageIndex={productPage} onPageChange={setProductPage} exportDisabled={hasPendingDimensionChanges||invalidNumericFields.size>0} navigationDisabled={invalidNumericFields.size>0} renderRow={product=>{
@@ -3175,7 +3202,7 @@ export function PackingApp() {
                       ? <input type="checkbox" className="kit-row-checkbox" aria-label={`${tr("选择箱型","Select carton type")} ${rowLabel}`} checked={kitRows.has(product.id)} onChange={event=>{const next=new Set(kitRows);if(event.target.checked)next.add(product.id);else next.delete(product.id);setKitRows(next);}}/>
                       : <input className="color-input" aria-label={tt`${rowLabel} 颜色`} type="color" value={product.color} onChange={(event) => updateProduct(product.id, "color", event.target.value)} />}</td>
                     <td className="cargo-sku-cell"><input aria-label={`${rowLabel} SKU`} maxLength={80} className="sku-input" disabled={invalidNumericFields.size>0} value={product.sku} onChange={(event) => updateProduct(product.id, "sku", event.target.value)} /><div className="cargo-row-reference"><button className="cargo-order-link" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} aria-label={`${rowLabel} ${tr("订单行","Order Row")}`} onClick={()=>setActiveOrderLine(product.id)}>{tr("订单行","Order Row")}</button><small className="order-row-reference" title={product.id}>{product.orderLine?.lineReference||product.id}</small></div>{product.orderLine&&<small className="order-row-reference">{[demoOrder?displayDemoField(product.id,product.orderLine.customer,language):product.orderLine.customer,product.orderLine.batch].filter(Boolean).join(" · ")}</small>}</td>
-                    <td className="cargo-settings-cell"><button className="button small cargo-settings-button" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={()=>setActiveCargo(product.id)} aria-label={`${rowLabel} ${tr("货物设置")}`}><Box size={16}/><span className="cargo-settings-label">{tr("朝向与规则", "Orientation & rules")}</span><span className="cargo-settings-short">{tr("设置", "Settings")}</span></button></td>
+                    <td className="cargo-settings-cell"><button className="button small cargo-settings-button" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={()=>setActiveCargo(product.id)} aria-label={`${rowLabel} ${tr("货物设置")}`}><Box size={16}/><span className="cargo-settings-label">{tr("朝向与规则", "Orientation & rules")}</span><span className="cargo-settings-short">{tr("摆放方向")}</span><bdi dir="ltr">{product.allowedOrientations?.length??(product.rotationPolicy==="fixed"?1:product.rotationPolicy==="upright"?2:6)}/6</bdi></button></td>
                     <td className="numeric-cell" data-label={`${tr("外箱长")} (${lengthUnit})`}><NumericInput numberLocale={numberLocale} showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tt`${rowLabel} 外箱长`} value={fromMillimeters(product.length, lengthUnit)} precision={editableLengthPrecision(lengthUnit)} onValueChange={(value) => stageProductDimension(product.id, "length", toMillimeters(value, lengthUnit))} onValidityChange={(valid) => setDimensionFieldValidity(product.id, "length", valid)} onFocusChange={handleDimensionFocusChange} /></td>
                     <td className="numeric-cell" data-label={`${tr("外箱宽")} (${lengthUnit})`}><NumericInput numberLocale={numberLocale} showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tt`${rowLabel} 外箱宽`} value={fromMillimeters(product.width, lengthUnit)} precision={editableLengthPrecision(lengthUnit)} onValueChange={(value) => stageProductDimension(product.id, "width", toMillimeters(value, lengthUnit))} onValidityChange={(valid) => setDimensionFieldValidity(product.id, "width", valid)} onFocusChange={handleDimensionFocusChange} /></td>
                     <td className="numeric-cell" data-label={`${tr("外箱高")} (${lengthUnit})`}><NumericInput numberLocale={numberLocale} showError min={fromMillimeters(.001,lengthUnit)} max={fromMillimeters(100000,lengthUnit)} resetToken={numericResetVersion} ariaLabel={tt`${rowLabel} 外箱高`} value={fromMillimeters(product.height, lengthUnit)} precision={editableLengthPrecision(lengthUnit)} onValueChange={(value) => stageProductDimension(product.id, "height", toMillimeters(value, lengthUnit))} onValidityChange={(valid) => setDimensionFieldValidity(product.id, "height", valid)} onFocusChange={handleDimensionFocusChange} /></td>
@@ -3219,30 +3246,16 @@ export function PackingApp() {
             </article>}
         </section>}
         {workflowStep===5&&<section className="wizard-page" aria-label={tr("第五步：装载规则","Step 5: Loading rules")}>
-          <div className="quick-start-strip" role="region" aria-label={tr("纸箱涨箱膨胀系数","Carton Bulge Factor")} style={{ marginTop: 8 }}>
-            <span className="quick-start-label">{tr("纸箱涨箱系数 (Bulge Factor)","Carton Bulge Factor")}</span>
-            <div className="quick-start-actions">
-              {([0, 1.5, 3] as const).map((pct) => (
-                <button
-                  key={pct}
-                  type="button"
-                  className={`quick-start-pill${bulgePresetPct === pct ? " is-accent" : ""}`}
-                  onClick={() => {
-                    setBulgePresetPct(pct);
-                    setClearance(pct === 0 ? 10 : pct === 1.5 ? 15 : 25);
-                    markDirty();
-                  }}
-                >
-                  {pct === 0 ? tr("0% 硬箱/木箱", "0% Rigid") : pct === 1.5 ? tr("1.5% 常规五层瓦楞", "1.5% Standard Carton") : tr("3% 软包/易鼓包", "3% Soft / Bulge")}
-                </button>
-              ))}
-            </div>
-          </div>
           <div className="wizard-page-heading"><div><h2>{tr("核对装载规则","Review loading rules")}</h2><p>{tr("按货物和现场要求核对朝向、承托及装载顺序。","Review orientation, support and loading order for this shipment.")}</p></div></div>
-          <div id="loading-rules"><LoadingRuleSettings inline rules={loadingRules} products={products} onDraftChange={receiveRulesDraft} onSave={()=>{}} onClose={()=>{}}/></div>
-          {workflow !== "pallet-only" && <details id="planning-targets" className="wizard-advanced"><summary>{tr("计算偏好与计划目标")}</summary><div className="wizard-preference-grid">            <article className="panel mode-panel">
+          {workflow !== "pallet-only" && <section id="planning-targets" className="task-targets"><h3>{tr("计算偏好与计划目标")}</h3><div className="wizard-preference-grid">            <article className="panel mode-panel">
               <div className="panel-head compact"><div><span className="section-kicker">01</span><h2>{tr("计算偏好","Solver preferences")}</h2></div></div>
               <div className="strategy-divider" />
+              <div className="rule-gap" role="group" aria-label={tr("安全间隙")}>
+                <strong>{tr("安全间隙")} · <bdi dir="ltr">{showLength(clearance)} {lengthUnit}</bdi></strong>
+                {[0,10,15,25].map(mm=><button key={mm} type="button" className="button small" aria-pressed={clearance===mm}
+                  onClick={()=>{if(clearance!==mm){setClearance(mm);markDirty();}}}><bdi dir="ltr">{showLength(mm)} {lengthUnit}</bdi></button>)}
+                <small>{tr("自动从有效柜内空间扣除")}</small>
+              </div>
               <div className="strategy-heading"><strong>{tr("独立求解算法")}</strong><span>{strategy === "practical" ? tr("优先直立、完整承托和紧凑堆叠", "Prioritize upright placement, full support and compact stacks") : tr("高密度搜索参考")}</span></div>
               <div className="segmented strategy-segmented" role="group" aria-label={tr("装柜执行策略")}>
                 <button aria-pressed={strategy === "practical"} className={strategy === "practical" ? "active" : ""} onClick={() => switchStrategy("practical")}><ShieldCheck size={16} /><span>{manifestLabels.practical}<small className="strategy-count">{dirty
@@ -3271,7 +3284,7 @@ export function PackingApp() {
             </article>
 
             <article className="panel reverse-panel">
-              <div className="panel-head"><div><span className="section-kicker">03</span><h2>{mode === "single" ? tr("计划目标与装载上限") : tr("目标利用率倒推")}</h2></div><span className="pill">{mode === "single" ? tr("计划量 ≠ 最大量") : tr("按当前 SKU 比例")}</span></div>
+              <div className="panel-head"><div><span className="section-kicker">02</span><h2>{mode === "single" ? tr("计划目标与装载上限") : tr("目标利用率倒推")}</h2></div><span className="pill">{mode === "single" ? tr("计划量 ≠ 最大量") : tr("按当前 SKU 比例")}</span></div>
               <div className="target-control">
                 <div><Layers3 size={16} /><span><strong>{tr("目标体积利用率")}</strong><small>{tr("按有效柜内容积倒推")}</small></span></div>
                 <div className="target-input"><input aria-label={tr("目标体积利用率滑块")} type="range" min="1" max="100" value={targetVolumePercent} onChange={(event) => { setNumericFieldValidity("target:volume", true); setTargetVolumePercent(numberValue(event.target.value)); markDirty(); }} /><NumericInput resetToken={numericResetVersion} ariaLabel={tr("目标体积利用率")} value={targetVolumePercent} integer min={1} max={100} onValueChange={(value) => { setTargetVolumePercent(value); markDirty(); }} onValidityChange={(valid) => setNumericFieldValidity("target:volume", valid)} /><b>%</b></div>
@@ -3317,7 +3330,8 @@ export function PackingApp() {
                   ? tt`体积/载重先倒推上限，算法再验证真实可装量；当前统一建议 ${formatNumber(selectedFeasibleRecommendation.displayQuantity)} ${reversePlan.displayUnit === "set" ? tr("套") : tr("箱")}。切换算法会同步切换整张坐标方案。`
                   : tr("倒推先保持当前 SKU 数量比例；箱型方向、门洞和碎片空间会影响最终实际利用率，应用后将用装箱算法重新验证。")}</p>
             </article>
-</div></details>}
+</div></section>}
+          <div id="loading-rules"><LoadingRuleSettings inline rules={loadingRules} products={products} onDraftChange={receiveRulesDraft} onSave={()=>{}} onClose={()=>{}}/></div>
         </section>}
         {workflowStep===6&&<section className="wizard-page" aria-label={tr("第六步：核对计算","Step 6: Review and calculate")}>
           <div className="wizard-page-heading"><div><h2>{tr("核对后开始计算","Review and calculate")}</h2><p>{tr("确认柜型、包装、订单数量和装载规则。","Confirm the container, packaging, order quantities and loading rules.")}</p></div></div>
@@ -3337,27 +3351,49 @@ export function PackingApp() {
               <button type="button" className="button small" onClick={()=>goToStep(3)}>{tr("修改货物","Edit cargo")}</button></article>
             <article className="panel"><h3>{tr("装载规则","Loading rules")}</h3>
               <strong>{loadingRules.layout==="compact-stacks"?tr("紧凑堆叠","Compact stacks"):loadingRules.layout==="layers"?tr("逐层摆放","Build in layers"):loadingRules.layout==="deep-first"?tr("从柜内深处开始","Load deep-first"):tr("自动布置","Automatic layout")}</strong>
-              <p>{manifestLabels.practical} · {tr("高密度参考")}</p>
+              {workflow!=="pallet-only"&&<p>{strategy==="practical"?manifestLabels.practical:tr("高密度参考")} · {tr("安全间隙")} <bdi dir="ltr">{showLength(clearance)} {lengthUnit}</bdi></p>}
+              {workflow!=="pallet-only"&&<p>{tr("目标体积利用率")} {targetVolumePercent}% · {tr("目标载重利用率")} {targetWeightPercent}%</p>}
+              <p>{tr("摆放方向")} · {activeProducts.slice(0,3).map(p=><span key={p.id}> <bdi>{p.sku}</bdi> <bdi dir="ltr">{p.allowedOrientations?.length??(p.rotationPolicy==="fixed"?1:p.rotationPolicy==="upright"?2:6)}/6</bdi> </span>)}{activeProducts.length>3?"…":""}</p>
               <button type="button" className="button small" onClick={()=>goToStep(5)}>{tr("修改规则","Edit rules")}</button></article>
           </div>
         </section>}
         {workflowStep===7 && <section className="wizard-page" aria-label={tr("第七步：查看方案","Step 7: Results")}>
           <div className="wizard-page-heading"><div><h2>{tr(workflow === "pallet-only" ? "打托方案" : "装箱方案", workflow === "pallet-only" ? "Pallet plan" : "Loading plan")}</h2><p>{workflow==="pallet-only"?tr("独立托盘编组","Independent pallet layout"): <>{transportSpaceName(result?.container ?? container)} · {isPalletWorkflow?tr("先打托，再装柜","Palletize first, then load"):floorPallets?tt`使用托盘 ${showDims(floorPallets.length,floorPallets.width,floorPallets.height)}`:tr("直接装柜，无底层托盘")}</>}</p></div><button className="button" onClick={()=>goToStep(3)}><ChevronLeft size={16}/>{tr("修改货物或布置","Edit cargo or layout")}</button></div>
+          {result&&<div id="result-navigation" className="result-task-nav"><WorkbenchTabs label={tr("装柜结果","Loading results")} value={resultPane} onChange={pane=>{
+            setResultPane(pane);
+            requestAnimationFrame(()=>{
+              const controls=document.querySelector(".result-keyline");
+              if(controls&&controls.getBoundingClientRect().top<0)controls.scrollIntoView({block:"start"});
+            });
+          }} items={[
+            ["view",workflow==="pallet-only"?tr("打托预览","Pallet preview"):tr("装柜预览","Load preview")],["review",tr("装载明细与复核","Breakdown & review")],["optimize",tr("优化试算","Optimization")],["exports",tr("清单与导出","Manifests & exports")],
+          ]}/>
+            <div className="result-task-count"><strong><bdi dir="ltr">{formatNumber(result.metrics.loadedCount)} / {formatNumber(result.metrics.requestedCount)}</bdi> {tr("箱","cartons")}</strong>
+          {result&&openFleet&&!dirty&&result.summaries.some(s=>s.requested>s.loaded)&&
+            <div className="manifest-remainder"><span>{manifestLabels.unallocated} · {formatNumber(result.summaries.reduce((n,s)=>n+Math.max(0,s.requested-s.loaded),0))} {tr("箱")}</span>
+              <button className="button primary small" data-testid="continue-order" type="button" onClick={openFleet}>{manifestLabels.fleet}</button></div>}
+            </div>
+          </div>}
+          <div className="result-keyline">
           <div className="plan-command-bar">
           <div className="result-strategy-switch" role="group" aria-label={tr("方案算法切换")}><button className={strategy==="practical"?"selected":""} aria-pressed={strategy==="practical"} disabled={!!layoutTrial||!!resultBundle&&layoutAdoption===resultBundle&&!layoutReviews[loadingRules.layout]?.practical?.ok} onClick={()=>switchStrategy("practical")}><ShieldCheck size={18}/><span><strong>{strategy==="practical"&&blockingCargoGap?tr("现场方案 · 不通过","Practical candidate · failed"):manifestLabels.practical}</strong><small>{strategyLabel("practical", cachedPracticalPlan)}</small></span></button><button className={strategy==="maximum"?"selected":""} aria-pressed={strategy==="maximum"} disabled={!!layoutTrial||!!resultBundle&&layoutAdoption===resultBundle&&!layoutReviews[loadingRules.layout]?.maximum?.ok} onClick={()=>switchStrategy("maximum")}><Gauge size={18}/><span><strong>{maximumResultTitle}</strong><small>{strategyLabel("maximum", cachedMaximumPlan)}</small></span></button></div>
           <div className="plan-command-actions"><details className="plan-calculation-menu"><summary className="button"><Settings2 size={15}/>{tr("计算设置", "Calculation settings")}</summary><div className="plan-calculation-panel">          <section className="calculation-controls" aria-label={tr("计算控制")}><label><input type="checkbox" checked={autoCalculate} onChange={e=>setAutoCalculate(e.target.checked)}/>{tr("方案阶段自动更新")}</label><label>{tr("计算时限")}<select aria-label={tr("计算时限")} value={calculationBudget} onChange={e=>setCalculationBudget(Number(e.target.value))}><option value={0}>{tr("按设备自动")}</option>{[15,35,60,120].map(seconds=><option key={seconds} value={seconds}>{calculationDuration(seconds,language)}</option>)}</select></label></section></div></details>{needsPalletRecipe&&<button className="button" type="button" disabled={upgradesDisabled} onClick={reviewPalletRecipe}>{tr("打托预览","Pallet preview")}</button>}<button className="button primary" disabled={upgradesDisabled||palletRecipePending||setupInvalid} onClick={recalculatePlan}>{tr("重新计算方案")}</button>{status==="working"&&<button className="button" onClick={stopCalculation}>{layoutTrial?tr("停止布局试算","Stop layout trial"):tr("停止并保留已完成方案")}</button>}</div>
 
           </div>
           {result && <section className="result-layout-picker" data-testid="result-layout-picker" aria-label={tr("对比装载布局","Compare loading layouts")}>
-            <div><strong>{tr("对比装载布局","Compare loading layouts")}</strong>
+            <div><strong>{layoutRestriction?tr("装载规则","Loading rules"):tr("对比装载布局","Compare loading layouts")}</strong>
               <small>{layoutRestriction??tr("只采用装齐并通过排布筛查的布局。不合格的试算不会替换当前方案。","Only complete layouts that pass screening are selectable. Rejected trials never replace the current plan.")}</small>
-              {!layoutRestriction && <button type="button" className="button small" disabled={upgradesDisabled || dirty}
+              {!layoutRestriction && layoutsPending && <button type="button" className="button small" disabled={upgradesDisabled || dirty}
                 onClick={()=>compareLayouts()}>{tr("预先试算其余布局","Prepare alternative layouts")}</button>}</div>
-            <div className="result-layout-options" role="group" aria-label={tr("装载布局","Loading layout")}>
+            {layoutRestriction?<div className="result-layout-actions">
+              <button className="button small" type="button" onClick={()=>goToStep(4)}>{tr("查看布置","Review layout")}</button>
+              <button className="button small" type="button" onClick={()=>goToStep(5,"loading-rules",true)}>{tr("修改规则","Edit rules")}</button>
+              {capacityTrial&&<button className="button small" type="button" onClick={()=>scrollTo("loading-diagnosis",true)}>{tr("装载诊断与补货试算", "Loading diagnosis and replenishment trials")}</button>}
+            </div>:<div className="result-layout-options" role="group" aria-label={tr("装载布局","Loading layout")}>
               {RESULT_LAYOUTS.map(item=>{
                 const assessed=layoutReviews[item.id]?.[strategy],selected=loadingRules.layout===item.id;
                 return <button type="button" key={item.id} data-layout-id={item.id} className="button small" aria-pressed={selected}
-                  disabled={!!layoutRestriction || selected || upgradesDisabled || dirty || (assessed?.ok===false && !assessed.issues.includes("incomplete"))} onClick={()=>compareLayouts(item.id)}>
+                  disabled={selected || upgradesDisabled || dirty || (assessed?.ok===false && !assessed.issues.includes("incomplete"))} onClick={()=>compareLayouts(item.id)}>
                   {tr(item.zh,item.en)}
                   {layoutTrial===item.id ? <small>{tr("试算中","Testing")}</small>:assessed&&<small>
                     {assessed.issues.includes("incomplete") ? tr("计算未完成","Trial unfinished") :
@@ -3371,12 +3407,9 @@ export function PackingApp() {
                   </small>}
                 </button>;
               })}
-
-            </div>
+            </div>}
           </section>}
-          {result&&openFleet&&!dirty&&result.summaries.some(s=>s.requested>s.loaded)&&
-            <div className="manifest-remainder"><span>{manifestLabels.unallocated} · {formatNumber(result.summaries.reduce((n,s)=>n+Math.max(0,s.requested-s.loaded),0))} {tr("箱")}</span>
-              <button className="button small" data-testid="continue-order" type="button" onClick={openFleet}>{manifestLabels.fleet}</button></div>}
+          </div>
           {result&&blockingWallVoid&&!blockingCargoGap&&<div className="v7-export-gate-banner" role="alert" data-testid="blocking-wall-void">
             <strong>{tr("侧壁或柜端大空隙，方案仅供复核","Large side or end void: draft only")}</strong>
             <span>{tr("已检出侧壁净空","Detected side void")} {showLength(wallScreenDepths!.sideMm)} {lengthUnit} · {tr("计入拦截的柜端净空","Screened end void")} {showLength(wallScreenDepths!.endMm)} {lengthUnit} · {tr("请重新排布并复核实际固定","Repack and review actual restraints")}</span>
@@ -3408,9 +3441,6 @@ export function PackingApp() {
             })}</ul>
             <small>{result.summaries.some(row => row.unloaded > 0) ? tr("指定箱数尚未装齐，已暂停自动补装。", "Fixed quantities are incomplete. Auto-fill is paused.") : tr("结果为当前约束下搜索到的可行装载量。", "Counts reflect a feasible layout found under the current constraints.")}</small>
           </section>}
-          {result&&<WorkbenchTabs label={tr("装柜结果","Loading results")} value={resultPane} onChange={setResultPane} items={[
-            ["view",workflow==="pallet-only"?tr("打托预览","Pallet preview"):tr("装柜预览","Load preview")],["review",tr("装载明细与复核","Breakdown & review")],["optimize",tr("优化试算","Optimization")],["exports",tr("清单与导出","Manifests & exports")],
-          ]}/>}
           <div className="workbench-pane result-view-pane" data-has-result={Boolean(result)} hidden={!!result&&resultPane!=="view"}>
           <section id="result" className="viewer-column">
             <div className="viewer-head">
@@ -3429,7 +3459,7 @@ export function PackingApp() {
             {reviewFocus&&<ReviewFocusStrip focus={reviewFocus} select={pick=>locateReview(pick,false)}/>}
             {result?.metrics.loadedCount === 0 && <ZeroLoadNotice result={result} products={activeProducts} unit={lengthUnit} onEdit={id=>{goToStep(3);if(id)setActiveCargo(id);}}/>}
             {result ? (
-              <PlanViews result={result} visibleProducts={visibleProducts} visibleCount={packingProgress}
+              <PlanViews result={result} settled={status!=="working"||!!layoutTrial} visibleProducts={visibleProducts} visibleCount={packingProgress}
                 primaryCountLabel={palletPlayback.isPalletMode ? tt`${formatNumber(loadedPalletsCount)} 托` : progressSummary?.isSetMode ? tt`${formatNumber(progressSummary.completedSets)} 套` : tt`${formatNumber(packingProgress)} 箱`}
                 secondaryCountLabel={palletPlayback.isPalletMode ? tt`${formatNumber(packingProgress)} 箱` : progressSummary?.isSetMode ? tt`${formatNumber(progressSummary.visibleCartons)} 箱` : undefined}
                 renderPrintSvg={renderPrintViews} activeView={cameraProjection==="orthographic"?cameraView:"free"} onViewSelect={selectOrthographicView}
@@ -3520,10 +3550,7 @@ export function PackingApp() {
                 </section></details>
               </>
             ) : null}
-            {capacityTrial&&<section data-flat-group="" id="loading-diagnosis" aria-labelledby="diagnosis-title" className="result-capacity-details">
-              <h4 id="diagnosis-title">{tr("装载诊断与补货试算", "Loading diagnosis and replenishment trials")}{result&&<small><bdi dir="ltr">{formatNumber(result.metrics.loadedCount)} / {formatNumber(result.metrics.requestedCount)}</bdi> {tr("箱", "cartons")}</small>}</h4>
-              {capacityTrial}
-            </section>}
+            {capacityTrial&&<button type="button" className="button diagnosis-link" onClick={()=>scrollTo("loading-diagnosis",true)}>{tr("装载诊断与补货试算", "Loading diagnosis and replenishment trials")}</button>}
             <details className="viewer-input-details">
               <summary>{tr("输入快照", "Input snapshot")} · {activeProducts.length} SKU · {inputVolume.toFixed(2)} m³ · {showWeight(inputWeight)} {weightUnit}</summary>
               <section className="viewer-input-strip" aria-label={tr("当前统一输入快照")}>
@@ -3837,6 +3864,12 @@ export function PackingApp() {
             </div>
             )}
 
+            <div hidden={resultPane!=="optimize"} className="result-trial-tools">
+            {capacityTrial&&<section data-flat-group="" id="loading-diagnosis" aria-labelledby="diagnosis-title" className="result-capacity-details">
+              <h4 id="diagnosis-title">{tr("装载诊断与补货试算", "Loading diagnosis and replenishment trials")}{result&&<small><bdi dir="ltr">{formatNumber(result.metrics.loadedCount)} / {formatNumber(result.metrics.requestedCount)}</bdi> {tr("箱", "cartons")}</small>}</h4>
+              {capacityTrial}
+            </section>}
+            </div>
             {resultPane === "optimize" && <section className="workbench-pane result-optimize-pane" data-testid="drawer-optimize">
                   {workflow==="palletized" && !!result.pallets?.length && !result.deliveryIdentity &&
                     !dirty && !upgradesDisabled && canExport && !resultAudit?.hasErrors && result.validation.valid &&

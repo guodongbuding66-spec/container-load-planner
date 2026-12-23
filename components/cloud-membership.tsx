@@ -3,7 +3,8 @@
 import { useState, type FormEvent } from "react";
 import type { CloudCheckoutReceipt, CloudEntitlement, CloudOrder, CloudOrg, Role, SandboxOffer } from "../lib/cloud/protocol";
 import type { CloudAction, CloudCommand } from "./cloud-org-workspace";
-import { tr } from "./language";
+import { tr, useLanguage } from "./language";
+import { cloudFormats } from "../lib/cloud/cloud-formats";
 import { canStartNewCheckout, checkoutScope, clearCheckoutKey, readCheckoutKey, reserveCheckoutKey } from "../lib/cloud/checkout-recovery";
 
 type Share = { id: string; revisionId: string; expiresAt: string; revokedAt: string | null };
@@ -15,9 +16,10 @@ const states = {
   pending: ["待付款", "Payment pending"], paid: ["已对账", "Reconciled"], failed: ["支付失败", "Payment failed"], expired: ["已过期", "Expired"],
   partial_refund: ["部分退款", "Partially refunded"], refunded: ["已退款", "Refunded"], disputed: ["争议处理中或未通过", "Disputed"],
 } as const;
-const date = (value: string) => new Date(value).toLocaleString();
+
 
 export function CloudSharing({ command, run, disabled, projectId, revisionId }: Common & { projectId: string; revisionId: string }) {
+  const { date } = cloudFormats(useLanguage());
   const [link, setLink] = useState("");
   const [shares, setShares] = useState<Share[]>([]);
   async function refresh() { setShares(await command("shares", { projectId })); }
@@ -45,6 +47,7 @@ export function CloudSharing({ command, run, disabled, projectId, revisionId }: 
 
 export function CloudMembership({ org, actorEmail, access, sandbox, command, run, disabled, refresh, onJoin }:
   Common & { org: CloudOrg; actorEmail: string; access?: CloudEntitlement; sandbox: boolean; refresh: () => Promise<void>; onJoin: (orgId: string) => Promise<void> }) {
+  const { date, amount, number } = cloudFormats(useLanguage());
   const [invite, setInvite] = useState("");
   const [members, setMembers] = useState<Member[]>([]);
   const [billing, setBilling] = useState<{ offers: SandboxOffer[]; orders: CloudOrder[] }>();
@@ -105,13 +108,13 @@ export function CloudMembership({ org, actorEmail, access, sandbox, command, run
       <dl className="cloud-quotas">
         <div><dt>{tr("项目", "Projects")}</dt><dd>{access.usage.projects} / {access.limits.projects}</dd></div>
         <div><dt>{tr("本月提交", "Writes this month")}</dt><dd>{access.usage.writes} / {access.limits.writes}</dd></div>
-        <div><dt>{tr("存储 MB", "Storage MB")}</dt><dd>{(access.usage.bytes / 1024 ** 2).toFixed(2)} / {access.limits.bytes / 1024 ** 2}</dd></div>
+        <div><dt>{tr("存储 MB", "Storage MB")}</dt><dd>{number(access.usage.bytes / 1024 ** 2, 2)} / {number(access.limits.bytes / 1024 ** 2)}</dd></div>
         <div><dt>{tr("成员席位", "Seats")}</dt><dd>{access.usage.seats} / {access.limits.seats}</dd></div>
       </dl>
       {owner && <div className="feature-toolbar">
         {access.trialDays > 0 && !access.trialUsed && <button className="button" disabled={disabled} onClick={() => void run(async () => {
           await command("start-trial"); await refresh();
-        })}>{tr("开始 {0} 天试用", "Start {0}-day trial", [access.trialDays])}</button>}
+        })}>{tr("开始 {0} 天试用", "Start {0}-day trial", [number(access.trialDays)])}</button>}
         <button className="button" disabled={disabled} onClick={() => void run(async () => {
           await command("set-paused", { paused: !access.paused }); await refresh();
         })}>{access.paused ? tr("恢复云端写入", "Resume cloud writes") : tr("暂停新增云端写入", "Pause cloud writes")}</button>
@@ -145,7 +148,7 @@ export function CloudMembership({ org, actorEmail, access, sandbox, command, run
       <h3>{tr("支付沙箱", "Payment sandbox")}</h3>
       <p>{tr("测试权益按单次通行期计算。返回页面后，核对付款与退款状态。", "Test passes have a fixed term. Check payment and refund status after returning.")}</p>
       <button className="button" disabled={disabled} onClick={() => void run(async () => { await listOrders(); await refresh(); })}>{tr("查询测试套餐和订单", "Check test offers and orders")}</button>
-      <div className="feature-toolbar">{billing?.offers.map(offer => <button key={offer.code} className="button" disabled={disabled || !!(receipts[offer.code] && canStartNewCheckout(receipts[offer.code]!))} onClick={() => void run(() => startCheckout(offer))}>{tr(plans[offer.code][0], plans[offer.code][1])} · ${(offer.amount / 100).toFixed(2)} USD · {offer.days} {tr("天（测试）", "days (test)")}</button>)}</div>
+      <div className="feature-toolbar">{billing?.offers.map(offer => <button key={offer.code} className="button" disabled={disabled || !!(receipts[offer.code] && canStartNewCheckout(receipts[offer.code]!))} onClick={() => void run(() => startCheckout(offer))}>{tr(plans[offer.code][0], plans[offer.code][1])} · {amount(offer.amount, offer.currency)} · {number(offer.days)} {tr("天（测试）", "days (test)")}</button>)}</div>
       {billing?.offers.map(offer => {
         const receipt = receipts[offer.code];
         return receipt && <div key={offer.code} className="feature-toolbar">
@@ -155,8 +158,8 @@ export function CloudMembership({ org, actorEmail, access, sandbox, command, run
       })}
       {checkout && <p><a className="button primary" href={checkout.url} rel="noreferrer">{tr("打开 Stripe 沙箱支付", "Open Stripe test checkout")}</a></p>}
       <p>{tr("同一标签页刷新后可恢复请求。未找到回执不代表付款失败；不要另开请求重复购买。测试通行期不自动续费。", "The same tab can recover a request after refresh. A missing receipt is not proof of payment failure; do not start another request to retry. Test passes do not auto-renew.")}</p>
-      <ul>{billing?.orders.map(order => <li key={order.id}>{tr(plans[order.plan][0], plans[order.plan][1])} · {tr(states[order.state][0], states[order.state][1])} · {(order.amount / 100).toFixed(2)} {order.currency.toUpperCase()}
-        {!!order.refunded && <> · {tr("已退", "Refunded")} {(order.refunded / 100).toFixed(2)}</>}
+      <ul>{billing?.orders.map(order => <li key={order.id}>{tr(plans[order.plan][0], plans[order.plan][1])} · {tr(states[order.state][0], states[order.state][1])} · {amount(order.amount, order.currency)}
+        {!!order.refunded && <> · {tr("已退", "Refunded")} {amount(order.refunded, order.currency)}</>}
         {order.validUntil && <> · {tr("到期", "Expires")} {date(order.validUntil)}</>}
         <button className="button small" disabled={disabled} onClick={() => void run(async () => {
           await command("recheck-order", { orderId: order.id }); await listOrders(); await refresh();

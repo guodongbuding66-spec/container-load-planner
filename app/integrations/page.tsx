@@ -3,13 +3,51 @@
 import { useState } from "react";
 import Link from "next/link";
 import { PublicSiteFooter, PublicSiteHeader } from "../../components/public-site-chrome";
-import { tr, useLanguage } from "../../components/language";
+import { tr, useLanguage, type UiLanguage } from "../../components/language";
+import { cloudText } from "../../lib/cloud/cloud-copy";
 import { BUILD_METADATA } from "../../lib/packing/version-meta";
 
-function localizedSnippets() {
+function localizedSnippets(language: UiLanguage) {
+  const demo = {
+    reference:"DEMO-01", containerId:"40hq", maxContainers:10, stackMode:"auto",
+    clearanceMm:10, cargoGapMm:40, lightLimitKg:25,
+    lines:[{sku:"A",lengthMm:1200,widthMm:800,heightMm:350,cartons:100,grossKg:900,stop:1}],
+  };
   return {
+  jobs: {
+    label: cloudText(language, "jobs") + " · TypeScript",
+    code: `import { CargoFitJobs, type BatchOrder } from "./lib/sdk/enterprise-jobs";
+import { setTimeout as delay } from "node:timers/promises";
+
+const client = new CargoFitJobs(process.env.CARGOFIT_BASE_URL!, process.env.CARGOFIT_API_KEY!);
+const orders: BatchOrder[] = [${JSON.stringify(demo,null,2)}];
+const { job } = await client.submit(orders, process.env.CARGOFIT_BATCH_UUID!);
+for (let i = 0; i < 120; i++) {
+  const { job: current } = await client.get(job.id);
+  console.log(current.id, current.state, current.progress);
+  if (current.state === "completed") {
+    const { result } = await client.get(job.id, "result");
+    console.log(result?.map(r => [r.complete, r.assignedCartons, r.loads.length]));
+    break;
+  }
+  if (current.state !== "queued" && current.state !== "running") break;
+  await delay(2000);
+}`,
+  },
+  jobsPy: {
+    label: cloudText(language, "jobs") + " · Python",
+    code: `import os
+from cargofit_client import CargoFitClient
+
+client = CargoFitClient(os.environ["CARGOFIT_BASE_URL"], os.environ["CARGOFIT_API_KEY"])
+orders = [${JSON.stringify(demo,null,2)}]
+job = client.submit_batch(orders, os.environ["CARGOFIT_BATCH_UUID"])["job"]
+response = client.wait_for_batch(job["id"])
+for order in response["result"]:
+    print(order["complete"], order["assignedCartons"], len(order["loads"]))`,
+  },
   ts: {
-    label: "TypeScript SDK",
+    label: tr("本地引擎", "Local engine") + " · TypeScript",
     code: `import { CargoFitClient } from "./lib/sdk/cargofit-sdk";
 import { CONTAINER_PRESETS, SAMPLE_PRODUCTS } from "./lib/packing/presets";
 
@@ -25,7 +63,7 @@ if (!response.ok) throw new Error(response.error);
 console.log(response.result!.metrics.loadedCount);`,
   },
   py: {
-    label: "Python SDK",
+    label: cloudText(language, "single") + " · Python",
     code: `from cargofit_client import CargoFitClient, CargoItem
 import os
 
@@ -68,9 +106,9 @@ export function verifyWebhook(rawBody: string, signature: string, secret: string
 }
 
 export default function IntegrationsPage() {
-  useLanguage();
-  const SDK_SNIPPETS = localizedSnippets();
-  const [tab, setTab] = useState<"ts" | "py" | "mcp" | "webhook">("ts");
+  const language=useLanguage();
+  const SDK_SNIPPETS = localizedSnippets(language);
+  const [tab, setTab] = useState<keyof typeof SDK_SNIPPETS>("jobs");
 
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", background: "#f8fafc", color: "#0f172a" }}>
@@ -103,7 +141,10 @@ export default function IntegrationsPage() {
               ))}
             </div>
             <div style={{ padding: "12px 16px", borderRadius: 8, background: "#f1f5f9", textAlign: "center", fontSize: 13, color: "#334155" }}>
-              <strong>{tr("接入协议层", "Protocol Layer")}</strong>: REST API (<code>cargo-fit-api-v4.1</code>) · {Object.values(SDK_SNIPPETS).map(item => item.label).join(" · ")}
+              <strong>{tr("接入协议层", "Protocol Layer")}</strong>
+              <div>{cloudText(language,"jobs")} · <code dir="ltr">/api/v1/jobs · cargo-fit-jobs-v1</code></div>
+              <div>{cloudText(language,"single")} · <code dir="ltr">/api/v1/plan · cargo-fit-api-v1.8</code></div>
+              <div>{tr("本地引擎", "Local engine")} · <code dir="ltr">cargo-fit-api-v4.1</code></div>
             </div>
             <div style={{ padding: "14px 16px", borderRadius: 8, background: "#0f766e", color: "#ffffff", textAlign: "center", fontWeight: 700, fontSize: 14 }}>
               CargoFit {tr("核心引擎", "Core engine")} v{BUILD_METADATA.engineVersion} ({tr("统一装柜求解器 + 独立几何/承重/门洞校验器", "Unified Packing Solver + Independent Oracle")})
@@ -123,7 +164,7 @@ export default function IntegrationsPage() {
         </section>
 
         {/* SDK & MCP Code Examples */}
-        <section style={{ background: "#0f172a", color: "#e2e8f0", borderRadius: 14, padding: 24, marginBottom: 24 }}>
+        <section style={{ background: "#0f172a", color: "#e2e8f0", borderRadius: 14, padding: 24, marginBottom: 24, minWidth: 0 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {(Object.keys(SDK_SNIPPETS) as Array<keyof typeof SDK_SNIPPETS>).map((key) => (
@@ -147,8 +188,9 @@ export default function IntegrationsPage() {
                 </button>
               ))}
             </div>
-            <span style={{ fontSize: 12, color: "#94a3b8" }}>
-              {tr("说明：生产网络 API / Webhook 需配置独立服务端与 API Key 鉴权。", "Note: Hosted API & webhooks require server deployment and API key auth.")}
+            <span role="status" style={{ fontSize: 13, color: "#cbd5e1", lineHeight: 1.6 }}>
+              {tab==="jobs"||tab==="jobsPy" ? <>{cloudText(language,"jobsNote")} {cloudText(language,"jobsReview")}</> :
+                tr("说明：生产网络 API / Webhook 需配置独立服务端与 API Key 鉴权。", "Note: Hosted API & webhooks require server deployment and API key auth.")}
             </span>
           </div>
           <pre dir="ltr" style={{ margin: 0, overflowX: "auto", fontSize: 13, lineHeight: 1.6, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>

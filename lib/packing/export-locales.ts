@@ -27,15 +27,15 @@ export function draftStampLabel(stamp:DraftStamp, locale:UiLanguage) {
 const print={
  zh:["现场作业","集装箱装柜作业指导书","方案编号","柜型","生成时间","草稿，仅供复核。不得据此装柜或发运","装柜坐标","外贸装箱单","装柜指导书","导出标记","工程复核失败","未核验","已装","未装"],
  "zh-TW":["現場作業","貨櫃裝載作業指導書","方案編號","櫃型","產生時間","草稿，僅供複核。不得據此裝櫃或發運","裝櫃座標","外貿裝箱單","裝櫃指導書","匯出標記","工程複核未通過","未核驗","已裝","未裝"],
- en:["Field operations","Container loading instructions","Plan ID","Vehicle type","Generated","Draft only. Do not use for loading or shipping","Loading coordinates","Commercial packing list","Loading guide","Release status","Review failures","Unverified","Loaded","Unloaded"],
- de:["Vor Ort","Anleitung zur Containerbeladung","Plan-ID","Fahrzeugtyp","Erstellt","Nur ein Entwurf. Nicht zur Beladung oder zum Versand verwenden","Ladekoordinaten","Handelspackliste","Beladeanleitung","Freigabestatus","Nicht bestandene Prüfungen","Ungeprüft","Geladen","Ungeladen"],
- fr:["Sur le terrain","Instructions de chargement du conteneur","N° du plan","Type de véhicule","Créé le","Brouillon uniquement. Ne pas utiliser pour le chargement ou l’expédition","Coordonnées de chargement","Liste de colisage","Guide de chargement","Statut de diffusion","Contrôles non validés","Non vérifiés","Chargés","Non chargés"],
+ en:["Field operations","Container loading instructions","Plan ID","Vehicle type","Generated","Draft only. Do not use for loading or shipping","Loading coordinates","Commercial packing list","Loading guide","Release status","Review failures","Unverified","Loaded","Not loaded"],
+ de:["Vor Ort","Anleitung zur Containerbeladung","Plan-ID","Fahrzeugtyp","Erstellt","Entwurf. Nicht für Beladung oder Versand verwenden","Ladekoordinaten","Handelspackliste","Beladeanleitung","Freigabestatus","Nicht bestandene Prüfungen","Ungeprüft","Geladen","Ungeladen"],
+ fr:["Sur le terrain","Instructions de chargement du conteneur","N° du plan","Type de véhicule","Créé le","Brouillon. Ne pas charger ni expédier sur cette base","Coordonnées de chargement","Liste de colisage","Guide de chargement","Statut de validation","Contrôles non validés","Non vérifiés","Chargés","Non chargés"],
  es:["Operación en campo","Instrucciones de carga del contenedor","ID del plan","Tipo de vehículo","Generado","Solo borrador. No usar para cargar ni enviar","Coordenadas de carga","Lista de empaque","Guía de carga","Estado de emisión","Revisiones no aprobadas","Sin verificar","Cargados","No cargados"],
  pt:["Operação em campo","Instruções de carga do contêiner","ID do plano","Tipo de veículo","Gerado","Apenas rascunho. Não usar para carregar nem expedir","Coordenadas de carga","Lista de embalagem","Guia de carga","Status de emissão","Revisões reprovadas","Não verificados","Carregados","Não carregados"],
  ja:["現場作業","コンテナ積載作業指示書","計画ID","車両種別","作成日時","下書きです。積載や出荷には使用しないでください","積載座標","梱包明細書","積載ガイド","発行状況","レビュー不合格","未確認","積載済み","未積載"],
  ko:["현장 작업","컨테이너 적재 작업 지침서","계획 ID","차량 유형","생성 시간","초안 전용. 적재 또는 출하에 사용하지 마십시오","적재 좌표","포장 명세서","적재 안내서","발행 상태","검토 미통과","미검증","적재 완료","미적재"],
  ar:["العمليات الميدانية","تعليمات تحميل الحاوية","معرّف الخطة","نوع المركبة","تاريخ الإنشاء","مسودة للمراجعة فقط. لا تستخدمها للتحميل أو الشحن","إحداثيات التحميل","قائمة التعبئة التجارية","دليل التحميل","حالة الإصدار","فشل المراجعة","لم يُتحقق منها","محمّلة","غير محمّلة"],
- ru:["Работа на площадке","Инструкция по загрузке контейнера","Идентификатор плана","Тип транспорта","Создано","Только черновик. Не использовать для загрузки или отправки","Координаты загрузки","Упаковочный лист","Руководство по загрузке","Статус выпуска","Не пройдено проверок","Не проверено","Загружено","Не загружено"],
+ ru:["Работа на площадке","Инструкция по загрузке контейнера","Идентификатор плана","Тип транспорта","Создано","Черновик. Не грузить и не отправлять по нему","Координаты загрузки","Упаковочный лист","Руководство по загрузке","Статус выпуска","Не пройдено проверок","Не проверено","Загружено","Не загружено"],
  it:["Operazioni sul campo","Istruzioni per il carico del container","ID del piano","Tipo di veicolo","Generato","Solo bozza. Non usare per il carico o la spedizione","Coordinate di carico","Lista di imballaggio","Guida di carico","Stato di emissione","Verifiche non superate","Non verificati","Caricati","Non caricati"],
  pl:["Praca na miejscu","Instrukcja załadunku kontenera","Identyfikator planu","Typ pojazdu","Utworzono","Tylko szkic. Nie używać do załadunku ani wysyłki","Współrzędne załadunku","Lista pakowa","Instrukcja załadunku","Stan wydania","Niezaliczone kontrole","Niezweryfikowane","Załadowano","Nie załadowano"],
  nl:["Werk op locatie","Instructies voor containerbelading","Plan-ID","Voertuigtype","Aangemaakt","Alleen concept. Niet gebruiken voor laden of verzenden","Laadcoördinaten","Paklijst","Laadgids","Vrijgavestatus","Mislukte controles","Niet geverifieerd","Geladen","Niet geladen"],
@@ -76,9 +76,18 @@ const spreadsheets={
  nl:["Doosnummer","Omschrijving","Dozen","Doosafmetingen","Nettogewicht","Brutogewicht","Per doos","Totaal","Containernummer","Zegelnummer","Factuurnummer","Nettogewicht ontbreekt; weeg vóór vrijgave","Het doosvolume is exclusief pallets en beschermmateriaal","Andere geregistreerde ladingmassa","Eigen gewicht van pallets","Werkelijk aantal pallets","Item","Waarde","Brutogewicht van zending","Geladen volume inclusief verpakking","Volume","Klant","Bestemming"],
 } as const;
 
+const cartonGrossWeight:Record<UiLanguage,string>={
+  zh:"外箱总毛重","zh-TW":"外箱總毛重",en:"Total gross weight of cartons",
+  de:"Gesamtbruttogewicht der Kartons",fr:"Poids brut total des cartons",
+  es:"Peso bruto total de las cajas",pt:"Peso bruto total das caixas",
+  ja:"外装箱の総重量合計",ko:"외부 상자 총중량 합계",ar:"إجمالي الوزن القائم للصناديق",
+  ru:"Суммарная масса брутто коробок",it:"Peso lordo totale dei colli",
+  pl:"Łączna masa brutto kartonów",nl:"Totaal brutogewicht van de dozen",
+};
+
 export function spreadsheetExportLabels(locale:UiLanguage){
   const [carton,name,quantity,size,net,gross,unit,total,container,seal,invoice,netNote,volumeNote,other,palletTare,palletCount,item,value,shipment,envelope,volume,customer,destination]=spreadsheets[locale];
-  return {carton,name,quantity,size,net,gross,unit,total,container,seal,invoice,netNote,volumeNote,other,palletTare,palletCount,item,value,shipment,envelope,volume,customer,destination};
+  return {carton,name,quantity,size,net,gross,cartonGross:cartonGrossWeight[locale],unit,total,container,seal,invoice,netNote,volumeNote,other,palletTare,palletCount,item,value,shipment,envelope,volume,customer,destination};
 }
 
 const guide={

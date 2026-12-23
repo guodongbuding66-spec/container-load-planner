@@ -1,7 +1,7 @@
 import { CLOUD_BASE } from "../lib/cloud/protocol";
+import { getAppLanguage } from "./language";
 import { isCargoCloudUpload } from "../lib/packing/crew-share-contract";
 import { isLocalPrivacyModeEnabled } from "../lib/packing/version-meta";
-import { tr } from "./language";
 
 export class CloudClientError extends Error {
   constructor(readonly code: string, readonly status: number) { super(code); }
@@ -30,16 +30,18 @@ const errors: Record<string, [string, string]> = {
   "integrity-error": ["文件完整性检查失败。", "The file failed its integrity check."],
 };
 
-export function cloudMessage(error: unknown) {
-  const reason = error instanceof CloudClientError ? errors[error.code] : undefined;
-  return tr(...(reason ?? ["云端服务暂不可用，请稍后重试。", "Cloud services are unavailable. Try again later."]));
+export type CloudNotice = [string, string];
+export function cloudMessage(error: unknown): CloudNotice {
+  const reason = error instanceof CloudClientError && Object.hasOwn(errors, error.code) ? errors[error.code] : undefined;
+  return reason ?? ["云端服务暂不可用，请稍后重试。", "Cloud services are unavailable. Try again later."];
 }
 
 export async function cargoRequest<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
   if (isCargoCloudUpload(path, body) && isLocalPrivacyModeEnabled()) throw new CloudClientError("local-privacy", 403);
   const response = await fetch(CLOUD_BASE + path, {
     method: body ? "POST" : "GET", credentials: "same-origin", cache: "no-store", signal,
-    ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
+    ...(body ? { headers: { "content-type": "application/json" },
+      body: JSON.stringify(path.startsWith("/auth/")?{...body,language:getAppLanguage()}:body) } : {}),
   });
   const value = await response.json().catch(() => null) as { error?: string } | null;
   if (!response.ok || value === null) throw new CloudClientError(value?.error ?? "unavailable", response.status);

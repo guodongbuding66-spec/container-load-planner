@@ -39,6 +39,9 @@
     }
   ],
   "functions": {
+    "api/v1/jobs.mjs": {
+      "includeFiles": "server-build/cargo.mjs"
+    },
     "api/cargo.mjs": {
       "includeFiles": "server-build/cargo.mjs"
     }

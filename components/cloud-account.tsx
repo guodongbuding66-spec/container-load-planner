@@ -3,7 +3,7 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent, type Ref } from "react";
 import { Cloud } from "lucide-react";
 import { CLOUD_API_VERSION, type CloudRevision, type CloudSession } from "../lib/cloud/protocol";
-import { cargoRequest, CloudClientError, cloudMessage } from "./cloud-client";
+import { cargoRequest, CloudClientError, cloudMessage, type CloudNotice } from "./cloud-client";
 import { CloudOrgWorkspace } from "./cloud-org-workspace";
 import { FeatureDialog } from "./feature-dialog";
 import { tr, useLanguage } from "./language";
@@ -46,7 +46,7 @@ function CloudDialogBody({ backup, disabled, onRestore, link }: Props & { link: 
   const [status, setStatus] = useState<Status>();
   const [session, setSession] = useState<CloudSession | null>(null);
   const [activeOrg, setActiveOrg] = useState("");
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState<CloudNotice>();
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const org = session?.orgs.find(row => row.id === activeOrg) ?? session?.orgs[0];
@@ -75,7 +75,7 @@ function CloudDialogBody({ backup, disabled, onRestore, link }: Props & { link: 
   async function loadIdentity() {
     const identity = await cargoRequest<CloudSession>("/data", { action: "me" });
     setSession(identity);
-    setNote("");
+    setNote(undefined);
     return identity;
   }
   async function leave(all: boolean) {
@@ -85,7 +85,7 @@ function CloudDialogBody({ backup, disabled, onRestore, link }: Props & { link: 
       await cargoRequest("/auth/sign-out", {});
       setSession(null);
       setActiveOrg("");
-      setNote(tr("已退出账号。", "Signed out."));
+      setNote(["已退出账号。", "Signed out."]);
     } catch (error) { setNote(cloudMessage(error)); }
     finally { setBusy(false); }
   }
@@ -108,7 +108,7 @@ function CloudDialogBody({ backup, disabled, onRestore, link }: Props & { link: 
     {status.mode === "sandbox" && <p className="feature-note">{tr("沙箱环境 · 请使用测试数据。", "Sandbox environment · use test data.")}</p>}
     {link === "#cloudPayment=return" && <p className="feature-note">{tr("已返回装柜智算。会员状态以服务端支付对账结果为准。", "You returned to CargoFit. Membership reflects the server's payment reconciliation.")}</p>}
     {link.startsWith("#cloudShare=") && <div className="feature-toolbar"><button className="button" disabled={busy || disabled} onClick={acceptShared}>{tr("读取共享版本并预览恢复", "Read shared revision and preview restore")}</button></div>}
-    {!!note && <p role="status">{note}</p>}
+    {!!note && <p role="status">{note && tr(...note)}</p>}
     {session && org ? <>
       <div className="feature-toolbar cloud-session">
         <span><strong>{session.user.name}</strong> · {session.user.email}</span>
@@ -120,7 +120,7 @@ function CloudDialogBody({ backup, disabled, onRestore, link }: Props & { link: 
       </div>
       <CloudOrgWorkspace key={session.user.email + "/" + org.id} org={org} actorEmail={session.user.email} backup={backup} disabled={disabled || busy}
         sandbox={status.sandbox === true} onRestore={onRestore} onJoin={async id => { await loadIdentity(); setActiveOrg(id); }}
-        onExpired={() => { setSession(null); setActiveOrg(""); setNote(tr("会话已结束，请重新登录。", "Your session ended. Sign in again.")); }} />
+        onExpired={() => { setSession(null); setActiveOrg(""); setNote(["会话已结束，请重新登录。", "Your session ended. Sign in again."]); }} />
     </> : <CloudSignIn onSignedIn={loadIdentity} />}
   </>;
 }
@@ -139,25 +139,25 @@ function CloudSignIn({ onSignedIn }: { onSignedIn: () => Promise<CloudSession> }
   const [mode, setMode] = useState<AuthForm>("request-code");
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<CloudNotice>();
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     const data = Object.fromEntries(new FormData(event.currentTarget));
     setBusy(true);
-    setNotice("");
+    setNotice(undefined);
     try {
       await cargoRequest("/auth" + routes[mode], data);
       if (mode === "sign-in" || mode === "code") await onSignedIn();
-      if (mode === "request-code") { setMode("code"); setNotice(tr("请查收 8 位邮箱验证码。", "Check your email for the 8-digit code.")); }
-      if (mode === "request-reset") { setMode("reset"); setNotice(tr("已受理重置请求。请查收邮箱。", "Reset requested. Check your inbox.")); }
-      if (mode === "reset") { setMode("sign-in"); setNotice(tr("操作完成，请登录。", "Done. Sign in to continue.")); }
+      if (mode === "request-code") { setMode("code"); setNotice(["请查收 8 位邮箱验证码。", "Check your email for the 8-digit code."]); }
+      if (mode === "request-reset") { setMode("reset"); setNotice(["已受理重置请求。请查收邮箱。", "Reset requested. Check your inbox."]); }
+      if (mode === "reset") { setMode("sign-in"); setNotice(["操作完成，请登录。", "Done. Sign in to continue."]); }
     } catch (error) { setNotice(cloudMessage(error)); }
     finally { setBusy(false); }
   }
   async function resend() {
     setBusy(true);
-    try { await cargoRequest("/auth/email-otp/send-verification-otp", { email }); setNotice(tr("已受理验证码请求。请查收邮箱。", "Code requested. Check your inbox.")); }
+    try { await cargoRequest("/auth/email-otp/send-verification-otp", { email }); setNotice(["已受理验证码请求。请查收邮箱。", "Code requested. Check your inbox."]); }
     catch (error) { setNotice(cloudMessage(error)); }
     finally { setBusy(false); }
   }
@@ -176,7 +176,7 @@ function CloudSignIn({ onSignedIn }: { onSignedIn: () => Promise<CloudSession> }
       </fieldset>
     </form>
     <div className="feature-toolbar">{(["request-code", "code", "sign-in", "request-reset", "reset"] as const).filter(key => key !== mode).map(key =>
-      <button key={key} type="button" className="button ghost" disabled={busy} onClick={() => { setMode(key); setNotice(""); }}>{tr(...labels[key])}</button>)}</div>
-    <p role="status">{notice}</p>
+      <button key={key} type="button" className="button ghost" disabled={busy} onClick={() => { setMode(key); setNotice(undefined); }}>{tr(...labels[key])}</button>)}</div>
+    <p role="status">{notice && tr(...notice)}</p>
   </>;
 }

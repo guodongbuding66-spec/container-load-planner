@@ -21,6 +21,7 @@ const [pages, vercel] = CLOUD_ORIGINS;
 const TEST_SECRET = "whsec_cargofit_isolated_fixture";
 const PASSWORD = "fixture-passphrase-2026";
 const mail = new Map<string, string>();
+const messageLocale = new Map<string, string | undefined>();
 const payload = readFileSync(new URL("../../docs/field-upgrades/evidence/v0.79.0-field-workspace-fixture.json", import.meta.url), "utf8");
 const key = () => randomUUID();
 let db: PGlite, socket: PGLiteSocketServer, pool: Pool, runtime: CloudRuntime;
@@ -79,7 +80,10 @@ beforeAll(async () => {
   pool = createCloudPool(`postgresql://postgres@${socket.getServerConn()}/postgres`);
   const settings = {
     origins: CLOUD_ORIGINS, secret: "fixture_6f915f833833254d590f213e_0a8bad1a7d0947a9", secure: true,
-    async sendMail(data: { email: string; otp: string; type: string }) { mail.set(`${data.type}/${data.email}`, data.otp); },
+    async sendMail(data: { email: string; otp: string; type: string; language?: string }) {
+      mail.set(`${data.type}/${data.email}`, data.otp);
+      messageLocale.set(data.email, data.language);
+    },
   };
   await (await getMigrations(cloudAuthOptions(pool, settings))).runMigrations();
   await pool.query("INSERT INTO cf_environment(mode) VALUES('sandbox')");
@@ -93,6 +97,14 @@ afterAll(async () => {
 });
 
 describe("dual-origin account service", () => {
+  it("passes the selected locale to the verification email for each account request", async () => {
+    for(const language of ["zh","zh-TW","en","de","fr","es","pt","ja","ko","ar","ru","it","pl","nl"]){
+      const email=nextUser();
+      const res=await auth("/email-otp/send-verification-otp",{email,language});
+      expect(res.status).toBe(200);
+      expect(messageLocale.get(email)).toBe(language);
+    }
+  });
   it("isolates machine clients and atomically shares each team's monthly planning budget", async () => {
     const {orgId}=await account();
     const token=newToken(),spare=newToken();

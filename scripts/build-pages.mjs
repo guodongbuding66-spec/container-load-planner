@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { copyFile, readFile, readdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFile, readFile, readdir, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,6 +24,22 @@ if (preStamp.status !== 0) process.exit(preStamp.status ?? 1);
 
 // Freeze the original stamp in this process; a second build may rewrite public/ during compilation.
 const sourceStamp = JSON.parse(await readFile("public/build-manifest.json", "utf8"));
+// Webpack's classic worker runtime uses serial importScripts for shared chunks.
+// Serve one content-addressed, same-origin module per worker in a static export.
+// Compute it within the source stamp window and attest it alongside the pages.
+const resources = new Map();
+for (const [name, key] of [["spreadsheet","NEXT_PUBLIC_SHEET_WORKER"],["manifest","NEXT_PUBLIC_MANIFEST_WORKER"],["manifest-site","NEXT_PUBLIC_MANIFEST_SITE_WORKER"]]) {
+  const entry = "lib/packing/" + name + ".worker.ts";
+  if (!existsSync(entry)) continue;
+  const {build:bundle} = await import("esbuild");
+  const {outputFiles} = await bundle({entryPoints:[entry],bundle:true,write:false,minify:true,
+    format:"esm",platform:"browser",target:"es2020",legalComments:"inline"});
+  const data=outputFiles[0].contents;
+  const hash=createHash("sha256").update(data).digest("hex").slice(0,24);
+  const path="/_next/static/workers/"+name+"-"+hash+".js";
+  sharedEnv[key]=path;
+  resources.set(path,data);
+}
 const build = spawnSync(process.execPath, [next, "build", "--webpack"], {
   env: sharedEnv,
   stdio: "inherit",
@@ -41,6 +59,13 @@ if (process.platform === "win32") {
     const segmentRoot = join("out", ...parts.slice(0, segmentStart), parts[segmentStart]);
     await copyFile(source, join(dirname(segmentRoot), parts.slice(segmentStart).join(".")));
   }
+}
+
+for(const [path,data] of resources){
+  const file=join("out",path.slice(1));
+  await mkdir(dirname(file),{recursive:true});
+  await writeFile(file,data);
+  console.log("[worker]",path,data.length);
 }
 
 // CF-225: Compute real post-build artifact file manifest & SHA-256 over `out/`

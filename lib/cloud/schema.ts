@@ -22,6 +22,51 @@ CREATE TABLE IF NOT EXISTS cargofit_cloud.cf_plan_usage (
   total integer NOT NULL CHECK (total >= 0),
   PRIMARY KEY (org_id,period)
 );
+-- The web function only enqueues work. The independent Node process renews its
+-- availability and holds an expiring lease for the CPU-bound solver.
+CREATE TABLE IF NOT EXISTS cargofit_cloud.cf_plan_worker (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  seen_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cargofit_cloud.cf_plan_job (
+  id uuid PRIMARY KEY,
+  org_id uuid NOT NULL REFERENCES cargofit_cloud.cf_org(id),
+  request_key uuid NOT NULL,
+  fingerprint char(64) NOT NULL,
+  grant_until timestamptz NOT NULL,
+  units integer NOT NULL CHECK (units BETWEEN 1 AND 20),
+  state text NOT NULL CHECK (state IN ('queued','running','completed','failed','cancelled','expired')),
+  progress smallint NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
+  attempts smallint NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 3),
+  lease uuid,
+  lease_until timestamptz,
+  payload text,
+  result text,
+  failure text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL DEFAULT (now()+interval '24 hours'),
+  UNIQUE (org_id,request_key),
+  UNIQUE (org_id,id),
+  CHECK ((state='running')=(lease IS NOT NULL AND lease_until IS NOT NULL)),
+  CHECK ((state IN ('queued','running'))=(payload IS NOT NULL)),
+  CHECK ((state='completed')=(result IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS cf_plan_job_pending ON cargofit_cloud.cf_plan_job(created_at,id)
+  WHERE state IN ('queued','running');
+CREATE INDEX IF NOT EXISTS cf_plan_job_expiry ON cargofit_cloud.cf_plan_job(expires_at);
+CREATE INDEX IF NOT EXISTS cf_plan_job_cleanup ON cargofit_cloud.cf_plan_job(created_at);
+CREATE TABLE IF NOT EXISTS cargofit_cloud.cf_plan_event (
+  seq bigserial PRIMARY KEY,
+  org_id uuid NOT NULL,
+  job_id uuid NOT NULL,
+  state text NOT NULL,
+  attempt smallint NOT NULL,
+  progress smallint NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (org_id,job_id) REFERENCES cargofit_cloud.cf_plan_job(org_id,id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS cf_plan_event_job ON cargofit_cloud.cf_plan_event(org_id,job_id,seq);
 CREATE TABLE IF NOT EXISTS cargofit_cloud.cf_member (
   org_id uuid NOT NULL REFERENCES cargofit_cloud.cf_org(id),
   user_id text NOT NULL,

@@ -8,21 +8,20 @@ import { reviewedRevision, revisionReviewKey } from "../lib/cloud/revision-revie
 import { CloudAuditHistory } from "./cloud-audit-history";
 import { isLocalPrivacyModeEnabled } from "../lib/packing/version-meta";
 import { parseWorkspaceBackup } from "../lib/packing/workspace-file";
-import { cargoRequest, CloudClientError, cloudMessage, downloadCloud } from "./cloud-client";
+import { cargoRequest, CloudClientError, cloudMessage, type CloudNotice, downloadCloud } from "./cloud-client";
 import { CloudMembership, CloudSharing } from "./cloud-membership";
 import { tr, useLanguage } from "./language";
+import { cloudFormats } from "../lib/cloud/cloud-formats";
 
 type Props = { org: CloudOrg; actorEmail: string; backup: string; disabled: boolean; sandbox: boolean; onRestore: (payload: string) => void; onJoin: (orgId: string) => Promise<void>; onExpired: () => void };
 export type CloudCommand = <T>(action: string, body?: object) => Promise<T>;
-export type CloudAction = (fn: () => Promise<void>, success?: string) => Promise<void>;
+export type CloudAction = (fn: () => Promise<void>, success?: CloudNotice) => Promise<void>;
 const roleLabels = { owner: ["所有者", "Owner"], editor: ["编辑", "Editor"], viewer: ["只读", "Viewer"] } as const;
 const kinds: Record<ArchiveKind, [string, string]> = {
   field: ["现场事件 JSON", "Field events JSON"], weighing: ["核重 JSON", "Weighing JSON"],
   operations: ["作业记录 JSON", "Operation records JSON"], "fleet-handoff": ["多柜交接 JSON", "Fleet handoff JSON"], photo: ["照片", "Photo"],
 };
-const sizeText = (n: number) => n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`;
-const stamp = (value: string) => new Date(value).toLocaleString();
-type Staged = { payload: string; rows: number; bytes: number; source: string };
+type Staged = { payload: string; rows: number; bytes: number; source?: string };
 type Context = { project: CloudProject; revisions: CloudRevision[]; current: CloudRevision; page: number; assets: CloudAsset[] };
 
 async function photoPayload(file: File) {
@@ -33,14 +32,14 @@ async function photoPayload(file: File) {
 }
 
 export function CloudOrgWorkspace({ org, actorEmail, backup, disabled, sandbox, onRestore, onJoin, onExpired }: Props) {
-  useLanguage();
+  const { date: stamp, size: sizeText } = cloudFormats(useLanguage());
   const [projects, setProjects] = useState<CloudProject[]>([]);
   const [access, setAccess] = useState<CloudEntitlement>();
   const [context, setContext] = useState<Context>();
   const [stage, setStage] = useState<Staged>();
   const [approvedHead, setApprovedHead] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<CloudNotice>();
   const [busy, setBusy] = useState(false);
   const [kind, setKind] = useState<ArchiveKind>("field");
   const [assetFile, setAssetFile] = useState<File>();
@@ -95,7 +94,7 @@ export function CloudOrgWorkspace({ org, actorEmail, backup, disabled, sandbox, 
     if (running.current || alive.current?.signal.aborted) return;
     running.current = true;
     setBusy(true);
-    setNotice("");
+    setNotice(undefined);
     try {
       await fn();
       if (!alive.current?.signal.aborted && success) setNotice(success);
@@ -137,7 +136,7 @@ export function CloudOrgWorkspace({ org, actorEmail, backup, disabled, sandbox, 
     const receipt = await command<CloudWriteReceipt>("write-receipt", { key: entry.key });
     if (receipt.state === "not-found") {
       setReceiptMissing(true);
-      setNotice(tr("暂未找到已提交回执。原请求可能仍在处理中；优先使用相同资料重试。", "No committed receipt found. The original request may still be processing; prefer retrying identical data."));
+      setNotice(["暂未找到已提交回执。原请求可能仍在处理中；优先使用相同资料重试。", "No committed receipt found. The original request may still be processing; prefer retrying identical data."]);
       return;
     }
     if (receipt.state !== "committed" || !receipt.projectId || !receipt.resourceId) throw new CloudClientError("unavailable", 503);
@@ -155,7 +154,7 @@ export function CloudOrgWorkspace({ org, actorEmail, backup, disabled, sandbox, 
     const list = await refresh();
     const item = list.find(row => row.id === receipt.projectId);
     if (item) await selectProject(item);
-    setNotice(tr("已确认此前的云端写入成功。请核对已保存项目，避免再次上传。", "The previous cloud write is confirmed. Review the saved project before uploading again."));
+    setNotice(["已确认此前的云端写入成功。请核对已保存项目，避免再次上传。", "The previous cloud write is confirmed. Review the saved project before uploading again."]);
   }
   function abandonReceipt() {
     if (!pending || !receiptMissing || !journalScope.current) return;
@@ -163,7 +162,7 @@ export function CloudOrgWorkspace({ org, actorEmail, backup, disabled, sandbox, 
     clearPendingWrite(sessionStorage, journalScope.current, pending.key);
     setPending(null); setReceiptMissing(false); setApprovedHead(null);
   }
-  function preview(payload: string, source: string) {
+  function preview(payload: string, source?: string) {
     const bytes = new TextEncoder().encode(payload).length;
     if (bytes > MAX_CLOUD_FILE_BYTES) throw new CloudClientError("file-too-large", 413);
     try {
@@ -236,7 +235,7 @@ export function CloudOrgWorkspace({ org, actorEmail, backup, disabled, sandbox, 
       <strong>{tr(roleLabels[org.role][0], roleLabels[org.role][1])}</strong>
       <button className="button" disabled={busy || disabled} onClick={() => void run(refreshSelected)}>{tr("刷新云端资料", "Refresh cloud data")}</button>
     </div>
-    <p role="status">{notice}</p>
+    <p role="status">{notice && tr(...notice)}</p>
     {pending && <fieldset className="cloud-section" disabled={busy || disabled}>
       <legend>{tr("待确认云端写入", "Unresolved cloud write")}</legend>
       <p className="feature-note">{tr("保留了请求编号，但未保存货物明细。可核对服务器回执，或选择完全相同的资料、操作和目标后重试。", "The request ID is retained without cargo contents. Check its receipt, or retry the exact same data, operation and target.")} · <span style={{ overflowWrap: "anywhere" }}>{pending.key}</span></p>
@@ -269,7 +268,7 @@ export function CloudOrgWorkspace({ org, actorEmail, backup, disabled, sandbox, 
       </>}
       {canWrite && <>
         <div className="feature-toolbar">
-          <button className="button" onClick={() => void run(async () => preview(backup, tr("当前工作区", "Current workspace")))}>{tr("预览当前工作区", "Preview current workspace")}</button>
+          <button className="button" onClick={() => void run(async () => preview(backup))}>{tr("预览当前工作区", "Preview current workspace")}</button>
           <label>{tr("迁入本机备份", "Stage a local backup")}<LocalFilePicker type="file" accept=".json,application/json" onChange={event => {
             const file = event.target.files?.[0]; event.target.value = "";
             if (file) void run(async () => {
@@ -279,15 +278,15 @@ export function CloudOrgWorkspace({ org, actorEmail, backup, disabled, sandbox, 
           }}/></label>
         </div>
         {stage && <>
-          <p className="feature-note">{stage.source} · {stage.rows} {tr("货物行", "cargo rows")} · {sizeText(stage.bytes)}</p>
+          <p className="feature-note">{stage.source ?? tr("当前工作区", "Current workspace")} · {stage.rows} {tr("货物行", "cargo rows")} · {sizeText(stage.bytes)}</p>
           <label>{tr("新项目名称", "New project name")}<input value={name} maxLength={120} onChange={event => setName(event.target.value)}/></label>
           {context && <div className="feature-note">
             <p>{tr("追加目标", "Append target")}: {context.project.name} · {tr("当前云端头版本", "Current cloud head")} {context.project.head.slice(0, 12)}</p>
             <label><input type="checkbox" checked={reviewedRevision(context.project, approvedHead)} onChange={event => setApprovedHead(event.target.checked ? revisionReviewKey(context.project) : null)}/>{tr("已核对当前云端版本，确认追加此预览。历史版本不会被覆盖。", "I reviewed the current cloud head and confirm appending this preview. History will not be overwritten.")}</label>
           </div>}
           <div className="feature-toolbar">
-            <button className="button primary" disabled={!journalReady || !name.trim()} onClick={() => void run(() => save(true), tr("已保存新项目。", "Project saved."))}>{tr("保存为新项目", "Save as a new project")}</button>
-            {context && <button className="button" disabled={!journalReady || !reviewedRevision(context.project, approvedHead)} onClick={() => void run(() => save(false), tr("已追加新版本。", "Revision appended."))}>{tr("追加到所选项目", "Append to the selected project")}</button>}
+            <button className="button primary" disabled={!journalReady || !name.trim()} onClick={() => void run(() => save(true), ["已保存新项目。", "Project saved."])}>{tr("保存为新项目", "Save as a new project")}</button>
+            {context && <button className="button" disabled={!journalReady || !reviewedRevision(context.project, approvedHead)} onClick={() => void run(() => save(false), ["已追加新版本。", "Revision appended."])}>{tr("追加到所选项目", "Append to the selected project")}</button>}
             <button className="button ghost" onClick={() => { setStage(undefined); setApprovedHead(null); }}>{tr("取消上传预览", "Discard upload preview")}</button>
           </div>
         </>}
@@ -299,7 +298,7 @@ export function CloudOrgWorkspace({ org, actorEmail, backup, disabled, sandbox, 
         <button className="button small" onClick={() => void run(() => getAsset(asset))}>{asset.name}</button> · {tr(...kinds[asset.kind])} · {sizeText(asset.bytes)}
       </li>)}</ul>
       {canWrite && <form className="feature-toolbar" onSubmit={(event: FormEvent) => {
-        event.preventDefault(); void run(uploadArchive, tr("已归档私有附件。", "Private file archived."));
+        event.preventDefault(); void run(uploadArchive, ["已归档私有附件。", "Private file archived."]);
       }}>
         <label>{tr("附件类型", "Archive type")}<select value={kind} onChange={event => {
           setKind(event.target.value as ArchiveKind); setAssetFile(undefined); if (archiveInput.current) archiveInput.current.value = "";

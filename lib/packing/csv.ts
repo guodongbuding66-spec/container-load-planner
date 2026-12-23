@@ -20,7 +20,8 @@ import { isLengthUnit, isWeightUnit, toKilograms, toMillimeters, fromMillimeters
 import { ORDER_COLUMNS, orderHeaders, orderColumnKey, normalizeOrderCell, orderCellLabel, orderSheetLabels, type OrderColumn, type SheetExample } from "./order-sheet-language";
 import { roundedCartonVolumeCbm } from "./volume";
 
-export const MAX_CSV_BYTES = 5 * 1024 * 1024;
+import {MAX_CSV_BYTES} from "./spreadsheet-zip";
+export {MAX_CSV_BYTES};
 export const MAX_CSV_ROWS = 10_000;
 export const PLACEMENT_CSV_HEADER = "序号,SKU,品名,套装编码,套号,套内序号,X(mm),Y(mm),Z(mm),长(mm),宽(mm),高(mm),方向,层级,重量(kg),记录类型,托盘关联,客户,目的地,卸货站次,货物外形,圆筒轴向,顶边或顶径比例,竖壁厚度比例,横壁厚度比例,高台长度比例,低台高度比例,旋转轴符号,实体模型JSON,保护间隙(mm),装载方式,坐标用途";
 

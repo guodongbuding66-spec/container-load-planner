@@ -54,7 +54,7 @@ export function ManifestSequence({plan,selected,settings,byId,lengthUnit,weightU
       <input type="range" aria-label={j.check} min={1} max={boxes.length} value={step||1} onChange={e=>setStep(Number(e.target.value))}/>
       <button type="button" className="button" disabled={step===boxes.length} onClick={()=>setStep(step+1)}>{j.next}</button>
     </div>
-    <p className="manifest-active" aria-live="polite">{b?<>{direction==="load"?t.load:t.unload} <b>{step} / {boxes.length}</b> · <bdi>{b.sku}</bdi> · {t.row} {byId.get(b.productId)!.row} · {t.stop} {settings.stops[byId.get(b.productId)!.row]||"—"} · <bdi dir="ltr">{coord(active)} {lengthUnit}</bdi> · {showWeight(b.weight)} {weightUnit} · {j.support} {support(active)}</>:j.all+" · "+t.load+" 1–"+boxes.length}</p>
+    <p className="manifest-active" aria-live="polite">{b?<>{direction==="load"?t.load:t.unload} <b>{step} / {boxes.length}</b> · <bdi>{b.sku}</bdi> · {t.row} {byId.get(b.productId)!.row} · {t.stop} {(settings.stops[byId.get(b.productId)!.row]??byId.get(b.productId)!.product.orderLine?.stop)||"—"} · <bdi dir="ltr">{coord(active)} {lengthUnit}</bdi> · {showWeight(b.weight)} {weightUnit} · {j.support} {support(active)}</>:j.all+" · "+t.load+" 1–"+boxes.length}</p>
     <svg role="img" aria-label={j.check} viewBox={"0 0 "+current.container.length+" "+current.container.width} className="manifest-map" direction="ltr">
       {Array.from(visible.values(),i=>{
         const item=boxes[i],focus=i===active;
@@ -72,7 +72,7 @@ export function ManifestSequence({plan,selected,settings,byId,lengthUnit,weightU
         return <tr key={item.id} aria-current={active===i?"step":undefined}>
           <td><button type="button" aria-label={t.load+" "+(i+1)} onClick={()=>{setDirection("load");setStep(i+1);}}>{i+1}</button></td>
           <td><button type="button" aria-label={t.unload+" "+unloadOrder.get(item.id)} onClick={()=>{setDirection("unload");setStep(unloadOrder.get(item.id)!);}}>{unloadOrder.get(item.id)}</button></td>
-          <td>{settings.stops[r.row]||"—"}</td><td>{r.row}</td><td><bdi>{item.sku} {r.part}</bdi></td><td>{r.cartons/r.product.quantity}</td>
+          <td>{(settings.stops[r.row]??r.product.orderLine?.stop)||"—"}</td><td>{r.row}</td><td><bdi>{item.sku} {r.part}</bdi></td><td>{r.cartons/r.product.quantity}</td>
           <td>{showWeight(item.weight)}</td><td>{support(i)}</td><td dir="ltr">{coord(i)}</td></tr>;
       })}</tbody></table></div>
   </>;

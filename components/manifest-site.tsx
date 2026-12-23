@@ -1,0 +1,229 @@
+"use client";
+import {useEffect,useId,useRef,useState} from "react";
+import {Forklift as ForkliftIcon,LockKeyhole,RotateCcw} from "lucide-react";
+import {NumericInput} from "./numeric-input";
+import {useLanguage} from "./language";
+import {ManifestSiteReplay} from "./manifest-site-replay";
+import {FieldSizes,ManifestField,type Journal} from "./manifest-site-field";
+import {fieldGeometry,retainFieldChecks,type FieldPlan,type SiteMeasure} from "../lib/packing/manifest-site-field";
+import {manifestClearances} from "../lib/packing/manifest-clearances";
+import {handlingCopy} from "../lib/packing/handling-copy";
+import type {ManifestSheet} from "../lib/packing/business-manifest";
+import type {ManifestSettings} from "../lib/packing/manifest-fleet";
+import type {SiteResult} from "../lib/packing/manifest-site-reflow";
+import {forkFields,hasMachine,type Forklift,type SiteOptions} from "../lib/packing/manifest-site";
+import {siteCopy} from "../lib/packing/manifest-site-copy";
+import {manifestCopy} from "../lib/packing/manifest-copy";
+import {jointCopy} from "../lib/packing/joint-load-copy";
+import {fromKilograms,fromMillimeters,isLengthUnit,toKilograms,toMillimeters,type WeightUnit} from "../lib/packing/units";
+import css from "./manifest-site.module.css";
+
+type Props={
+  sheet:ManifestSheet;
+  plan:FieldPlan;
+  selected:number;
+  settings:ManifestSettings;
+  lengthUnit:string;
+  weightUnit:WeightUnit;
+  showLength:(value:number)=>string;
+  showWeight:(value:number)=>string;
+  onChange:(plan:FieldPlan)=>void;
+  onLocked?:(locked:boolean)=>void;
+};
+type MachineState={data:Partial<Forklift>;demo:boolean;all:boolean;reset:number};
+type Margins={spacing:number;padding:number;reserve:number};
+type History={before:FieldPlan;after:FieldPlan;selected:number};
+const sample:Forklift={truckWidth:1000,truckLength:2000,mast:2040,forkLength:1000,forkSpan:700,
+  rise:70,maxLift:1900,payload:600,turnRadius:2500,apron:5100};
+
+function undoAllowed(history:History|undefined,current:FieldPlan,selected:number,n:number){
+  if (!history||history.selected!==selected||history.after!==current)return false;
+  const previous=history.before.siteMeasured?.[selected]??[];
+  const applied=history.after.siteMeasured?.[selected]??[];
+  const changed=(id:string)=>JSON.stringify(previous.find(m=>m.id===id))!==JSON.stringify(applied.find(m=>m.id===id));
+  const older=history.before.result.loads[selected].plan.placements;
+  return current.result.loads[selected].plan.placements.slice(0,n).every((b,i)=>
+    !changed(b.id) && b.id===older[i]?.id && b.x===older[i].x && b.y===older[i].y && b.z===older[i].z);
+}
+
+export function ManifestSite(props:Props){
+  const {sheet,plan,selected,onChange,onLocked}=props;
+  const lang=useLanguage(),s=siteCopy(lang),t=manifestCopy(lang),h=handlingCopy(lang);
+  const id=useId();
+  const [mode,setMode]=useState<"machine"|"reflow"|"field">();
+  const [journals,setJournals]=useState<Record<number,Journal>>({});
+  const journal=journals[selected]??{rows:{}};
+  const shifted=Object.values(journal.rows).some(r=>r.shift==="aside");
+  const onJournal=(value:Journal)=>setJournals(prev=>({...prev,[selected]:value}));
+  const [locks,setLocks]=useState<Record<number,number>>({});
+  const [margins,setMargins]=useState<Record<number,Margins>>({});
+  const [history,setHistory]=useState<History>();
+  const [rig,setRig]=useState<MachineState>({data:{},all:!sheet.rows.some(r=>r.pallets),demo:false,reset:0});
+  const palletIds=sheet.rows.filter(r=>r.pallets||r.product.cargoType==="pallet").map(r=>r.product.id);
+  const machine=hasMachine(rig.data)?{palletIds,all:rig.all,forklift:rig.data}:undefined;
+  const locked=locks[selected]??0;
+  const changeLock=(count:number)=>{
+    const next={...locks,[selected]:count};
+    setLocks(next);
+    onLocked?.(Object.values(next).some(n=>n>0));
+  };
+  const commit=(after:FieldPlan)=>{
+    if(Object.keys(journal.rows).length){
+      onJournal({...journal,rows:retainFieldChecks(plan,after,selected,journal.rows)});
+    }
+    onChange(after);
+  };
+  const apply=(after:FieldPlan)=>{setHistory({before:plan,after,selected});commit(after);};
+  const undo=history&&undoAllowed(history,plan,selected,locked)?
+    ()=>{setHistory(undefined);commit(history.before);}:undefined;
+  const measures=plan.siteMeasured?.[selected]??[];
+  const actual=measures.length?manifestClearances(fieldGeometry(plan.result.loads[selected].plan,measures)):undefined;
+  return <section className={css.site} data-testid="manifest-site" aria-label={s.site}>
+    <div className={css.bar}>
+      <strong>{s.site} · {t.number} {selected+1}</strong>
+      {Object.entries(locks).filter(([,n])=>n>0).map(([i,n])=>
+        <span key={i} className={css.lock}>#{Number(i)+1} · {s.locked} {n}</span>)}
+      {actual&&<span className={css.lock}>{s.measure} · {measures.length}
+        {actual.spacing!==null&&<> · {h.spacing} {props.showLength(actual.spacing)} {props.lengthUnit}</>}
+        {" · "}{h.headroom} {props.showLength(actual.headroom)} {props.lengthUnit}
+      </span>}
+      {(["reflow","machine","field"] as const).map(key=>
+        <button type="button" className="button" key={key} data-testid={"site-"+key} aria-expanded={mode===key}
+          aria-controls={mode===key?id:undefined} onClick={()=>setMode(mode===key?undefined:key)}>
+          {key==="reflow"?<LockKeyhole size={15}/>:key==="machine"?<ForkliftIcon size={16}/>:null}{s[key]}
+        </button>)}
+    </div>
+    {actual&&<p className={css.hint}>{s.measureNote}</p>}
+    {Object.keys(journal.rows).length>0&&mode==="reflow"&&<p className={css.hint}>{s.recheck}</p>}
+    {mode&&<div id={id} key={selected} className={css.panel}>
+      {mode==="field"?<ManifestField {...props} {...{journal,onJournal}}/>:mode==="reflow"?
+        <Reflow {...props} {...{locked,changeLock,apply,undo,machine,shifted}}
+          inputs={margins[selected]} onInputs={values=>setMargins(prev=>({...prev,[selected]:values}))}
+          incomplete={!machine&&Object.values(rig.data).some(n=>n!==undefined)} demo={rig.demo}/>:
+        <Equipment {...props} {...{rig,setRig,machine}}/>}
+    </div>}
+  </section>;
+}
+
+function Equipment({lengthUnit,weightUnit,rig,setRig,machine,plan,selected,showLength,showWeight}:
+  Props & {rig:MachineState;setRig:(next:MachineState)=>void;machine?:SiteOptions}){
+  const lang=useLanguage(),s=siteCopy(lang);
+  const unit=isLengthUnit(lengthUnit)?lengthUnit:"mm";
+  return <>
+    <div className={css.bar}>
+      <label><input type="checkbox" checked={rig.all} onChange={e=>setRig({...rig,all:e.target.checked})}/>{s.all}</label>
+      <button type="button" className="button" data-testid="site-sample" aria-pressed={rig.demo}
+        onClick={()=>setRig({...rig,reset:rig.reset+1,demo:true,data:sample})}>{s.demo}</button>
+      <button type="button" className="button" data-testid="site-clear" onClick={()=>setRig({...rig,reset:rig.reset+1,demo:false,data:{}})}>{s.clear}</button>
+      {rig.demo&&<strong className={css.lock}>{s.demo} · {s.missing}</strong>}
+    </div>
+    <div className={css.fields}>
+      {forkFields.map(k=>{
+        const kg=k==="payload",v=rig.data[k],label=s[k]+" ("+(kg?weightUnit:unit)+")";
+        const convert=(n:number)=>kg?fromKilograms(n,weightUnit):fromMillimeters(n,unit);
+        const edit=(n?:number)=>setRig({...rig,data:{...rig.data,[k]:n}});
+        return <label key={k} data-field={k}><span>{label}</span>
+          <NumericInput ariaLabel={label} value={convert(v??0)} precision="full"
+            min={convert(.001)} max={convert(1e6)} numberLocale={lang} resetToken={rig.reset}
+            empty={v===undefined} placeholder="—" onEmpty={()=>edit()} showError
+            onValidityChange={ok=>{if(!ok)edit();}}
+            onValueChange={n=>edit(kg?toKilograms(n,weightUnit):toMillimeters(n,unit))}/>
+        </label>;
+      })}
+    </div>
+    {machine?<ManifestSiteReplay plan={fieldGeometry(plan.result.loads[selected].plan,plan.siteMeasured?.[selected]??[])} unload={plan.unload[selected]}
+      {...{machine,lengthUnit,weightUnit,showLength,showWeight}}/>:<p role="status">{s.missing}</p>}
+    <p className={css.hint}>{s.model}</p>
+  </>;
+}
+
+function Reflow({sheet,plan,settings,selected,lengthUnit,showLength,locked,changeLock,apply,undo,machine,incomplete,demo,inputs,onInputs,shifted}:
+  Props & {locked:number;changeLock:(n:number)=>void;apply:(p:FieldPlan)=>void;undo?:(()=>void);
+    machine?:SiteOptions;incomplete:boolean;demo:boolean;shifted:boolean;inputs?:Margins;onInputs:(m:Margins)=>void}){
+  const lang=useLanguage(),s=siteCopy(lang),t=manifestCopy(lang),j=jointCopy(lang);
+  const current=plan.result.loads[selected].plan,boxes=current.placements;
+  const unit=isLengthUnit(lengthUnit)?lengthUnit:"mm";
+  const minGap=settings.cargoGap??0;
+  const values=inputs??{spacing:Math.max(minGap,plan.automatic?.gap??0),padding:0,reserve:0};
+  const [measure,setMeasure]=useState<SiteMeasure>();
+  const [valid,setValid]=useState<Record<string,boolean>>({});
+  const [result,setResult]=useState<SiteResult|"busy"|"applied">();
+  const active=useRef<Worker|null>(null);
+  const timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+  const busy=result==="busy";
+  const invalid=incomplete||shifted||Object.values(valid).includes(false);
+  function stop(){
+    active.current?.terminate();active.current=null;clearTimeout(timer.current);
+  }
+  useEffect(()=>()=>stop(),[]);
+  function run(){
+    stop();setResult("busy");
+    try{
+      const worker=process.env.NEXT_PUBLIC_MANIFEST_SITE_WORKER
+        ?new Worker(process.env.NEXT_PUBLIC_MANIFEST_SITE_WORKER,{type:"module"})
+        :new Worker(new URL("../lib/packing/manifest-site.worker.ts",import.meta.url),{type:"module"});
+      active.current=worker;
+      const done=(value:SiteResult)=>{
+        if(active.current!==worker)return;
+        stop();setResult(value);
+      };
+      const fail=()=>done({status:"failed"});
+      timer.current=setTimeout(fail,60000);
+      worker.onerror=fail;
+      worker.onmessageerror=fail;
+      worker.onmessage=({data}:MessageEvent<SiteResult>)=>done(data);
+      worker.postMessage({sheet,plan,settings,request:{selected,locked,...values,machine,measure}});
+    } catch {
+      stop();setResult({status:"failed"});
+    }
+  }
+  const check=(key:string,ok:boolean)=>{
+    setValid(v=>({...v,[key]:ok}));setResult(undefined);
+  };
+  return <>
+    <p className={css.hint}>{s.scope}</p>
+    <div className={css.fields}>
+      <label data-field="locked"><span>{s.freeze} · <bdi dir="ltr">{locked} / {boxes.length}</bdi></span>
+        <NumericInput ariaLabel={s.freeze} disabled={busy} value={locked} min={0} max={boxes.length} integer
+          numberLocale={lang} showError onValidityChange={ok=>check("locked",ok)} onValueChange={n=>{
+            if(measure&&boxes.slice(0,n).some(b=>b.id===measure.id)){
+              setMeasure(undefined);setValid(v=>({...v,dx:true,dy:true,dz:true}));
+            }
+            changeLock(n);
+          }}/>
+      </label>
+      {(["spacing","padding","reserve"] as const).map(k=>{
+        const label=s[k]+" ("+unit+")";
+        return <label key={k} data-field={k}><span>{label}</span>
+          <NumericInput ariaLabel={label} disabled={busy} value={fromMillimeters(values[k],unit)} numberLocale={lang}
+            min={fromMillimeters(k==="spacing"?minGap:0,unit)} max={fromMillimeters(current.container.length,unit)}
+            showError precision="full" onValidityChange={ok=>check(k,ok)}
+            onValueChange={n=>onInputs({...values,[k]:toMillimeters(n,unit)})}/>
+        </label>;
+      })}
+    </div>
+    <FieldSizes {...{plan,selected,lengthUnit,locked,busy,check}} value={measure}
+      onChange={m=>{setMeasure(m);setResult(undefined);}}/>
+    <div className={css.bar}>
+      {busy?<button type="button" className="button" onClick={()=>{stop();setResult(undefined);}}>{t.cancel}</button>:
+        <button type="button" className="button primary" data-testid="site-run" disabled={invalid} onClick={run}>{s.solve}</button>}
+      {undo&&<button type="button" className="button" data-testid="site-undo" disabled={busy||shifted}
+        onClick={()=>{undo();setMeasure(undefined);setValid(v=>({...v,dx:true,dy:true,dz:true}));setResult(undefined);}}><RotateCcw size={15}/>{s.undo}</button>}
+      {locked>0&&<span>{t.load} {locked} · <bdi>{boxes[locked-1]?.sku}</bdi></span>}
+      {machine&&<span className={css.lock}>{s.machine}{demo?" · "+s.demo:""}</span>}
+      {shifted&&<span role="alert">{s.restoreFirst}</span>}
+      {incomplete&&<span role="alert">{s.missing}</span>}
+    </div>
+    {result==="busy"?<p role="status">{j.status}…</p>:result==="applied"?<p role="status">{s.applied}</p>:
+      result?.status==="ok"?
+        <div className={css.bar} data-testid="site-trial">
+          <strong>{s.moved} {result.moved}</strong>
+          <span>{s.free} <bdi dir="ltr">{showLength(result.before)} → {showLength(result.after)} {unit}</bdi></span>
+          {machine&&<span>{s.flags} <bdi dir="ltr">{result.beforeIssues} → {result.afterIssues}</bdi></span>}
+          <span>{t.balance} <bdi dir="ltr">{plan.review.balanceWarnings} → {result.plan.review.balanceWarnings}</bdi></span>
+          <button type="button" className="button primary" data-testid="site-apply"
+            onClick={()=>{apply(result.plan);setMeasure(undefined);setResult("applied");}}>{s.apply}</button>
+        </div>:
+        result?<p data-testid="site-feedback" role={result.status==="same"?"status":"alert"}>{s[result.status]}</p>:null}
+  </>;
+}

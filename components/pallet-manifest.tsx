@@ -1,4 +1,5 @@
 "use client";
+import {unitDisplayId} from "../lib/packing/unit-display-id";
 import {useWorkbenchUnits} from "./workbench-units";
 import {reportMeasures} from "../lib/packing/report-units";
 import {bottomDeckText} from "../lib/packing/packaging";
@@ -61,7 +62,7 @@ export function PalletManifest({ result, anchor, products, disabled=false, onAdo
   const measuredRecords=useMemo(()=>rows.filter(r=>r.p.measuredEnvelope),[rows]);
   const measuredPage=useRecordPage(measuredRecords,15,undefined,result.id,true);
   const columns:GridColumn<Row>[]=[
-    {id:"unit",header:tr("托号／规格","Unit / specification"),value:r=>r.members?`${r.members[0].p.id} … ${r.members.at(-1)!.p.id}`:r.p.id,render:r=><>{r.members?<button type="button" className="grid-expand" aria-expanded={expanded.has(r.id)} onClick={()=>setExpanded(p=>{const next=new Set(p);if(next.has(r.id))next.delete(r.id);else next.add(r.id);return next;})}>{expanded.has(r.id)?tr("收起","Collapse"):tr("展开","Expand")} · {r.members[0].p.id} … {r.members.at(-1)!.p.id}</button>:<button type="button" className={`pallet-inspect-button ${r.detail?"grid-child-unit":""}`} aria-label={`${tr("查看整托","Inspect unit")} ${r.p.id}`} onClick={()=>setInspect(r.p.id)}>{r.p.id}{r.p.locked&&` · ${tr("已锁定","Locked")}`}</button>}<small>{catalogName(r.p)}</small></>},
+    {id:"unit",header:tr("托号／规格","Unit / specification"),value:r=>r.members?`${unitDisplayId(r.members[0].p.id)} … ${unitDisplayId(r.members.at(-1)!.p.id)}`:unitDisplayId(r.p.id),render:r=><>{r.members?<button type="button" className="grid-expand" aria-expanded={expanded.has(r.id)} onClick={()=>setExpanded(p=>{const next=new Set(p);if(next.has(r.id))next.delete(r.id);else next.add(r.id);return next;})}>{expanded.has(r.id)?tr("收起","Collapse"):tr("展开","Expand")} · {unitDisplayId(r.members[0].p.id)} … {unitDisplayId(r.members.at(-1)!.p.id)}</button>:<button type="button" className={`pallet-inspect-button ${r.detail?"grid-child-unit":""}`} aria-label={`${tr("查看整托","Inspect unit")} ${unitDisplayId(r.p.id)}`} onClick={()=>setInspect(r.p.id)}>{unitDisplayId(r.p.id)}{r.p.locked&&` · ${tr("已锁定","Locked")}`}</button>}<small>{catalogName(r.p)}</small></>},
     {id:"units",header:tr("托数","Units"),numeric:true,value:r=>r.count},
     {id:"contents",header:tr("托内货物／托","Contents / unit"),value:r=>r.contents},
     {id:"cartons",header:tr("箱数／托","Cartons / unit"),numeric:true,value:r=>r.cargo.length},
