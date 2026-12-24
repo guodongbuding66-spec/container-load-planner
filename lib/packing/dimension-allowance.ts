@@ -5,6 +5,7 @@ export type DimensionAllowance = {
   batch: string;
   measuredAt: string;
   measured?: DimensionSize;
+  axisPercent?: DimensionSize;
   increment: DimensionSize;
   incrementMode: "total" | "per-face";
   attachments: {
@@ -32,5 +33,7 @@ export function parseDimensionAllowance(value: unknown): DimensionAllowance {
   if(!Array.isArray(v.attachments)||v.attachments.length>12)throw new Error("At most 12 accessory sources / 最多 12 个附件来源");
   const seen=new Set<string>();
   const attachments=v.attachments.map(a=>{const r=record(a),sourceId=text(r.sourceId,80);if(!sourceId||seen.has(sourceId.toLowerCase()))throw new Error("Duplicate or empty accessory source / 附件来源重复或为空");seen.add(sourceId.toLowerCase());return {sourceId,name:text(r.name),increment:size(r.increment),weightKg:number(r.weightKg),dimensionsIncluded:bool(r.dimensionsIncluded),weightIncluded:bool(r.weightIncluded)};});
-  return {source:text(v.source),batch:text(v.batch),measuredAt:date,...(v.measured===undefined?{}:{measured:size(v.measured,Number.MIN_VALUE)}),increment:size(v.increment),incrementMode:v.incrementMode,attachments};
+  const rates=v.axisPercent===undefined?undefined:size(v.axisPercent);
+  if(rates)for(const axis of DIMENSION_AXES)number(rates[axis],0,100);
+  return {...(rates?{axisPercent:rates}:{}),source:text(v.source),batch:text(v.batch),measuredAt:date,...(v.measured===undefined?{}:{measured:size(v.measured,Number.MIN_VALUE)}),increment:size(v.increment),incrementMode:v.incrementMode,attachments};
 }

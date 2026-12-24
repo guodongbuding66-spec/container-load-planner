@@ -103,6 +103,22 @@ describe("carton expansion uses physical dimensions and preserves nominal input"
       expect(expandedCartonSize(nominalForCartonTarget(target,pct),pct)).toEqual(target);
     }
   });
+  it("keeps per-axis overrides through physical backups, zero defaults and reverse trials",()=>{
+    const axisPercent={length:2,width:0,height:1.5};
+    const sku={...carton,dimensionAllowance:{...emptyDimensionAllowance(),axisPercent}};
+    const copy={...carton,id:"other",sku:"Other"};
+    const [a,b]=cartonsForCalculation([sku,copy],4);
+    expect(a).toMatchObject({length:612,width:400,height:304.5});
+    expect(b).toMatchObject({length:624,width:416,height:312});
+    const saved=cartonBackupRows([sku],0);
+    const parsed=parseWorkspaceBackup(serializeWorkspaceBackup({...inputs,...saved},"test"));
+    const rows=editableCartons(parsed);
+    expect(rows[0]).toMatchObject(dims);
+    expect(rows[0].dimensionAllowance?.axisPercent).toEqual(axisPercent);
+    expect(cartonsForCalculation(rows,0)[0]).toMatchObject({length:612,width:400,height:304.5});
+    const resized=withNominalCartonSizes([{...a,length:588}],[sku],0);
+    expect(cartonsForCalculation(resized,0)[0].length).toBe(588);
+  });
   it("has a full, explicit label set in each supported language", () => {
     expect(SUPPORTED_LANGUAGES.length).toBe(14);
     for (const {code:id} of SUPPORTED_LANGUAGES) {

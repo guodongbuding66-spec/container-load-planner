@@ -1,3 +1,4 @@
+import {operationsCopy} from "./operations-copy";
 import {detailHeaders} from "./placement-detail-headers";
 import {displayPallet,displayDemoField,displayExample} from "./display-examples";
 import {readablePlacementScope} from "./readable-placement-scope";
@@ -51,6 +52,9 @@ export function localizePlacementCsv(csv:string,plan:PackingResult,locale:UiLang
  const pallets=new Map(plan.pallets?.map(p=>[p.id,p]));
  const spec=header.indexOf("包装规格名称");
  const product=header.indexOf("订单行ID");
+ const basis=header.indexOf("尺寸口径");
+ const kind=plan.dimensionScenario?.kind;
+ const label=kind?operationsCopy(locale)[kind]:undefined;
  const encode=(cell:string)=>/[",\r\n]/.test(cell)?'"'+cell.replaceAll('"','""')+'"':cell;
  const records=rows.map(row=>{
   const pallet=pallets.get(row[15]==="pallet"?row[1]:row[16]);
@@ -66,6 +70,7 @@ export function localizePlacementCsv(csv:string,plan:PackingResult,locale:UiLang
     if(demo)for(const i of [17,18])row[i]=displayDemoField(id,row[i],locale);
    }
   }
+  if(basis>=0&&label&&row[basis]===kind)row[basis]=label;
   return row.map(encode).join(",");
  });
  return [header.map(key=>toCsvCell(names.get(key)??key)).join(","),...records].join("\r\n");

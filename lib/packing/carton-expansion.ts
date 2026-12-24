@@ -47,17 +47,51 @@ export function expandedCartonSize({ length, width, height }: DimensionSize, per
   return { length: apply(length), width: apply(width), height: apply(height) };
 }
 
-export function canExpandCarton(p: ProductInput) {
+export function isCartonBox(p: ProductInput) {
   return (p.cargoType ?? "carton") === "carton" && (p.cargoShape ?? "box") === "box" &&
-    !p.palletBaseHeight && !p.solidModel && !p.nestingDeltaHeightMm && !p.dimensionAllowance?.measured;
+    !p.palletBaseHeight && !p.solidModel && !p.nestingDeltaHeightMm;
+}
+
+export function canExpandCarton(p: ProductInput) {
+  return isCartonBox(p) && (!p.dimensionAllowance?.measured || !!p.dimensionAllowance.axisPercent);
+}
+
+export function axisFactors(percent: number): DimensionSize {
+  return { length: percent, width: percent, height: percent };
+}
+
+export function expansionFor(p: ProductInput, percent: number) {
+  return p.dimensionAllowance?.axisPercent ?? axisFactors(percent);
+}
+
+export function expandedByAxis(size: DimensionSize, rates: DimensionSize) {
+  if (rates.length === rates.width && rates.width === rates.height) return expandedCartonSize(size, rates.length);
+  return {
+    length: expandedCartonSize(size, rates.length).length,
+    width: expandedCartonSize(size, rates.width).width,
+    height: expandedCartonSize(size, rates.height).height,
+  };
+}
+
+export function adjustedCarton(p: ProductInput, percent: number, size: DimensionSize = p) {
+  const m=p.dimensionAllowance?.measured;
+  const expanded=expandedByAxis(size, expansionFor(p,percent));
+  if (m && p.dimensionAllowance?.axisPercent) return {
+    length:Math.max(m.length,expanded.length),width:Math.max(m.width,expanded.width),height:Math.max(m.height,expanded.height),
+  };
+  return expanded;
+}
+
+export function hasCartonRates(products: ProductInput[], percent: number) {
+  return percent !== 0 || products.some(p => canExpandCarton(p) && !!p.dimensionAllowance?.axisPercent);
 }
 
 /** This is the sole boundary from editable, nominal rows to solver dimensions. */
 export function cartonsForCalculation(products: ProductInput[], percent = 0) {
-  if (percent === 0) return products;
+  if (!hasCartonRates(products, percent)) return products;
   return products.map(p => {
     if (!canExpandCarton(p)) return p;
-    const size = expandedCartonSize(p, percent);
+    const size = adjustedCarton(p, percent);
     return { ...p, ...size, declaredVolumeCbm: roundedCartonVolumeCbm(size) };
   });
 }
@@ -68,11 +102,12 @@ export function withNominalCartonSizes(rows: ProductInput[], originals: ProductI
   return rows.map(row => {
     const source = byId.get(row.id);
     if (!source || !canExpandCarton(source)) return row;
-    if (percent) {
+    if (percent !== undefined && (percent || source.dimensionAllowance?.axisPercent)) {
       // A reverse-design trial may intentionally resize just one SKU.
-      const old = expandedCartonSize(source, percent);
+      const rates = expansionFor(source, percent);
+      const old = adjustedCarton(source, percent);
       if (row.length !== old.length || row.width !== old.width || row.height !== old.height) {
-        const target = nominalForCartonTarget(row, percent);
+        const target = nominalForCartonTarget(row, rates);
         const size = {
           length: row.length === old.length ? source.length : target.length,
           width: row.width === old.width ? source.width : target.width,
@@ -94,7 +129,7 @@ export type CartonExpansionBackup = {
 /** Archived rows have the physical envelope expected by existing snapshot and refill tools.
  * The separate nominal dimensions are only for reopening the order editor. */
 export function cartonBackupRows(products: ProductInput[], percent: number) {
-  if (!percent) return { products };
+  if (!hasCartonRates(products, percent)) return { products };
   const nominal = products.filter(canExpandCarton).map(({ id, length, width, height }) => ({ id, length, width, height }));
   return { products: cartonsForCalculation(products, percent), cartonExpansion: { percent, nominal } };
 }
@@ -102,7 +137,7 @@ export function cartonBackupRows(products: ProductInput[], percent: number) {
 export function readCartonExpansion(raw: unknown, products: ProductInput[]): CartonExpansionBackup {
   const data = raw as Partial<CartonExpansionBackup> | null;
   const invalid = () => new RangeError("cartonExpansion");
-  if (!isCartonExpansionPercent(data?.percent) || !data.percent || !Array.isArray(data.nominal)) throw invalid();
+  if (!isCartonExpansionPercent(data?.percent) || !hasCartonRates(products, data.percent) || !Array.isArray(data.nominal)) throw invalid();
   const rows = new Map(products.filter(canExpandCarton).map(p => [p.id, p]));
   if (data.nominal.length !== rows.size) throw invalid();
   const percent = data.percent;
@@ -111,7 +146,7 @@ export function readCartonExpansion(raw: unknown, products: ProductInput[]): Car
     if (!product) throw invalid();
     const { id, length, width, height } = row;
     if (![length, width, height].every(v => Number.isFinite(v) && v > 0)) throw invalid();
-    const size = expandedCartonSize(row, percent);
+    const size = adjustedCarton(product, percent, row);
     if (product.length !== size.length || product.width !== size.width || product.height !== size.height) throw invalid();
     rows.delete(id);
     return { id, length, width, height };
@@ -130,7 +165,12 @@ export function editableCartons({ products, cartonExpansion }: { products: Produ
 
 /** The size optimiser proposes physical dimensions. Recover the corresponding
  * nominal input without applying the allowance twice when the trial is adopted. */
-export function nominalForCartonTarget(target: DimensionSize, percent: number) {
+export function nominalForCartonTarget(target: DimensionSize, percent: number | DimensionSize): DimensionSize {
+  if (typeof percent !== "number") return {
+    length: nominalForCartonTarget(target, percent.length).length,
+    width: nominalForCartonTarget(target, percent.width).width,
+    height: nominalForCartonTarget(target, percent.height).height,
+  };
   if (!percent) return target;
   const nominal = (mm: number) => Math.floor((mm * 1e6 * 100) / (100 + percent)) / 1e6;
   return { length: nominal(target.length), width: nominal(target.width), height: nominal(target.height) };

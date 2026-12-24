@@ -4,6 +4,11 @@ import {manifestEnvelope,footprintMetrics,manifestMm} from "../lib/packing/manif
 import {cartonExpansionLabels} from "../lib/packing/carton-expansion-labels";
 import {MAX_CARTON_EXPANSION_PERCENT} from "../lib/packing/carton-expansion";
 import {DEFAULT_CARGO_GAP,DEFAULT_LIGHT_LIMIT_KG} from "../lib/packing/manifest-defaults";
+import {ManifestOperations} from "./manifest-operations";
+import type {ScanLog} from "../lib/packing/manifest-dispatch";
+import {cartonAxisCopy} from "../lib/packing/carton-axis-copy";
+import {operationsCopy} from "../lib/packing/operations-copy";
+import {expansionFor} from "../lib/packing/carton-expansion";
 import {ManifestSite} from "./manifest-site";
 import {taskCopy} from "../lib/packing/workbench-task-copy";
 import {canEstimate,claimManifestWorker,manifestConflicts,parkManifestWorker} from "../lib/packing/manifest-client";
@@ -39,7 +44,11 @@ function bindWorker(worker:Worker,fail:()=>void,receive:(event:MessageEvent<Resp
 export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUnit,weightUnit,showLength,showWeight}:Props){
   const lang=useLanguage(),t=manifestCopy(lang),j=jointCopy(lang),h=handlingCopy(lang);
   const msg=taskCopy(lang);
-  const [locked,setLocked]=useState(false);
+  const [siteLocked,setLocked]=useState(false);
+  const [log,setLog]=useState<ScanLog>();
+  const [editingInputs,setEditingInputs]=useState(false);
+  const locked=siteLocked||!!log;
+  const copy=operationsCopy(lang);
   const [revision,setRevision]=useState(0);
   const [sheets,setSheets]=useState<ManifestSheet[]>([]);
   const [index,setIndex]=useState(0);
@@ -75,7 +84,7 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
     stop();setProgress(null);
     setRetained(!!checkpoint.current);setFailed(!checkpoint.current);
   },[]);
-  const start=useCallback((input:{file:File}|{sheet:ManifestSheet;settings:ManifestSettings})=>{
+  const start=useCallback((input:{file:File}|{sheet:ManifestSheet;settings:ManifestSettings;stay?:boolean})=>{
     checkpoint.current=undefined;setRetained(false);setPlan(undefined);setSelected(0);setFailed(false);setProgress(0);setLocked(false);
     try{
       const worker=action.current??claimManifestWorker();
@@ -95,7 +104,7 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
         const first=Math.max(0,rows.findIndex(s=>!s.error));
         setIndex(first);setSheets(rows);
         if(canEstimate(rows[first],initial)){
-          post({sheet:rows[first],settings:initial});
+          post({sheet:manifestEnvelope(rows[first],0),settings:initial});
         } else done();
       }
       bindWorker(worker,fail,({data})=>{
@@ -114,7 +123,7 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
         }
         if(!data.plan){fail();return;}
         checkpoint.current=undefined;setSelected(0);setPlan(data.plan);done();setRevision(n=>n+1);
-        if("sheet" in input)requestAnimationFrame(()=>report.current?.scrollIntoView({block:"start"}));
+        if("sheet" in input&&!input.stay)requestAnimationFrame(()=>report.current?.scrollIntoView({block:"start"}));
       });
       if("file" in input&&parsed)receive(parsed);
       else post(input);
@@ -139,7 +148,7 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
   const siteSettings=useMemo<ManifestSettings>(()=>retained?{
     ...settings,stackMode:"auto",lightLimitKg:0,allowPalletStack:false,keepKits:settings.keepKits??auto,
   }:settings,[retained,settings,auto]);
-  const frozen=busy||locked;
+  const frozen=busy||locked||editingInputs;
   const automatic=(row:number)=>!!settings.stackMode&&!settings.stacking?.[row]&&
     (!(settings.stackMode==="loose"||auto||settings.allowPalletStack===false)||!sheet.rows.find(r=>r.row===row)?.pallets);
   const palletBlocked=(row:number)=>(auto||settings.stackMode==="loose"||settings.allowPalletStack===false)&&!!sheet.rows.find(r=>r.row===row)?.pallets;
@@ -159,8 +168,16 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
   const mix=new Map<string,number>();
   for(const {plan:load} of plan?.result.loads??[])mix.set(load.container.id,(mix.get(load.container.id)??0)+1);
   const ready=!conflicts.length&&!!sheet&&!sheet.error&&!busy&&Object.values(valid).every(Boolean);
-  const mayExport=ready&&confirmed&&!!plan;
-  const close=()=>{if(!locked||window.confirm(msg("close")))onClose();};
+  const mayExport=ready&&confirmed&&!!plan&&!editingInputs;
+  const close=()=>{if(!siteLocked||window.confirm(msg("close")))onClose();};
+  function applySource(next:ManifestSheet,stops=settings.stops){
+    if(!ready||locked)return;
+    const changes={...settings,stops};
+    setEditingInputs(false);
+    setSheets(old=>old.map((s,i)=>i===index?next:s));
+    update({stops});
+    if(!manifestConflicts(next,changes).length)start({sheet:manifestEnvelope(next,expansion),settings:changes,stay:true});
+  }
   function toggleRule(row:number,enabled:boolean){
     const next={...settings.stacking};
     if(enabled)next[row]={layers:1,topKg:0};
@@ -181,30 +198,37 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
   const csvNumber=(value:number)=>Number(value.toPrecision(15));
   function exportDraft(){
     if(!plan||!mayExport)return;
+    const sizes=new Map(source.rows.map(r=>[r.product.id,r.product]));
+    function trace(id:string){
+      const p=sizes.get(id)!,m=p.dimensionAllowance?.measured,rate=expansionFor(p,expansion);
+      return [p.orderLine?.destination??"",p.length,p.width,p.height,m?.length??"",m?.width??"",m?.height??"",
+        ...(p.cargoType==="pallet"?["","",""]:[rate.length,rate.width,rate.height])];
+    }
     const lines:(string|number)[][]=[
       [t.draft,sheet.name,t.cartons,totals.cartons,t.unallocated,missing,t.balance,plan.review.balanceWarnings,t.missing,plan.review.unassigned],
       [t.review,j.origin,...(expansion?[expansionCopy.title+" (%)",expansion,t.loose,sheet.totals.loose,expansionCopy.enteredVolume+" (m³)",csvNumber(source.totals.volume),expansionCopy.plannedVolume+" (m³)",csvNumber(sheet.totals.volume)]:[]),...(retained?[msg("retained")]:[])],[j.confirm,j.bound,plan.lowerBound,"m²",plan.floorArea/1e6,t.gap+" (mm)",settings.clearance,
         msg("head")+" (mm)",settings.minHeadroom??0,msg("pallets"),Number(!auto&&settings.stackMode!=="loose"&&settings.allowPalletStack!==false),h.spacing+" (mm)",manifestMm(plan.automatic?.gap??settings.cargoGap??0),...(plan.automatic?[msg("light")+" (kg)",plan.automatic.lightLimitKg,msg("turns"),plan.automatic.turns,h.load+" (kg)",plan.automatic.topKg]:[])],[policy,settings.stackMode?h.warning:j.stackNote,j.stacked,plan.stacked,j.tailFill,csvNumber(plan.tailFill),j.sets,plan.counts.flat().reduce((n,g)=>n+g.sets,0),h.label,modeLabel],
-      [t.number,t.type,t.load,t.unload,t.stop,t.row,"SKU",t.units,t.pallets,t.cartons,t.gross+" (kg)","X (mm)","Y (mm)","Z (mm)","ΔX (mm)","ΔY (mm)","ΔZ (mm)",j.support+" ("+t.load+")",j.kits,t.part,j.layers,j.rating+" (kg)",t.balance]
+      [t.number,t.type,t.load,t.unload,t.stop,t.row,"SKU",t.units,t.pallets,t.cartons,t.gross+" (kg)","X (mm)","Y (mm)","Z (mm)","ΔX (mm)","ΔY (mm)","ΔZ (mm)",j.support+" ("+t.load+")",j.kits,t.part,j.layers,j.rating+" (kg)",t.balance,copy.destination,
+        ...[copy.nominal,copy.measured,copy.axes].flatMap(x=>["L","W","H"].map(a=>x+" "+a+" ("+(x===copy.axes?"%":"mm")+")"))]
     ];
     plan.result.loads.forEach(({plan:load},i)=>load.placements.forEach((b,n)=>{
       const r=byId.get(b.productId)!;
       lines.push([i+1,load.container.id.toUpperCase(),n+1,plan.unload[i].indexOf(b.id)+1,stopFor(r.row)||"",r.row,b.sku,1,r.pallets?1:0,contained(b.productId),csvNumber(b.weight),...[b.x,b.y,b.z,b.dx,b.dy,b.dz].map(manifestMm),
-        supportStep(load.placements,b)||j.floor,kitName(r.row),r.part,rule(r.row).layers,automatic(r.row)?"":rule(r.row).topKg,load.metrics.centerOfGravity.balanced?0:1]);
+        supportStep(load.placements,b)||j.floor,kitName(r.row),r.part,rule(r.row).layers,automatic(r.row)?"":rule(r.row).topKg,load.metrics.centerOfGravity.balanced?0:1,...trace(b.productId)]);
     }));
     for(const p of pending){
       const r=byId.get(p.id)!;
       lines.push([t.unallocated,"","","",stopFor(r.row)||"",r.row,p.sku,p.quantity,r.pallets?p.quantity:0,p.quantity*contained(p.id),csvNumber(p.weight*p.quantity),
-        "","","","","","","",kitName(r.row),r.part,rule(r.row).layers,automatic(r.row)?"":rule(r.row).topKg,""]);
+        "","","","","","","",kitName(r.row),r.part,rule(r.row).layers,automatic(r.row)?"":rule(r.row).topKg,"",...trace(p.id)]);
     }
     download("CargoFit-"+t.draft+".csv","\uFEFF"+lines.map(line=>line.map(toCsvCell).join(",")).join("\r\n"),"text/csv;charset=utf-8");
   }
 
   return <FeatureDialog wide title={t.title} subtitle={file.name} onClose={close} footer={<>
-    {sheet&&!sheet.error&&<label className="manifest-confirm"><input disabled={busy} type="checkbox" checked={confirmed} onChange={e=>{setConfirmed(e.target.checked);}}/><span>{j.confirm} · {policy}</span></label>}
+    {sheet&&!sheet.error&&<label className="manifest-confirm"><input disabled={busy||!!log||editingInputs} type="checkbox" checked={confirmed} onChange={e=>{setConfirmed(e.target.checked);}}/><span>{j.confirm} · {policy}</span></label>}
     {plan&&<button type="button" data-testid="export-fleet" className="button" disabled={!mayExport} onClick={exportDraft}>{t.download} · CSV</button>}
     {busy?<button type="button" className="button" data-testid="stop-fleet" onClick={()=>{stop();setProgress(null);setFailed(false);setRetained(!!checkpoint.current);if(!sheets.length)onClose();}}>{t.cancel}</button>:
-      <button type="button" className="button primary" data-testid="calculate-fleet" disabled={!ready||locked} onClick={()=>start({sheet,settings})}>{t.run}</button>}
+      <button type="button" className="button primary" data-testid="calculate-fleet" disabled={!ready||locked||editingInputs} onClick={()=>start({sheet,settings})}>{t.run}</button>}
   </>}>
     <div className="manifest-body manifest-live">
       {locked&&<p className="manifest-note" role="status">{msg("locked")}</p>}
@@ -236,8 +260,8 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
       {sheet?.error&&<p role="alert">{sheet.name} · {sheet.error} · {t.invalid}</p>}
       {sheet&&!sheet.error&&<>
         {source.totals.loose>0&&<div id="manifest-expansion-info" className="manifest-sizing" role="status">
-          <span>{expansionCopy.scope}</span>
-          {expansion>0&&<strong>{expansionCopy.enteredVolume} {format(source.totals.volume)} m³ → {expansionCopy.plannedVolume} {format(totals.volume)} m³</strong>}
+          <span>{source.rows.some(r=>r.product.dimensionAllowance?.axisPercent)?cartonAxisCopy[lang][1]:expansionCopy.scope}</span>
+          {source!==sheet&&<strong>{expansionCopy.enteredVolume} {format(source.totals.volume)} m³ → {expansionCopy.plannedVolume} {format(totals.volume)} m³</strong>}
         </div>}
         {plan&&<div className="manifest-verdict" data-testid="fleet-summary">
           <div><strong>{Array.from(mix,([id,count])=>count+" × "+id.toUpperCase()).join(" + ")||"0"}</strong>
@@ -251,6 +275,9 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
             <button type="button" className="button" onClick={showRules}>{msg("rules")}</button>
           </div>
         </div>}
+        <ManifestOperations key={index} {...{source,sheet,settings,selected,revision,expansion,download,log,confirmed}}
+          plan={!busy&&!retained?plan:undefined} ready={ready} locked={siteLocked} unit={lengthUnit} onSelect={setSelected}
+          apply={applySource} onLog={setLog} editing={editingInputs} onEditing={setEditingInputs}/>
         {sheet.rows.some(r=>r.uncertainPart)&&<p className="manifest-note">{t.part} · {sheet.rows.filter(r=>r.uncertainPart).map(r=>t.row+" "+r.row+" ("+r.part+")").join(", ")}</p>}
         {stats&&previous&&<div className="manifest-compare" aria-label={msg("compare")}>
           <strong>{msg("compare")}</strong>
@@ -358,8 +385,8 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
             <div><dt>{h.tiers}</dt><dd>{space.tiers}</dd></div>
             <div><dt>{h.load}</dt><dd>{showWeight(space.topKg)} {weightUnit}</dd></div>
           </dl>}
-          {!busy&&<ManifestSite settings={siteSettings} {...{selected,plan,sheet,lengthUnit,weightUnit,showLength,showWeight}}
-            onLocked={setLocked} onChange={updated=>{if(stats)setPrevious({...stats,missing,label:modeLabel});setPlan(updated);setConfirmed(false);setRevision(n=>n+1);}}/>}
+          {!busy&&<fieldset disabled={!!log||editingInputs} style={{minWidth:0,margin:0,padding:0,border:0}}><ManifestSite settings={siteSettings} {...{selected,plan,sheet,lengthUnit,weightUnit,showLength,showWeight}}
+            onLocked={setLocked} onChange={updated=>{if(stats)setPrevious({...stats,missing,label:modeLabel});setPlan(updated);setConfirmed(false);setRevision(n=>n+1);}}/></fieldset>}
           <ManifestSequence key={selected+"-"+revision} {...{selected,plan,settings,byId,lengthUnit,weightUnit,showLength,showWeight}}/>
         </>}
       </section>}
@@ -379,7 +406,7 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
           {[t.row,"SKU",t.pallets,t.cartons,t.size+" ("+lengthUnit+")",t.gross+" ("+weightUnit+")",t.stop,...(settings.stackMode?[msg("perRow")]:[]),j.layers,j.rating+" ("+weightUnit+")"].map(x=><th key={x}>{x}</th>)}
         </tr></thead><tbody>{sheet.rows.map((r,i)=><tr key={r.row+"-"+Boolean(settings.stacking?.[r.row]&&settings.stackMode)}>
           <td>{r.row}</td><td><bdi>{r.product.sku} · {r.product.name} {r.part}</bdi></td><td>{r.pallets||"—"}</td><td>{r.cartons}</td>
-          <td dir="ltr">{expansion>0&&!r.pallets&&<small>{[source.rows[i].product.length,source.rows[i].product.width,source.rows[i].product.height].map(showLength).join(" × ")} → </small>}{[r.product.length,r.product.width,r.product.height].map(showLength).join(" × ")}</td><td>{showWeight(r.gross)}</td>
+          <td dir="ltr">{source.rows[i].product!==r.product&&<small>{[source.rows[i].product.length,source.rows[i].product.width,source.rows[i].product.height].map(showLength).join(" × ")} → </small>}{[r.product.length,r.product.width,r.product.height].map(showLength).join(" × ")}</td><td>{showWeight(r.gross)}</td>
           <td><NumericInput ariaLabel={t.stop+" "+r.row} disabled={frozen} min={1} max={999} integer value={stopFor(r.row)}
             empty={!stopFor(r.row)} placeholder="—" onEmpty={()=>update({stops:{...settings.stops,[r.row]:0}})}
             onValueChange={v=>update({stops:{...settings.stops,[r.row]:v}})}

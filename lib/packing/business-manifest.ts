@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import {emptyDimensionAllowance} from "./dimension-allowance";
 import { validateSpreadsheetZip } from "./spreadsheet-zip";
 import type {ProductInput} from "./types";
 
@@ -81,7 +82,8 @@ function inspect(sheet:ExcelJS.Worksheet):ManifestSheet {
     for(let i=1;i<=Math.min(16,sheet.rowCount)&&!head;i++){
       const row=sheet.getRow(i);
       for(let j=3;j<=sheet.columnCount-13;j++){
-        const text=(n:number)=>row.getCell(j+n).text.replace(/\s+/g,"").toLowerCase();
+        // ExcelJS throws when a merged title forwards .text to a null value.
+        const text=(n:number)=>row.getCell(j+n).master.text.replace(/\s+/g,"").toLowerCase();
         if(["varianten-id","itemno."].includes(text(-2))&&text(-1).startsWith("itemno.")&&
           text(0)==="qty"&&text(1)==="pallet"&&text(2)==="单箱体积"&&text(4)==="cartonsize(cm)"&&
           text(8)==="g.w(kg)"&&text(9)==="n.w(kg)"&&text(10)==="箱数"&&
@@ -91,6 +93,21 @@ function inspect(sheet:ExcelJS.Worksheet):ManifestSheet {
       }
     }
     if(!head)fail("—");
+    const columns=new Map<string,number>();
+    const names:Record<string,string>={
+      stop:"stop","站次":"stop","卸货站次":"stop",destination:"destination","目的地":"destination",
+      "measuredlmm":"ml","实测长mm":"ml","measuredwmm":"mw","实测宽mm":"mw","measuredhmm":"mh","实测高mm":"mh",
+      "expansionl%":"el","长膨胀%":"el","expansionw%":"ew","宽膨胀%":"ew","expansionh%":"eh","高膨胀%":"eh",
+    };
+    for(let c=d+14;c<=sheet.columnCount;c++){
+      const h=sheet.getCell(head,c);
+      if(h.master!==h)continue;
+      const name=plain(h).normalize("NFKC").replace(/[\s()]/g,"").toLowerCase();
+      if(!Object.hasOwn(names,name))continue;
+      const key=names[name];
+      if(columns.has(key))fail(h.address);
+      columns.set(key,c);
+    }
     const read=numbers(sheet,d+1);
     let footer=false;
     const last=sheet.rowCount;
@@ -113,7 +130,7 @@ function inspect(sheet:ExcelJS.Worksheet):ManifestSheet {
       if(!Number.isSafeInteger(cartons)||cartons<=0||cartons>1000000)fail(cell(10).address);
       check(0,cartons);
       if(!Number.isSafeInteger(pallets)||pallets<0||(pallets>0&&cartons%pallets!==0))fail(cell(1).address);
-      const note=plain(cell(14));
+      const note=[...columns.values()].includes(d+14)?'':plain(cell(14));
       const count=/^(\d+)\s*(?:套\s*\/\s*托|sets?\s*\/\s*pallet)/i.exec(note);
       if((count&&Number(count[1])*pallets!==cartons)||(/^散装/.test(note)&&pallets>0))fail(cell(14).address);
       const quantity=pallets||cartons;
@@ -130,12 +147,41 @@ function inspect(sheet:ExcelJS.Worksheet):ManifestSheet {
       const part=plain(cell(7));
       const parts=/^([1-9]\d*)\/([1-9]\d*)$/.exec(part);
       const uncertainPart=!!part&&(!parts||+parts[1]>+parts[2]);
+      const extra=(key:string)=>{
+        const col=columns.get(key);
+        if(!col)return;
+        const value=row.getCell(col);
+        if(value.value!=null&&value.value!=="")return value;
+      };
+      const station=extra("stop"),stop=station?read(station):0;
+      if(station&&(!Number.isSafeInteger(stop)||stop<1||stop>999))fail(station.address);
+      const dest=extra("destination"),destination=dest?plain(dest):"";
+      if(dest&&destination.length>120)fail(dest.address);
+      function triple(kind:"m"|"e"){
+        const keys=["l","w","h"].map(axis=>kind+axis);
+        if(!keys.some(extra))return;
+        const [length,width,height]=keys.map(key=>{
+          const c=extra(key);
+          if(!c)fail(row.getCell(columns.get(key)??d-2).address);
+          const ratio=c.numFmt?.includes("%");
+          const raw=read(c);
+          // Shift the decimal exactly. 7% stored as 0.07 must not become
+          // 7.000000000000001% and cost an extra micron at the fit boundary.
+          const [digits,power="0"]=String(raw).split("e");
+          const value=ratio?Number(digits+"e"+(Number(power)+2)):raw;
+          if(!Number.isFinite(value)||(kind==="e"?value<0||value>100||!!pallets:ratio||value<=0||value>100000))fail(c.address);
+          return value;
+        });
+        return {length,width,height};
+      }
+      const measured=triple("m"),axisPercent=triple("e");
       const product:ProductInput={
+        ...(measured||axisPercent?{dimensionAllowance:{...emptyDimensionAllowance(),measured,axisPercent}}:{}),
         id:"manifest-"+sheet.id+"-"+i,sku,name:title,length,width,height,weight:gross/quantity,quantity,
         priority:50,rotationPolicy:"upright",bottomOnly:true,stackable:false,maxStackLayers:1,
         minimumSupportRatio:1,mustLoad:true,cargoType:pallets?"pallet":"carton",
         color:["#0f766e","#2563eb","#b45309","#7c3aed","#be185d","#0369a1"][rows.length%6],
-        orderLine:{orderReference:name,lineReference:String(i),batch:"",customer:"",destination:"",stop:0}
+        orderLine:{orderReference:name,lineReference:String(i),batch:"",customer:"",destination,stop}
       };
       rows.push({row:i,product,cartons,pallets,part,gross,net,volume,tare,uncertainPart,stackingUnspecified:true});
       totals.cartons+=cartons;totals.pallets+=pallets;totals.loose+=pallets?0:cartons;

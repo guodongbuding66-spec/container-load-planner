@@ -1,3 +1,4 @@
+import {localizePlacementCsv} from "./readable-placement-csv";
 import { describe, expect, it } from "vitest";
 import { emptyDimensionAllowance, parseDimensionAllowance } from "./dimension-allowance";
 import { buildDimensionComparison, conservativeProduct, deriveDimensionScenario, reviewOriginalDimensionPositions, scenarioMargins } from "./dimension-scenarios";
@@ -89,4 +90,19 @@ it("refuses mismatched snapshots and invalidates in-place checks for changed qua
   const r=request({...product,dimensionAllowance:allowance()}),c=compare(r);
   expect(()=>buildDimensionComparison(r,c.conservative.plan,c.nominal.plan)).toThrow();
   const scenario=deriveDimensionScenario({...r,products:[{...r.products[0],quantity:1}]},"conservative");expect(reviewOriginalDimensionPositions(c.nominal.plan,scenario).valid).toBe(false);
+});
+
+it("keeps all three independent solutions and verifies measured snapshots on restore",()=>{
+  const r=request({...product,dimensionAllowance:{...emptyDimensionAllowance(),
+    measured:{length:999,width:581,height:200},axisPercent:{length:0,width:1,height:0}}});
+  const n=deriveDimensionScenario(r,"nominal"),m=deriveDimensionScenario(r,"measured"),c=deriveDimensionScenario(r,"conservative");
+  expect([n,m,c].map(x=>x.request.products[0].width)).toEqual([580,581,585.8]);
+  const full=buildDimensionComparison(r,packLoadingWorkflow(n.request),packLoadingWorkflow(c.request),packLoadingWorkflow(m.request));
+  const reopened=parseDimensionComparisonReport(JSON.stringify(full));
+  expect(reopened.measured?.plan.metrics.loadedCount).toBe(4);
+  const measured=reopened.measured!.plan;
+  expect(parseCsvRecords(localizePlacementCsv(buildPlacementCsv(measured),measured,"zh"))[1].at(-1)).toBe("实测");
+  expect(reopened.conservative.plan.metrics.loadedCount).toBe(3);
+  full.measured!.request.products[0].width=570;
+  expect(()=>parseDimensionComparisonReport(JSON.stringify(full))).toThrow();
 });
