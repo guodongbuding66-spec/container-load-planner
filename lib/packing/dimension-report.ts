@@ -19,9 +19,12 @@ export function parseDimensionComparisonReport(contents:string):DimensionCompari
   if(raw.sourceFingerprint!==dimensionRequestFingerprint(request))throw new Error("Comparison source fingerprint mismatch / 对比来源指纹不一致");
   const nominal=deriveDimensionScenario(request,"nominal"),conservative=deriveDimensionScenario(request,"conservative");
   if(JSON.stringify(raw.nominal?.request)!==JSON.stringify(nominal.request)||JSON.stringify(raw.conservative?.request)!==JSON.stringify(conservative.request))throw new Error("Scenario request mismatch / 尺寸方案输入不一致");
-  for(const [entry,scenario] of [[raw.nominal,nominal],[raw.conservative,conservative]] as const){
+  const measured=raw.measured!==undefined?deriveDimensionScenario(request,"measured"):undefined;
+  if(measured&&JSON.stringify(raw.measured?.request)!==JSON.stringify(measured.request))throw new Error("Scenario request mismatch / 尺寸方案输入不一致");
+  const entries=[[raw.nominal,nominal],[raw.conservative,conservative]] as const;
+  for(const [entry,scenario] of measured?[...entries,[raw.measured,measured] as const]:entries){
     if(JSON.stringify(entry.plan?.dimensionScenario)!==JSON.stringify(scenario.tag))throw new Error("Scenario identity mismatch / 尺寸方案标识不一致");
     if(entry.plan.mode!==request.mode||entry.plan.strategy!==(request.strategy??"practical"))throw new Error("Scenario solver mismatch / 尺寸方案算法不一致");
   }
-  return buildDimensionComparison(request,restorePackingSnapshot(nominal.request,raw.nominal.plan),restorePackingSnapshot(conservative.request,raw.conservative.plan));
+  return buildDimensionComparison(request,restorePackingSnapshot(nominal.request,raw.nominal.plan),restorePackingSnapshot(conservative.request,raw.conservative.plan),measured?restorePackingSnapshot(measured.request,raw.measured.plan):undefined);
 }

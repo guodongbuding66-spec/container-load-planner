@@ -157,8 +157,10 @@ import {parseSiteExclusions} from "../lib/packing/site-exclusions";
 import {SiteExclusionSettings} from "./site-exclusion-settings";
 import {parseVehicleEngineering} from "../lib/packing/vehicle-engineering";
 import { CargoLoadingAllocation } from "./cargo-loading-allocation";
+import { cartonAxisCopy } from "../lib/packing/carton-axis-copy";
 import { CartonExpansion } from "./carton-expansion";
-import { canExpandCarton, cartonBackupRows, cartonsForCalculation, editableCartons, isCartonExpansionPercent, nominalForCartonTarget, withNominalCartonSizes } from "../lib/packing/carton-expansion";
+import { emptyDimensionAllowance as defaultAllowance } from "../lib/packing/dimension-allowance";
+import { canExpandCarton, hasCartonRates, expansionFor, cartonBackupRows, cartonsForCalculation, editableCartons, isCartonExpansionPercent, nominalForCartonTarget, withNominalCartonSizes } from "../lib/packing/carton-expansion";
 import { cartonExpansionLabels } from "../lib/packing/carton-expansion-labels";
 import { WorkbenchUnits } from "./workbench-units";
 import {parsePreparedPalletLayout,type PreparedPalletLayout} from "../lib/packing/prepared-pallet-layout";
@@ -935,7 +937,14 @@ export function PackingApp() {
     for (const saved of Object.values(modePackagingDrafts.current)) if (saved) saved.layout = undefined;
     markDirty();
   };
+  const expandedOrder = hasCartonRates(nominalProducts, cartonExpansionPercent);
   const expansionControls = <CartonExpansion products={nominalProducts} unit={lengthUnit} value={cartonExpansionPercent}
+    onAxisChange={(id, axisPercent) => {
+      setPreparedPalletLayout(undefined);
+      for (const saved of Object.values(modePackagingDrafts.current)) if (saved) saved.layout = undefined;
+      setProducts(rows => rows.map(p => p.id === id ? { ...p, dimensionAllowance: { ...(p.dimensionAllowance ?? defaultAllowance()), axisPercent } } : p));
+      markDirty();
+    }}
     onChange={changeCartonExpansion} resetToken={numericResetVersion} locked={hasManualPreparation}
     invalid={invalidNumericFields.has("carton-expansion")} onValidity={valid => setNumericFieldValidity("carton-expansion", valid)} />;
   const canAutoQuantities = mode === "mixed" && (workflow === "direct" || workflow === "palletized");
@@ -2682,7 +2691,7 @@ export function PackingApp() {
   };
   const capacityTrial=mode==="mixed"&&workflow!=="pallet-only"?<OrderCapacityTrial request={capacityRequest} plan={dirty?null:result} measuredEnvelope={!!result?.pallets?.some(p=>p.measuredEnvelope)} volume={targetVolumePercent/100} weight={targetWeightPercent/100} disabled={upgradesDisabled||setupInvalid} canApply={!result?.deliveryIdentity&&!hasManualPreparation}
     adoptionBlockedReason={hasManualPreparation?tr("当前使用人工托内布置。恢复自动打托后可采用试算结果。","The manual pallet layout is active. Return to automatic palletizing to adopt trial results."):undefined}
-    onApply={next=>applyCapacityStock(cartonExpansionPercent ? withNominalCartonSizes(next,products) : next)} onApplyBuild={applyPalletBuildTrial} onRecalculateCurrent={()=>setManualRun(v=>v+1)} onDesignPallet={(specId,patch)=>{
+    onApply={next=>applyCapacityStock(expandedOrder ? withNominalCartonSizes(next,products) : next)} onApplyBuild={applyPalletBuildTrial} onRecalculateCurrent={()=>setManualRun(v=>v+1)} onDesignPallet={(specId,patch)=>{
     if(hasManualPreparation)return;
     if(patch){const next=withPalletRecipe(palletBuild,specId,patch,activeProducts);setPalletBuild(next);persistDraft({palletBuild:next});markDirty();}
     setPalletSetupSpec(specId);
@@ -3299,7 +3308,7 @@ export function PackingApp() {
         {workflowStep===5&&<section className="wizard-page" aria-label={tr("第五步：装载规则","Step 5: Loading rules")}>
           <div className="wizard-page-heading"><div><h2>{tr("核对装载规则","Review loading rules")}</h2><p>{tr("按货物和现场要求核对朝向、承托及装载顺序。","Review orientation, support and loading order for this shipment.")}</p></div></div>
           {expansionControls}
-          {cartonExpansionPercent>0 && cargoFitWarnings}
+          {expandedOrder && cargoFitWarnings}
           {workflow !== "pallet-only" && <section id="planning-targets" className="task-targets"><h3>{tr("计算偏好与计划目标")}</h3><div className="wizard-preference-grid">            <article className="panel mode-panel">
               <div className="panel-head compact"><div><span className="section-kicker">01</span><h2>{tr("计算偏好","Solver preferences")}</h2></div></div>
               <div className="strategy-divider" />
@@ -3389,7 +3398,7 @@ export function PackingApp() {
         {workflowStep===6&&<section className="wizard-page" aria-label={tr("第六步：核对计算","Step 6: Review and calculate")}>
           <div className="wizard-page-heading"><div><h2>{tr("核对后开始计算","Review and calculate")}</h2><p>{tr("确认柜型、包装、订单数量和装载规则。","Confirm the container, packaging, order quantities and loading rules.")}</p></div></div>
           <CartonExpansion products={nominalProducts} unit={lengthUnit} value={cartonExpansionPercent} />
-          {cartonExpansionPercent>0 && cargoFitWarnings}
+          {expandedOrder && cargoFitWarnings}
           <div className="workflow-review-grid">
             <article className="panel"><h3>{tr("柜型与装载方式","Container and method")}</h3>
               <strong>{workflow==="pallet-only"?tr("只打托","Palletize only"):transportSpaceName(container)}</strong>
@@ -3414,7 +3423,7 @@ export function PackingApp() {
         </section>}
         {workflowStep===7 && <section className="wizard-page" aria-label={tr("第七步：查看方案","Step 7: Results")}>
           <div className="wizard-page-heading"><div><h2>{tr(workflow === "pallet-only" ? "打托方案" : "装箱方案", workflow === "pallet-only" ? "Pallet plan" : "Loading plan")}</h2><p>{workflow==="pallet-only"?tr("独立托盘编组","Independent pallet layout"): <>{transportSpaceName(result?.container ?? container)} · {isPalletWorkflow?tr("先打托，再装柜","Palletize first, then load"):floorPallets?tt`使用托盘 ${showDims(floorPallets.length,floorPallets.width,floorPallets.height)}`:tr("直接装柜，无底层托盘")}</>}</p></div><button className="button" onClick={()=>goToStep(3)}><ChevronLeft size={16}/>{tr("修改货物或布置","Edit cargo or layout")}</button></div>
-          {cartonExpansionPercent>0 && <div className="helper-text"><strong>{cartonExpansionLabels(language).title} <bdi dir="ltr">{cartonExpansionPercent.toLocaleString(numberLocale,{maximumFractionDigits:12})}%</bdi></strong> · {cartonExpansionLabels(language).exports}</div>}
+          {expandedOrder && <div className="helper-text"><strong>{cartonExpansionLabels(language).title} <bdi dir="ltr">{cartonExpansionPercent.toLocaleString(numberLocale,{maximumFractionDigits:12})}%</bdi></strong> · {nominalProducts.some(p=>p.dimensionAllowance?.axisPercent)&&cartonAxisCopy[language][1]} {cartonExpansionLabels(language).exports}</div>}
           {result&&<div id="result-navigation" className="result-task-nav"><WorkbenchTabs label={tr("装柜结果","Loading results")} value={resultPane} onChange={pane=>{
             setResultPane(pane);
             requestAnimationFrame(()=>{
@@ -3484,7 +3493,7 @@ export function PackingApp() {
             <div className="fill-order-heading">
               <strong>{tr("自动补装结果", "Auto-fill result")}</strong>
               <button type="button" className="button small" disabled={status==="working" || upgradesDisabled || !result.validation.valid || !result.metrics.loadedCount || result.summaries.some(s => s.unloaded > 0)}
-                onClick={() => downloadFile(`CargoFit-${sheetLabels.order}.csv`, "\uFEFF" + buildOrderRowsCsv((cartonExpansionPercent ? withNominalCartonSizes(activeProducts,products) : activeProducts).map(p=>localizedOrderRow(p,language)), language), "text/csv;charset=utf-8")}>
+                onClick={() => downloadFile(`CargoFit-${sheetLabels.order}.csv`, "\uFEFF" + buildOrderRowsCsv((expandedOrder ? withNominalCartonSizes(activeProducts,products) : activeProducts).map(p=>localizedOrderRow(p,language)), language), "text/csv;charset=utf-8")}>
                 <Download size={15} aria-hidden="true"/>{tr("导出补装后订单", "Export filled order")}
               </button>
             </div>
@@ -3829,7 +3838,7 @@ export function PackingApp() {
                       products={activeProducts}
                       onAdoptPlan={adoptManualPlan}
                       onReplaceProducts={(next, note) => {
-                        replaceProductInputs(cartonExpansionPercent ? withNominalCartonSizes(next,products,cartonExpansionPercent) : next);
+                        replaceProductInputs(expandedOrder ? withNominalCartonSizes(next,products,cartonExpansionPercent) : next);
                         setMessage(note ?? tr("已更新货物列表，请重新计算装柜方案。", "Updated order lines; recalculate to verify in 3D."), "done");
                       }}
                       onSelectContainerPreset={(spec) => {
@@ -3938,7 +3947,7 @@ export function PackingApp() {
                       setMessage(tr("已套用公路限重 {0} kg，请重新计算装柜。", "Applied {0} kg road payload limit; recalculate to verify.", [limitKg]),"done");
                     }}
                     onTryCartonDimensions={result.deliveryIdentity||hasManualPreparation?undefined:(id,dimensions)=>{
-                      applyCapacityStock(products.map(p=>p.id===id?{...p,...(canExpandCarton(p)?nominalForCartonTarget(dimensions,cartonExpansionPercent):dimensions)}:p));
+                      applyCapacityStock(products.map(p=>p.id===id?{...p,...(canExpandCarton(p)?nominalForCartonTarget(dimensions,expansionFor(p,cartonExpansionPercent)):dimensions)}:p));
                     }}/>
 
             </section>}
@@ -3994,11 +4003,11 @@ export function PackingApp() {
               <Box size={15} />{tr("打开自定义建模工作台（异形 / 3D 截面）", "Open Custom Modeling Workbench (Irregular / 3D)")}
             </button>
           </div>
-          <DimensionScenarios key={JSON.stringify([fleetRequest,workflow,palletBuild,result?.id])} request={{...fleetRequest,workflow,palletBuild,floorPallets:isPalletWorkflow?undefined:floorPallets,singleCartonLimit:result?.singleCartonLimit}} result={dirty?null:result} disabled={upgradesDisabled||dirty} unit={lengthUnit} onProducts={next=>{const rows=cartonExpansionPercent?withNominalCartonSizes(next,products):next;replaceProductInputs(products.map(p=>rows.find(n=>n.id===p.id)??p));}}/>
+          <DimensionScenarios expansion={cartonExpansionPercent} key={JSON.stringify([fleetRequest,workflow,palletBuild,result?.id,cartonExpansionPercent])} request={{...fleetRequest,products:expandedOrder?withNominalCartonSizes(activeProducts,products):activeProducts,workflow,palletBuild,floorPallets:isPalletWorkflow?undefined:floorPallets,singleCartonLimit:result?.singleCartonLimit}} result={dirty?null:result} disabled={upgradesDisabled||dirty} unit={lengthUnit} onProducts={next=>{const rows=expandedOrder?withNominalCartonSizes(next,products):next;replaceProductInputs(products.map(p=>rows.find(n=>n.id===p.id)??p));}}/>
           <BearingRules key={JSON.stringify(enteredProducts.map(p=>[p.id,p.sku,p.length,p.width,p.height,p.weight,p.source,p.packaging,p.maxTopLoadKg,p.topLoadByVerticalAxis,p.allowedAboveSkus]))}
             plan={!dirty&&gapReport?.complete&&gapReport.supportReview?result??undefined:undefined}
             products={enteredProducts} disabled={upgradesDisabled||!!result?.deliveryIdentity} onChange={next=>{
-              const changed=new Map((cartonExpansionPercent?withNominalCartonSizes(next,products):next).map(p=>[p.id,p]));
+              const changed=new Map((expandedOrder?withNominalCartonSizes(next,products):next).map(p=>[p.id,p]));
               replaceProductInputs(products.map(p=>changed.get(p.id)??p));
               setToolsOpen(false);setWorkflowStep(7);setResultPane("view");setManualRun(n=>n+1);
             }}/>
