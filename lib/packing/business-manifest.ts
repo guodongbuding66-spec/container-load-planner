@@ -82,7 +82,8 @@ function inspect(sheet:ExcelJS.Worksheet):ManifestSheet {
     for(let i=1;i<=Math.min(16,sheet.rowCount)&&!head;i++){
       const row=sheet.getRow(i);
       for(let j=3;j<=sheet.columnCount-13;j++){
-        const text=(n:number)=>row.getCell(j+n).text.replace(/\s+/g,"").toLowerCase();
+        // ExcelJS throws when a merged title forwards .text to a null value.
+        const text=(n:number)=>row.getCell(j+n).master.text.replace(/\s+/g,"").toLowerCase();
         if(["varianten-id","itemno."].includes(text(-2))&&text(-1).startsWith("itemno.")&&
           text(0)==="qty"&&text(1)==="pallet"&&text(2)==="单箱体积"&&text(4)==="cartonsize(cm)"&&
           text(8)==="g.w(kg)"&&text(9)==="n.w(kg)"&&text(10)==="箱数"&&

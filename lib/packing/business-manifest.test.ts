@@ -24,6 +24,21 @@ async function sample(change?:(sheet:ExcelJS.Worksheet)=>void){
 }
 const settings={containerId:"20gp",limit:3,clearance:10,stops:{}};
 describe("manifest intake and floor-only fleet",()=>{
+  it("finds the header below empty merged titles in a wide delivery workbook",async()=>{
+    const b=new ExcelJS.Workbook();
+    const s=b.addWorksheet("Order");
+    s.mergeCells("B1:Q1");
+    s.addRow(["","Varianten-ID","Item No.","QTY","Pallet","单箱体积","材质","Carton Size (cm)","","","","G.W (kg)","N.W (kg)","箱数","总毛重","总净重","CBM","","卸货站次","目的地","实测长 (mm)","实测宽 (mm)","实测高 (mm)","长膨胀 (%)","宽膨胀 (%)","高膨胀 (%)"]);
+    s.mergeCells("H2:J2");
+    s.addRow(["","007","A",4,null,.125,"",50,50,50,"1/1",5,4,4,20,16,.5,"散装",1,"A",495,508,501,2,0,1]);
+    s.addRow(["","In Total","","","","","","","","","","","",4,20,16,.5]);
+    const [sheet]=await readBusinessWorkbook(new Uint8Array(await b.xlsx.writeBuffer()).buffer);
+    expect(sheet.error).toBeUndefined();
+    expect(sheet.rows[0].product).toMatchObject({
+      orderLine:{stop:1,destination:"A"},
+      dimensionAllowance:{measured:{length:495,width:508,height:501},axisPercent:{length:2,width:0,height:1}}
+    });
+  });
   it("keeps pallets grounded in loose mode and never fabricates an upper load certificate",async()=>{
     const [sheet]=await sample();
     const loose=planManifest(sheet,{...settings,stackMode:"loose"});
