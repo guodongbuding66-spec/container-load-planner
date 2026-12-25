@@ -50,7 +50,7 @@ for (const [name, key] of [["spreadsheet","NEXT_PUBLIC_SHEET_WORKER"],["manifest
   resources.set(path,data);
 }
 const build = spawnSync(process.execPath, [next, "build", "--webpack"], {
-  env: sharedEnv,
+  env: { ...sharedEnv, CARGOFIT_PAGES_WEBPACK: "1" },
   stdio: "inherit",
 });
 if (build.error) throw build.error;

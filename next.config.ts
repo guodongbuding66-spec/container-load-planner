@@ -10,7 +10,8 @@ const nextConfig: NextConfig = {
       // The workbench's global styles are imported in cascade order by
       // the root layout. Keep them together instead of blocking the first
       // inline file picker on seven independent stylesheet requests.
-      cssChunking: false as const,
+      // Pages also runs next typegen, which does not accept webpack-only flags.
+      ...(process.env.CARGOFIT_PAGES_WEBPACK === "1" ? { cssChunking: false as const } : {}),
       ...(constrainedLocalBuild ? { cpus: 2, webpackMemoryOptimizations: true } : { cpus: 4 }),
     },
     webpack(config, { dev, isServer }) {
