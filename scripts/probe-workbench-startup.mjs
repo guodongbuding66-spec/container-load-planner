@@ -11,14 +11,18 @@ const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader"],
 });
 try {
-  for (const [lang, width, block] of [["zh", 1440, "stylesheet"], ["ar", 390, "script"]]) {
+  for (const [lang, width, block] of [["zh", 1440, "stylesheet"], ["ar", 390, "script"], ["de", 1440, "locale"]]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 500 });
     const page = await context.newPage();
-    const errors = [], styles = [], workers = [], retries = [];
+    const errors = [], styles = [], workers = [], retries = [], languages = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", req => {
       if (req.resourceType() === "stylesheet") styles.push(req.url());
       if (req.url().endsWith("?retry=1")) retries.push(req.url());
+      else {
+        const match = /\/locale-([\w-]+?)\.[a-f0-9]+\.js$/.exec(req.url());
+        if (match) languages.push(match[1]);
+      }
     });
     page.on("worker", worker => {
       if (/\/workers\/manifest-[0-9a-f]+\.js/.test(worker.url())) workers.push(worker.url());
@@ -37,7 +41,8 @@ try {
     let paused = "";
     await page.route("**/_next/static/**", async route => {
       const url = route.request().url();
-      if (!paused && (block === "stylesheet" ? url.endsWith(".css") : url.includes("/chunks/app/app/page-"))) {
+      if (!paused && (block === "stylesheet" ? url.endsWith(".css") :
+          block === "locale" ? url.includes("/chunks/locale-de.") : url.includes("/chunks/app/app/page-"))) {
         paused = url;
         await blocked;
       }
@@ -54,6 +59,10 @@ try {
       await picker.setInputFiles({ name: "probe.xlsx", mimeType: "application/octet-stream", buffer: Buffer.from("invalid") });
       assert.ok(paused && await picker.isVisible(), "Picker must remain usable while " + block + " is delayed");
       assert.equal(await gate.evaluate(el => el.intakeFile?.name), "probe.xlsx");
+      // Once a timed-out chunk registers, the runtime removes its script tag.
+      if (block === "script") {
+        assert.equal(await page.locator('script[src*="/app/app/page-"]:not([src*="?"])').getAttribute("fetchpriority"), "high");
+      }
       await page.waitForTimeout(hold);
       if (hold >= 8000) {
         await page.locator("dialog[open]").filter({ hasText: "probe.xlsx" }).waitFor({ timeout: 5000 });
@@ -72,6 +81,8 @@ try {
     await page.getByTestId("quick-manifest").waitFor();
     assert.equal(workers.length, 1, "A warm worker must be handed off exactly once");
     assert.equal(new Set(styles).size, styles.length, "Duplicate stylesheet requests");
+    assert.deepEqual(languages.sort(), lang === "zh" ? [] : ["common", lang].sort(),
+      "Only the saved locale and shared dictionary should load, once each");
     assert.deepEqual(errors, []);
     await context.close();
   }

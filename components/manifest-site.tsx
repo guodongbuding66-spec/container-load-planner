@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useId,useRef,useState} from "react";
 import {Forklift as ForkliftIcon,LockKeyhole,RotateCcw} from "lucide-react";
+import {loadReviewCopy} from "../lib/packing/load-review-copy";
 import {NumericInput} from "./numeric-input";
 import {useLanguage} from "./language";
 import {ManifestSiteReplay} from "./manifest-site-replay";
@@ -20,6 +21,8 @@ import {fromKilograms,fromMillimeters,isLengthUnit,toKilograms,toMillimeters,typ
 import css from "./manifest-site.module.css";
 
 type Props={
+  readOnly?:boolean;
+  renderReview?:(machine:SiteOptions|undefined,demo:boolean,configure?:()=>void)=>React.ReactNode;
   sheet:ManifestSheet;
   plan:FieldPlan;
   selected:number;
@@ -97,7 +100,15 @@ export function ManifestSite(props:Props){
     ()=>{setHistory(undefined);commit(history.before);}:undefined;
   const measures=plan.siteMeasured?.[selected]??[];
   const actual=measures.length?manifestClearances(fieldGeometry(plan.result.loads[selected].plan,measures)):undefined;
-  return <section className={css.site} data-testid="manifest-site" aria-label={s.site}>
+  const gear=useId(),review=useRef<HTMLDivElement>(null);
+  function configure(){
+    setMode("machine");
+    requestAnimationFrame(()=>document.getElementById(gear)?.scrollIntoView({block:"start"}));
+  }
+  return <>
+    <div ref={review}>{props.renderReview?.(machine,rig.demo,props.readOnly?undefined:configure)}</div>
+    <fieldset disabled={props.readOnly} id={gear} style={{minWidth:0,margin:0,padding:0,border:0}}>
+    <section className={css.site} data-testid="manifest-site" aria-label={s.site}>
     <div className={css.bar}>
       <strong>{s.site} · {t.number} {selected+1}</strong>
       {Object.entries(locks).filter(([,n])=>n>0).map(([i,n])=>
@@ -112,6 +123,7 @@ export function ManifestSite(props:Props){
           {key==="reflow"?<LockKeyhole size={15}/>:key==="machine"?<ForkliftIcon size={16}/>:null}{s[key]}
         </button>)}
     </div>
+    {mode&&props.renderReview&&<button type="button" className="button small" data-testid="site-return-review" onClick={()=>review.current?.scrollIntoView({block:"start"})}>{loadReviewCopy(lang).open}</button>}
     {actual&&<p className={css.hint}>{s.measureNote}</p>}
     {Object.keys(journal.rows).length>0&&mode==="reflow"&&<p className={css.hint}>{s.recheck}</p>}
     {mode&&<div id={id} key={selected} className={css.panel}>
@@ -121,13 +133,14 @@ export function ManifestSite(props:Props){
           incomplete={!machine&&Object.values(rig.data).some(n=>n!==undefined)} demo={rig.demo}/>:
         <Equipment {...props} {...{rig,setRig,machine,blocked,margins,applyFleet,undoFleet}}/>}
     </div>}
-  </section>;
+  </section></fieldset></>;
 }
 
 function Equipment({lengthUnit,weightUnit,rig,setRig,machine,plan,selected,showLength,showWeight,...rest}:
   Props & BatchProps & {rig:MachineState;setRig:(next:MachineState)=>void;machine?:SiteOptions}){
   const lang=useLanguage(),s=siteCopy(lang);
   const unit=isLengthUnit(lengthUnit)?lengthUnit:"mm";
+  const copy=loadReviewCopy(lang);
   return <>
     <div className={css.bar}>
       <label><input type="checkbox" checked={rig.all} onChange={e=>setRig({...rig,all:e.target.checked})}/>{s.all}</label>
@@ -149,7 +162,21 @@ function Equipment({lengthUnit,weightUnit,rig,setRig,machine,plan,selected,showL
             onValueChange={n=>edit(kg?toKilograms(n,weightUnit):toMillimeters(n,unit))}/>
         </label>;
       })}
+      {(["sideShift","minForkLength"] as const).map(k=>{
+        const v=rig.data[k],label=(k==="sideShift"?copy.shift:copy.minFork)+" ("+unit+")";
+        const convert=(n:number)=>fromMillimeters(n,unit);
+        const edit=(n?:number)=>setRig({...rig,data:{...rig.data,[k]:n}});
+        return <label key={k} data-field={k}><span>{label}</span>
+          <NumericInput ariaLabel={label} value={convert(v??0)} precision="full"
+            min={k==="sideShift"?0:convert(.001)} max={convert(1e6)} numberLocale={lang} resetToken={rig.reset}
+            empty={v===undefined||!Number.isFinite(v)} placeholder="—" onEmpty={()=>edit()} showError
+            onValidityChange={ok=>{if(!ok)edit(NaN);}}
+            onValueChange={n=>edit(toMillimeters(n,unit))}/>
+        </label>;
+      })}
     </div>
+    {(rig.data.minForkLength??0)>(rig.data.forkLength??Infinity)&&<strong role="alert" className={css.lock}>{copy.minFork} ≤ {s.forkLength}</strong>}
+    <p className={css.hint}>{copy.shiftNote} {copy.forkNote}</p>
     {machine&&<BatchTrial key={JSON.stringify(machine)} {...rest} {...{plan,machine,lengthUnit,showLength}}/>}
     {machine?<ManifestSiteReplay plan={fieldGeometry(plan.result.loads[selected].plan,plan.siteMeasured?.[selected]??[])} unload={plan.unload[selected]}
       {...{machine,lengthUnit,weightUnit,showLength,showWeight}}/>:<p role="status">{s.missing}</p>}

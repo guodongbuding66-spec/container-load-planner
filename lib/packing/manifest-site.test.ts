@@ -3,7 +3,7 @@ import {reflowBatch} from "./manifest-site-batch";
 import {forkSummary,sequenceTrials,travelOrder} from "./manifest-site-travel";
 import {siteCopy,batchCopy} from "./manifest-site-copy";
 import {fieldGeometry,fieldPath,fieldSteps,fieldStacks,retainFieldChecks,type SiteMeasure} from "./manifest-site-field";
-import {forkReplay,forkFrame,hasMachine,type Forklift,type SiteRequest} from "./manifest-site";
+import {forkReplay,forkFrame,forkRequirements,hasMachine,type Forklift,type SiteRequest} from "./manifest-site";
 import {reflowManifest} from "./manifest-site-reflow";
 import {planManifest,type ManifestSettings,type ManifestPlan} from "./manifest-fleet";
 import {auditAccess} from "./access";
@@ -67,8 +67,60 @@ describe("forklift straight sweeps",()=>{
     expect(forkReplay(dock(base,top),["B","A"],"unload",machine)[0].issues).toContain("roof");
     expect(forkReplay(dock(base,top),["B","A"],"unload",options)[0].blocking).toEqual([]);
   });
+  it("uses only declared side travel, leaving the load and fork centred throughout each leg",()=>{
+    const a={...b("A",20,25),dy:640};
+    const plan=dock(a);
+    const f={...sample,forkSpan:600,sideShift:160};
+    const machine={...options,forklift:f};
+    expect(forkRequirements(plan,["A"],machine)).toEqual([{
+      id:"A",load:1,unload:1,depth:1000,width:640,weight:600,side:0,truckLimit:1000,
+      reachLimit:1020,loadShift:160,unloadShift:160,forkLength:1000,issues:[]
+    }]);
+    for(const phase of ["load","unload"] as const){
+      const [step]=forkReplay(plan,["A"],phase,machine);
+      expect(forkFrame(plan,a,f,phase,.5,step.shift)).toMatchObject({truckY:5,forkY:45});
+      const right=dock({...a,y:spec.width-20-a.dy-a.y});
+      expect(forkReplay(right,["A"],phase,machine)[0].shift).toBe(-160);
+    }
+    const buffered={...options,forklift:{...f,sideShift:175}};
+    expect(forkRequirements(plan,["A"],buffered)[0]).toMatchObject({side:10,loadShift:170,unloadShift:170});
+    for(const sideShift of [undefined,0,159.99])
+      expect(forkReplay(plan,["A"],"load",{...options,forklift:{...f,sideShift}})[0].issues).toContain("wall");
+    expect(forkReplay(plan,["A"],"load",{...options,forklift:{...f,forkSpan:700}})[0].issues).toEqual(["wall","span"]);
+    expect(forkReplay(plan,["A"],"load",{...options,forklift:{...f,turnRadius:1560,payload:599}})[0].issues)
+      .toEqual(["capacity","radius"]);
+  });
+  it("uses different obstacles on entry and exit and never shifts the body into standing cargo",()=>{
+    const a={...b("A",20,25),dy:640}, other=b("X",2000,855);
+    const machine={all:false,palletIds:["A"],forklift:{...sample,forkSpan:600,sideShift:220}};
+    const plan=dock(other,a);
+    expect(forkRequirements(plan,["X","A"],machine)[0]).toMatchObject({
+      load:2,unload:2,loadShift:0,unloadShift:170,issues:["wall"],truckLimit:680
+    });
+    expect(forkRequirements(plan,["A","X"],machine)[0]).toMatchObject({
+      loadShift:0,unloadShift:0,issues:["wall"]
+    });
+  });
+  it("limits adjustable forks at both ends, preserving tip, depth and load warnings",()=>{
+    const a={...b("A",20,600),dx:1420};
+    const f={...sample,forkLength:3070,minForkLength:1000};
+    const review=(forklift:Forklift)=>forkRequirements(dock(a),["A"],{...options,forklift})[0];
+    expect(review(f)).toMatchObject({depth:1420,reachLimit:1440,forkLength:1420,issues:[]});
+    expect(forkFrame(dock(a),a,f,"unload",0).tip).toBe(20);
+    expect(review({...f,minForkLength:undefined}).issues).toContain("tip");
+    expect(review({...f,minForkLength:1500})).toMatchObject({forkLength:1500,issues:["tip"]});
+    expect(review({...f,forkLength:1400,payload:500})).toMatchObject({forkLength:1400,issues:["short","capacity"]});
+    const other=b("X",20,600),target=b("A",1100,600);
+    const machine={all:false,palletIds:["A"],forklift:{...f,minForkLength:1100}};
+    expect(forkRequirements(dock(other,target),["A","X"],machine)[0]).toMatchObject({
+      reachLimit:1080,forkLength:1100,issues:["corridor"]
+    });
+  });
   it("refuses missing and non-finite measurements",()=>{
     expect(hasMachine({})).toBe(false);
+    for(const sideShift of [NaN,-1,Infinity])expect(hasMachine({...sample,sideShift})).toBe(false);
+    for(const minForkLength of [NaN,0,-1,Infinity,1001])expect(hasMachine({...sample,minForkLength})).toBe(false);
+    expect(hasMachine({...sample,minForkLength:1000,sideShift:0})).toBe(true);
     for (const rise of [-1,NaN,Infinity,0]) expect(hasMachine({...sample,rise})).toBe(false);
   });
 });

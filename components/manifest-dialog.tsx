@@ -9,6 +9,9 @@ import {unassignedHandlingUnits,type ScanLog} from "../lib/packing/manifest-disp
 import {cartonAxisCopy} from "../lib/packing/carton-axis-copy";
 import {operationsCopy} from "../lib/packing/operations-copy";
 import {expansionFor} from "../lib/packing/carton-expansion";
+import {ContainerPicker} from "./load-review";
+import {loadReviewCopy} from "../lib/packing/load-review-copy";
+import {fieldGeometry,type FieldPlan} from "../lib/packing/manifest-site-field";
 import {ManifestSite} from "./manifest-site";
 import {taskCopy} from "../lib/packing/workbench-task-copy";
 import {canEstimate,openManifestWorker,manifestConflicts,parkManifestWorker} from "../lib/packing/manifest-client";
@@ -55,7 +58,7 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
   const [initial]=useState<ManifestSettings>(()=>({containerId:"40hq",limit:15,clearance,stops:{},keepKits:true,stackMode:"auto"}));
   const [settings,setSettings]=useState(initial);
   const [valid,setValid]=useState<Record<string,boolean>>({});
-  const [plan,setPlan]=useState<ManifestPlan>();
+  const [plan,setPlan]=useState<FieldPlan>();
   const checkpoint=useRef<ManifestPlan|undefined>(undefined);
   const [retained,setRetained]=useState(false);
   const stats=useMemo(()=>plan?summarizeManifest(plan):undefined,[plan]);
@@ -76,7 +79,9 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
   const expansionCopy=cartonExpansionLabels(lang);
   const totals=sheet?.totals;
   const current=plan?.result.loads[selected]?.plan;
-  const footprint=current?footprintMetrics(current):undefined;
+  const measured=plan?.siteMeasured?.[selected];
+  const inspected=useMemo(()=>current&&measured?.length?fieldGeometry(current,measured):current,[current,measured]);
+  const footprint=inspected?footprintMetrics(inspected):undefined;
   const format=(v:number)=>v.toLocaleString(lang,{maximumFractionDigits:6});
   function stop(){
     startup.current?.abort();startup.current=null;
@@ -166,7 +171,7 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
     return {layers:automatic(row)?layers:1,topKg:0};
   };
   const modeLabel=(mode?:StackMode)=>mode==="auto"?msg("auto"):mode?h[mode]:h.custom;
-  const space=useMemo(()=>current?manifestClearances(current):undefined,[current]);
+  const space=useMemo(()=>inspected?manifestClearances(inspected):undefined,[inspected]);
   const editRule=(row:number,patch:Partial<ReturnType<typeof rule>>)=>
     update({stacking:{...settings.stacking,[row]:{...rule(row),...patch}}});
   const kitName=(row:number)=>settings.keepKits?kits?.groups.find(g=>g.rows.includes(row))?.name??"":"";
@@ -275,7 +280,7 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
             <span>{t.cartons} <bdi>{format(totals.cartons-missing)} / {format(totals.cartons)}</bdi> · {j.sets} {format(plan.counts.flat().reduce((n,g)=>n+g.sets,0))}</span></div>
           <div data-missing={missing>0}><strong>{t.unallocated} {format(missing)}</strong><span>{j.stacked} {plan.stacked}</span></div>
           <div className="manifest-jumps">
-            <button type="button" className="button primary" data-testid="fleet-preview" onClick={showReport}>{j.check}</button>
+            <button type="button" className="button primary" data-testid="fleet-preview" onClick={showReport}>{loadReviewCopy(lang).open}</button>
             {plan.result.loads.length>0&&<button type="button" data-testid="fleet-tail" className="button" onClick={()=>{setSelected(plan.result.loads.length-1);showReport();}}>
               {j.tailFill} {plan.tailFill.toLocaleString(lang,{style:"percent",maximumFractionDigits:2})}
             </button>}
@@ -378,9 +383,10 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
         {!!plan.overArea.length&&<p role="alert">{j.area} · {plan.overArea.map(x=>x.name+" × "+x.sets+" ("+format(x.required/1e6)+" > "+format(x.available/1e6)+" m²)").join(" / ")}</p>}
         {plan.result.complete&&plan.lowerBound===plan.result.loads.length&&<p>{h.minimum} · {plan.lowerBound}</p>}
         {current&&<>
-          <label>{t.number} <select data-testid="fleet-container" value={selected} onChange={e=>setSelected(Number(e.target.value))}>
-            {plan.result.loads.map((l,i)=><option value={i} key={i}>{i+1} · {l.plan.container.id.toUpperCase()} · {t.cartons} {l.plan.placements.reduce((sum,b)=>sum+contained(b.productId),0)} · {showWeight(l.plan.metrics.grossWeight)} {weightUnit}</option>)}
-          </select></label>
+          <ContainerPicker testId="fleet-container" selected={selected} change={setSelected}
+            labels={plan.result.loads.map((l,i)=>[i+1,l.plan.container.id.toUpperCase(),
+              t.cartons+" "+l.plan.placements.reduce((sum,b)=>sum+contained(b.productId),0),
+              showWeight(l.plan.metrics.grossWeight)+" "+weightUnit].join(" · "))}/>
           {footprint&&<dl className="manifest-stats manifest-space" data-testid="manifest-space">
             <div><dt>{msg("floor")}</dt><dd>{format(Math.round(footprint.floor*10000)/100)}%</dd></div>
             <div><dt>{msg("volume")}</dt><dd>{format(Math.round(footprint.volume*10000)/100)}%</dd></div>
@@ -392,9 +398,10 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
             <div><dt>{h.tiers}</dt><dd>{space.tiers}</dd></div>
             <div><dt>{h.load}</dt><dd>{showWeight(space.topKg)} {weightUnit}</dd></div>
           </dl>}
-          {!busy&&<fieldset disabled={!!log||editingInputs} style={{minWidth:0,margin:0,padding:0,border:0}}><ManifestSite settings={siteSettings} {...{selected,plan,sheet,lengthUnit,weightUnit,showLength,showWeight}}
-            onLocked={setLocked} onChange={updated=>{if(stats)setPrevious({...stats,missing,mode:settings.stackMode});setPlan(updated);setConfirmed(false);setRevision(n=>n+1);}}/></fieldset>}
-          <ManifestSequence key={selected+"-"+revision} {...{selected,plan,settings,byId,lengthUnit,weightUnit,showLength,showWeight}}/>
+          {!busy&&<ManifestSite readOnly={!!log||editingInputs} settings={siteSettings}
+            renderReview={(machine,demo,configure)=><ManifestSequence key={selected+"-"+revision}
+              {...{selected,plan,settings,byId,lengthUnit,weightUnit,showLength,showWeight,machine,demo,configure}}/>} {...{selected,plan,sheet,lengthUnit,weightUnit,showLength,showWeight}}
+            onLocked={setLocked} onChange={updated=>{if(stats)setPrevious({...stats,missing,mode:settings.stackMode});setPlan(updated);setConfirmed(false);setRevision(n=>n+1);}}/>}
         </>}
       </section>}
         {settings.keepKits&&kits&&<div className="manifest-groups">

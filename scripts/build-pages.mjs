@@ -77,6 +77,30 @@ for(const [path,data] of resources){
   console.log("[worker]",path,data.length);
 }
 
+// Start only the saved language's two ordinary webpack requests alongside
+// the application, rather than waiting for React to initialize the store.
+// The browser can reuse these same URLs when import() injects its scripts.
+function scheduleWorkbench(chunks, locales, recover) {
+  try {
+    const language = localStorage.getItem("cargo-fit-language");
+    const net = navigator.connection;
+    if (language && Object.hasOwn(locales, language) && language !== "common" &&
+        !net?.saveData && !["slow-2g", "2g"].includes(net?.effectiveType)) {
+      for (const entry of [locales.common, locales[language]]) {
+        if (!entry) continue;
+        const preload = document.createElement("link");
+        preload.rel = "preload";
+        preload.as = "script";
+        preload.fetchPriority = "low";
+        preload.href = entry[0];
+        document.head.appendChild(preload);
+        chunks.push(entry);
+      }
+    }
+  } catch { /* Storage may be unavailable. Normal import() still works. */ }
+  setTimeout(recover, 5500, chunks);
+}
+
 // Serialized into /app only. Late copies are idempotent because webpack's
 // registration callback skips entries whose chunk ids are already installed.
 function recoverStalledRegistration(chunks, checks = 2) {
@@ -92,7 +116,12 @@ function recoverStalledRegistration(chunks, checks = 2) {
   const queue = self.webpackChunk_N_E;
   if (!Array.isArray(queue) || queue.push === Array.prototype.push) return later();
   const seen = new Set(queue.flatMap(record => record[0]));
-  const pending = chunks.filter(([, ids]) => ids.some(id => !seen.has(id)));
+  // A locale preload is intentionally not a pending registration until
+  // import() actually attaches that script. It must not suppress recovery
+  // of the application code that starts the language store.
+  const scripts = new Set([...document.scripts].map(script => script.src));
+  const pending = chunks.filter(([path, ids]) =>
+    scripts.has(location.origin + path) && ids.some(id => !seen.has(id)));
   // A single slow chunk can also indicate normal download progress. Don't
   // race it if any other initial chunk finished within the last 1.5 seconds.
   if (!pending.length) return;
@@ -101,7 +130,6 @@ function recoverStalledRegistration(chunks, checks = 2) {
   if (chunks.some(([path]) => performance.getEntriesByName(location.origin + path)
     .some(entry => entry.responseEnd > cutoff))) return later();
   const url = location.origin + pending[0][0];
-  if (![...document.scripts].some(script => script.src === url)) return;
   const retry = document.createElement("script");
   retry.async = true;
   retry.src = url + "?retry=1";
@@ -116,17 +144,35 @@ if (existsSync("out/app.html")) {
   if (page.includes('id="cargo-workbench-locale-gate"')) {
     // Match known webpack registration files by content, never the runtime,
     // polyfills, arbitrary URLs or a future unrecognized output format.
-    const chunks = [];
-    for (const [, path] of page.matchAll(/<script src="(\/_next\/static\/chunks\/(?:app\/(?:app\/)?)?[\w.-]+-[a-f0-9]+\.js)"/g)) {
-      if (/\/(?:webpack|polyfills)-/.test(path)) continue;
+    const chunks = [], locales = {};
+    const registration = async path => {
       const source = await readFile(join("out", path.slice(1)), "utf8");
       const ids = /^(?:"use strict";)?\(self\.webpackChunk_N_E=self\.webpackChunk_N_E\|\|\[\]\)\.push\(\[\[([0-9,]+)\],/.exec(source)?.[1];
-      if (ids) chunks.push([path, ids.split(",").map(Number)]);
+      return ids && [path, ids.split(",").map(Number)];
+    };
+    for (const [, path] of page.matchAll(/<script src="(\/_next\/static\/chunks\/(?:app\/(?:app\/)?)?[\w.-]+-[a-f0-9]+\.js)"/g)) {
+      if (/\/(?:webpack|polyfills)-/.test(path)) continue;
+      const entry = await registration(path);
+      if (entry) chunks.push(entry);
+    }
+    // Resolve the real content hashes at build time. No path is derived
+    // from storage, and native Chinese and English need no extra scripts.
+    for (const file of await readdir("out/_next/static/chunks")) {
+      const code = /^locale-(common|[a-z]{2}(?:-[A-Z]{2})?)[.-][a-f0-9]+\.js$/.exec(file)?.[1];
+      if (!code) continue;
+      const entry = await registration("/_next/static/chunks/" + file);
+      if (entry) locales[code] = entry;
     }
     const fallback = chunks.length > 1
-      ? "<script>setTimeout(" + recoverStalledRegistration.toString() + ",5500," + JSON.stringify(chunks) + ");</script>"
+      ? "<script>(" + scheduleWorkbench.toString() + ")(" + JSON.stringify(chunks) + "," +
+        JSON.stringify(locales) + "," + recoverStalledRegistration.toString() + ");</script>"
       : "";
+    // The large workbench entry otherwise sits at the tail of the queue
+    // behind every small dependency on connection-limited networks.
     const optimized = page.replace("</head>", () => fallback + "</head>").replace(
+      /<script src="\/_next\/static\/chunks\/app\/app\/page-[a-f0-9]+\.js" async=""/,
+      '$& fetchpriority="high"',
+    ).replace(
       /<link rel="stylesheet" href="(\/_next\/static\/css\/[a-f0-9]+\.css)" data-precedence="next"\/>/g,
       '<link rel="preload" as="style" href="$1" data-precedence="next" data-cargo-style=""/><noscript>$&</noscript>',
     );

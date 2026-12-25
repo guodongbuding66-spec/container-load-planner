@@ -2,6 +2,7 @@
 import {useEffect,useState,useRef} from "react";
 import {Pause,Play} from "lucide-react";
 import {useLanguage} from "./language";
+import {loadReviewCopy} from "../lib/packing/load-review-copy";
 import {siteCopy} from "../lib/packing/manifest-site-copy";
 import {manifestCopy} from "../lib/packing/manifest-copy";
 import {handlingCopy} from "../lib/packing/handling-copy";
@@ -46,6 +47,8 @@ export function ManifestSiteReplay(props:Props){
     </div>
     <div className={css.bar}>
       <bdi>{label} {active.ordinal} · {box.sku} · {showWeight(box.weight)} {weightUnit}</bdi>
+      {machine.forklift.minForkLength!==undefined&&<span data-testid="site-fork-length">{s.forkLength} <bdi dir="ltr">{showLength(active.forkLength)} {lengthUnit}</bdi></span>}
+      {!!machine.forklift.sideShift&&<span data-testid="site-shift">{loadReviewCopy(lang).offset} <bdi dir="ltr">{showLength(active.shift)} {lengthUnit}</bdi></span>}
       <span>{s.side} <bdi dir="ltr">{showLength(active.side)} {lengthUnit}</bdi></span>
       <span>{h.headroom} <bdi dir="ltr">{showLength(active.head)} {lengthUnit}</bdi></span>
       <span>{s.apron} <bdi dir="ltr">{showLength(2*(machine.forklift.turnRadius+plan.clearance))} / {showLength(machine.forklift.apron)} {lengthUnit}</bdi></span>
@@ -77,13 +80,13 @@ function Motion({plan,unload,machine,step,phase}:Props&{step:ForkStep;phase:Site
   const others=phase==="load"?plan.placements.slice(0,step.ordinal-1):
     plan.placements.filter(b=>unload.indexOf(b.id)>=step.ordinal);
   const f=machine.forklift;
-  const {x,z,face,tip,truckY,forkY}=forkFrame(plan,box,f,phase,progress);
+  const {x,z,face,tip,truckY,forkY}=forkFrame(plan,box,f,phase,progress,step.shift);
   const height=Math.max(c.height,f.mast,box.z+f.rise+box.dz);
   const sideTop=Math.min(-g,truckY,forkY);
   const sideBottom=Math.max(c.width-g,truckY+f.truckWidth,forkY+f.forkSpan);
-  const length=c.length+Math.max(box.dx,f.forkLength)+f.truckLength;
+  const length=c.length+Math.max(box.dx,step.forkLength)+f.truckLength;
   const pad=length/160;
-  const extent=Math.min(-g,box.x+box.dx-f.forkLength);
+  const extent=Math.min(-g,box.x+box.dx-step.forkLength);
   const width=length-extent+2*pad;
   const sideY=sideBottom+pad*4;
   const floor=sideY+height;
@@ -110,6 +113,8 @@ function Motion({plan,unload,machine,step,phase}:Props&{step:ForkStep;phase:Site
           <rect x={b.x} y={floor-b.dz-b.z} width={b.dx} height={b.dz}/>}
       </g>)}
       <path d={'M'+box.x+' '+(box.y+box.dy/2)+' H'+end} stroke={tint} strokeWidth={pad*.18} strokeDasharray={pad}/>
+      {!!step.shift&&<path d={'M'+face+' '+(box.y+box.dy/2)+' v'+step.shift+' H'+end}
+        stroke="#25435f" strokeWidth={pad*.22} strokeDasharray={pad*.65}/>}
       <g fill="none" stroke={tint} strokeDasharray={pad} strokeWidth={pad*.18}>
         <rect x={box.x} y={box.y} width={box.dx} height={box.dy}/>
         <rect x={box.x} y={floor-box.z-box.dz} width={box.dx} height={box.dz}/>
@@ -119,8 +124,8 @@ function Motion({plan,unload,machine,step,phase}:Props&{step:ForkStep;phase:Site
         <rect x={x} y={floor-z-box.dz} width={box.dx} height={box.dz}/>
       </g>
       <g fill="#25435f">
-        {[forkY,forkY+f.forkSpan*.9].map((y,i)=><rect key={i} x={tip} y={y} width={f.forkLength} height={f.forkSpan*.1}/>)}
-        <rect x={tip} y={floor-z-pad*.18} width={f.forkLength} height={pad*.18}/>
+        {[forkY,forkY+f.forkSpan*.9].map((y,i)=><rect key={i} x={tip} y={y} width={step.forkLength} height={f.forkSpan*.1}/>)}
+        <rect x={tip} y={floor-z-pad*.18} width={step.forkLength} height={pad*.18}/>
         <rect x={face} y={floor-f.mast} width={mastWidth} height={f.mast}/>
         <rect x={face} y={truckY} width={mastWidth} height={f.truckWidth}/>
       </g>

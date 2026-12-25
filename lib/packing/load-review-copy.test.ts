@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { loadReviewCopy } from "./load-review-copy";
+import { translateUi } from "./translate-ui";
+import { SUPPORTED_LANGUAGES } from "./ui-registry";
+import { prepareUiLanguage } from "./ui-supplement";
+
+describe("per-container handling review", () => {
+  for (const { code } of SUPPORTED_LANGUAGES) {
+    it(code + " provides distinct review actions and equipment constraints", async () => {
+      const copy = loadReviewCopy(code);
+      const english = loadReviewCopy("en");
+      expect(Object.keys(copy).sort()).toEqual(Object.keys(english).sort());
+      expect(new Set([copy.previous, copy.next, copy.select, copy.onlyRisk, copy.nextRisk, copy.prevIssue]).size).toBe(6);
+      expect(new Set([copy.shift, copy.offset, copy.truckMax, copy.reach, copy.reachMax, copy.usedFork, copy.minFork, copy.loadMin]).size).toBe(8);
+      for (const [key, text] of Object.entries(copy)) {
+        expect(text.trim()).toBeTruthy();
+        expect(text).not.toMatch(/undefined|\ufffd|\[object Object\]/);
+        if (!["zh", "zh-TW", "ja"].includes(code)) expect(text).not.toMatch(/[\u3400-\u9fff]/);
+        if (code !== "en") expect(text).not.toBe(english[key as keyof typeof english]);
+      }
+      await prepareUiLanguage(code);
+      const labels = [
+        ["按每托数量分配", "Split by quantity per pallet"],
+        ["柜内障碍与禁占区", "Obstacles and keep-clear regions"],
+        ["待现场复核签核", "Awaiting Site Sign-Off"],
+        ["撤销当前签核", "Revoke Sign-Off"],
+        ["更新现场复核签核", "Update Site Sign-Off"],
+        ["现场记录已登记 · 动态固定未核验", "Site Record Saved · Dynamic Securing Unverified"],
+        ["整托与尾数散箱", "Pallets and loose tails"],
+      ];
+      for (const [zh, en] of labels) {
+        const text = translateUi(zh, code, en);
+        if (code !== "en") {
+          expect(text).not.toBe(en);
+          expect(text).not.toMatch(/Dynamic Securing|Unverified|Site Record|Abmeldung|разминированию|サインアウト|로그아웃|청소 지역|выхода сайта|подписки|lo[s]e Schwänze|colas sueltas/i);
+        }
+      }
+    });
+  }
+});
