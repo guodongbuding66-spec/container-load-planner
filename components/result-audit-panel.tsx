@@ -1,4 +1,6 @@
 "use client";
+import { reviewItemText } from "../lib/packing/review-item-copy";
+import { useWorkbenchUnits } from "./workbench-units";
 import { localizedPdfReviewScope } from "../lib/packing/pdf-review-locales";
 import { CartonSequence } from "./carton-sequence";
 import { useState } from "react";
@@ -34,6 +36,7 @@ const ACCESS_REASONS: Record<PathIssue["reason"],[string,string]> = {
 export function PlanReviewPanel({report,plan,onLocate}:{report:PlanReview;plan?:PackingResult;onLocate?:(id:string)=>void}){
   useLanguage();
   const language=getAppLanguage();
+  const units=useWorkbenchUnits();
   const path=report.checks.find(c=>c.id==="path");
   const displayChecks=report.checks.map(c=>{
     if(!c.cartonUnloadOrder||!c.pathIssues)return c;
@@ -63,7 +66,7 @@ export function PlanReviewPanel({report,plan,onLocate}:{report:PlanReview;plan?:
       {c.pathIssues?.length ? <ol className="review-issue-list">{c.pathIssues.slice(0,8).map((issue,i)=><li key={`${issue.id}/${issue.phase}/${issue.reason}/${i}`}>
         {showRef(issue.id)} · {issue.phase==="load"?tr("装货","Loading"):tr("卸货","Unloading")} · {issue.phase==="load"&&issue.reason==="support"?tr("下方承托箱尚未装入","Supporting cartons are not in place yet"):tr(...ACCESS_REASONS[issue.reason])}
         {issue.obstacles.length>0&&<small>{tr("关联单元","Related units")} {issue.obstacles.slice(0,4).map((id,index)=><span key={id}>{index>0&&" · "}{showRef(id)}</span>)}{issue.obstacles.length>4&&` +${issue.obstacles.length-4}`}</small>}
-      </li>)}</ol>:c.items.length>0&&<small>{c.items.slice(0,8).map((item,i)=><span key={i}>{i>0&&" · "}{showRef(item)}</span>)}</small>}
+      </li>)}</ol>:c.items.length>0&&<small>{c.items.slice(0,8).map((item,i)=><span key={i}>{i>0&&" · "}{reviewItemText(item,c.id,language,units) ?? (c.id==="data" && Object.hasOwn(TITLES,item) && !refs.has(item) ? tr(...TITLES[item as AuditCheckId]) : showRef(item))}</span>)}</small>}
       {c.items.length>8&&<small className="review-overflow-note">{tr("仅显示前 8 项","First 8 shown")} · {c.items.length} {tr("条","records")}</small>}
     </li>)}</ul>
     {plan&&path?.cartonUnloadOrder&&<CartonSequence key={report.planFingerprint} check={path} plan={plan} onLocate={onLocate}/>}

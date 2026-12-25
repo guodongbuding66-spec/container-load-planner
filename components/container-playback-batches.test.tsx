@@ -8,6 +8,30 @@ const box=(id:string,x:number,extra:Partial<PlacedBox>={}):PlacedBox=>({
 });
 
 describe("stable cargo playback batches",()=>{
+  it("distinguishes a loaded pallet and a carton even for identical SKU, dimensions and heat color",()=>{
+    const a=box("pallet",0,{dx:1200,dy:800,dz:1050}),b={...a,id:"carton",x:1200};
+    const ids=new Set([a.id]),heat=new Map([a,b].map(x=>[x.id,"#aaccee"]));
+    const normal=cargoRenderBatches([a,b],{},heat);
+    expect(normal.size).toBe(1);
+    expect([...normal.values()][0].baseHeight).toBeUndefined();
+    const plan=cargoRenderBatches([a,b],{},heat,ids);
+    expect(plan.size).toBe(2);
+    expect(plan.get(cargoRenderBatchKey(a,"#aaccee",ids))).toMatchObject({
+      sku:a.sku,capacity:1,example:a,cargoType:"pallet",baseHeight:144,handlingPallet:true,heatTint:true,
+    });
+    expect(plan.get(cargoRenderBatchKey(b,"#aaccee",ids))?.baseHeight).toBeUndefined();
+    const proxy=cargoRenderBatches([a,b],{},heat,ids,true);
+    expect(proxy.get(cargoRenderBatchKey(a,"#aaccee",ids))?.baseHeight).toBe(0);
+  });
+  it("honours the local height axis, a measured base, and very thin handling units",()=>{
+    const a=box("pallet",0,{dx:72,dy:1200,dz:900,orientation:"HLW"});
+    const render=(palletBaseHeight?:number)=>[...cargoRenderBatches([a],{P:{cargoType:"pallet",palletBaseHeight}},undefined,new Set([a.id])).values()][0];
+    expect(render(30.5).baseHeight).toBe(30.5);
+    for(const h of [undefined,NaN,999,0]){
+      expect(render(h).baseHeight).toBeGreaterThan(0);
+      expect(render(h).baseHeight).toBeLessThan(a.dx);
+    }
+  });
   it("separates same color heat paints, rotations and differing physical sizes while reserving full count",()=>{
     const a=box("a",0),b=box("b",2),hot=box("hot",4),turned=box("axis",6,{orientation:"WLH"}),long=box("long",8,{dx:2});
     const groups=cargoRenderBatches([a,b,hot,turned,long],{},new Map([["hot","#abc123"]]));

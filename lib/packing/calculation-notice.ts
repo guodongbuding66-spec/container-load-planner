@@ -55,13 +55,20 @@ export function calculationDuration(seconds:number,language:UiLanguage){
    style:"unit",unit:"second",unitDisplay:"long",...(language==="ar"?{numberingSystem:"arab"}:{})
  }).format(seconds),language);
 }
-export function calculationQuantity(n:number,unit:"carton"|"set",lang:UiLanguage){
-  const labels=GRAMMAR[lang],plural=new Intl.PluralRules(getLanguageMeta(lang).htmlLang).select(n);
+// Legends update on every playback step. Reuse one formatter per interface language.
+const quantityRules:Partial<Record<UiLanguage,Intl.PluralRules>>={};
+export function quantityUnit(n:number,unit:"carton"|"set",lang:UiLanguage){
+  const rules=quantityRules[lang]??=new Intl.PluralRules(getLanguageMeta(lang).htmlLang);
+  const labels=GRAMMAR[lang],plural=rules.select(n);
   let suffix=labels[(unit==="set"?2:0)+Number(plural!=="one")];
   if(lang==="ru"&&plural==="few")suffix=unit==="set"?"комплекта":"коробки";
   if(lang==="pl"&&plural==="few")suffix=unit==="set"?"zestawy":"kartony";
   if(lang==="ar"&&plural!=="few")suffix=labels[unit==="set"?2:0];
-  return isolated(formatInt(n,lang),lang)+" "+suffix;
+  if(lang==="ar"&&plural==="two")suffix=unit==="set"?"طقمان":"صندوقان";
+  return suffix;
+}
+export function calculationQuantity(n:number,unit:"carton"|"set",lang:UiLanguage){
+  return isolated(formatInt(n,lang),lang)+" "+quantityUnit(n,unit,lang);
 }
 export function calculationStrategyLabel(cartons:number,sets:number|undefined,language:UiLanguage){
   const qty=calculationQuantity(cartons,"carton",language);

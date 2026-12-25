@@ -18,6 +18,12 @@ it("keeps consistent reports collapsed, with visible pending-data counts and no 
 it("shows five scoped review states in both languages without claiming all checks passed",()=>{
   const plan=packLoadingWorkflow({workflow:"direct",mode:"mixed",strategy:"maximum",clearance:0,container:{id:"t",name:"Test",length:100,width:100,height:100,doorWidth:100,doorHeight:100,maxWeight:10},products:[{id:"c",sku:"C",name:"C",length:100,width:100,height:100,weight:1,quantity:1,priority:50,rotationPolicy:"fixed",stackable:true,maxStackLayers:0,color:"#338877"}]});
   const review=reviewPlan(plan);
+  const detailed=renderToStaticMarkup(<PlanReviewPanel report={{...review,checks:review.checks.map(c=>({
+    ...c,items:c.id==="securing"?["largestInternalMm:3300","maxCumulativeMm:3300","screenMm:150"]:c.id==="data"?["mustLoadShortage:WH:1:4"]:c.items,
+  }))}}/>);
+  expect(detailed).not.toMatch(/largestInternalMm|maxCumulativeMm|screenMm|mustLoadShortage/);
+  expect(detailed).toContain("WH:1 · 必装缺口 4");
+  expect(detailed).toContain("最大内部空隙 3300 mm");
   const zh=renderToStaticMarkup(<PlanReviewPanel report={review}/>);expect(zh).toContain("项未核验");expect(zh).not.toContain("全部通过");
   expect(zh.match(/data-review-check=/g)).toHaveLength(5);expect(zh).toContain('data-review-check="securing" data-review-state="unverified"');
   setAppLanguage("en");const en=renderToStaticMarkup(<PlanReviewPanel report={review}/>);expect(en).toContain("Transport securing");expect(en).toContain("Unverified");expect(en).not.toMatch(/[\u3400-\u9fff]/u);

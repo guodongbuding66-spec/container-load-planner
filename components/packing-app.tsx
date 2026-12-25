@@ -3,7 +3,7 @@ import {displayDemoField} from "../lib/packing/display-examples";
 import {MAX_WORKSPACE_LINE_CARTONS,workspaceLineLimitWarning} from "../lib/packing/order-quantity-limit";
 import Link from "next/link";
 import {getLanguageMeta,translateUi} from "../lib/packing/translate-ui";
-import {calculationDuration,calculationStrategyLabel,renderCalculationNotice,strategyNoticeOf,type CalculationNotice} from "../lib/packing/calculation-notice";
+import {calculationDuration,calculationStrategyLabel,quantityUnit,renderCalculationNotice,strategyNoticeOf,type CalculationNotice} from "../lib/packing/calculation-notice";
 import {draftStampLabel,exportLabels,humanExportFilename,printDraftStyle} from "../lib/packing/export-locales";
 import { BUILD_METADATA } from "../lib/packing/version-meta";
 import {onePalletHandoff,onePalletSummary} from "../lib/packing/one-pallet-handoff";
@@ -3610,7 +3610,7 @@ export function PackingApp() {
                     <button key={item.productId} className={visibleProducts.has(item.productId) ? "" : "muted"} aria-pressed={visibleProducts.has(item.productId)} onClick={() => toggleProductVisibility(item.productId)}>
                       <i style={{ background: item.color }} />
                       <span>{item.sku}</span>
-                      <b>{formatNumber(item.loaded)}{tr(" 箱")}</b>
+                      <b>{formatNumber(item.loaded)} {quantityUnit(item.loaded,"carton",language)}</b>
                     </button>
                   ))}
                 </div>

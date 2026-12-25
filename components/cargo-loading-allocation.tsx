@@ -23,7 +23,7 @@ function LooseRemainder({group, apply}: {
   const label = group.kit ? tr("每托套数","Kits per pallet") : tr("每托箱数","Cartons per pallet");
   const remainder = valid && size ? group.maximum % size : null;
   return <details className="loose-remainder">
-    <summary>{tr("按每托数量分配","Split by pallet size")}</summary>
+    <summary>{tr("按每托数量分配","Split by quantity per pallet")}</summary>
     <label>{label}
       <NumericInput ariaLabel={group.label + " " + label} integer min={1} max={1000000} showError
         value={size ?? 0} empty={size === null} onEmpty={() => setSize(null)} onValueChange={setSize} onValidityChange={setValid}/>

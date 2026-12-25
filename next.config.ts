@@ -15,11 +15,18 @@ const nextConfig: NextConfig = {
       ...(constrainedLocalBuild ? { cpus: 2, webpackMemoryOptimizations: true } : { cpus: 4 }),
     },
     webpack(config, { dev, isServer }) {
-      // Leave Next's framework/vendor groups and lazy imports intact.
-      // Only raise the threshold for factoring out small shared modules.
+      // Keep the framework and lazy boundaries. Avoid tiny initial splits,
+      // and cache the paired barcode tables and encoder together.
       const split = config.optimization?.splitChunks;
       if (!dev && !isServer && split && typeof split === "object") {
-        split.minSize = 75_000;
+        split.minSize = 110_000;
+        split.cacheGroups.markEncoders = {
+          test: /[\\/]node_modules[\\/]@bwip-js[\\/]/,
+          chunks: "all",
+          name: "mark-encoders",
+          priority: 35,
+          enforce: true,
+        };
         split.maxInitialRequests = 4;
       }
       return config;

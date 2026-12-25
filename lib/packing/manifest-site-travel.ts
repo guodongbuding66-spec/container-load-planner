@@ -11,6 +11,9 @@ export function forkSummary(p:PackingResult,order:string[],machine:SiteOptions){
     moves:rows.length, flagged:rows.filter(row=>row.issues.length).length,
     corridor:count("corridor"),wall:count("wall"),tip:count("tip"),
     capacity:count("capacity"),short:count("short"),span:count("span"),
+    shiftMax:rows.reduce((m,r)=>Math.max(m,Math.abs(r.shift)),0),
+    shiftTotal:rows.reduce((m,r)=>m+Math.abs(r.shift),0),
+    sideMin:rows.reduce((m,r)=>Math.min(m,r.side),Infinity),
     deficit:rows.reduce((sum,r)=>sum+Math.max(0,-r.side),0),
     alerts:rows.reduce((sum,r)=>sum+r.issues.length,0),
   };
@@ -102,6 +105,27 @@ export function* laneTrials(columns:LaneColumn[],lo:number,hi:number,gap:number,
       return low.every((v,i)=>v<=high[i]+EPS);
     };
     if(!propagate(min,max))continue;
+    // For a forklift with verified side travel, try sharing the spare
+    // width across the row instead of leaving one large shift at a wall.
+    // Solve for the smallest common stroke using monotone Y constraints.
+    if(f.sideShift&&priority===inward){
+      let left=0,right=f.sideShift;
+      let winner:number[]|undefined;
+      for(let k=0;k<14;k++){
+        const stroke=k?(left+right)/2:right;
+        const low=min.slice(),high=max.slice();
+        for(const i of priority){
+          low[i]=Math.max(low[i],lo+need[i]-stroke);
+          high[i]=Math.min(high[i],hi-row[i].base.dy-need[i]+stroke);
+        }
+        if(propagate(low,high)){
+          right=stroke;
+          winner=low.map((v,i)=>(v+high[i])/2);
+        }else left=stroke;
+      }
+      const mid=winner;
+      if(mid)yield row.flatMap((col,i)=>col.stack.map(b=>({...b,y:mid[i]+col.pad})));
+    }
     for(const i of priority){
       const low=min.slice(),high=max.slice();
       low[i]=Math.max(low[i],lo+need[i]);
@@ -281,14 +305,15 @@ export function* deckSearch(columns:LaneColumn[],lo:number,hi:number,gap:number,
 // Compact those precedences in X and Y separately. A narrow pallet can move
 // to the centre while loose cartons take the edges of a row. Candidate walls
 // guide the search only; the full vehicle replay decides which plan wins.
-export function* sequenceTrials(columns:LaneColumn[],lo:number,hi:number,gap:number,machine:SiteOptions){
+export function* sequenceTrials(columns:LaneColumn[],lo:number,hi:number,gap:number,machine:SiteOptions,
+  polish?:{start:number;end:number;preferred:number}){
   const n=columns.length;
   if(n<3||n>42||columns.some(c=>c.fixed))return;
   const deck=columns.map(c=>c.base),ids=new Set(machine.palletIds);
   const truck=Math.max(machine.forklift.truckWidth,machine.forklift.forkSpan);
   const need=deck.map(b=>machine.all||ids.has(b.productId)?Math.max(0,(truck-b.dy)/2):0);
   if(!need.some(Boolean))return;
-  const xmin=Math.min(...deck.map(b=>b.x)),xmax=Math.max(...deck.map(b=>b.x+b.dx));
+  const xmin=polish?.start??Math.min(...deck.map(b=>b.x)),xmax=polish?.end??Math.max(...deck.map(b=>b.x+b.dx));
   const ymin=Math.min(...deck.map(b=>b.y)),ymax=Math.max(...deck.map(b=>b.y+b.dy));
   const dx=deck.map(b=>b.dx+gap),dy=deck.map(b=>b.dy+gap);
   // For a diagonal pair both axes separate, so the two orders can break
@@ -313,18 +338,23 @@ export function* sequenceTrials(columns:LaneColumn[],lo:number,hi:number,gap:num
   const pos=order(1),neg=order(-1);
   if(!pos||!neg)return;
   // Stable across repeated trials and worker restarts.
-  let seed=47;
+  let seed=polish?2:47;
   const pick=(max:number)=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return Math.floor(seed*max/4294967296);};
   const rank=new Int8Array(n),x=new Float64Array(n),y=new Float64Array(n),limit=new Float64Array(n);
   let p=pos,m=neg,cost=Infinity;
   type Winner={wall:number;depth:number;loss:number;x:number[];y:number[]};
   const winners:Winner[]=[];
-  const compare=(a:Winner,b:Winner)=>a.wall-b.wall||a.depth-b.depth||a.loss-b.loss;
+  const target=polish?.preferred??xmax;
+  const compare=(a:Winner,b:Winner)=>Number(a.depth>target+EPS)-Number(b.depth>target+EPS)||
+    a.wall-b.wall||a.depth-b.depth||a.loss-b.loss;
   // Restart with different penalties for temporarily stepping outside the
   // original envelope. No such intermediate state is ever returned.
-  const penalties=[15,3,120,8,4,35];
-  for(let round=0;round<penalties.length*1000;round++){
-    const reset=round%1000===0;
+  const penalties=polish?[1,3,.5,1.5]:[15,3,120,8,4,35];
+  const block=polish?Math.min(15000,Math.floor(12e6/(n*n))):1000;
+  const cycle=block*penalties.length;
+  for(let round=0;round<cycle*(polish?2:1);round++){
+    if(round===cycle)seed=3;
+    const reset=round%block===0;
     if(reset){p=pos;m=neg;cost=Infinity;}
     const a=p.slice(),b=m.slice();
     if(!reset){
@@ -371,13 +401,17 @@ export function* sequenceTrials(columns:LaneColumn[],lo:number,hi:number,gap:num
       if(miss>EPS)wall++;
       loss+=miss;
     }
-    const weight=penalties[Math.floor(round/1000)];
-    const grade=Math.max(0,depth-xmax)*weight+excess*weight*3+wall*320+loss+depth*.28;
-    if(grade<=cost){cost=grade;p=a;m=b;}
+    const weight=penalties[Math.floor(round/block)%penalties.length];
+    const grade=Math.max(0,depth-xmax)*weight+excess*weight*3+wall*(polish?50:320)+loss+depth*(polish ? .1 : .28);
+    // Cooling allows temporary uphill moves out of local optima. Output
+    // still must fit both axes and pass every physical and access check.
+    const accept=grade<=cost||(polish&&pick(1e6)*1e-6<Math.exp((cost-grade)/(weight*100*(1-round%block/block)**3+1)));
+    if(accept){cost=grade;p=a;m=b;}
     if(excess>EPS||depth>xmax+EPS)continue;
     if(winners.some(s=>s.wall===wall&&s.depth===depth&&s.loss===loss))continue;
     const last=winners[7];
-    if(last&&(last.wall<wall||last.wall===wall&&last.depth<depth))continue;
+    if(last&&(polish?compare(last,{wall,depth,loss,x:last.x,y:last.y})<=0:
+      last.wall<wall||last.wall===wall&&last.depth<depth))continue;
     winners.push({wall,depth,loss,x:Array.from(x),y:Array.from(y)});
     winners.sort(compare);
     if(winners.length>8)winners.pop();

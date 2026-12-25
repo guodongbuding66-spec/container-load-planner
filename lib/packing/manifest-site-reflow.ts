@@ -190,6 +190,7 @@ export function reflowManifest({sheet,plan,settings,request}:ReflowInput):SiteRe
   // as permission to break a stop, locked prefix or physical constraint.
   const score=(p:PackingResult,t:ForkSummary|undefined,door:number,moved:number)=>[
     Number(!p.metrics.centerOfGravity.balanced),t?.alerts??0,t?.corridor??0,t?.flagged??0,
+    ...(machine?.forklift.sideShift?[-Math.min(door,spacing+g),-Math.min(g,t?.sideMin??0),t?.shiftMax??0,t?.shiftTotal??0]:[]),
     -door,t?.deficit??0,moved,
   ];
   const keptDoor=usable-endsAt(adjusted.placements);
@@ -213,6 +214,8 @@ export function reflowManifest({sheet,plan,settings,request}:ReflowInput):SiteRe
     yield* laneTrials(columns,minY,maxY,spacing,machine!);
   }
   let incumbent:{door:number;checks:ForkSummary}|undefined;
+  let adjustedNose=Infinity;
+  let preferredEnd=-Infinity;
   function* candidates(){
     if(machine){
       for(const lane of laneChoices()){
@@ -234,13 +237,33 @@ export function reflowManifest({sheet,plan,settings,request}:ReflowInput):SiteRe
       }
       yield* sequenceTrials(columns,minY,maxY,spacing,machine);
     }
+    if(machine&&!locked&&!changed&&columns.length<=42){
+      const current=best?.load??source;
+      const physical=fieldGeometry(current,measures);
+      const checks=forkSummary(physical,best?.unload??plan.unload[selected],machine);
+      const door=best?.after??keptDoor;
+      if(initialOK||best)incumbent={door,checks};
+      // Existing balancing can leave spare space at the nose. Reclaim
+      // the excess only, keeping the half gap plus all explicit padding.
+      adjustedNose=Math.min(nose,spacing/2);
+      const start=Math.min(...current.placements.map(b=>b.x));
+      if(start>adjustedNose+padding+EPS)
+        yield current.placements.map(b=>({...b,x:b.x-start+adjustedNose+padding}));
+      if(!checks.wall&&!checks.corridor&&!checks.shiftMax&&door>=spacing+g-EPS)return;
+      const maxDepth=Math.min(end,usable-door);
+      preferredEnd=usable-(spacing+g);
+      yield* sequenceTrials(columnsFor(current,locked,padding,measures),minY,maxY,spacing,machine,
+        {start:adjustedNose,end:maxDepth,preferred:preferredEnd});
+      if(machine.forklift.sideShift&&best)
+        yield* laneTrials(columnsFor(best.load,locked,padding,measures),minY,maxY,spacing,machine);
+    }
   }
   const lo=Math.min(...columns.map(c=>c.base.y)),hi=Math.max(...columns.map(c=>c.base.y+c.base.dy));
   const nose=Math.min(...columns.map(c=>c.base.x));
   for(const boxes of candidates()){
     const geometry=columnsFor({...source,placements:[...prefix,...boxes.filter(b=>!pinned.has(b.id))]},locked,padding,measures).map(col=>col.base);
     if(!feasible(geometry))continue;
-    if(machine&&initialOK&&geometry.some(b=>b.x<nose-EPS||b.x+b.dx>usable-keptDoor+EPS||b.y<lo-EPS||b.y+b.dy>hi+EPS))continue;
+    if(machine&&initialOK&&geometry.some(b=>b.x<Math.min(nose,adjustedNose)-EPS||b.x+b.dx>usable-keptDoor+EPS||b.y<lo-EPS||b.y+b.dy>hi+EPS))continue;
     const index=new Map(boxes.map(b=>[b.id,b]));
     const key=source.placements.map(b=>index.get(b.id)!.x+"/"+index.get(b.id)!.y).join(";");
     if(seen.has(key))continue;
@@ -264,6 +287,7 @@ export function reflowManifest({sheet,plan,settings,request}:ReflowInput):SiteRe
       if(kept&&summary&&initialOK&&(summary.corridor>kept.corridor||summary.wall>kept.wall||summary.tip>kept.tip))return;
       if(incumbent&&summary&&(after<incumbent.door-EPS||summary.corridor>incumbent.checks.corridor||
         summary.wall>incumbent.checks.wall||summary.tip>incumbent.checks.tip))return;
+      if(best&&preferredEnd>0&&after<Math.min(usable-preferredEnd,best.after)-EPS)return;
       const next=score(load,summary,after,moved);
       if(rank&&!scoreBetter(next,rank))return;
       const aligned={...load,placements:physical.placements.map(b=>normalized.get(b.id)!)};

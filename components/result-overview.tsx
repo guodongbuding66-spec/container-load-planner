@@ -35,7 +35,7 @@ export function ViewportEngineeringReview({plan,review,pending,auditError,onRevi
   <StatusBadge tone={tone==="success"?"neutral":tone}>{engineeringLabel} · {stateLabel}<ChevronRight size={12} aria-hidden="true"/></StatusBadge>
  </button>;
 }
-export function ResultOverview({plan,review,pending,auditError,onReview,onSummary,searching}:ReviewStatusProps & {searching?:boolean;onSummary:()=>void}){
+export function ResultOverview({plan,review,pending,auditError,onReview,onSummary,searching,cartonInfo}:ReviewStatusProps & {cartonInfo?:{count:number;detail:ReactNode};searching?:boolean;onSummary:()=>void}){
  const language=useLanguage();
  const {weight,weightUnit}=useDisplayMeasures();
  const info=resultOverview(plan,review,pending,auditError),m=plan.metrics;
@@ -48,7 +48,7 @@ export function ResultOverview({plan,review,pending,auditError,onReview,onSummar
  const detail=info.quantityKind==='order'?<>{tr('订单需求','Order demand')} {ltr(n(m.requestedCount))} {tr('箱','cartons')}</>:info.unit==='set'?<>{ltr(n(m.loadedCount))} {tr('箱','cartons')} · {tr('完整套装','Complete kits')}</>:tr('当前坐标方案 · 非最优性证明','Current coordinates · not proof of optimality');
  return <section className="result-overview-shell" aria-label={tr('装载结果摘要','Load result summary')}>
   <div className="metrics-grid result-overview">
-   <Metric icon={<PackageOpen size={20}/>} label={countLabel} value={<>{ltr(n(info.quantity))} {unit}</>} detail={detail}/>
+   <Metric icon={<PackageOpen size={20}/>} label={cartonInfo?tr('已装箱数','Loaded cartons'):countLabel} value={<>{ltr(n(cartonInfo?.count??info.quantity))} {cartonInfo?tr('箱','cartons'):unit}</>} detail={cartonInfo?.detail??detail}/>
    <Metric icon={<Layers3 size={20}/>} label={grossInterior===null?(info.volumeApproximate?tr('体积利用率（估算）','Volume utilization (estimated)'):tr('体积利用率','Volume utilization')):netLabel} value={ltr(`${approximation}${pct(m.volumeUtilization)}`)} detail={<>{ltr(`${approximation}${n(m.loadedVolume/1e9,2)} CBM`)}{grossInterior!==null&&<span className="metric-volume-basis"> · {grossLabel} {ltr(`${approximation}${pct(grossInterior)}`)}</span>}</>} ratio={m.volumeUtilization} tone="blue"/>
    <Metric icon={<Weight size={20}/>} label={tr('已装毛重','Loaded gross weight')} value={ltr(`${weight(m.grossWeight)} ${weightUnit}`)} detail={<>{tr('载重利用','Payload utilization')} {ltr(pct(m.weightUtilization))}</>} ratio={m.weightUtilization} tone="amber"/>
    <Metric icon={<ShieldCheck size={20}/>} label={tr('方案复核','Plan review')} value={review?<bdi dir="ltr">{n(review.passed)} / {n(review.checks.length-info.notApplicable)}</bdi>:'—'} detail={tr('通过 / 适用模型检查','Passed / applicable model checks')} tone={tone==='danger'?'red':tone==='success'?'teal':'amber'}/>
@@ -59,6 +59,6 @@ export function ResultOverview({plan,review,pending,auditError,onReview,onSummar
    <span className="overview-scope">{tr('不替代现场安全验收','Not a field safety approval')}</span>
    <button type="button" className="button small" onClick={onReview}>{tr('查看复核','View review')}<ChevronRight size={14}/></button>
   </div>
-  {searching ? <p role="status" className="overview-shortfall">{tr("正在继续搜索，当前为中间方案。","Search in progress. This is a provisional layout.")}</p> : info.unmet!==null&&info.unmet>0&&<div className="overview-shortfall"><strong>{tr('订单尚有未装货物','Order has unloaded cargo')} · {ltr(n(info.unmet))} {tr('箱','cartons')}</strong><button type="button" className="button small" onClick={onSummary}>{tr('查看 SKU 明细','View SKU breakdown')}<ChevronRight size={14}/></button></div>}
+  {searching ? <p role="status" className="overview-shortfall">{tr("正在继续搜索，当前为中间方案。","Search in progress. This is a provisional layout.")}</p> : !cartonInfo&&info.unmet!==null&&info.unmet>0&&<div className="overview-shortfall"><strong>{tr('订单尚有未装货物','Order has unloaded cargo')} · {ltr(n(info.unmet))} {tr('箱','cartons')}</strong><button type="button" className="button small" onClick={onSummary}>{tr('查看 SKU 明细','View SKU breakdown')}<ChevronRight size={14}/></button></div>}
  </section>;
 }

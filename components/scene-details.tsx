@@ -72,7 +72,7 @@ export function useShippingMarkCanvas(mark: ShippingMark | undefined, sku: strin
 }
 
 /** Each face gets a canvas matching its physical aspect, so text never stretches. */
-export function boxFaceTexture(sku: string, color: string, width: number, height: number, options:{up?:string;mark?:HTMLCanvasElement;markSize?:{width:number;height:number};markRotation?:MarkQuarterTurn;reduced?:boolean;label?:boolean;seam?:boolean;maxTextureEdge?:number;photopaper?:HTMLImageElement;tape?:CartonTapeBand}={}) {
+export function boxFaceTexture(sku: string, color: string, width: number, height: number, options:{up?:string;mark?:HTMLCanvasElement;markSize?:{width:number;height:number};markRotation?:MarkQuarterTurn;reduced?:boolean;label?:boolean;seam?:boolean;maxTextureEdge?:number;photopaper?:HTMLImageElement;tape?:CartonTapeBand;wrapped?:boolean}={}) {
   const {up,mark,markSize,markRotation=0,reduced=false,label=true,seam=false,maxTextureEdge,photopaper,tape}=options;
   const ratio = width / height, longest = Math.min(reduced?256:1024,maxTextureEdge??1024);
   const canvas = document.createElement("canvas");
@@ -104,6 +104,27 @@ export function boxFaceTexture(sku: string, color: string, width: number, height
     }
   }
   if(!photopaper){ctx.strokeStyle = "rgba(13,43,50,.28)"; ctx.lineWidth = Math.max(1,Math.min(w,h)*.022); ctx.strokeRect(0,0,w,h);}
+  // Continuous highlights on the existing face convey a wrapped load.
+  // No internal carton seams, extra geometry or additional hit targets.
+  if(options.wrapped){
+    const film=ctx.createLinearGradient(0,0,w,h*.05);
+    for(const [x,alpha] of [[0,.38],[.07,.08],[.22,.14],[.48,.06],[.77,.12],[.92,.30],[1,.10]]){
+      film.addColorStop(x,`rgba(236,249,255,${alpha})`);
+    }
+    ctx.fillStyle=film;
+    ctx.fillRect(0,0,w,h);
+    if(!reduced){
+      ctx.strokeStyle="rgba(255,255,255,.16)";
+      ctx.lineWidth=Math.max(.6,Math.min(w,h)*.002);
+      for(let i=1;i<=19;i++){
+        const y=h*((i*.618)%1);
+        ctx.beginPath();
+        ctx.moveTo(0,y);
+        ctx.quadraticCurveTo(w*.54,y+h*.035*Math.sin(i*4),w,y+h*.026*Math.cos(i));
+        ctx.stroke();
+      }
+    }
+  }
   if(!label){
     const texture=new THREE.CanvasTexture(canvas);
     texture.colorSpace=THREE.SRGBColorSpace;
