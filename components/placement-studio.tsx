@@ -389,7 +389,7 @@ export default function PlacementStudio(props:Props){
       {tool("drop",t.drop,()=>act(()=>move(restingDelta(selection,others,rules))),<ArrowDownToLine/>,undefined,!available||first.staged)}
     </div>
   </>;
-  return <dialog ref={root} className={css.studio} data-testid="placement-studio" aria-label={t.title} onKeyDown={keysDown} onCancel={e=>{e.preventDefault();close();}}>
+  return <dialog ref={root} className={css.studio} data-testid="placement-studio" aria-label={t.title} onKeyDown={keysDown} onCancel={e=>{e.preventDefault();if(dock&&window.matchMedia("(max-width:960px)").matches)setDock(null);else close();}}>
     <header className={css.header}>
       <button type="button" onClick={close} disabled={adding} aria-label={t.close} title={t.close} data-testid="studio-close"><ArrowLeft/></button>
       <div className={css.heading}><h2>{t.title}</h2><span><bdi>{request.container.id.toUpperCase()}</bdi> · <bdi>{m.dimensions(size.x,size.y,size.z)}</bdi></span></div>
@@ -419,7 +419,7 @@ export default function PlacementStudio(props:Props){
       {props.source&&tool("original",t.source,()=>ask(t.confirm,()=>{commit(initial.state,[]);setReset(k=>k+1);setSide("inside");}))}
     </div>
     <div className={css.layout} data-panel={dock??""}>
-      {dock&&<button className={css.shade} aria-label={t.close} type="button" onClick={()=>setDock(null)}/>}
+      {dock&&<button className={css.shade} aria-label={t.close} type="button" onPointerDown={e=>{if(e.button===0){e.preventDefault();setDock(null);}}} onClick={()=>setDock(null)}/>}
       <aside className={css.left}>
         <div className={css.panelHead}><strong>{t.inventory}</strong><button type="button" aria-label={t.close} onClick={()=>setDock(null)}><X/></button></div>
         <button className={css.accent} data-testid="studio-intake" type="button" onClick={()=>setSide(side==="input"?"bay":"input")}><FileUp/>{t.input}</button>
