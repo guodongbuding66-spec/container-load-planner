@@ -28,6 +28,7 @@ import {jointCopy} from "../lib/packing/joint-load-copy";
 import {ManifestSequence,supportStep} from "./manifest-sequence";
 import {fromKilograms,toKilograms,type WeightUnit} from "../lib/packing/units";
 import {toCsvCell} from "../lib/packing/csv";
+import {manifestStartupCopy} from "../lib/packing/manifest-startup-copy";
 import {manifestCopy} from "../lib/packing/manifest-copy";
 import {FeatureDialog} from "./feature-dialog";
 import {NumericInput} from "./numeric-input";
@@ -74,6 +75,8 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
   };
   const [progress,setProgress]=useState<number|null>(null);
   const [failed,setFailed]=useState(false);
+  const [boot,setBoot]=useState<"starting"|"slow"|"unavailable"|null>(null);
+  const [waiting,unavailable,retry]=manifestStartupCopy[lang];
   const [confirmed,setConfirmed]=useState(false);
   const action=useRef<Worker|null>(null);
   const startup=useRef<AbortController|null>(null);
@@ -104,9 +107,14 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
     const controller=new AbortController();
     startup.current=controller;
     checkpoint.current=undefined;setRetained(false);setPlan(undefined);setSelected(0);setFailed(false);setProgress(0);setLocked(false);
+    setBoot("starting");
+    let booted=false;
     try{
-      const worker=await openManifestWorker(controller.signal);
+      const worker=await openManifestWorker(controller.signal,()=>{
+        if(!controller.signal.aborted)setBoot("slow");
+      });
       if(controller.signal.aborted){worker.terminate();return;}
+      booted=true;setBoot(null);
       action.current=worker;
       const fail=()=>{if(action.current===worker)endSearch();};
       function post(command:typeof input){
@@ -146,7 +154,11 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
       });
       if("file" in input&&parsed)receive(parsed);
       else post(input);
-    }catch{if(!controller.signal.aborted)endSearch();}
+    }catch{
+      if(controller.signal.aborted)return;
+      if(!booted)setBoot("unavailable");
+      endSearch();
+    }
   },[initial,parsed,endSearch]);
   useEffect(()=>{
     const id=window.setTimeout(()=>start({file}),0);
@@ -261,9 +273,9 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
   </>}>
     <div className="manifest-body manifest-live">
       {locked&&<p className="manifest-note" role="status">{msg("locked")}</p>}
-      {busy&&<div className="manifest-progress" role="status"><progress max={100} value={Math.max(plan?3:0,progress)}/>{sheet?t.run+" · "+Math.max(plan?3:0,progress)+"%":t.reading+"…"} {plan&&msg("draftReady")}</div>}
+      {busy&&<div className="manifest-progress" role="status"><progress max={100} value={boot?undefined:Math.max(plan?3:0,progress)}/>{boot==="slow"?waiting:sheet?t.run+" · "+Math.max(plan?3:0,progress)+"%":t.reading+"…"} {plan&&msg("draftReady")}</div>}
       {retained&&plan&&<p className="manifest-note" data-testid="draft-retained" role="status">{msg("retained")}</p>}
-      {failed&&<p role="alert">{sheet?t.failed:t.invalid} {!sheet&&<button className="button" onClick={()=>start({file})}>{t.reading}</button>}</p>}
+      {failed&&<p role="alert">{boot==="unavailable"?unavailable:sheet?t.failed:t.invalid} {!sheet&&<button type="button" data-testid="manifest-retry" className="button" onClick={()=>start({file})}>{retry}</button>}</p>}
       {!!sheets.length&&<div className="manifest-controls manifest-inputs">
         <label>{t.sheet}<select disabled={frozen} value={index} onChange={e=>{setIndex(Number(e.target.value));setExpansion(0);update({stops:{},stacking:{}});setPrevious(undefined);setValid(v=>({limit:v.limit??true,clearance:v.clearance??true,light:v.light??true,gap:v.gap??true,head:v.head??true}));setReset(n=>n+1);}}>
           {sheets.map((s,i)=><option key={s.name} value={i}>{s.name}{s.error?" ⚠ "+s.error:""}</option>)}

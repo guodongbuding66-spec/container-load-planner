@@ -34,12 +34,14 @@ export function claimManifestWorker(){
 }
 // Probe only the module startup. On a stalled connection allow one independent
 // request, but send the order to exactly one worker and never race the solver.
-export function openManifestWorker(signal:AbortSignal):Promise<Worker>{
+export function openManifestWorker(signal:AbortSignal,onSlow?:()=>void):Promise<Worker>{
   return new Promise((resolve,reject)=>{
     const booting=new Set<Worker>();
     let closed=false,retried=false;
-    const slow=setTimeout(()=>attempt(true),4500);
-    const deadline=setTimeout(cancel,30000);
+    const slow=setTimeout(()=>{onSlow?.();attempt(true);},4500);
+    // Allow a slow cold download to finish. The solver budget starts separately
+    // after readiness, and the user can abort both requests at any point.
+    const deadline=setTimeout(cancel,90000);
     function finish(winner?:Worker){
       if(closed)return;
       closed=true;
