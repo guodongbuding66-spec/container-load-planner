@@ -1,4 +1,5 @@
 import {describe,it,expect} from "vitest";
+import {aisleTrials} from "./manifest-site-aisles";
 import {reflowBatch} from "./manifest-site-batch";
 import {forkSummary,sequenceTrials,travelOrder} from "./manifest-site-travel";
 import {siteCopy,batchCopy} from "./manifest-site-copy";
@@ -375,5 +376,53 @@ describe("equipment-aware sequence and fleet trial",()=>{
     }
     expect(reflowBatch({...params,margins:{0:{reserve:20000,spacing:40}}}).status).toBe("fit");
     expect(reflowBatch({...params,machine:{...options,forklift:{...sample,payload:NaN}}}).status).toBe("invalid");
+  });
+});
+
+describe("forklift aisle refinements",()=>{
+  const fixedAxis={all:false,palletIds:["A"],forklift:sample};
+  it("reassigns a narrow pallet away from the jamb, retaining its stack, padding and door reserve",()=>{
+    const low={...b("A",20,25),dx:1200,dy:600,weight:750};
+    const high={...low,id:"upper",z:500};
+    const loose=[{...b("B",20,685),dy:800},{...b("C",20,1545),dy:500}];
+    const columns=[low,...loose].map(base=>({
+      base:{...base,x:base.x-10,y:base.y-10,dx:base.dx+20,dy:base.dy+20},
+      stack:base===low?[low,high]:[base],fixed:false,pad:10
+    }));
+    const list=()=>[...aisleTrials(columns,5,2325,40,fixedAxis,15,2315)];
+    const candidates=list();
+    expect(candidates.length).toBeGreaterThan(0);
+    expect(list()).toEqual(candidates);
+    for(const [base,top,left,right] of candidates){
+      expect(base.x).toBe(low.x);
+      expect(top).toMatchObject({x:base.x,y:base.y,z:500});
+      const order=[base,left,right].sort((a,b)=>a.y-b.y);
+      for(let i=1;i<order.length;i++)expect(order[i].y-order[i-1].y-order[i-1].dy).toBeGreaterThanOrEqual(60);
+      const p=dock(base,top,left,right);
+      const summary=forkSummary(p,["upper","A","B","C"],fixedAxis);
+      expect(summary).toMatchObject({wall:0,capacity:4,span:4,short:4});
+    }
+    expect([...aisleTrials(columns,5,2325,40,{...fixedAxis,forklift:{...sample,sideShift:100}},15,2315)]).toHaveLength(0);
+    columns[1].fixed=true;
+    expect(list()).toHaveLength(0);
+  });
+  it("keeps at least one warning when three pallet centres cannot fit in the available truck travel",()=>{
+    // The two centre intervals total at least 2 * (630 + 40) = 1340.
+    // A 1000 mm truck has only 1320 mm across this opening after clearance.
+    const columns=[0,1,2].map(i=>{
+      const base={...b(String(i),20,25+670*i),dy:630};
+      return {base,stack:[base],fixed:false,pad:0};
+    });
+    const candidates=[...aisleTrials(columns,5,2325,40,options,25,2305)];
+    expect(candidates.length).toBeGreaterThan(0);
+    const counts=candidates.map(boxes=>forkSummary(dock(...boxes),["0","1","2"],options).wall);
+    expect(Math.min(...counts)).toBe(2);
+    const polish={start:20,end:1020,preferred:1020,refine:true};
+    const revised=[...sequenceTrials(columns,5,2325,40,options,polish)];
+    expect(revised.length).toBeGreaterThan(0);
+    for(const boxes of revised){
+      expect(boxes.every(b=>b.x===20&&b.dx===1000)).toBe(true);
+      expect(forkSummary(dock(...boxes),["0","1","2"],options).wall).toBeGreaterThanOrEqual(2);
+    }
   });
 });

@@ -306,16 +306,17 @@ export function* deckSearch(columns:LaneColumn[],lo:number,hi:number,gap:number,
 // to the centre while loose cartons take the edges of a row. Candidate walls
 // guide the search only; the full vehicle replay decides which plan wins.
 export function* sequenceTrials(columns:LaneColumn[],lo:number,hi:number,gap:number,machine:SiteOptions,
-  polish?:{start:number;end:number;preferred:number}){
+  polish?:{start:number;end:number;preferred:number;refine?:boolean}){
   const n=columns.length;
   if(n<3||n>42||columns.some(c=>c.fixed))return;
   const deck=columns.map(c=>c.base),ids=new Set(machine.palletIds);
   const truck=Math.max(machine.forklift.truckWidth,machine.forklift.forkSpan);
-  const need=deck.map(b=>machine.all||ids.has(b.productId)?Math.max(0,(truck-b.dy)/2):0);
+  const need=Float64Array.from(deck,b=>machine.all||ids.has(b.productId)?Math.max(0,(truck-b.dy)/2):0);
   if(!need.some(Boolean))return;
   const xmin=polish?.start??Math.min(...deck.map(b=>b.x)),xmax=polish?.end??Math.max(...deck.map(b=>b.x+b.dx));
   const ymin=Math.min(...deck.map(b=>b.y)),ymax=Math.max(...deck.map(b=>b.y+b.dy));
-  const dx=deck.map(b=>b.dx+gap),dy=deck.map(b=>b.dy+gap);
+  const dx=Float64Array.from(deck,b=>b.dx+gap),dy=Float64Array.from(deck,b=>b.dy+gap);
+  const length=Float64Array.from(deck,b=>b.dx),width=Float64Array.from(deck,b=>b.dy);
   // For a diagonal pair both axes separate, so the two orders can break
   // ties independently. Partial orders retain the other pairs exactly.
   function order(sign:number){
@@ -349,12 +350,19 @@ export function* sequenceTrials(columns:LaneColumn[],lo:number,hi:number,gap:num
     a.wall-b.wall||a.depth-b.depth||a.loss-b.loss;
   // Restart with different penalties for temporarily stepping outside the
   // original envelope. No such intermediate state is ever returned.
-  const penalties=polish?[1,3,.5,1.5]:[15,3,120,8,4,35];
-  const block=polish?Math.min(15000,Math.floor(12e6/(n*n))):1000;
+  // A last, shorter neighbourhood search starts from the accepted layout.
+  // Compare low-temperature moves with two wider perturbations using
+  // the same seed so a difficult aisle is not stuck at one local optimum.
+  const refine=polish?.refine;
+  const temperatures=[40,120,95];
+  const penalties=refine?[1,.5,1.5]:polish?[1,3,.5,1.5]:[15,3,120,8,4,35];
+  const block=refine?Math.min(11000,Math.floor(6e6/(n*n))):polish?Math.min(15000,Math.floor(12e6/(n*n))):1000;
   const cycle=block*penalties.length;
-  for(let round=0;round<cycle*(polish?2:1);round++){
+  for(let round=0;round<cycle*(polish&&!refine?2:1);round++){
     if(round===cycle)seed=3;
     const reset=round%block===0;
+    const stage=Math.floor(round/block)%penalties.length;
+    if(refine&&reset)seed=stage?4:2;
     if(reset){p=pos;m=neg;cost=Infinity;}
     const a=p.slice(),b=m.slice();
     if(!reset){
@@ -375,7 +383,7 @@ export function* sequenceTrials(columns:LaneColumn[],lo:number,hi:number,gap:num
     let excess=0;
     for(let k=n-1;k>=0;k--){
       const i=a[k];
-      let top=ymax-deck[i].dy;
+      let top=ymax-width[i];
       for(let h=k+1;h<n;h++){
         const j=a[h];
         if(rank[i]>rank[j])top=Math.min(top,limit[j]-dy[i]);
@@ -395,17 +403,18 @@ export function* sequenceTrials(columns:LaneColumn[],lo:number,hi:number,gap:num
         else bottom=Math.max(bottom,y[j]+dy[j]);
       }
       x[i]=left;
-      depth=Math.max(depth,left+deck[i].dx);
+      depth=Math.max(depth,left+length[i]);
       y[i]=Math.max(bottom,Math.min(limit[i],lo+need[i]));
-      const miss=Math.max(0,lo+need[i]-y[i],y[i]+deck[i].dy+need[i]-hi);
+      const miss=Math.max(0,lo+need[i]-y[i],y[i]+width[i]+need[i]-hi);
       if(miss>EPS)wall++;
       loss+=miss;
     }
-    const weight=penalties[Math.floor(round/block)%penalties.length];
+    const weight=penalties[stage];
     const grade=Math.max(0,depth-xmax)*weight+excess*weight*3+wall*(polish?50:320)+loss+depth*(polish ? .1 : .28);
     // Cooling allows temporary uphill moves out of local optima. Output
     // still must fit both axes and pass every physical and access check.
-    const accept=grade<=cost||(polish&&pick(1e6)*1e-6<Math.exp((cost-grade)/(weight*100*(1-round%block/block)**3+1)));
+    const heat=refine?temperatures[stage]:100;
+    const accept=grade<=cost||(polish&&pick(1e6)*1e-6<Math.exp((cost-grade)/(weight*heat*(1-round%block/block)**3+1)));
     if(accept){cost=grade;p=a;m=b;}
     if(excess>EPS||depth>xmax+EPS)continue;
     if(winners.some(s=>s.wall===wall&&s.depth===depth&&s.loss===loss))continue;

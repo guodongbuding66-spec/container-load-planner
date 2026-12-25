@@ -196,7 +196,7 @@ import { MAX_WORKSPACE_BYTES, parseWorkspaceBackup, restoreWorkspaceForEditing, 
 import { localizedDownloadReplacer, localizedOrderRow, localizedReleaseReason } from "../lib/packing/download-labels";
 import { WorkbenchTabs } from "./workbench-tabs";
 import { SceneErrorBoundary } from "./scene-error-boundary";
-import { ManifestDialog } from "./manifest-dialog";
+import { ManifestLauncher, warmManifestDialog } from "./manifest-launcher";
 import { manifestCopy } from "../lib/packing/manifest-copy";
 import { FeatureDialog } from "./feature-dialog";
 import { WorkspaceFileMenu } from "./workspace-file-menu";
@@ -210,7 +210,7 @@ import {reviewResultLayoutStrategy, chooseCachedResultLayout, resultLayoutSnapsh
 import { DEFAULT_LOADING_RULES, parseLoadingRules } from "../lib/packing/loading-rules";
 import { TransportProfileNote } from "./transport-profile-note";
 import { previewCapacity, TRANSPORT_PRESETS } from "../lib/packing/transport-library";
-import {warmManifestWorker,parkManifestWorker} from "../lib/packing/manifest-client";
+import {parkManifestWorker} from "../lib/packing/manifest-client";
 import {taskCopy} from "../lib/packing/workbench-task-copy";
 import type {ManifestSheet} from "../lib/packing/business-manifest";
 import { importSpreadsheet, PackingListImport } from "../lib/packing/spreadsheet-client";
@@ -2768,7 +2768,7 @@ export function PackingApp() {
         nominal={nominalProducts} expansion={cartonExpansionPercent} sample={demoOrder} colors={COLORS}
         onClose={()=>setStudioOpen(false)} onApply={finishStudio} onTable={doc=>{if(doc)finishStudio(doc);else {setStudioOpen(false);goToStep(3);}}}/>}
       <input hidden ref={manifestInput} type="file" accept=".xlsx" onChange={event=>{const file=event.target.files?.[0];if(file){setParsedManifest(undefined);setManifestFile(file);}event.target.value="";}}/>
-      {manifestFile&&<ManifestDialog file={manifestFile} parsed={parsedManifest} lengthUnit={lengthUnit} weightUnit={weightUnit} showLength={showLength} showWeight={showWeight} clearance={clearance} onClose={()=>{setManifestFile(null);setParsedManifest(undefined);}} download={downloadFile}/>}
+      {manifestFile&&<ManifestLauncher file={manifestFile} parsed={parsedManifest} lengthUnit={lengthUnit} weightUnit={weightUnit} showLength={showLength} showWeight={showWeight} clearance={clearance} onClose={()=>{setManifestFile(null);setParsedManifest(undefined);}} download={downloadFile}/>}
       {workspaceConfirmation && <FeatureDialog
         title={workspaceConfirmation.kind==="restore" ? tr("确认恢复工作区") : workspaceConfirmation.kind==="tool" ? tr("导入计算器参数？", "Import calculator parameters?") : workspaceConfirmation.kind==="case" ? tr("载入行业案例？", "Load industry case?") : tr("载入示例？", "Load the example?")}
         onClose={()=>setWorkspaceConfirmation(null)}
@@ -2958,7 +2958,7 @@ export function PackingApp() {
             <div><h2>{tr("选柜型和装载方式","Choose a container and loading method")}</h2><p>{workflow==="pallet-only"?tr("只打托时可直接进入包装设置。","Continue to packaging selection for pallet-only work."):tr("请选择集装箱或车辆，并确认货物是否先打托。","Select a container or vehicle and choose how to prepare the cargo.")}</p></div>
             <div className="manifest-entry">
               <button type="button" className="button primary" data-testid="quick-manifest" disabled={!hydrated||importingOrder}
-                onPointerEnter={warmManifestWorker} onFocus={warmManifestWorker} onClick={()=>manifestInput.current?.click()}>
+                onPointerEnter={warmManifestDialog} onFocus={warmManifestDialog} onClick={()=>manifestInput.current?.click()}>
                 <FileSpreadsheet size={18} aria-hidden="true"/>{task("quick")}
               </button>
               <small>{task("hint")}</small>
@@ -3094,7 +3094,7 @@ export function PackingApp() {
           <div className="panel-head">
             <h3>{tr("订单箱规","Order cartons")}</h3>
             <div className="panel-actions">
-              <button type="button" className="button primary" onPointerEnter={warmManifestWorker} onFocus={warmManifestWorker} title={task("hint")} data-testid="business-manifest" disabled={!hydrated||importingOrder} onClick={()=>manifestInput.current?.click()}><FileSpreadsheet size={15}/>{manifestLabels.title}</button>
+              <button type="button" className="button primary" onPointerEnter={warmManifestDialog} onFocus={warmManifestDialog} title={task("hint")} data-testid="business-manifest" disabled={!hydrated||importingOrder} onClick={()=>manifestInput.current?.click()}><FileSpreadsheet size={15}/>{manifestLabels.title}</button>
               {mode==="mixed"&&workflow!=="pallet-only"&&<button type="button" className="button order-fleet" disabled={!canOpenFleet} onClick={openFleet}>{manifestLabels.fleet}</button>}
               <input ref={fileInputRef} hidden type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importCsv(file); event.currentTarget.value = ""; }} />
                 <button className="button small" disabled={importingOrder||hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={() => fileInputRef.current?.click()}><Upload size={15} />{tr("导入 CSV / Excel")}</button>

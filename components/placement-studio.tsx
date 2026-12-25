@@ -2,13 +2,15 @@
 
 import {useEffect,useMemo,useRef,useState, type ReactNode} from "react";
 import {ArrowLeft, ArrowDownToLine, Box, Boxes, Check, ChevronLeft, ChevronRight, CircleAlert, Crosshair, FileUp, Focus, Grid3X3, Group, Magnet, Maximize, PackagePlus, Redo2, RotateCw, Save, ShieldCheck, Undo2, Ungroup, X} from "lucide-react";
-import {useLanguage} from "./language";
+import {defaultSolidModel} from "../lib/packing/solid-model";
+import {cargoShapeOf,SHAPE_LABELS,withShapeSupport} from "../lib/packing/cargo-shape";
+import {tr,useLanguage} from "./language";
 import {NumericInput} from "./numeric-input";
 import {WorkbenchMeasureInput,useDisplayMeasures} from "./workbench-units";
 import StudioViewport from "./studio-viewport";
 import type {PackingRequest,PackingResult,ProductInput} from "../lib/packing/types";
 import type {StudioItem as Item, StudioPoint as Point, StudioPreview} from "../lib/packing/studio-types";
-import {axes, bounds, makeArray, members, origin, planeNormal, point, restingDelta, rotate, snapDrag, translated, validPlacement, type Axis, type SnapKind, type SnapSettings} from "../lib/packing/studio-geometry";
+import {axes, bounds, landmarkDelta, makeArray, members, origin, planeNormal, point, restingDelta, rotate, snapDrag, translated, validPlacement, type Axis, type SnapKind, type SnapSettings} from "../lib/packing/studio-geometry";
 import {addDeck,batches,pageSize,placeInside,removeDeck,replaceItems,shelve} from "../lib/packing/studio-actions";
 import {siteExclusionBoxes,usableCargoLength} from "../lib/packing/site-exclusions";
 import {studioItems,studioPlan} from "../lib/packing/studio-plan";
@@ -25,6 +27,7 @@ type Props={
   onClose:()=>void;onApply:(state:StudioState,plan:PackingResult)=>void;onTable:(state?:StudioState)=>void;
 };
 type Tab="work"|"snap"|"array"|"pallet";
+const quickShapes=["box","tube","cylinder","wedge","u-profile","l-profile","ellipsoid","step"]as const;
 const draftKey="cargofit:free-placement:v1";
 const zero={...origin};
 const initialSettings:SnapSettings={mode:"2.5D",view:"iso",features:["face","vertex","grid"],radius:35,grid:50,lock:"all",base:"nearest"};
@@ -61,6 +64,9 @@ export default function PlacementStudio(props:Props){
   const [saved,setSaved]=useState<StudioState|null>(initial.state);
   const [ids,setIds]=useState<string[]>([]);
   const [focusKey,setFocus]=useState(0),[resetKey,setReset]=useState(0);
+  const [capture,setCapture]=useState<{from?:Point}>();
+  const [shape,setShape]=useState<typeof quickShapes[number]>("box");
+  const [inner,setInner]=useState(300);
   const [settings,setSettings]=useState(initialSettings);
   const [snap,setSnap]=useState(true),[guard,setGuard]=useState(true),[multi,setMulti]=useState(false);
   const [gap,setGap]=useState(0);
@@ -84,8 +90,9 @@ export default function PlacementStudio(props:Props){
   const [hasDraft,setHasDraft]=useState(()=>{try{return !!localStorage.getItem(draftKey);}catch{return false;}});
   const {request,items}=doc;
   const size=useMemo(()=>space(request),[request]);
-  const rules=useMemo(()=>({size,gap,guard,obstacles:siteExclusionBoxes(request.container,request.clearance),
-    doorInset:request.container.loadingAccess==="open"?0:Math.max(0,(request.container.width-request.container.doorWidth)/2)}),[request,size,gap,guard]);
+  const shapes=useMemo(()=>new Map(request.products.filter(p=>p.solidModel||cargoShapeOf(p)!=="box"||p.protectionGap).map(p=>[p.id,p])),[request.products]);
+  const rules=useMemo(()=>({size,gap,guard,shapes,obstacles:siteExclusionBoxes(request.container,request.clearance),
+    doorInset:request.container.loadingAccess==="open"?0:Math.max(0,(request.container.width-request.container.doorWidth)/2)}),[request,size,gap,guard,shapes]);
   const selection=useMemo(()=>members(items,ids),[items,ids]);
   const keys=useMemo(()=>new Set(selection.map(i=>i.id)),[selection]);
   const others=useMemo(()=>items.filter(i=>!keys.has(i.id)),[keys,items]);
@@ -129,7 +136,7 @@ export default function PlacementStudio(props:Props){
   }
   function ask(message:string,go:()=>void){setConfirm({message,go});}
   function close(){if(adding)return;if(saved!==doc)ask(t.exit,props.onClose);else props.onClose();}
-  function select(next:string[]){setIds(next);setTyped(null);setNotice(null);setPreview(null);setFeature(undefined);}
+  function select(next:string[]){setCapture(undefined);setIds(next);setTyped(null);setNotice(null);setPreview(null);setFeature(undefined);}
   function pick(key:string|null,additive:boolean){
     if(!key){select([]);return;}
     const current=members(items,[key]).map(i=>i.id);
@@ -165,7 +172,11 @@ export default function PlacementStudio(props:Props){
   function act(fn:()=>void){
     if(incomplete())return;
     try{if(!selection.length){message(t.choose,true);return;}fn();}
-    catch(e){const code=rejected(e);message(code==="invalid"?t.invalid:reason(code),true);}
+    catch(e){
+      // Never leave rejected coordinates in the position panel as if the move succeeded.
+      setTyped(null);
+      const code=rejected(e);message(code==="invalid"?t.invalid:reason(code),true);
+    }
   }
   function drag(key:string,d:Point,phase:"move"|"end"|"cancel",hit:Point){
     if(phase==="cancel"){setPreview(null);setFeature(undefined);return;}
@@ -256,13 +267,34 @@ export default function PlacementStudio(props:Props){
     const apply=()=>{try{addRows(rows);}catch(e){message(rejected(e)==="locked"?t.locked:t.importError,true);}};
     if(replace&&items.length&&(!props.sample||doc!==initial.state||props.source))ask(t.confirm,apply);else apply();
   }
+  function startCapture(){
+    if(capture){setCapture(undefined);setFeature(undefined);return;}
+    if(!selection.length){message(t.choose,true);return;}
+    if(incomplete())return;
+    setSnap(true);setCapture({});setNotice(null);setDock(null);
+    // Offer the capture controls alongside the crosshair and the geometry.
+    setTab("snap");
+  }
+  function pairPoint(at:Point,kind:SnapKind){
+    if(!capture)return;
+    if(!capture.from){setCapture({from:at});setFeature(kind);return;}
+    const d=landmarkDelta(capture.from,at,settings);
+    setCapture(undefined);setFeature(undefined);
+    act(()=>move(d));
+  }
   function manual(){
     if(incomplete())return;
     const {length,width,height,weight,quantity}=input;
     const n=replace?1:doc.nominal.length+1;
     const sku=input.sku.trim()||"SKU-"+String(n).padStart(3,"0");
-    insert([{id:id(),sku,name:sku,length,width,height,weight,quantity,priority:50,
-      rotationPolicy:"upright",stackable:true,maxStackLayers:0,color:props.colors[(n-1)%props.colors.length]}]);
+    const radial=shape==="tube"||shape==="cylinder";
+    const size:[number,number,number]=[length,radial?length:width,height];
+    if(shape==="tube"&&(!(inner>0)||inner>=length)){message(t.badBore,true);return;}
+    const model=shape==="box"?undefined:defaultSolidModel(shape,size);
+    if(model&&shape==="tube")model.parts[0].dimensions.innerDiameter=inner;
+    insert([withShapeSupport({id:id(),sku,name:sku,length,width:size[1],height,weight,quantity,priority:50,
+      ...(model?{cargoShape:shape,solidModel:model}:{}),
+      rotationPolicy:"upright",stackable:true,maxStackLayers:0,color:props.colors[(n-1)%props.colors.length]})]);
   }
   async function importFile(file:File){
     if(adding)return;
@@ -339,7 +371,7 @@ export default function PlacementStudio(props:Props){
       return;
     }
     if(e.metaKey||e.ctrlKey||e.altKey)return;
-    if(key==="s")setSnap(v=>!v);
+    if(key==="s"){setCapture(undefined);setFeature(undefined);setSnap(v=>!v);}
     if(key==="f")setFocus(n=>n+1);
     if(key==="r")act(()=>change(rotate(selection,request.products)));
     if(key==="delete")bringBack();
@@ -365,7 +397,7 @@ export default function PlacementStudio(props:Props){
   function pill<T extends string>(values:readonly T[],value:T,onChange:(n:T)=>void,names:(k:T)=>string,prefix:string){
     return <div className={css.pill}>{values.map(k=>tool(prefix+"-"+k,names(k),()=>onChange(k),undefined,value===k))}</div>;
   }
-  function editSettings(patch:Partial<SnapSettings>){setSettings(s=>({...s,...patch}));}
+  function editSettings(patch:Partial<SnapSettings>){setCapture(undefined);setFeature(undefined);setSettings(s=>({...s,...patch}));}
   const accessLocked=props.locked||!!props.source?.deliveryIdentity||!!props.source?.handlingTasks?.length||!!props.source?.placements.some(i=>i.locked)||!!props.source?.pallets?.some(i=>i.locked);
   const invalid=initial.issue&&doc===initial.state;
   const inventory=side==="bay"?displayed.filter(match):placed.filter(match);
@@ -377,7 +409,7 @@ export default function PlacementStudio(props:Props){
   const available=selection.length>0&&!protectedItems(selection);
   const selectedDeck=selection.find(i=>i.kind==="pallet");
   const titlePosition=first?SKU(first)+(selection.length>1?" · "+selection.length:""):t.choose;
-  const features:SnapKind[]=["vertex","edge","mid","face","center","grid"];
+  const features:SnapKind[]=["vertex","edge","mid","face","curve","hole","center","grid"];
   const toggleFeature=(k:SnapKind)=>{setSnap(true);editSettings({features:settings.features.includes(k)?settings.features.filter(f=>f!==k):[...settings.features,k]});};
   const positionForm=<>
     {pill(["absolute","offset"] as const,relative?"offset":"absolute",v=>{setRelative(v==="offset");setTyped(null);},v=>t[v],"position")}
@@ -389,7 +421,7 @@ export default function PlacementStudio(props:Props){
       {tool("drop",t.drop,()=>act(()=>move(restingDelta(selection,others,rules))),<ArrowDownToLine/>,undefined,!available||first.staged)}
     </div>
   </>;
-  return <dialog ref={root} className={css.studio} data-testid="placement-studio" aria-label={t.title} onKeyDown={keysDown} onCancel={e=>{e.preventDefault();if(dock&&window.matchMedia("(max-width:960px)").matches)setDock(null);else close();}}>
+  return <dialog ref={root} className={css.studio} data-testid="placement-studio" aria-label={t.title} onKeyDown={keysDown} onCancel={e=>{e.preventDefault();if(capture){setCapture(undefined);setFeature(undefined);}else if(dock&&window.matchMedia("(max-width:960px)").matches)setDock(null);else close();}}>
     <header className={css.header}>
       <button type="button" onClick={close} disabled={adding} aria-label={t.close} title={t.close} data-testid="studio-close"><ArrowLeft/></button>
       <div className={css.heading}><h2>{t.title}</h2><span><bdi>{request.container.id.toUpperCase()}</bdi> · <bdi>{m.dimensions(size.x,size.y,size.z)}</bdi></span></div>
@@ -413,7 +445,8 @@ export default function PlacementStudio(props:Props){
       {tool("pallet",t.pallet,()=>{setTab("pallet");setDock("settings");},<PackagePlus/>,tab==="pallet")}
       {tool("array",t.array,()=>{setTab("array");setDock("settings");},<Grid3X3/>,tab==="array")}
       <i/>
-      {tool("magnet",t.snap,()=>setSnap(v=>!v),<Magnet/>,snap)}
+      {tool("magnet",t.snap,()=>{setCapture(undefined);setFeature(undefined);setSnap(v=>!v);},<Magnet/>,snap)}
+      {tool("pair-quick",t.pairSnap,startCapture,<Crosshair/>,!!capture,!available||!settings.features.some(k=>k!=="grid"))}
       {tool("collision",t.collision,()=>setGuard(v=>!v),<ShieldCheck/>,guard)}
       {tool("outside",t.outside,reset,undefined,undefined,!placed.length||accessLocked)}
       {props.source&&tool("original",t.source,()=>ask(t.confirm,()=>{commit(initial.state,[]);setReset(k=>k+1);setSide("inside");}))}
@@ -429,13 +462,19 @@ export default function PlacementStudio(props:Props){
           {tool("file-picker","CSV / Excel",()=>upload.current?.click(),<FileUp/>)}
           {props.templates&&<div className={css.row}>{props.templates}</div>}
           <h3>{t.manual}</h3>
+          <label className={css.field}>{tr("货物外形","Cargo shape")}
+            <select data-testid="studio-shape" value={shape} onChange={e=>setShape(e.target.value as typeof shape)}>
+              {quickShapes.map(v=><option key={v} value={v}>{tr(...SHAPE_LABELS[v])}</option>)}
+            </select>
+          </label>
           <label className={css.field}>SKU<input data-testid="studio-sku" value={input.sku} maxLength={80} placeholder="SKU-001" onChange={e=>setInput({...input,sku:e.target.value})}/></label>
           <div className={css.pair}>
-            {(["length","width","height","weight"]as const).map(k=>measure(t[k],input[k],n=>setInput(v=>({...v,[k]:n})),k,.001,k==="weight"?"kg":"mm"))}
+            {(["length","width","height","weight"]as const).map(k=>(shape==="tube"||shape==="cylinder")&&k==="width"?null:measure((shape==="tube"||shape==="cylinder")&&k==="length"?"Ø · "+t.length:t[k],input[k],n=>setInput(v=>({...v,[k]:n})),k,.001,k==="weight"?"kg":"mm"))}
+            {shape==="tube"&&measure(t.bore,inner,setInner,"inner",.001)}
             {number(t.quantity,input.quantity,n=>setInput(v=>({...v,quantity:n})),"qty")}
           </div>
           <button type="button" className={css.primary} data-testid="studio-add" onClick={manual} disabled={actionLock}>{t.add}</button>
-          <small>{t.direct}</small>
+          <small>{t.direct}</small><small>{t.surfaceHint}</small>
         </div>:<>
           {pill(["bay","inside"] as const,side,v=>{setSide(v);setQuery("");},v=>t[v]+" "+(v==="bay"?cargoCount-loaded:loaded),"filter")}
           <input className={css.search} type="search" aria-label={t.search} placeholder={t.search} value={query} onChange={e=>{setQuery(e.target.value);const found=outside.findIndex(set=>set.some(i=>SKU(i).toLowerCase().includes(e.target.value.trim().toLowerCase())));setPage(Math.max(0,Math.floor(found/pageSize)));setInsidePage(0);select([]);}}/>
@@ -465,9 +504,11 @@ export default function PlacementStudio(props:Props){
           </div>
         </div>
         <div className={css.frame}>
-          <StudioViewport items={visible} lock={settings.lock} stackOnFace={snap&&settings.mode==="3D"&&settings.features.includes("face")} obstacles={rules.obstacles} size={size} selected={[...keys]} view={settings.view} resetKey={resetKey} focusKey={focusKey}
+          <StudioViewport shapes={shapes} capture={capture?{...capture,settings,onPoint:pairPoint}:undefined} items={visible} lock={settings.lock} stackOnFace={snap&&settings.mode==="3D"&&settings.features.includes("face")} obstacles={rules.obstacles} size={size} selected={[...keys]} view={settings.view} resetKey={resetKey} focusKey={focusKey}
             grid={settings.features.includes("grid")?settings.grid:0} onSelect={pick} onDrag={drag} preview={preview}/>
-          {(!guard||accessLocked||invalid||notice||preview?.valid===false)&&<div role="status" className={css.notice} data-error={!!(notice?.bad||invalid||!guard||accessLocked||preview?.valid===false)}>
+          {capture&&<div className={css.notice} role="status" data-testid="studio-selection-prompt"><Crosshair/><span>{capture.from?t.pickTarget:t.pickBase}</span>
+            <button type="button" onClick={()=>{setCapture(undefined);setFeature(undefined);}} data-testid="studio-pair-cancel" aria-label={t.cancel}><X/></button></div>}
+          {!capture&&(!guard||accessLocked||invalid||notice||preview?.valid===false)&&<div role="status" className={css.notice} data-error={!!(notice?.bad||invalid||!guard||accessLocked||preview?.valid===false)}>
             <CircleAlert/><span>{preview?.valid===false?t.invalid:notice?.message??(accessLocked?t.locked:invalid?reason(initial.issue):t.warning)}</span>
             {notice&&<button type="button" aria-label={t.close} onClick={()=>setNotice(null)}><X/></button>}
           </div>}
@@ -508,6 +549,7 @@ export default function PlacementStudio(props:Props){
             {pill(["2D","2.5D","3D"]as const,settings.mode,v=>{editSettings({mode:v});setSnap(true);},v=>v,"snap")}
             <small>{settings.mode==="2D"?t.snap2:settings.mode==="3D"?t.snap3:t.snap25}</small>
             <div className={css.pair}>{features.map(k=>tool("feature-"+k,t[k],()=>toggleFeature(k),undefined,settings.features.includes(k)))}</div>
+            {tool("pair",t.pairSnap,startCapture,<Crosshair/>,!!capture,!available||!settings.features.some(k=>k!=="grid"))}
             <h3>{t.hitPoint}</h3>
             {pill(["nearest","min","center","max"]as const,settings.base??"nearest",v=>editSettings({base:v}),v=>t[v],"base")}
             <div className={css.pair}>
@@ -516,7 +558,7 @@ export default function PlacementStudio(props:Props){
               {measure(t.gap,gap,setGap,"gap")}
             </div>
             <small>{t.plane} · {t[settings.view==="iso"?"xy":settings.view]}</small>
-            {tool("defaults",t.defaults,()=>{setSettings({...initialSettings,view:settings.view});setSnap(true);setGuard(true);setGap(0);})}
+            {tool("defaults",t.defaults,()=>{setCapture(undefined);setFeature(undefined);setSettings({...initialSettings,view:settings.view});setSnap(true);setGuard(true);setGap(0);})}
           </>}
           {tab==="array"&&<>
             <small>{t.arrayTip}</small><h3>{t.quantity} · X / Y / Z</h3>

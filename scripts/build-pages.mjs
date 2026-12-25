@@ -98,47 +98,55 @@ function scheduleWorkbench(chunks, locales, recover) {
       }
     }
   } catch { /* Storage may be unavailable. Normal import() still works. */ }
-  setTimeout(recover, 5500, chunks);
+  setTimeout(recover, 4500, chunks);
 }
 
 // Serialized into /app only. Late copies are idempotent because webpack's
 // registration callback skips entries whose chunk ids are already installed.
-function recoverStalledRegistration(chunks, check = 0) {
+function recoverStalledRegistration(chunks, check = 0, attempts = []) {
   const gate = document.getElementById("cargo-workbench-locale-gate");
   if (!gate?.hasAttribute("data-pending") || navigator.connection?.saveData) return;
-  // The first check is at 5.5s. Give a busy page a bounded second window,
-  // including connections that only finish their common chunks after 13.5s.
+  // Keep watching after a successful retry: a second missing dependency
+  // still prevents the workbench from starting. Never duplicate the runtime,
+  // arbitrary URLs, speculative locale preloads or a previous retry.
   const later = () => {
-    if (check < 12) setTimeout(recoverStalledRegistration, 1500, chunks, check + 1);
+    if (check < 27) setTimeout(recoverStalledRegistration, 1500, chunks, check + 1, attempts);
   };
+  const slow = ["slow-2g", "2g"].includes(navigator.connection?.effectiveType);
+  if (attempts.length >= (slow ? 1 : 3)) return;
   if (document.hidden) return later();
   const queue = self.webpackChunk_N_E;
   const seen = new Set(Array.isArray(queue) ? queue.flatMap(record => record[0]) : []);
   const scripts = new Set([...document.scripts].map(script => script.src));
   const pending = chunks.filter(([path, ids]) =>
     scripts.has(location.origin + path) && ids.some(id => !seen.has(id)));
-  if (!pending.length) return;
-  const slow = ["slow-2g", "2g"].includes(navigator.connection?.effectiveType);
-  // The original entry is high-priority and parser-discovered. If it is
-  // still absent at 8.5s (16s on 2G), do not let other downloads starve it.
-  // Never retry a speculative locale preload, a runtime or an arbitrary URL.
-  let candidate = check >= (slow ? 7 : 2)
-    ? pending.find(([path]) => path.startsWith("/_next/static/chunks/app/app/page-"))
+  if (!pending.length) return later();
+  const eligible = pending.filter(([path]) => !attempts.some(a => a.path === path));
+  if (!eligible.length) return later();
+  // Space retries out. Allow the rest of the normal queue to drain before
+  // considering another stranded registration.
+  if (attempts.length && (check < 8 || check - attempts[attempts.length - 1].at < 3)) return later();
+  let candidate = check >= (slow ? 8 : 2)
+    ? eligible.find(([path]) => path.startsWith("/_next/static/chunks/app/app/page-"))
     : undefined;
   if (!candidate) {
-    if (slow || pending.length !== 1 || !Array.isArray(queue) || queue.push === Array.prototype.push) return later();
+    if (slow || (pending.length > 1 && check < 4) ||
+        !Array.isArray(queue) || queue.push === Array.prototype.push) return later();
     const cutoff = performance.now() - 1500;
     if (chunks.some(([path]) => performance.getEntriesByName(location.origin + path)
       .some(entry => entry.responseEnd > cutoff))) return later();
-    candidate = pending[0];
+    candidate = eligible[0];
   }
-  const url = location.origin + candidate[0] + "?retry=1";
-  if (scripts.has(url)) return;
+  const path = candidate[0];
+  const url = location.origin + path + "?retry=1";
+  attempts.push({path, at: check});
+  if (scripts.has(url)) return later();
   const retry = document.createElement("script");
   retry.async = true;
   retry.fetchPriority = "high";
   retry.src = url;
   document.head.appendChild(retry);
+  later();
 }
 
 // Only the full workbench document owns the parser-time upload gate.
@@ -172,9 +180,12 @@ if (existsSync("out/app.html")) {
       ? "<script>(" + scheduleWorkbench.toString() + ")(" + JSON.stringify(chunks) + "," +
         JSON.stringify(locales) + "," + recoverStalledRegistration.toString() + ");</script>"
       : "";
-    // The large workbench entry otherwise sits at the tail of the queue
-    // behind every small dependency on connection-limited networks.
+    // Prioritize the non-retryable runtime and the large workbench entry
+    // so they are not queued behind small dependencies on limited links.
     const optimized = page.replace("</head>", () => fallback + "</head>").replace(
+      /<link rel="preload" as="script" fetchPriority="low" href="(\/_next\/static\/chunks\/webpack-[a-f0-9]+\.js)"\/>/,
+      '<link rel="preload" as="script" fetchPriority="high" href="$1"/>',
+    ).replace(
       /<script src="\/_next\/static\/chunks\/app\/app\/page-[a-f0-9]+\.js" async=""/,
       '$& fetchpriority="high"',
     ).replace(

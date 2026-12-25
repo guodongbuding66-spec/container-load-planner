@@ -1,3 +1,5 @@
+import {nearestSurface, surfaceClash, studioSurface} from "./studio-surface";
+import {cargoShapeOf,type ShapeFields} from "./cargo-shape";
 import type {StudioItem as Item, StudioPoint as Point, StudioView} from "./studio-types";
 import type {PlacedBox,ProductInput} from "./types";
 import {quarterTurnOrientation} from "./cargo-body";
@@ -5,9 +7,9 @@ import {getOrientations} from "./engine";
 
 export const axes=["x","y","z"] as const;
 export type Axis=typeof axes[number];
-export type SnapKind="vertex"|"edge"|"mid"|"center"|"face"|"grid";
+export type SnapKind="vertex"|"edge"|"mid"|"center"|"face"|"grid"|"curve"|"hole";
 export type Solid=Point & {dx:number;dy:number;dz:number};
-export type StudioRules={size:Point;gap:number;guard:boolean;doorInset?:number;obstacles:PlacedBox[]};
+export type StudioRules={size:Point;gap:number;guard:boolean;doorInset?:number;obstacles:PlacedBox[];shapes?:ReadonlyMap<string,ShapeFields>};
 export type SnapSettings={view:StudioView;mode:"2D"|"2.5D"|"3D";radius:number;grid:number;features:SnapKind[];lock:Axis|"all";base?:"nearest"|"min"|"center"|"max"};
 export const origin={x:0,y:0,z:0};
 const extent={x:"dx",y:"dy",z:"dz"} as const;
@@ -34,14 +36,22 @@ export function clashes(a:Solid,b:Solid,gap:number){
     a.x<end(b,"x")+gap-tol && b.x<end(a,"x")+gap-tol &&
     a.y<end(b,"y")+gap-tol && b.y<end(a,"y")+gap-tol;
 }
+export function itemShape(item:Solid,r:StudioRules){
+  return "productId" in item && typeof item.productId==="string" ? r.shapes?.get(item.productId) : undefined;
+}
+function blocked(a:Solid,b:Solid,r:StudioRules){
+  const pa=itemShape(a,r),pb=itemShape(b,r);
+  if(!pa&&!pb)return clashes(a,b,r.gap);
+  return surfaceClash(a,b,pa,pb,r.gap);
+}
 export function validPlacement(changed:Item[],others:Item[],r:StudioRules){
   const installed=changed.filter(i=>!i.staged);
   for(let i=0;i<installed.length;i++){
     const b=installed[i];
     if(axes.some(k=>!Number.isFinite(b[k])||b[k]<-tol||end(b,k)>r.size[k]+tol) ||
       r.obstacles.some(o=>clashes(o,b,0))||
-      others.some(o=>!o.staged&&clashes(b,o,r.gap)))return false;
-    for(let j=0;j<i;j++)if(clashes(installed[j],b,r.gap))return false;
+      others.some(o=>!o.staged&&blocked(b,o,r)))return false;
+    for(let j=0;j<i;j++)if(blocked(installed[j],b,r))return false;
   }
   return true;
 }
@@ -64,8 +74,22 @@ export function restingDelta(items:Item[],others:Item[],r:StudioRules){
   let drop=bounds(items).z;
   for(const i of items)for(const b of [...others.filter(i=>!i.staged),...r.obstacles]){
     if(end(b,"z")>i.z+tol)continue;
-    if(i.x<end(b,"x")-tol&&end(i,"x")>b.x+tol&&i.y<end(b,"y")-tol&&end(i,"y")>b.y+tol)
-      drop=Math.min(drop,i.z-end(b,"z"));
+    const top=end(b,"z");
+    if(i.z-top>=drop||i.x>=end(b,"x")+r.gap-tol||end(i,"x")<=b.x-r.gap+tol||
+      i.y>=end(b,"y")+r.gap-tol||end(i,"y")<=b.y-r.gap+tol)continue;
+    const fixed=itemShape(b,r);
+    if(fixed){
+      // Sweep the full occupied height, not just the final pose. Only a vertical
+      // cylinder or tube has the same round section throughout this sweep.
+      const shape=itemShape(i,r);
+      const part=shape?.solidModel?.parts;
+      const vertical=shape&&["tube","cylinder"].includes(cargoShapeOf(shape))&&i.orientation.endsWith("H")&&
+        (part?part.length===1&&part[0].axis==="H"&&part[0].orientation==="LWH"&&!part[0].tiltDegrees:
+          (shape.shapeAxis??"H")==="H"&&shape.cargoType!=="roll");
+      const sweep={...i,z:i.z-drop,dz:i.dz+drop};
+      if(!surfaceClash(sweep,b,vertical?shape:undefined,fixed,r.gap))continue;
+    }
+    drop=Math.min(drop,i.z-top);
   }
   return {...origin,z:-drop};
 }
@@ -90,6 +114,13 @@ export function rack(items:Item[],width:number){
 }
 export function planeNormal(view:StudioView):Axis{return view==="xz"?"y":view==="yz"?"x":"z";}
 
+/** Point-to-point moves project onto the chosen work plane, except in 3D.
+ * An explicit axis lock always takes precedence. */
+export function landmarkDelta(from:Point,to:Point,settings:SnapSettings){
+  const normal=planeNormal(settings.view);
+  return point(k=>(settings.lock==="all"?settings.mode==="3D"||k!==normal:settings.lock===k)?to[k]-from[k]:0);
+}
+
 export function snapDrag(selected:Item[],others:Item[],requested:Point,hit:Point,r:StudioRules,s:SnapSettings){
   const normal=planeNormal(s.view);
   const plane=axes.filter(k=>k!==normal);
@@ -104,7 +135,11 @@ export function snapDrag(selected:Item[],others:Item[],requested:Point,hit:Point
   const workPlane=source[normal];
   const compatible=(p:Point)=>s.mode!=="2D"||Math.abs(p[normal]-workPlane)<tol;
   const near=(b:Solid)=>plane.every(k=>b[k]<=end(moved,k)+radius+r.gap&&end(b,k)>=moved[k]-radius-r.gap);
-  const anchor=point(k=>s.base==="min"?source[k]:s.base==="center"?(source[k]+end(source,k))/2:s.base==="max"?end(source,k):Math.abs(hit[k]-source[k])<Math.abs(hit[k]-end(source,k))?source[k]:end(source,k));
+  const surfaceQuery={mode:s.mode,normal,features:s.features,radius,plane:workPlane};
+  const anchorItem=selected.find(i=>itemShape(i,r)&&axes.every(k=>hit[k]>=i[k]-tol&&hit[k]<=end(i,k)+tol));
+  const selectedPoint=anchorItem&&(!s.base||s.base==="nearest")?
+    nearestSurface(anchorItem,itemShape(anchorItem,r),hit,{...surfaceQuery,mode:"3D"}):undefined;
+  const anchor=selectedPoint?.target??point(k=>s.base==="min"?source[k]:s.base==="center"?(source[k]+end(source,k))/2:s.base==="max"?end(source,k):Math.abs(hit[k]-source[k])<Math.abs(hit[k]-end(source,k))?source[k]:end(source,k));
   const hand=point(k=>anchor[k]+raw[k]);
   let best:{cost:number;target:Point;kind:SnapKind}|undefined;
   const offer=(p:Point,kind:SnapKind)=>{
@@ -123,6 +158,13 @@ export function snapDrag(selected:Item[],others:Item[],requested:Point,hit:Point
   };
   for(const b of candidates){
     if(!near(b))continue;
+    const shape=itemShape(b,r);
+    if(shape&&studioSurface(b,shape)){
+      // A shaped target has no selectable phantom corners or faces across its holes.
+      const q=nearestSurface(b,shape,hand,surfaceQuery);
+      if(q)offer(q.target,q.kind);
+      continue;
+    }
     if(features.has("face")&&(s.mode!=="2D"||b[normal]-tol<=workPlane&&end(b,normal)+tol>=workPlane)){
       for(const axis of axes){
         if(!enabled(axis))continue;
@@ -156,7 +198,7 @@ export function snapDrag(selected:Item[],others:Item[],requested:Point,hit:Point
   }
   if(best){
     const winner=best;
-    for(const k of axes)if(enabled(k)&&(!(r.gap||k==="y"&&r.doorInset)||scores[k]===Infinity||k==="z"))
+    for(const k of axes)if(enabled(k)&&((winner.kind==="curve"||winner.kind==="hole")||!(r.gap||k==="y"&&r.doorInset)||scores[k]===Infinity||k==="z"))
       delta[k]=clean(winner.target[k]-anchor[k]);
     kind=winner.kind;
   }
