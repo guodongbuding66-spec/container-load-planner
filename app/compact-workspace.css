@@ -339,6 +339,15 @@
 .cargo-shape-section > .feature-section-heading { margin: 8px 0; }
 .cargo-shape-picker { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; }
 .cargo-shape-picker button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; min-height: 58px; padding: 5px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--surface); cursor: pointer; font-size: 12px; }
+.cargo-shape-picker button > span,
+.cargo-types-compact .feature-choice strong {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  line-height: 1.3;
+}
 .cargo-shape-picker button[aria-pressed=true] { border-color: var(--teal); background: var(--teal-soft); }
 .cargo-shape-picker button:disabled { opacity: .45; cursor: default; }
 .cargo-shape-preview { width: 48px; height: 32px; }
@@ -396,7 +405,7 @@
 .cargo-shape-orientations .orientation-choice svg:first-child { width: 62px; height: 44px; }
 .cargo-shape-orientations .orientation-choice strong { font-size: 12px; letter-spacing: 0; }
 .cargo-shape-picker button:focus-visible,.cargo-preview-toolbar button:focus-visible,.cargo-model-surface:focus-visible,.cargo-preview-orientation select:focus-visible,.cargo-round-options select:focus-visible,.cargo-shape-orientations button:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
-@media(min-width:850px) { .cargo-shape-picker { grid-template-columns: repeat(10,minmax(0,1fr)); }.cargo-shape-picker button { min-height: 70px; justify-content: center; } }
+@media(min-width:850px) { .cargo-shape-picker { grid-template-columns: repeat(auto-fit,minmax(110px,1fr)); }.cargo-shape-picker button { min-height: 70px; justify-content: center; } }
 @media(max-width:850px) { .feature-dialog .cargo-meta-fields { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 @media(max-width:740px) { .cargo-shape-editor { grid-template-columns: minmax(0,1fr); gap: 12px; }.cargo-model-surface { height: 220px; }.cargo-shape-picker { grid-template-columns: repeat(5,minmax(0,1fr)); }.feature-dialog .cargo-meta-fields { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media(max-width:560px) { .cargo-shape-picker { grid-template-columns: repeat(3,minmax(0,1fr)); }.cargo-types-compact { grid-template-columns: repeat(3,minmax(0,1fr)); }.cargo-types-compact .feature-choice { min-height: 36px; }.cargo-shape-orientations { grid-template-columns: repeat(3,minmax(0,1fr)); } }
