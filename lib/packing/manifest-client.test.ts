@@ -95,13 +95,41 @@ describe("manifest worker bootstrap",()=>{
     expect(all).toHaveLength(2);
     for(const w of all)expect(w.terminate).toHaveBeenCalledOnce();
   }));
+  it("shows one wait notice and accepts a cold start past 30 seconds",()=>run(async(c,all)=>{
+    const onSlow=vi.fn();
+    const pending=openManifestWorker(c.signal,onSlow);
+    vi.advanceTimersByTime(4499);
+    expect(onSlow).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(41000);
+    expect(onSlow).toHaveBeenCalledOnce();
+    expect(all).toHaveLength(2);
+    for(const w of all){
+      expect(w.postMessage.mock.calls).toEqual([[{probe:true}]]);
+      expect(w.terminate).not.toHaveBeenCalled();
+    }
+    all[0].ready();
+    expect(await pending).toBe(all[0]);
+    vi.advanceTimersByTime(90000);
+    expect(all[1].terminate).toHaveBeenCalledOnce();
+    expect(all[0].terminate).not.toHaveBeenCalled();
+  }));
+  it("never reports a slow start or retries after immediate cancellation",()=>run(async(c,all)=>{
+    const onSlow=vi.fn();
+    const pending=openManifestWorker(c.signal,onSlow);
+    c.abort();
+    await expect(pending).rejects.toThrow();
+    vi.advanceTimersByTime(90000);
+    expect(onSlow).not.toHaveBeenCalled();
+    expect(all).toHaveLength(1);
+    expect(all[0].terminate).toHaveBeenCalledOnce();
+  }));
   it("closes both pending workers on cancellation or timeout",()=>run(async(c,all)=>{
     const pending=openManifestWorker(c.signal);
     vi.advanceTimersByTime(5000);
     c.abort();
     await expect(pending).rejects.toThrow();
     const next=openManifestWorker(new AbortController().signal);
-    vi.advanceTimersByTime(30000);
+    vi.advanceTimersByTime(90000);
     await expect(next).rejects.toThrow();
     expect(all).toHaveLength(4);
     for(const w of all)expect(w.terminate).toHaveBeenCalledOnce();
