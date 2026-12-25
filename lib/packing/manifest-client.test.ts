@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from "vitest";
-import {claimManifestWorker,parkManifestWorker,warmManifestWorker} from "./manifest-client";
+import {openManifestWorker,claimManifestWorker,parkManifestWorker,warmManifestWorker} from "./manifest-client";
 import {parseShippingMark} from "./manifest-mark-guard";
 
 describe("manifest intake",()=>{
@@ -37,4 +37,73 @@ describe("manifest intake",()=>{
       vi.unstubAllGlobals();
     }
   });
+});
+
+describe("manifest worker bootstrap",()=>{
+  class Probe {
+    static all:Probe[]=[];
+    terminate=vi.fn();
+    postMessage=vi.fn();
+    onmessage?: (event:{data:{ready:boolean}})=>void;
+    onerror?:()=>void;
+    constructor(readonly url:string){Probe.all.push(this);}
+    ready(){this.onmessage?.({data:{ready:true}});}
+  }
+  async function run(test:(controller:AbortController,workers:Probe[])=>Promise<void>){
+    vi.useFakeTimers();
+    Probe.all=[];
+    vi.stubGlobal("Worker",Probe);
+    vi.stubEnv("NEXT_PUBLIC_MANIFEST_WORKER","/_next/static/workers/manifest-test.js");
+    try{await test(new AbortController(),Probe.all);}
+    finally{vi.useRealTimers();vi.unstubAllGlobals();vi.unstubAllEnvs();}
+  }
+  it("sends no order data to competing workers and cancels the slow download",()=>run(async(c,all)=>{
+    const pending=openManifestWorker(c.signal);
+    vi.advanceTimersByTime(4500);
+    expect(all).toHaveLength(2);
+    expect(all[1].url).toBe("/_next/static/workers/manifest-test.js?retry=1");
+    for(const worker of all)expect(worker.postMessage.mock.calls).toEqual([[{probe:true}]]);
+    all[1].ready();
+    expect(await pending).toBe(all[1]);
+    expect(all[0].terminate).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(40000);
+    expect(all[1].terminate).not.toHaveBeenCalled();
+  }));
+  it("keeps a responding warm worker without starting a replacement",()=>run(async(c,all)=>{
+    warmManifestWorker();
+    const pending=openManifestWorker(c.signal);
+    all[0].ready();
+    expect(await pending).toBe(all[0]);
+    vi.advanceTimersByTime(60000);
+    expect(all).toHaveLength(1);
+    expect(all[0].terminate).not.toHaveBeenCalled();
+  }));
+  it("allows an in-flight first download to win even if the second fails",()=>run(async(c,all)=>{
+    const pending=openManifestWorker(c.signal);
+    vi.advanceTimersByTime(4500);
+    all[1].onerror?.();
+    all[0].ready();
+    expect(await pending).toBe(all[0]);
+    expect(all[1].terminate).toHaveBeenCalledOnce();
+  }));
+  it("retries a transport failure immediately and never loops",()=>run(async(c,all)=>{
+    const pending=openManifestWorker(c.signal);
+    all[0].onerror?.();
+    all[1].onerror?.();
+    await expect(pending).rejects.toThrow();
+    vi.advanceTimersByTime(60000);
+    expect(all).toHaveLength(2);
+    for(const w of all)expect(w.terminate).toHaveBeenCalledOnce();
+  }));
+  it("closes both pending workers on cancellation or timeout",()=>run(async(c,all)=>{
+    const pending=openManifestWorker(c.signal);
+    vi.advanceTimersByTime(5000);
+    c.abort();
+    await expect(pending).rejects.toThrow();
+    const next=openManifestWorker(new AbortController().signal);
+    vi.advanceTimersByTime(30000);
+    await expect(next).rejects.toThrow();
+    expect(all).toHaveLength(4);
+    for(const w of all)expect(w.terminate).toHaveBeenCalledOnce();
+  }));
 });

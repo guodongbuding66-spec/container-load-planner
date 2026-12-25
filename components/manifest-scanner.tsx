@@ -65,12 +65,16 @@ function localStorageAvailable(store:string){
 function escapeText(value:string){
   return value.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 }
+type ScanStatus = "local"|"clear"|"duplicate"|"mismatch"|"undo"|"scanHelp"|"invalid"|"manual"|"conflict";
+type ScanNotice = {key:ScanStatus}|{key:"checked";phase:"load"|"unload";step:number;sku:string};
+
 export function Scanner({dispatch,selected,onSelect,download,trip,log,onLog,canStart,identity}:{
   dispatch:Dispatch;selected:number;onSelect:(i:number)=>void;download:Download;trip:string;log?:ScanLog;
   onLog:(s?:ScanLog)=>void;canStart:boolean;identity:string;
 }){
   const lang=useLanguage(),c=operationsCopy(lang),t=manifestCopy(lang);
-  const [message,setMessage]=useState(""),[error,setError]=useState(false),[busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState<ScanNotice>();
+  const [busy,setBusy]=useState(false);
   const [camera,setCamera]=useState(false);
   const [stopOpened,openStop]=useState("");
   const entry=useRef<HTMLInputElement>(null),latest=useRef(log);
@@ -82,7 +86,12 @@ export function Scanner({dispatch,selected,onSelect,download,trip,log,onLog,canS
   const stopKey=selected+"/"+move?.stop;
   const awaiting=phase==="unload"&&!!move&&stopOpened!==stopKey;
   const id=orderKey(trip),store="cargofit.manifest.scan.v1."+id;
-  const report=(s:string,bad=true)=>{setMessage(s);setError(bad);};
+  const report=(key:ScanStatus)=>setNotice({key});
+  const message=!notice?"":notice.key==="checked"
+    ?c.checked+" · "+t[notice.phase]+" "+notice.step+" · "+notice.sku
+    :c[notice.key];
+  const error=notice&&["duplicate","mismatch","conflict","invalid","manual"].includes(notice.key);
+  const stopHeading=t.stop+" / "+c.destination;
   async function begin(file?:File){
     setBusy(true);
     try{
@@ -102,9 +111,9 @@ export function Scanner({dispatch,selected,onSelect,download,trip,log,onLog,canS
       if(saved!==localStorage.getItem(store))throw Error("stale");
       if(incoming||!existing)localStorage.setItem(store,JSON.stringify(record));
       openStop("");
-      latest.current=record;onLog(record);report(c.local,false);
+      latest.current=record;onLog(record);report("local");
       requestAnimationFrame(()=>entry.current?.focus());
-    }catch{report(c.conflict);}
+    }catch{report("conflict");}
     finally{setBusy(false);}
   }
   function persist(previous:ScanLog,next?:ScanLog){
@@ -112,7 +121,7 @@ export function Scanner({dispatch,selected,onSelect,download,trip,log,onLog,canS
       if(previous.trip!==id||localStorage.getItem(store)!==JSON.stringify(previous))throw Error("stale");
       if(next)localStorage.setItem(store,JSON.stringify(next));else localStorage.removeItem(store);
       latest.current=next;onLog(next);return true;
-    }catch{report(c.conflict);return false;}
+    }catch{report("conflict");return false;}
   }
   function accept(value:string){
     const current=latest.current;
@@ -122,9 +131,9 @@ export function Scanner({dispatch,selected,onSelect,download,trip,log,onLog,canS
     const real=nextMove(route,current.times[selected].length);
     if(real.phase==="unload"&&stopOpened!==selected+"/"+real.move?.stop)return;
     const response=scanMove(dispatch,current,selected,value,new Date().toISOString());
-    if(response.error)report(c[response.error]);
+    if(response.error)report(response.error);
     else if(persist(current,response.log)){
-      report(c.checked+" · "+t[response.phase]+" "+response.move[response.phase]+" · "+response.move.sku,false);
+      setNotice({key:"checked",phase:response.phase,step:response.move[response.phase],sku:response.move.sku});
     }
     if(entry.current){entry.current.value="";entry.current.focus();}
   }
@@ -142,11 +151,11 @@ export function Scanner({dispatch,selected,onSelect,download,trip,log,onLog,canS
           '<br><bdi dir="ltr">'+code+'</bdi></div></article>');
       }
       download(c.labels+"-"+(selected+1)+".html",html.join("")+"</body></html>","text/html;charset=utf-8");
-    }catch{report(c.invalid);}
+    }catch{report("invalid");}
     finally{setBusy(false);}
   }
   function exportProgress(){
-    const header=[c.trip,t.number,t.type,t.stop,t.row,"SKU",t.part,t.cartons,t.load,t.unload,"QR",t.load+" · UTC",t.unload+" · UTC"];
+    const header=[c.trip,t.number,t.type,stopHeading,t.row,"SKU",c.partCode,t.cartons,t.load,t.unload,"QR",t.load+" · UTC",t.unload+" · UTC"];
     const rows=dispatch.routes.flatMap((r,i)=>r.load.map(m=>[id,i+1,r.type,m.stop+" "+m.destination,m.row,m.sku,m.part,m.cartons,m.load,m.unload,
       log?moveCode(log.id,m):"",log?.times[i][m.load-1]??"",log?.times[i][r.load.length+m.unload-1]??""]));
     downloadTable(download,c.dispatch,[header,...rows]);
@@ -154,44 +163,44 @@ export function Scanner({dispatch,selected,onSelect,download,trip,log,onLog,canS
   return <div className={css.stack} data-testid="dispatch">
     <div className={css.row}>
       <label>{t.number}<select value={selected} disabled={busy||camera} data-testid="dispatch-container"
-        onChange={e=>{openStop("");onSelect(+e.target.value);report("",false);if(entry.current)entry.current.value="";}}>
-        {dispatch.routes.map((r,i)=><option key={i} value={i}>{i+1} · {r.type.toUpperCase()} · {r.cartons} {t.cartons}{log?" · "+log.times[i].length+"/"+(2*r.load.length):""}</option>)}
+        onChange={e=>{openStop("");onSelect(+e.target.value);setNotice(undefined);if(entry.current)entry.current.value="";}}>
+        {dispatch.routes.map((r,i)=><option key={i} value={i}>{i+1} · {r.type.toUpperCase()} · {t.cartons} {r.cartons}{log?" · "+log.times[i].length+"/"+(2*r.load.length):""}</option>)}
       </select></label>
-      <strong>{t.load} {counts.loaded}/{route.cartons} · {t.unload} {counts.unloaded}/{route.cartons} {t.cartons}</strong>
+      <strong>{t.cartons} · {t.load} {counts.loaded}/{route.cartons} · {t.unload} {counts.unloaded}/{route.cartons}</strong>
       <button type="button" className="button" disabled={!canStart&&!log} onClick={exportProgress}>{c.dispatch} · CSV</button>
     </div>
     <div className={css.stops}>{routeStops(route).map(([stop,d])=><span key={stop}>
       <strong>{stop?t.stop+" "+stop:t.missing} {Array.from(d.names).join(" / ")}</strong>
-      {d.cartons} {t.cartons} · {t.unload} {d.first}–{d.last}
+      {t.cartons} {d.cartons} · {t.unload} {d.first}–{d.last}
     </span>)}</div>
-    {!dispatch.ready&&<strong>{dispatch.missing?t.missing+" · "+dispatch.missing:t.unallocated+" / "+t.review}</strong>}
+    {!dispatch.ready&&<strong>{dispatch.missing?t.missing+" ("+t.cartons+") "+dispatch.missing:t.unallocated+" / "+t.review}</strong>}
     {!log?<div className={css.row}>
       <button type="button" className="button primary" data-testid="scan-start" disabled={!id||busy||!canStart||!dispatch.ready} onClick={()=>begin()}>{c.start}</button>
       <label>{c.handover} · {c.receive}
         <LocalFilePicker accept=".json,application/json" data-testid="receive-log" disabled={!id||busy||!canStart||!dispatch.ready}
           onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value="";if(f)void begin(f);}}/>
       </label>
-      <small>{c.confirm} · {c.local}</small>
-      {error&&message===c.conflict&&localStorageAvailable(store)&&<button type="button" className="button" onClick={()=>{
-        if(window.confirm(c.clear+" · "+id+"?"))try{localStorage.removeItem(store);report(c.clear,false);}catch{report(c.conflict);}
+      <small>{c.confirm} · {c.storage}</small>
+      {notice?.key==="conflict"&&localStorageAvailable(store)&&<button type="button" className="button" onClick={()=>{
+        if(window.confirm(c.clear+" · "+id+"?"))try{localStorage.removeItem(store);report("clear");}catch{report("conflict");}
       }}>{c.clear}</button>}
     </div>:<>
       <div className={css.row}>
         <button type="button" className="button" data-testid="qr-labels" disabled={busy} onClick={()=>labels(log)}>{busy?t.reading:c.labels}</button>
         <button type="button" className="button" data-testid="handover" onClick={()=>download(c.handover+"-"+log.id+".json",JSON.stringify(log),"application/json")}>{c.handover} · JSON</button>
-        <button type="button" className="button" disabled={busy||camera} onClick={()=>{onLog();latest.current=undefined;report(c.local,false);}}>{c.pause}</button>
+        <button type="button" className="button" disabled={busy||camera} onClick={()=>{onLog();latest.current=undefined;report("local");}}>{c.pause}</button>
         <button type="button" className="button" disabled={!times.length||camera} onClick={()=>{
-          if(window.confirm(c.undo+"?")&&persist(log,undoMove(log,selected))){openStop("");report(c.undo,false);}
+          if(window.confirm(c.undo+"?")&&persist(log,undoMove(log,selected))){openStop("");report("undo");}
         }}>{c.undo}</button>
         <button type="button" className="button" disabled={busy||camera} onClick={()=>{
-          if(window.confirm(c.clear+" · "+log.trip+"?")&&persist(log))report(c.clear,false);
+          if(window.confirm(c.clear+" · "+log.trip+"?")&&persist(log))report("clear");
         }}>{c.clear}</button>
       </div>
       {move?<div className={css.scan}>
         <strong>{c.next} · {t[phase]} {move[phase]} / {route.load.length} · {t.stop} {move.stop} {move.destination} · {move.sku} {move.part} × {move.cartons}</strong>
         {awaiting?<div className={css.row}>
           <button type="button" className="button primary" data-testid="begin-unload" onClick={()=>{
-            openStop(stopKey);report(c.scanHelp,false);requestAnimationFrame(()=>entry.current?.focus());
+            openStop(stopKey);report("scanHelp");requestAnimationFrame(()=>entry.current?.focus());
           }}>{c.beginUnload} · {t.stop} {move.stop} {move.destination}</button>
         </div>:<div className={css.row}>
           <label>{c.scan}<input dir="ltr" autoComplete="off" maxLength={80} disabled={camera} ref={entry} data-testid="scan-input" onKeyDown={e=>{
@@ -200,11 +209,11 @@ export function Scanner({dispatch,selected,onSelect,download,trip,log,onLog,canS
           <button type="button" className="button primary" disabled={camera} onClick={()=>accept(entry.current?.value??"")}>{c.check}</button>
           <button type="button" className="button" aria-pressed={camera} onClick={()=>setCamera(!camera)}>{camera?t.cancel:c.camera}</button>
         </div>}
-        {camera&&!awaiting&&<Camera onCode={text=>{setCamera(false);accept(text);}} onFail={()=>{setCamera(false);report(c.manual);}}/>}
+        {camera&&!awaiting&&<Camera onCode={text=>{setCamera(false);accept(text);}} onFail={()=>{setCamera(false);report("manual");}}/>}
       </div>:<strong data-testid="dispatch-complete">{c.complete} · {t.number} {selected+1}</strong>}
     </>}
     <output role={error?"alert":"status"} className={error?css.warning:undefined} data-testid="scan-status">{message}</output>
-    <div className={css.scroll}><table><thead><tr>{[t.load,t.unload,t.stop,t.row,"SKU",t.cartons,t.load+" · UTC",t.unload+" · UTC"].map(v=><th key={v}>{v}</th>)}</tr></thead>
+    <div className={css.scroll}><table><thead><tr>{[t.load,t.unload,stopHeading,t.row,"SKU",t.cartons,t.load+" · UTC",t.unload+" · UTC"].map(v=><th key={v}>{v}</th>)}</tr></thead>
       <tbody>{route[phase].map(m=><tr key={m.load} aria-current={move===m}>
         <td>{m.load}</td><td>{m.unload}</td><td>{m.stop||"—"} {m.destination}</td><td>{m.row}</td><td>{m.sku} {m.part}</td><td>{m.cartons}</td>
         <td>{times[m.load-1]??"—"}</td><td>{times[route.load.length+m.unload-1]??"—"}</td>

@@ -6,9 +6,9 @@ import {buildKitGroups} from "./manifest-kits";
 // put a worker back in the pool. Aborted or failed searches are terminated.
 let pending:Worker|undefined;
 let expires:ReturnType<typeof setTimeout>|undefined;
-function createManifestWorker(){
+function createManifestWorker(retry=false){
   if(process.env.NEXT_PUBLIC_MANIFEST_WORKER)
-    return new Worker(process.env.NEXT_PUBLIC_MANIFEST_WORKER,{type:"module"});
+    return new Worker(process.env.NEXT_PUBLIC_MANIFEST_WORKER+(retry?"?retry=1":""),{type:"module"});
   return new Worker(new URL("./manifest.worker.ts",import.meta.url),{type:"module"});
 }
 export function parkManifestWorker(idle:Worker){
@@ -32,6 +32,60 @@ export function claimManifestWorker(){
   pending=undefined;clearTimeout(expires);
   return owned??createManifestWorker();
 }
+// Probe only the module startup. On a stalled connection allow one independent
+// request, but send the order to exactly one worker and never race the solver.
+export function openManifestWorker(signal:AbortSignal):Promise<Worker>{
+  return new Promise((resolve,reject)=>{
+    const booting=new Set<Worker>();
+    let closed=false,retried=false;
+    const slow=setTimeout(()=>attempt(true),4500);
+    const deadline=setTimeout(cancel,30000);
+    function finish(winner?:Worker){
+      if(closed)return;
+      closed=true;
+      clearTimeout(slow);
+      clearTimeout(deadline);
+      signal.removeEventListener("abort",cancel);
+      for(const candidate of booting){
+        candidate.onmessage=candidate.onerror=candidate.onmessageerror=null;
+        if(candidate!==winner)candidate.terminate();
+      }
+      booting.clear();
+      if(winner)resolve(winner);
+      else reject(new Error("Manifest worker unavailable"));
+    }
+    function cancel(){finish();}
+    function attempt(retry:boolean){
+      if(closed||retry&&retried)return;
+      if(retry)retried=true;
+      let candidate:Worker|undefined;
+      function failed(){
+        if(closed)return;
+        if(candidate){
+          if(!booting.delete(candidate))return;
+          candidate.terminate();
+        }
+        if(!retried)attempt(true);
+        else if(!booting.size)finish();
+      }
+      try{
+        const worker=retry?createManifestWorker(true):claimManifestWorker();
+        candidate=worker;
+        booting.add(worker);
+        worker.onerror=worker.onmessageerror=failed;
+        worker.onmessage=({data})=>{
+          if(booting.has(worker)&&data?.ready===true)finish(worker);
+          else failed();
+        };
+        worker.postMessage({probe:true});
+      }catch{failed();}
+    }
+    if(signal.aborted){cancel();return;}
+    signal.addEventListener("abort",cancel,{once:true});
+    attempt(false);
+  });
+}
+
 export function manifestConflicts(sheet:ManifestSheet,settings:ManifestSettings,groups=buildKitGroups(sheet)){
   if(!settings.keepKits)return [];
   const stops=new Map(sheet.rows.map(r=>[r.row,settings.stops[r.row]??r.product.orderLine?.stop??0]));

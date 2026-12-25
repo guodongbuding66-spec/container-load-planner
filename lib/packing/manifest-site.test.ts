@@ -1,6 +1,6 @@
 import {describe,it,expect} from "vitest";
 import {reflowBatch} from "./manifest-site-batch";
-import {forkSummary,travelOrder} from "./manifest-site-travel";
+import {forkSummary,sequenceTrials,travelOrder} from "./manifest-site-travel";
 import {siteCopy,batchCopy} from "./manifest-site-copy";
 import {fieldGeometry,fieldPath,fieldSteps,fieldStacks,retainFieldChecks,type SiteMeasure} from "./manifest-site-field";
 import {forkReplay,forkFrame,hasMachine,type Forklift,type SiteRequest} from "./manifest-site";
@@ -257,6 +257,51 @@ describe("equipment-aware sequence and fleet trial",()=>{
     const stacked=travelOrder(dock(cargo,upper),["A","B"],options,0)!;
     expect(stacked.unload).toEqual(["B","A"]);
     expect(stacked.placements).toEqual([cargo,upper]);
+  });
+  it("fits three narrow pallets between cartons without reducing the door reserve",()=>{
+    // The skyline and lane heuristics alone leave one pallet against a wall.
+    const sizes=[[1100,700],[1100,800],[1100,600],[1100,300],[1200,300],[1400,400],[700,300],[900,500],[1300,400]];
+    const rows=sizes.map(([length,width],i)=>({
+      row:i+5,cartons:1,pallets:i<3?1:0,gross:100,net:100,tare:0,volume:length*width/1e6,part:"1/1",uncertainPart:false,
+      product:{...SAMPLE_PRODUCTS[0],id:"a"+i,sku:"a"+i,name:"Item "+i,length,width,height:1000,weight:100,quantity:1,
+        rotationPolicy:"upright" as const,orderLine:{customer:"",destination:"",orderReference:"D",batch:"",lineReference:String(i),stop:1}}
+    }));
+    const source:ManifestSheet={name:"S",rows,totals:{cartons:9,pallets:3,loose:6,units:9,gross:900,net:900,
+      volume:rows.reduce((sum,r)=>sum+r.volume,0),tare:0}};
+    const cfg={...settings,containerId:"20gp",limit:1,stops:{},keepKits:false,stackMode:"auto" as const,cargoGap:40};
+    const plan=planManifest(source,cfg);
+    const truck={all:false,palletIds:["a0","a1","a2"],forklift:{...sample,forkLength:1100,forkSpan:500}};
+    const params={plan,sheet:source,settings:cfg,margins:{},machine:truck};
+    const result=reflowBatch(params);
+    expect(result.status).toBe("ok");
+    if(result.status!=="ok")return;
+    expect(result.after).toMatchObject({units:3,flagged:0});
+    expect(result.after.depth).toBeGreaterThanOrEqual(1574);
+    expect(result.plan.counts).toEqual(plan.counts);
+    const load=result.plan.result.loads[0].plan;
+    expect(fieldPath(load,result.plan.unload[0])).toBe(true);
+    expect(forkSummary(load,result.plan.unload[0],truck)).toMatchObject({moves:6,corridor:0,wall:0});
+    const retry=reflowBatch(params);
+    expect(retry.status==="ok"&&retry.plan.result.loads[0].plan.placements).toEqual(load.placements);
+  });
+  it("preserves whole stacks, padded footprints and locked columns in sequence trials",()=>{
+    const lower={...b("A",0,25),dy:600},upper={...lower,id:"A2",z:500};
+    const columns=[lower,{...b("B",0,685),dy:500},{...b("C",0,1245),dy:400}].map(base=>({
+      base:{...base,x:base.x-10,y:base.y-10,dx:base.dx+20,dy:base.dy+20},
+      stack:base===lower?[lower,upper]:[base],pad:10,fixed:false,
+    }));
+    const trial=()=>[...sequenceTrials(columns,5,2325,40,machine)];
+    const candidates=trial();
+    expect(candidates.length).toBeGreaterThan(0);
+    for(const [a,top,b,c] of candidates){
+      expect(top).toMatchObject({id:"A2",x:a.x,y:a.y,z:500});
+      for(const [left,right] of [[a,b],[b,c],[a,c]]){
+        expect(Math.max(left.y-right.y-right.dy,right.y-left.y-left.dy)).toBeGreaterThanOrEqual(60);
+      }
+    }
+    expect(lower.y).toBe(25);
+    columns[1].fixed=true;
+    expect(trial()).toHaveLength(0);
   });
   it("counts affected units once, validates the batch, and keeps order quantities and cargo gaps",()=>{
     const source=sheet(10),cfg={...settings,containerId:"20gp",cargoGap:40,stackMode:"auto" as const};

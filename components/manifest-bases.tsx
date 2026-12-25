@@ -5,7 +5,7 @@ import {DIMENSION_AXES,emptyDimensionAllowance,type DimensionSize} from "../lib/
 import {expansionFor} from "../lib/packing/carton-expansion";
 import {BASES,manifestEnvelope,manifestSizeKey} from "../lib/packing/manifest-envelope";
 import type {ManifestPlan,ManifestSettings} from "../lib/packing/manifest-fleet";
-import {claimManifestWorker,parkManifestWorker} from "../lib/packing/manifest-client";
+import {openManifestWorker,parkManifestWorker} from "../lib/packing/manifest-client";
 import {fromMillimeters,toMillimeters,type LengthUnit} from "../lib/packing/units";
 import {operationsCopy} from "../lib/packing/operations-copy";
 import {manifestCopy} from "../lib/packing/manifest-copy";
@@ -90,7 +90,8 @@ export function BasisComparison({source,expansion,settings,plan}:{source:Manifes
   useEffect(()=>{
     const queue=[...new Map(variants.filter(v=>v.id!==main.id).map(v=>[v.id,v])).values()];
     let active:Worker|undefined,timeout:ReturnType<typeof setTimeout>|undefined,cancelled=false;
-    function next(){
+    const controller=new AbortController();
+    async function next(){
       const item=queue.shift();
       if(!item||cancelled)return;
       let finished=false;
@@ -103,7 +104,8 @@ export function BasisComparison({source,expansion,settings,plan}:{source:Manifes
         next();
       }
       try{
-        active=claimManifestWorker();
+        active=await openManifestWorker(controller.signal);
+        if(cancelled){active.terminate();return;}
         active.onerror=active.onmessageerror=()=>done(null);
         active.onmessage=({data})=>{
           if(data.failed)done(null);
@@ -114,7 +116,7 @@ export function BasisComparison({source,expansion,settings,plan}:{source:Manifes
       }catch{done(null);}
     }
     next();
-    return ()=>{cancelled=true;clearTimeout(timeout);active?.terminate();};
+    return ()=>{cancelled=true;controller.abort();clearTimeout(timeout);active?.terminate();};
   },[variants,main,settings]);
   const measured=source.rows.filter(r=>r.product.dimensionAllowance?.measured).length;
   return <div data-testid="basis-comparison">

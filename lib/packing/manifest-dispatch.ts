@@ -10,6 +10,15 @@ export type Move = {
 export type Route = { load: Move[]; unload: Move[]; cartons: number; type: string };
 export type Dispatch = { routes: Route[]; missing: number; ready: boolean };
 
+/** Count allocated units independently of the access review, which can skip large loads. */
+export function unassignedHandlingUnits(plan:ManifestPlan){
+  let total=0;
+  for(const {plan:load} of plan.result.loads){
+    for(const unit of load.placements)if(!load.delivery?.[unit.productId]?.stop)total++;
+  }
+  return total;
+}
+
 /** One identity per physical handling unit. The order is the access audit's
  * permutation, not a sort by SKU or stop that might remove supports first. */
 export function buildDispatch(sheet: ManifestSheet, plan: ManifestPlan): Dispatch {

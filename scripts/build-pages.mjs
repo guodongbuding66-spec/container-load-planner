@@ -50,7 +50,7 @@ for (const [name, key] of [["spreadsheet","NEXT_PUBLIC_SHEET_WORKER"],["manifest
   resources.set(path,data);
 }
 const build = spawnSync(process.execPath, [next, "build", "--webpack"], {
-  env: sharedEnv,
+  env: { ...sharedEnv, CARGOFIT_PAGES_WEBPACK: "1" },
   stdio: "inherit",
 });
 if (build.error) throw build.error;
@@ -75,6 +75,63 @@ for(const [path,data] of resources){
   await mkdir(dirname(file),{recursive:true});
   await writeFile(file,data);
   console.log("[worker]",path,data.length);
+}
+
+// Serialized into /app only. Late copies are idempotent because webpack's
+// registration callback skips entries whose chunk ids are already installed.
+function recoverStalledRegistration(chunks, checks = 2) {
+  const gate = document.getElementById("cargo-workbench-locale-gate");
+  if (!gate?.hasAttribute("data-pending") || document.hidden) return;
+  const net = navigator.connection;
+  if (net?.saveData || ["slow-2g", "2g"].includes(net?.effectiveType)) return;
+  // Recheck a busy connection without requesting any extra bytes. Once
+  // a backup request is issued, no more checks are scheduled.
+  const later = () => {
+    if (checks > 0) setTimeout(recoverStalledRegistration, 4000, chunks, checks - 1);
+  };
+  const queue = self.webpackChunk_N_E;
+  if (!Array.isArray(queue) || queue.push === Array.prototype.push) return later();
+  const seen = new Set(queue.flatMap(record => record[0]));
+  const pending = chunks.filter(([, ids]) => ids.some(id => !seen.has(id)));
+  // A single slow chunk can also indicate normal download progress. Don't
+  // race it if any other initial chunk finished within the last 1.5 seconds.
+  if (!pending.length) return;
+  if (pending.length > 1) return later();
+  const cutoff = performance.now() - 1500;
+  if (chunks.some(([path]) => performance.getEntriesByName(location.origin + path)
+    .some(entry => entry.responseEnd > cutoff))) return later();
+  const url = location.origin + pending[0][0];
+  if (![...document.scripts].some(script => script.src === url)) return;
+  const retry = document.createElement("script");
+  retry.async = true;
+  retry.src = url + "?retry=1";
+  document.head.appendChild(retry);
+}
+
+// Only the full workbench document owns the parser-time upload gate.
+// Start fetching the same styles immediately, then activate them after
+// the gate is available. Leave Next's RSC links and other routes alone.
+if (existsSync("out/app.html")) {
+  const page = await readFile("out/app.html", "utf8");
+  if (page.includes('id="cargo-workbench-locale-gate"')) {
+    // Match known webpack registration files by content, never the runtime,
+    // polyfills, arbitrary URLs or a future unrecognized output format.
+    const chunks = [];
+    for (const [, path] of page.matchAll(/<script src="(\/_next\/static\/chunks\/(?:app\/(?:app\/)?)?[\w.-]+-[a-f0-9]+\.js)"/g)) {
+      if (/\/(?:webpack|polyfills)-/.test(path)) continue;
+      const source = await readFile(join("out", path.slice(1)), "utf8");
+      const ids = /^(?:"use strict";)?\(self\.webpackChunk_N_E=self\.webpackChunk_N_E\|\|\[\]\)\.push\(\[\[([0-9,]+)\],/.exec(source)?.[1];
+      if (ids) chunks.push([path, ids.split(",").map(Number)]);
+    }
+    const fallback = chunks.length > 1
+      ? "<script>setTimeout(" + recoverStalledRegistration.toString() + ",5500," + JSON.stringify(chunks) + ");</script>"
+      : "";
+    const optimized = page.replace("</head>", () => fallback + "</head>").replace(
+      /<link rel="stylesheet" href="(\/_next\/static\/css\/[a-f0-9]+\.css)" data-precedence="next"\/>/g,
+      '<link rel="preload" as="style" href="$1" data-precedence="next" data-cargo-style=""/><noscript>$&</noscript>',
+    );
+    if (optimized !== page) await writeFile("out/app.html", optimized);
+  }
 }
 
 // CF-225: Compute real post-build artifact file manifest & SHA-256 over `out/`

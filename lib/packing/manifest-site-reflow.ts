@@ -12,7 +12,7 @@ import {doorLeft} from "./uld-profile";
 import {lightMetrics} from "./manifest-light";
 import {stackLimit} from "./manifest-search";
 import type {SiteRequest} from "./manifest-site";
-import {compactLanes,deckSearch,forkSummary,laneSearch,laneTrials,travelOrder,type ForkSummary} from "./manifest-site-travel";
+import {sequenceTrials,compactLanes,deckSearch,forkSummary,laneSearch,laneTrials,travelOrder,type ForkSummary} from "./manifest-site-travel";
 import type {PackingRequest, PackingResult, PlacedBox} from "./types";
 
 const EPS=1e-7;
@@ -212,6 +212,7 @@ export function reflowManifest({sheet,plan,settings,request}:ReflowInput):SiteRe
     yield* laneSearch(columns,minY,maxY,spacing,machine!);
     yield* laneTrials(columns,minY,maxY,spacing,machine!);
   }
+  let incumbent:{door:number;checks:ForkSummary}|undefined;
   function* candidates(){
     if(machine){
       for(const lane of laneChoices()){
@@ -222,6 +223,16 @@ export function reflowManifest({sheet,plan,settings,request}:ReflowInput):SiteRe
     for(let pass=0;pass<(free.length>100?5:10);pass++){
       const boxes=arrange(fixed,free,minY,maxY,end,spacing,pass);
       if(boxes)yield boxes;
+    }
+    if(machine&&initialOK&&!locked){
+      // Compare against the previous search winner as well as the original.
+      // A better wall count must not undo its door or travel clearance.
+      if(best){
+        const physical=fieldGeometry(best.load,measures);
+        incumbent={door:best.after,checks:forkSummary(physical,best.unload,machine)};
+        yield* sequenceTrials(columnsFor(best.load,locked,padding,measures),minY,maxY,spacing,machine);
+      }
+      yield* sequenceTrials(columns,minY,maxY,spacing,machine);
     }
   }
   const lo=Math.min(...columns.map(c=>c.base.y)),hi=Math.max(...columns.map(c=>c.base.y+c.base.dy));
@@ -251,6 +262,8 @@ export function reflowManifest({sheet,plan,settings,request}:ReflowInput):SiteRe
       if(!fieldPath(physical,unload))return;
       const summary=trouble(physical,unload);
       if(kept&&summary&&initialOK&&(summary.corridor>kept.corridor||summary.wall>kept.wall||summary.tip>kept.tip))return;
+      if(incumbent&&summary&&(after<incumbent.door-EPS||summary.corridor>incumbent.checks.corridor||
+        summary.wall>incumbent.checks.wall||summary.tip>incumbent.checks.tip))return;
       const next=score(load,summary,after,moved);
       if(rank&&!scoreBetter(next,rank))return;
       const aligned={...load,placements:physical.placements.map(b=>normalized.get(b.id)!)};

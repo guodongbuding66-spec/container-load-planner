@@ -1,9 +1,10 @@
 import {readBusinessWorkbook, type ManifestSheet} from "./business-manifest";
 import {planManifest,planManifestDraft,type ManifestSettings} from "./manifest-fleet";
 
-type Command={file:File}|{sheet:ManifestSheet;settings:ManifestSettings};
+type Command={probe:true}|{file:File}|{sheet:ManifestSheet;settings:ManifestSettings};
 self.onmessage=async({data}:MessageEvent<Command>)=>{
   try{
+    if("probe" in data){self.postMessage({ready:true});return;}
     if("file" in data){
       if(data.file.size>5*1024*1024)throw Error("size");
       const sheets=await readBusinessWorkbook(await data.file.arrayBuffer());

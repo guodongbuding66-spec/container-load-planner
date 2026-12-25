@@ -63,7 +63,7 @@ export function ManifestOperations({source,sheet,settings,plan,expansion,locked,
     <div className={css.row}>
       {(["compare","dispatch","feedback"] as const).map(k=><button type="button" className="button" key={k}
         disabled={editing&&k!==tab} aria-pressed={tab===k} data-testid={"operations-"+k} onClick={()=>setTab(k)}>
-        {c[k]} {k==="dispatch"&&missing.length>0?" · "+t.missing+" "+missing.length:""}</button>)}
+        {c[k]} {k==="dispatch"&&missing.length>0?" · "+t.missing+" ("+t.row+") "+missing.length:""}</button>)}
       {log&&<strong>{log.trip} · {c.checked} {log.times.reduce((n,v)=>n+v.length,0)} / {2*source.totals.units}</strong>}
     </div>
     <div hidden={tab!=="compare"}>

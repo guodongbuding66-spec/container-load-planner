@@ -3,8 +3,9 @@ import ExcelJS from "exceljs";
 import {readBusinessWorkbook} from "./business-manifest";
 import {manifestEnvelope} from "./manifest-envelope";
 import {planManifest} from "./manifest-fleet";
-import {buildDispatch,checkedCartons,moveCode,newLog,mergeLogs,nextMove,readLog,routeStops,scanMove,undoMove} from "./manifest-dispatch";
+import {buildDispatch,checkedCartons,moveCode,newLog,mergeLogs,nextMove,readLog,routeStops,scanMove,undoMove,unassignedHandlingUnits} from "./manifest-dispatch";
 import {feedbackOrder,readFeedback,recommendation} from "./manifest-feedback";
+import {manifestCopy} from "./manifest-copy";
 import {operationsCopy} from "./operations-copy";
 import {SUPPORTED_LANGUAGES} from "./ui-registry";
 
@@ -87,7 +88,27 @@ describe("manifest execution",()=>{
     expect(()=>readFeedback(JSON.stringify(orders))).toThrow();
     expect(()=>feedbackOrder(sheet,"O",[8],[7],date,true,{})).toThrow();
   });
-  it("has a complete set of operation labels for every language",()=>{
-    for(const {code} of SUPPORTED_LANGUAGES)expect(Object.values(operationsCopy(code)).every(Boolean)).toBe(true);
+  it("counts unassigned handling units separately from source rows and cartons even above the access audit budget",async()=>{
+    const sheet=await sample();
+    const plan=planManifest(sheet,{...settings,stops:{2:0}});
+    expect(unassignedHandlingUnits(plan)).toBe(2);
+    expect(buildDispatch(sheet,plan).missing).toBe(4);
+    const load=plan.result.loads[0].plan;
+    const unit=load.placements.find(b=>b.productId===sheet.rows[0].product.id)!;
+    load.placements=Array.from({length:241},(_,i)=>({...unit,id:String(i)}));
+    plan.review.unassigned=0;
+    plan.review.pathUnverified=1;
+    expect(unassignedHandlingUnits(plan)).toBe(241);
+  });
+  it.each(SUPPORTED_LANGUAGES)("keeps $code manifest headings distinct from prompts and storage notices",({code})=>{
+    const c=operationsCopy(code),t=manifestCopy(code);
+    const fields=Object.values({...c,...t});
+    expect(fields.every(s=>s.trim().length>0)).toBe(true);
+    expect(c.partCode).not.toBe(t.part);
+    expect(c.planned).not.toBe(t.cartons);
+    expect(c.storage).not.toBe(c.local);
+    expect(new Set([t.stop,t.load,t.unload]).size).toBe(3);
+    if(!["zh","zh-TW","ja"].includes(code))expect(fields.join(" ")).not.toMatch(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u);
+    if(code!=="en")expect(fields.join(" ")).not.toMatch(/\b(Check part code|No stop assigned|Total pallet tare|Planned cartons|Saved on this device)\b/i);
   });
 });
