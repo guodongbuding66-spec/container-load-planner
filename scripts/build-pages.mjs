@@ -103,36 +103,41 @@ function scheduleWorkbench(chunks, locales, recover) {
 
 // Serialized into /app only. Late copies are idempotent because webpack's
 // registration callback skips entries whose chunk ids are already installed.
-function recoverStalledRegistration(chunks, checks = 2) {
+function recoverStalledRegistration(chunks, check = 0) {
   const gate = document.getElementById("cargo-workbench-locale-gate");
-  if (!gate?.hasAttribute("data-pending") || document.hidden) return;
-  const net = navigator.connection;
-  if (net?.saveData || ["slow-2g", "2g"].includes(net?.effectiveType)) return;
-  // Recheck a busy connection without requesting any extra bytes. Once
-  // a backup request is issued, no more checks are scheduled.
+  if (!gate?.hasAttribute("data-pending") || navigator.connection?.saveData) return;
+  // The first check is at 5.5s. Give a busy page a bounded second window,
+  // including connections that only finish their common chunks after 13.5s.
   const later = () => {
-    if (checks > 0) setTimeout(recoverStalledRegistration, 4000, chunks, checks - 1);
+    if (check < 12) setTimeout(recoverStalledRegistration, 1500, chunks, check + 1);
   };
+  if (document.hidden) return later();
   const queue = self.webpackChunk_N_E;
-  if (!Array.isArray(queue) || queue.push === Array.prototype.push) return later();
-  const seen = new Set(queue.flatMap(record => record[0]));
-  // A locale preload is intentionally not a pending registration until
-  // import() actually attaches that script. It must not suppress recovery
-  // of the application code that starts the language store.
+  const seen = new Set(Array.isArray(queue) ? queue.flatMap(record => record[0]) : []);
   const scripts = new Set([...document.scripts].map(script => script.src));
   const pending = chunks.filter(([path, ids]) =>
     scripts.has(location.origin + path) && ids.some(id => !seen.has(id)));
-  // A single slow chunk can also indicate normal download progress. Don't
-  // race it if any other initial chunk finished within the last 1.5 seconds.
   if (!pending.length) return;
-  if (pending.length > 1) return later();
-  const cutoff = performance.now() - 1500;
-  if (chunks.some(([path]) => performance.getEntriesByName(location.origin + path)
-    .some(entry => entry.responseEnd > cutoff))) return later();
-  const url = location.origin + pending[0][0];
+  const slow = ["slow-2g", "2g"].includes(navigator.connection?.effectiveType);
+  // The original entry is high-priority and parser-discovered. If it is
+  // still absent at 8.5s (16s on 2G), do not let other downloads starve it.
+  // Never retry a speculative locale preload, a runtime or an arbitrary URL.
+  let candidate = check >= (slow ? 7 : 2)
+    ? pending.find(([path]) => path.startsWith("/_next/static/chunks/app/app/page-"))
+    : undefined;
+  if (!candidate) {
+    if (slow || pending.length !== 1 || !Array.isArray(queue) || queue.push === Array.prototype.push) return later();
+    const cutoff = performance.now() - 1500;
+    if (chunks.some(([path]) => performance.getEntriesByName(location.origin + path)
+      .some(entry => entry.responseEnd > cutoff))) return later();
+    candidate = pending[0];
+  }
+  const url = location.origin + candidate[0] + "?retry=1";
+  if (scripts.has(url)) return;
   const retry = document.createElement("script");
   retry.async = true;
-  retry.src = url + "?retry=1";
+  retry.fetchPriority = "high";
+  retry.src = url;
   document.head.appendChild(retry);
 }
 

@@ -38,9 +38,16 @@ try {
         return post.call(this, message, ...args);
       };
     });
-    let paused = "";
+    let paused = "", companion = "", earlyRetry = "";
+    const busy = block === "script" && hold >= 20000;
     await page.route("**/_next/static/**", async route => {
       const url = route.request().url();
+      if (busy && !companion && /\/chunks\/\d+-[0-9a-f]+\.js$/.test(url)) {
+        companion = url;
+        // Reproduce a registration queue that outlives all three old checks.
+        await new Promise(resolve => setTimeout(resolve, 14500));
+        earlyRetry = retries[0];
+      }
       if (!paused && (block === "stylesheet" ? url.endsWith(".css") :
           block === "locale" ? url.includes("/chunks/locale-de.") : url.includes("/chunks/app/app/page-"))) {
         paused = url;
@@ -64,6 +71,10 @@ try {
         assert.equal(await page.locator('script[src*="/app/app/page-"]:not([src*="?"])').getAttribute("fetchpriority"), "high");
       }
       await page.waitForTimeout(hold);
+      if (busy) {
+        assert.ok(companion, "No concurrent registration was held");
+        assert.equal(earlyRetry, paused + "?retry=1");
+      }
       if (hold >= 8000) {
         await page.locator("dialog[open]").filter({ hasText: "probe.xlsx" }).waitFor({ timeout: 5000 });
         assert.deepEqual(retries, [paused + "?retry=1"]);

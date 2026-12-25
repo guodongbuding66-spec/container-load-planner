@@ -17,6 +17,7 @@ import {viewportGeometryText} from "../lib/packing/ui-viewport-review";
 import {auditPackingResult} from "../lib/packing/result-audit";
 import {loadReviewCopy} from "../lib/packing/load-review-copy";
 import {manifestCopy} from "../lib/packing/manifest-copy";
+import {quantityUnit} from "../lib/packing/calculation-notice";
 import {jointCopy} from "../lib/packing/joint-load-copy";
 import {humanExportFilename} from "../lib/packing/export-locales";
 import type {CameraView,CameraProjection} from "../lib/packing/camera-fit";
@@ -239,7 +240,7 @@ export function FleetWorkbench({plan,palletIds,cartons,products,ids,unloadIds,di
         </div>
         <div className="legend-row">{Array.from(units,([id,u])=><button type="button" key={id}
           className={visible.has(id)?"":"muted"} aria-pressed={visible.has(id)} onClick={()=>toggle(id)}>
-          <i style={{background:u.color}}/><span>{u.sku}</span><b>{u.count} {tr("箱","cartons")}</b></button>)}</div>
+          <i style={{background:u.color}}/><span>{u.sku}</span><b>{u.count} {quantityUnit(u.count,"carton",lang)}</b></button>)}</div>
         <RemainingCapacity result={draft} fullPlan pending={editing}/>
       </section>
       <div className="result-side-overview">

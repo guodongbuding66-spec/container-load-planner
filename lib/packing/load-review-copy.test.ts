@@ -26,7 +26,14 @@ describe("per-container handling review", () => {
       expect(translateUi("剩余有效容积", code, "Remaining usable volume")).not.toBe(translateUi("待打托", code, "Remaining"));
       expect(new Set([copy.scene, copy.back, copy.apply, copy.steps, copy.current, copy.loaded, copy.field, copy.unit]).size).toBe(8);
       expect(new Set([copy.rejected, copy.discard, copy.locked, copy.draft, copy.palletOutline]).size).toBe(5);
+      const securing = translateUi("运输固定", code, "Transport securing");
+      const terms = { zh:"运输固定", "zh-TW":"運輸固定", en:"Transport securing", de:"Ladungssicherung", fr:"Arrimage de la cargaison", es:"Sujeción de la carga", pt:"Fixação da carga", ja:"貨物の固縛", ko:"화물 고정", ar:"تثبيت الحمولة", ru:"Крепление груза", it:"Fissaggio del carico", pl:"Mocowanie ładunku", nl:"Ladingzekering" };
+      expect(securing).toBe(terms[code]);
       const labels = [
+        ["运输固定及空隙复核", "Transport securing and gap review"],
+        ["车辆运输固定不适用", "No vehicle transport securing task applies."],
+        ["普通装载不得将运输固定标为不适用", "Transport securing cannot be marked not-applicable on an ordinary container/vehicle loading plan."],
+        ["几何与放置约束", "Geometry and placement rules"],
         ["并集占用", "Union occupied"],
         ["裁剪至柜内", "Clip to bounds"],
         ["清除越界区", "Remove invalid"],
