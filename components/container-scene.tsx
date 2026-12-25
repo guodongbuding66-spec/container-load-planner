@@ -71,8 +71,10 @@ import { cartonTextureEdge } from "../lib/packing/scene-texture-budget";
 import { buildPalletPlaybackSteps, playbackSlider } from "../lib/packing/progress";
 
 type Props = {
+  /** Manifest placement IDs representing complete loaded pallets, not individual cartons. */
+  handlingPalletIds?: ReadonlySet<string>;
   transportGap?: AnalysisRegion;
-  locateRef?: Ref<(id:string)=>void>;
+  locateRef?: Ref<(id:string,step?:boolean)=>void>;
   editor?:PlanEditor;
   products?:ProductInput[];
   onAdopt?:(plan:PackingResult)=>void;
@@ -105,6 +107,7 @@ type InstanceGroup = {
   shapeStepLengthRatio?: number;
   shapeStepHeightRatio?: number;
   baseHeight?: number;
+  handlingPallet?: boolean;
   color: string;
   heatTint?: boolean;
   capacity: number;
@@ -118,22 +121,33 @@ type InstanceBatch = Omit<InstanceGroup,"boxes"|"sources">;
 
 /** Keep complete-plan capacity independent of the clipped or playing subset.
  * A heat override with the same RGB still uses its distinct material. */
-export function cargoRenderBatchKey(box:PlacedBox,heatColor?:string){
-  return JSON.stringify([box.dx,box.dy,box.dz,box.productId,box.sku,box.orientation,box.orientationSigns??null,
+export function cargoRenderBatchKey(box:PlacedBox,heatColor?:string,handlingPalletIds?:ReadonlySet<string>){
+  const key=JSON.stringify([box.dx,box.dy,box.dz,box.productId,box.sku,box.orientation,box.orientationSigns??null,
     heatColor??box.color,heatColor!==undefined]);
+  return handlingPalletIds?.has(box.id) ? "handling:"+key : key;
 }
 
-export function cargoRenderBatches(placements:readonly PlacedBox[],cargoDetails:PackingResult["cargoDetails"],heatColors?:ReadonlyMap<string,string>){
+// A manifest records an overall envelope. Keep the illustrative base inside
+// its original height axis, without inventing carton rows or solver supports.
+function handlingBaseHeight(box:PlacedBox,measured?:number){
+  const height=[box.dx,box.dy,box.dz][box.orientation.indexOf("H")];
+  if(!Number.isFinite(height)||height<=0)return 0;
+  return measured && measured>0 && measured<height ? measured : Math.min(144,height/6);
+}
+
+export function cargoRenderBatches(placements:readonly PlacedBox[],cargoDetails:PackingResult["cargoDetails"],heatColors?:ReadonlyMap<string,string>,handlingPalletIds?:ReadonlySet<string>,collisionProxy=false){
   const plan=new Map<string,InstanceBatch>();
   for(const box of placements){
-    const heatColor=heatColors?.get(box.id),key=cargoRenderBatchKey(box,heatColor),entry=plan.get(key);
+    const heatColor=heatColors?.get(box.id),key=cargoRenderBatchKey(box,heatColor,handlingPalletIds),entry=plan.get(key);
     if(entry){entry.capacity++;continue;}
     const meta=cargoDetails?.[box.productId];
+    const handlingPallet=handlingPalletIds?.has(box.id)&&!meta?.solidModel&&cargoShapeOf(meta??{})==="box";
+    const baseHeight=handlingPallet ? (collisionProxy?0:handlingBaseHeight(box,meta?.palletBaseHeight)) : meta?.palletBaseHeight;
     plan.set(key,{ productId:key,sku:box.sku,orientation:box.orientation,orientationSigns:box.orientationSigns,
-      shippingMark:meta?.shippingMark,cargoType:meta?.cargoType,cargoShape:meta?.cargoShape,shapeAxis:meta?.shapeAxis,
+      shippingMark:meta?.shippingMark,cargoType:handlingPallet?"pallet":meta?.cargoType,cargoShape:meta?.cargoShape,shapeAxis:meta?.shapeAxis,
       shapeTopRatio:meta?.shapeTopRatio,shapeWallRatio:meta?.shapeWallRatio,shapeWallHeightRatio:meta?.shapeWallHeightRatio,
       shapeStepLengthRatio:meta?.shapeStepLengthRatio,shapeStepHeightRatio:meta?.shapeStepHeightRatio,solidModel:meta?.solidModel,
-      baseHeight:meta?.palletBaseHeight,color:heatColor??box.color,heatTint:heatColor!==undefined,capacity:1,example:box });
+      handlingPallet,baseHeight,color:heatColor??box.color,heatTint:heatColor!==undefined,capacity:1,example:box });
   }
   return plan;
 }
@@ -192,6 +206,7 @@ function InstancedBoxes({ group, scale, offset, reducedRendering, labels, onSele
   const bottom=useShippingMarkCanvas(shippingMark,group.sku,"bottom");
   const materials = useMemo(() => {
     const dims=bodyDimensions, signed=!!artwork||!!kraft;
+    const wrapped=group.handlingPallet&&!collisionProxy&&!group.heatTint;
     const textured=(labels||!reducedRendering||!!kraft)&&shape==="box"&&!group.solidModel;
     const build=(index:number)=>{
       const {horizontal,vertical,normal}=CARTON_FACE_BASES[index],w=dims[horizontal],h=dims[vertical];
@@ -200,21 +215,22 @@ function InstancedBoxes({ group, scale, offset, reducedRendering, labels, onSele
       const design=face?{front,side,back,oppositeSide,top,bottom}[face]:undefined;
       // Carton seam follows the original flaps after orientation changes.
       const flap=face==="top"||face==="bottom";
-      const tape:CartonTapeBand|undefined=kraft&&flap?(mapping?.rotation===90||mapping?.rotation===270?"vertical":"horizontal"):undefined;
+      const tape:CartonTapeBand|undefined=kraft&&flap&&!wrapped?(mapping?.rotation===90||mapping?.rotation===270?"vertical":"horizontal"):undefined;
       const map=textured?boxFaceTexture(group.sku,group.color,w,h,{
         mark:artwork?(layout?.elements.length?design:undefined):mark,markSize:layout,markRotation:mapping?.rotation,
-        reduced:reducedRendering,maxTextureEdge:textureEdge,label:labels&&(artwork?!!layout?.elements.length&&!!design:!kraft||!flap),seam:normal===1,up:normal===1?undefined:group.orientation[2],
+        reduced:reducedRendering,maxTextureEdge:textureEdge,label:labels&&(artwork?!!layout?.elements.length&&!!design:wrapped||!kraft||!flap),
+        wrapped,seam:!group.handlingPallet&&normal===1,up:normal===1||group.handlingPallet?undefined:group.orientation[2],
         photopaper:kraft?.color,tape,
       }):undefined;
       const surface=kraft?kraftSurface(kraft,w,h,tape):undefined;
-      return new THREE.MeshStandardMaterial({map:map??null,color:map?"white":group.color,metalness:0,roughness:surface?1:.82,
+      return new THREE.MeshStandardMaterial({map:map??null,color:map?"white":group.color,metalness:0,roughness:wrapped ? .48 : surface ? 1 : .82,
         normalMap:surface?.normal??null,normalScale:new THREE.Vector2(.55,.55),roughnessMap:surface?.roughness??null,
         wireframe:collisionProxy||shape==="irregular",transparent:collisionProxy||shape==="irregular",opacity:collisionProxy?.75:shape==="irregular"?.6:1});
     };
     if(signed)return [0,1,2,3,4,5].map(build);
     const mats=[0,2,4].map(build);
     return [mats[0],mats[0],mats[1],mats[1],mats[2],mats[2]];
-  },[bodyDimensions,group.sku,group.color,group.orientation,group.orientationSigns,group.solidModel,labels,shape,collisionProxy,mark,front,side,back,oppositeSide,top,bottom,artwork,reducedRendering,textureEdge,kraft]);
+  },[bodyDimensions,group.sku,group.color,group.orientation,group.orientationSigns,group.solidModel,group.handlingPallet,group.heatTint,labels,shape,collisionProxy,mark,front,side,back,oppositeSide,top,bottom,artwork,reducedRendering,textureEdge,kraft]);
   useEffect(()=>()=>{for(const m of new Set(materials)){m.map?.dispose();m.normalMap?.dispose();m.roughnessMap?.dispose();m.dispose();}},[materials]);
   const labelMark=front??side??mark;
   useLayoutEffect(() => {
@@ -250,7 +266,7 @@ function normalizedSceneSize(result: PackingResult): SceneSize {
   return [effectiveLength * scale, effectiveHeight * scale, effectiveWidth * scale];
 }
 
-export function ContainerModel({ result, visibleProducts, visibleCount, reducedRendering, presentation, modelMode, transparency, labels, selected, onSelect, palletPicking=true, section=EMPTY_SECTION, manualMeasurement,manualMeasurements=[],editor,regions=[],heatColors,onDragging,shellOpacityOverride }: { result: PackingResult; visibleProducts: Set<string>; visibleCount: number; reducedRendering: boolean; presentation?: boolean; modelMode:TransportDisplayMode; transparency:number; labels:boolean; selected:PlacedBox|null;onSelect:(b:PlacedBox,point?:Point3,add?:boolean)=>void;palletPicking?:boolean;section?:Section;manualMeasurement?:MeasurementOverlay|null;manualMeasurements?:MeasurementOverlay[];editor?:PlanEditor;regions?:AnalysisRegion[];heatColors?:Map<string,string>;onDragging?:(v:boolean)=>void;shellOpacityOverride?:number|null }) {
+export function ContainerModel({ result, handlingPalletIds, visibleProducts, visibleCount, reducedRendering, presentation, modelMode, transparency, labels, selected, onSelect, palletPicking=true, section=EMPTY_SECTION, manualMeasurement,manualMeasurements=[],editor,regions=[],heatColors,onDragging,shellOpacityOverride }: { handlingPalletIds?:ReadonlySet<string>; result: PackingResult; visibleProducts: Set<string>; visibleCount: number; reducedRendering: boolean; presentation?: boolean; modelMode:TransportDisplayMode; transparency:number; labels:boolean; selected:PlacedBox|null;onSelect:(b:PlacedBox,point?:Point3,add?:boolean)=>void;palletPicking?:boolean;section?:Section;manualMeasurement?:MeasurementOverlay|null;manualMeasurements?:MeasurementOverlay[];editor?:PlanEditor;regions?:AnalysisRegion[];heatColors?:Map<string,string>;onDragging?:(v:boolean)=>void;shellOpacityOverride?:number|null }) {
   useLanguage();
   const appearance=useTransportAppearance();
   const highQuality=useIsHighRenderQuality();
@@ -297,7 +313,7 @@ export function ContainerModel({ result, visibleProducts, visibleCount, reducedR
     () => new THREE.Vector3(-effective.length * scale * 0.5, baseHeight * scale, -effective.width * scale * 0.5),
     [baseHeight, effective.length, effective.width, scale],
   );
-  const fullBatches=useMemo(()=>cargoRenderBatches(result.placements,result.cargoDetails,heatColors),[result.placements,result.cargoDetails,heatColors]);
+  const fullBatches=useMemo(()=>cargoRenderBatches(result.placements,result.cargoDetails,heatColors,handlingPalletIds,appearance.collisionProxy),[result.placements,result.cargoDetails,heatColors,handlingPalletIds,appearance.collisionProxy]);
   const groups = useMemo(() => {
     // Keep even empty batches mounted through 0 → full playback so meshes
     // and textures remain resident. Sources are the exact visible original
@@ -307,11 +323,11 @@ export function ContainerModel({ result, visibleProducts, visibleCount, reducedR
     for(const box of cartons){
       const source=sourceById.get(box.id);
       if(!source)continue;
-      const current=map.get(cargoRenderBatchKey(source,heatColors?.get(box.id)));
+      const current=map.get(cargoRenderBatchKey(source,heatColors?.get(box.id),handlingPalletIds));
       if(current){current.boxes.push(box);current.sources.push(source);}
     }
     return [...map.values()];
-  }, [cartons,fullBatches,heatColors,sourceById]);
+  }, [cartons,fullBatches,heatColors,sourceById,handlingPalletIds]);
   const embeddedBases=useMemo(()=>groups.flatMap(g=>g.cargoType==="pallet"&&g.baseHeight?g.sources.map(box=>({box,baseHeight:g.baseHeight!})):[]),[groups]);
   // Heat/cut variants are budgeted against the complete plan, independent of
   // the current cursor, even when a SKU has not yet entered the cabinet.
@@ -410,6 +426,7 @@ export function ContainerModel({ result, visibleProducts, visibleCount, reducedR
 
 export function ContainerScene({
   result:source,
+  handlingPalletIds,
   editor,products=[],onAdopt,
   presentation = false,
   compactPreview = false,
@@ -446,6 +463,10 @@ export function ContainerScene({
   const playback=useMemo(()=>result?buildPalletPlaybackSteps(result):{isPalletMode:false,steps:[],totalPallets:0},[result]);
   const fullscreenProgress=playbackSlider(playback,visibleCount,result?.placements.length??0);
   const isolated = section.isolation !== "all";
+  const hasHandlingPallets=useMemo(()=>!!handlingPalletIds?.size&&!!result?.placements.some(b=>handlingPalletIds.has(b.id)),[handlingPalletIds,result?.placements]);
+  const visibleHandlingCount=useMemo(()=>handlingPalletIds?.size
+    ? inspection.displayBoxes.reduce((sum,b)=>sum+Number(handlingPalletIds.has(b.id)),0) : 0,
+    [handlingPalletIds,inspection.displayBoxes]);
   const palletMode = (selectPallets || (editor?.enabled && editor.group === "pallet")) && !!result?.pallets?.length;
   const palletPicking = palletMode || inspection.value.mode !== "off";
   const palletRows = useMemo(() => palletAnchors(inspection.displayPallets).map((box, index) => ({ ...box, sku: inspection.displayPallets[index].name })), [inspection.displayPallets]);
@@ -504,11 +525,17 @@ export function ContainerScene({
     clearSelection();
     inspection.update({ section: { ...EMPTY_SECTION, isolation, target } });
   };
-  useImperativeHandle(locateRef,()=>id=>{
+  useImperativeHandle(locateRef,()=>(id,step=false)=>{
     if(!result||editor?.enabled)return;
+    if(step&&!id){setSelection(null);setFocusId(null);return;}
     const pallet=result.pallets?.find(item=>item.id===id);
     const target=pallet?palletAnchors([pallet])[0]:result.placements.find(item=>item.id===id);
     if(!target)return;
+    if(step){
+      setFocusId(null);
+      setSelection({planId:result.id,box:target});
+      return;
+    }
     inspection.update({ section:EMPTY_SECTION });
     setGapId("");setHighlight([]);setHeat("off");
     setSelectPallets(!!pallet);
@@ -530,11 +557,17 @@ export function ContainerScene({
     };
   }, [result, isolated, section, inspection.displayBoxes, inspection.displayPallets, selected, focusId, transportGap,editor?.enabled]);
   const selectedPalletId = selected?.supportOnly ? selected.id : selected?.palletIds?.[0];
+  const selectedHandlingId = selected && !selected.supportOnly && handlingPalletIds?.has(selected.id) ? selected.id : undefined;
+  const visibleCounts = hasHandlingPallets
+    ? <>{tr("整托","Pallet loads")} {visibleHandlingCount+inspection.displayPallets.length} · {tr("散箱","Loose cartons")} {inspection.displayBoxes.length-visibleHandlingCount}</>
+    : <>{inspection.displayBoxes.length} {tr("箱", "cartons")} · {inspection.displayPallets.length} {tr("托", "pallets")}</>;
   const setKey = selected ? isolationKey(selected, "set") : "";
   const selectionTools = result && <>
     <div className="scene-pick-mode" role="group" aria-label={tr("选择对象", "Pick objects")}>
+      {hasHandlingPallets&&!result.pallets?.length ? (!isolated&&<span>{visibleCounts}</span>) : <>
       <button type="button" aria-pressed={!palletMode} onClick={() => { setSelectPallets(false); if (editor?.enabled) editor.update({ group: "selection" }); clearSelection(); }}>{tr("选箱", "Cartons")}</button>
       <button type="button" aria-pressed={palletMode} disabled={!result.pallets?.length} onClick={() => { setSelectPallets(true); if (editor?.enabled) editor.update({ group: "pallet" }); clearSelection(); }}>{tr("选整托", "Pallet loads")}</button>
+      </>}
       {!!result.pallets?.length && (
         <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, marginLeft: 6 }} title={tr("独立调整最终装柜视图中的木箱/托盘外壳透明度，不修改工程包装属性", "Adjust packaging shell opacity in result view without modifying engineering specs")}>
           <span>{tr("外壳透明度", "Shell opacity")}</span>
@@ -554,9 +587,9 @@ export function ContainerScene({
         </label>
       )}
     </div>
-    {isolated ? <><span role="status">{tr("孤立查看", "Isolated view")} · {inspection.displayBoxes.length} {tr("箱", "cartons")} · {inspection.displayPallets.length} {tr("托", "pallets")}</span><button type="button" onClick={restoreView}>{tr("恢复整柜", "Show full load")}</button></>
-      : <><button type="button" disabled={!selected || selected.supportOnly || editor?.enabled} onClick={() => isolate("carton", selected!.id)}>{tr("孤立单箱", "Isolate carton")}</button>
-        <button type="button" disabled={!selectedPalletId || editor?.enabled} onClick={() => isolate("pallet", selectedPalletId!)}>{tr("孤立整托", "Isolate pallet load")}</button>
+    {isolated ? <><span role="status">{tr("孤立查看", "Isolated view")} · {visibleCounts}</span><button type="button" onClick={restoreView}>{tr("恢复整柜", "Show full load")}</button></>
+      : <><button type="button" disabled={!selected || selected.supportOnly || !!selectedHandlingId || editor?.enabled} onClick={() => isolate("carton", selected!.id)}>{tr("孤立单箱", "Isolate carton")}</button>
+        <button type="button" disabled={!(selectedPalletId||selectedHandlingId) || editor?.enabled} onClick={() => selectedHandlingId?isolate("carton",selectedHandlingId):isolate("pallet", selectedPalletId!)}>{tr("孤立整托", "Isolate pallet load")}</button>
         {result.placements.some(box => box.setCode) && <button type="button" disabled={!setKey || editor?.enabled} onClick={() => isolate("set", setKey)}>{tr("孤立同套", "Isolate product set")}</button>}
         </>}
   </>;
@@ -582,13 +615,13 @@ export function ContainerScene({
       compact={compactPreview}
       palletOnly={result?.workflow === "pallet-only"}
       hasCargo={Boolean(result?.placements.length)}
-      hasCollisionBody={Object.values(result?.cargoDetails ?? {}).some(product => product.solidModel)}
+      hasCollisionBody={hasHandlingPallets||Object.values(result?.cargoDetails ?? {}).some(product => product.solidModel)}
       fullscreenToggle={fullscreenToggle}
       onViewChange={view => { setFocusId(null); onCameraViewChange(view); }}
       onProjectionChange={projection => { setFocusId(null); onProjectionModeChange(projection); }}
       onReset={() => { restoreView(); onCameraViewChange("perspective"); onProjectionModeChange(compactPreview?"orthographic":"perspective"); }}
       onSave={() => void saveImage()}
-    />{result&&<RenderQualityControl {...renderQuality}/>}</>} fullscreenFooter={result&&onVisibleCountChange&&<footer className="scene-progress"><span>{tr("装载进度")}</span><input type="range" min={0} max={fullscreenProgress.max} value={fullscreenProgress.value} disabled={!fullscreenProgress.max} aria-label={playback.isPalletMode?tr("全屏逐托装柜进度","Fullscreen pallet loading progress"):tr("全屏装载进度", "Fullscreen loading progress")} onChange={e=>onVisibleCountChange(fullscreenProgress.toCartonCount(Number(e.target.value)))}/><output>{playback.isPalletMode?`${fullscreenProgress.value} / ${fullscreenProgress.max} ${tr("装载步骤","loading steps")} · `:""}{visibleCount} / {result.placements.length} {tr("箱")}</output></footer>}>
+    />{result&&<RenderQualityControl {...renderQuality}/>}</>} fullscreenFooter={result&&onVisibleCountChange&&<footer className="scene-progress"><span>{tr("装载进度")}</span><input type="range" min={0} max={fullscreenProgress.max} value={fullscreenProgress.value} disabled={!fullscreenProgress.max} aria-label={playback.isPalletMode?tr("全屏逐托装柜进度","Fullscreen pallet loading progress"):tr("全屏装载进度", "Fullscreen loading progress")} onChange={e=>onVisibleCountChange(fullscreenProgress.toCartonCount(Number(e.target.value)))}/><output>{playback.isPalletMode?`${fullscreenProgress.value} / ${fullscreenProgress.max} ${tr("装载步骤","loading steps")} · `:""}{visibleCount} / {result.placements.length} {hasHandlingPallets?tr("装载步骤","loading steps"):tr("箱")}</output></footer>}>
 {editor?.changed&&<p className="scene-draft-notice" role="status">{tr("正在预览编辑草稿；采用后更新指标与导出。","Previewing edit draft. Apply to update totals and exports.")}</p>}
 <SceneWorkbench editor={editor} externalInspector={externalEditorControls} onStartEdit={editor&&result?()=>startPlacement(true):undefined} result={result} boxes={palletMode?palletRows:inspection.displayBoxes} palletMode={palletMode} selectionTools={selectionTools} onClearSelection={clearSelection} selected={selected} onSelect={selectBox} inspector={result&&<><nav className="scene-inspector-tabs" aria-label={tr("装载视图工具","Loading view tools")}>{[["inspect","属性与测量","Inspect & measure"],["edit","编辑","Edit"],["space","空隙","Gaps"],["load","承重","Loads"],["access","装卸","Access"]].map(([id,zh,en])=><button title={tr(zh,en)} key={id} disabled={id!=="inspect"&&(!products.length||result.metrics.loadedCount!==result.placements.length)||id==="edit"&&!editor||id==="space"&&result.workflow==="pallet-only"} aria-pressed={tool===id} onClick={()=>{setTool(id);if(id==="edit"&&editor&&!editor.disabled){startPlacement(false);}else if(id!=="edit"&&editor?.enabled){editor.update({enabled:false,rectangle:false});}}}>{id==="inspect"?tr("属性","Info"):tr(zh,en)}</button>)}</nav>{tool==="edit"&&editor&&<SceneEditPanel editor={editor} onLocateBox={(id)=>{const box=result.placements.find(b=>b.id===id);if(box){selectBox(box);setFocusId(id);}}}/>} {tool==="space"&&<SceneSpacePanel plan={result} products={products} report={spaces} selected={gapId} onSelect={setGapId} onOpen={setSpaceOpen}/>} {tool==="load"&&<SceneLoadPanel report={loads} mode={heat} onMode={setHeat} selected={selected}/>} {tool==="access"&&<SceneAccessPanel key={result.id} plan={result} products={products} onAdopt={onAdopt} onHighlight={setHighlight} disabled={!!editor?.disabled||!!editor?.changed}/>} {tool==="inspect"&&<SceneInspector result={result} selected={selected} inspection={inspection} onClearSelection={clearSelection} onFocus={webglSupported!==false&&selected?()=>{setFocusId(selected.id);onCameraViewChange("perspective");onProjectionModeChange("perspective");}:undefined}/>}</>}>
     <div className="scene-shell" role="region" tabIndex={0} onPointerDown={event=>{if((event.target as Element).closest("canvas,svg")&&!event.currentTarget.contains(document.activeElement))event.currentTarget.focus({preventScroll:true});}}
@@ -621,7 +654,7 @@ export function ContainerScene({
               <ambientLight intensity={reducedRendering ? .8 : .32} />
               <hemisphereLight args={["#ffffff", "#61747a", reducedRendering ? .8 : .60]} />
               <directionalLight castShadow={!reducedRendering} position={[5, 9, 4]} intensity={reducedRendering?2.1:1.85} shadow-mapSize-width={reducedRendering ? 256 : 1024} shadow-mapSize-height={reducedRendering ? 256 : 1024} />
-              <ContainerModel shellOpacityOverride={shellOpacityOverride} editor={editor} onDragging={setDragging} regions={regions} heatColors={heatColors} result={result} visibleProducts={visibleProducts} visibleCount={visibleCount} reducedRendering={reducedRendering} presentation={presentation} modelMode={appearance.mode} transparency={appearance.transparency} labels={labels} selected={selected} onSelect={selectBox} palletPicking={palletPicking} section={section} manualMeasurement={inspection.measurement} manualMeasurements={inspection.savedOverlays}/>
+              <ContainerModel handlingPalletIds={handlingPalletIds} shellOpacityOverride={shellOpacityOverride} editor={editor} onDragging={setDragging} regions={regions} heatColors={heatColors} result={result} visibleProducts={visibleProducts} visibleCount={visibleCount} reducedRendering={reducedRendering} presentation={presentation} modelMode={appearance.mode} transparency={appearance.transparency} labels={labels} selected={selected} onSelect={selectBox} palletPicking={palletPicking} section={section} manualMeasurement={inspection.measurement} manualMeasurements={inspection.savedOverlays}/>
               <SceneCapture register={registerCapture} onLoss={setContextLost}/>
               <SceneCameraRig
                 enabled={!dragging&&!editor?.rectangle}
@@ -673,6 +706,7 @@ export function ContainerScene({
               <button
                 type="button"
                 data-testid="cad-mode-translate"
+                aria-pressed={editor.transformMode === "translate"}
                 onClick={() => editor.update({ transformMode: "translate" })}
                 style={{ padding: "3px 7px", borderRadius: 6, border: "none", cursor: "pointer", fontWeight: 600, background: editor.transformMode === "translate" ? "#0ea5e9" : "rgba(255,255,255,0.1)", color: "#fff" }}
                 title={tr("移动手柄 (快捷键 W / G)", "Move gizmo (W / G)")}
@@ -682,6 +716,7 @@ export function ContainerScene({
               <button
                 type="button"
                 data-testid="cad-mode-rotate"
+                aria-pressed={editor.transformMode === "rotate"}
                 onClick={() => editor.update({ transformMode: "rotate" })}
                 style={{ padding: "3px 7px", borderRadius: 6, border: "none", cursor: "pointer", fontWeight: 600, background: editor.transformMode === "rotate" ? "#0ea5e9" : "rgba(255,255,255,0.1)", color: "#fff" }}
                 title={tr("旋转手柄 (快捷键 E)", "Rotate gizmo (E)")}

@@ -19,7 +19,19 @@ describe("per-container handling review", () => {
         if (code !== "en") expect(text).not.toBe(english[key as keyof typeof english]);
       }
       await prepareUiLanguage(code);
+      const zoneVolume = translateUi("并集占用", code, "Union occupied");
+      expect(zoneVolume).not.toMatch(/占領|점령|оккупирован|okupowana|Unie bezet|الاتحاد المحتل|Union besetzt|Union occupée|Unión ocupada|Unione occupata|União ocupada/);
+      const freeMotion = translateUi("自由", code, "Free movement");
+      expect(freeMotion).not.toBe(translateUi("免费版", code, "Free"));
+      expect(translateUi("剩余有效容积", code, "Remaining usable volume")).not.toBe(translateUi("待打托", code, "Remaining"));
+      expect(new Set([copy.scene, copy.back, copy.apply, copy.steps, copy.current, copy.loaded, copy.field, copy.unit]).size).toBe(8);
+      expect(new Set([copy.rejected, copy.discard, copy.locked, copy.draft, copy.palletOutline]).size).toBe(5);
       const labels = [
+        ["并集占用", "Union occupied"],
+        ["裁剪至柜内", "Clip to bounds"],
+        ["清除越界区", "Remove invalid"],
+        ["剩余有效容积", "Remaining usable volume"],
+        ["自由", "Free movement"],
         ["订单号 PO", "PO No."],
         ["20GP 盈亏平衡点", "20GP Break-Even"],
         ["多方案分支 (A/B/C)", "Branches (A/B/C)"],

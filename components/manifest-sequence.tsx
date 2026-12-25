@@ -5,7 +5,8 @@ import type {ManifestSettings} from "../lib/packing/manifest-fleet";
 import type {PlacedBox} from "../lib/packing/types";
 import {manifestCopy} from "../lib/packing/manifest-copy";
 import {jointCopy} from "../lib/packing/joint-load-copy";
-import {LoadReview,StepControls} from "./load-review";
+import type {FleetActions} from "./fleet-workbench";
+import {LoadReview,FleetWorkbench} from "./load-review";
 import {loadReviewCopy} from "../lib/packing/load-review-copy";
 import {siteCopy} from "../lib/packing/manifest-site-copy";
 import {fieldGeometry,type FieldPlan} from "../lib/packing/manifest-site-field";
@@ -20,11 +21,11 @@ export function supportStep(boxes:PlacedBox[],box:PlacedBox){
     b.dx===box.dx&&b.dy===box.dy&&b.productId===box.productId);
 }
 
-type Props={
+type Props=FleetActions&{
   plan:FieldPlan;configure?:()=>void;machine?:SiteOptions;demo?:boolean;selected:number;settings:ManifestSettings;byId:Map<string,ManifestRow>;
   lengthUnit:string;weightUnit:string;showLength:(n:number)=>string;showWeight:(n:number)=>string;
 };
-export function ManifestSequence({plan,selected,settings,byId,lengthUnit,weightUnit,showLength,showWeight,machine,demo,configure}:Props){
+export function ManifestSequence({plan,selected,settings,byId,lengthUnit,weightUnit,showLength,showWeight,machine,demo,configure,...actions}:Props){
   const lang=useLanguage(),t=manifestCopy(lang),j=jointCopy(lang),r=loadReviewCopy(lang),site=siteCopy(lang);
   const current=plan.result.loads[selected].plan;
   const measures=plan.siteMeasured?.[selected];
@@ -39,13 +40,13 @@ export function ManifestSequence({plan,selected,settings,byId,lengthUnit,weightU
   const alerts=new Map(requirements.map(a=>[a.id,a]));
   const unloadOrder=new Map(unload.map((id,i)=>[id,i+1]));
   const order=(i:number)=>direction==="load"?i+1:unloadOrder.get(boxes[i].id)!;
-  const active=step?boxes.findIndex((_,i)=>order(i)===step):-1;
+  const active=step>0?boxes.findIndex((_,i)=>order(i)===step):-1;
   const rank=boxes.map((_,i)=>i).sort((a,b)=>order(a)-order(b));
   const warnings=rank.filter(i=>alerts.get(boxes[i].id)?.issues.length);
   const side=warnings.filter(i=>alerts.get(boxes[i].id)?.issues.includes("wall"));
   const risks=new Set(side);
   const only=filter&&side.length>0;
-  const visible:ReviewSolid[]=rank.filter(i=>!step||(direction==="load"?order(i)<=step:order(i)>=step)).map(i=>{
+  const visible:ReviewSolid[]=rank.filter(i=>step>=0&&(!step||(direction==="load"?order(i)<=step:order(i)>=step))).map(i=>{
     const b=boxes[i];
     return {...b,unit:i,kind:byId.get(b.productId)?.pallets?"pallet":"unit"};
   });
@@ -69,19 +70,14 @@ export function ManifestSequence({plan,selected,settings,byId,lengthUnit,weightU
   const b=boxes[active],req=b?alerts.get(b.id):undefined;
   const len=(n:number)=>showLength(n)+" "+lengthUnit;
   const mass=(n:number)=>showWeight(n)+" "+weightUnit;
-  return <section className={css.review} aria-label={r.title} data-testid="manifest-review">
-    <div className={css.summary}>
-      <strong>{t.number} {selected+1} · {current.container.id.toUpperCase()}</strong>
-      <span>{t.cartons} {boxes.reduce((sum,v)=>{const row=byId.get(v.productId)!;return sum+row.cartons/row.product.quantity;},0)}</span>
-      <span>{t.gross} {mass(current.metrics.grossWeight)}</span>
-      <span>{j.stacked} {boxes.filter(v=>v.z>0).length}</span>
-      <span>{t.balance} {current.metrics.centerOfGravity.balanced?0:1}</span>
-      {measures?.length?<strong>{site.measure} · {measures.length}</strong>:null}
-    </div>
-    <LoadReview plan={geometry} solids={visible} active={active} risks={risks} stepLabels={boxes.map((_,i)=>order(i))}
-      choose={i=>move(direction,order(i))}/>
-    <StepControls direction={direction} step={step} count={boxes.length} move={move}/>
-    <div className={css.hint}>{r.reference} · {j.origin}</div>
+  const palletIds=useMemo(()=>new Set(boxes.filter(v=>byId.get(v.productId)?.pallets||byId.get(v.productId)?.product.cargoType==="pallet").map(v=>v.id)),[boxes,byId]);
+  return <section style={{minWidth:0}} aria-label={r.title} data-testid="manifest-review">
+    <FleetWorkbench {...actions} plan={geometry} ids={boxes.map(v=>v.id)} unloadIds={unload}
+      {...{direction,step,move,palletIds}} cartons={id=>{const row=byId.get(id)!;return row.cartons/row.product.quantity;}}
+      notice={<>{b&&<span>{t.row} {byId.get(b.productId)!.row} · X/Y/Z {coord(active)} {lengthUnit}</span>}</>}
+      fallback={<LoadReview plan={geometry} solids={visible} active={active} risks={risks} stepLabels={boxes.map((_,i)=>order(i))}
+      choose={i=>move(direction,order(i))}/>}
+      alerts={<>
     {configure&&<button type="button" className="button small" data-testid="review-configure" onClick={configure}>{site.machine}</button>}
     {machine?<div className={css.flags} data-testid="review-alerts">
       <strong>{demo?site.demo:site.machine}</strong>
@@ -91,6 +87,9 @@ export function ManifestSequence({plan,selected,settings,byId,lengthUnit,weightU
       {!!warnings.length&&<button type="button" className="button small" data-testid="review-next-alert" onClick={()=>next(warnings)}>{r.prevIssue}</button>}
       {side.length>0&&<label><input type="checkbox" data-testid="review-only-risk" checked={only} onChange={e=>{setFilter(e.target.checked);if(e.target.checked&&!risks.has(active))next(side);}}/>{r.onlyRisk}</label>}
     </div>:<span className={css.hint}>{r.noRig}</span>}
+    </>}>
+    <div className={css.hint}>{j.origin} · {j.stacked} {boxes.filter(v=>v.z>0).length}
+      {measures?.length?<strong>{site.measure} · {measures.length}</strong>:null}</div>
     <div className={css.active+" manifest-active"} aria-live="polite">{b?<><div className={css.info}>
       <strong>{direction==="load"?t.load:t.unload} {step} / {boxes.length}</strong>
       <bdi>{b.sku} {byId.get(b.productId)!.part}</bdi>
@@ -123,5 +122,6 @@ export function ManifestSequence({plan,selected,settings,byId,lengthUnit,weightU
         <td>{support(i)}</td><td dir="ltr">{coord(i)}</td></tr>;
     })}</tbody></table></div>
     {group.length>0&&<div className={css.info}>{j.sets} {group.reduce((sum,x)=>sum+x.sets,0)} {group.map(k=><bdi className="manifest-kit" key={k.key}>{k.name} × {k.sets}</bdi>)}</div>}
+    </FleetWorkbench>
   </section>;
 }

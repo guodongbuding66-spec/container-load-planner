@@ -4,14 +4,14 @@ import {useEffect,useRef,useState} from "react";
 import {Box,ChevronLeft,ChevronRight,Minus,Plus,RotateCcw} from "lucide-react";
 import {cameraPresets,initialCamera,projection,renderReview,type ReviewCamera,type ReviewSolid} from "../lib/packing/review-projection";
 import {loadReviewCopy} from "../lib/packing/load-review-copy";
-import {jointCopy} from "../lib/packing/joint-load-copy";
 import {manifestCopy} from "../lib/packing/manifest-copy";
 import {doorLeft} from "../lib/packing/uld-profile";
 import type {PackingResult} from "../lib/packing/types";
 import {useLanguage} from "./language";
 import css from "./load-review.module.css";
 
-type Direction="load"|"unload";
+import dynamic from "next/dynamic";
+export const FleetWorkbench=dynamic(()=>import("./fleet-workbench").then(m=>m.FleetWorkbench),{ssr:false,loading:()=> <div role="status" className="scene-loading">…</div>});
 export function ContainerPicker({selected,labels,change,testId}:{selected:number;labels:string[];change:(i:number)=>void;testId:string}){
   const lang=useLanguage(),r=loadReviewCopy(lang),t=manifestCopy(lang);
   return <div className={css.picker} data-testid={testId+"-picker"}>
@@ -27,23 +27,6 @@ export function ContainerPicker({selected,labels,change,testId}:{selected:number
     </div>
     {labels.length>1&&<nav aria-label={t.number}>{labels.map((label,i)=><button type="button" key={i} title={label}
       aria-label={label} aria-pressed={i===selected} onClick={()=>change(i)}>{i+1}</button>)}</nav>}
-  </div>;
-}
-
-export function StepControls({direction,step,count,move,unload=true}:{
-  direction:Direction;step:number;count:number;move:(d:Direction,n:number)=>void;unload?:boolean
-}){
-  const lang=useLanguage(),r=loadReviewCopy(lang),j=jointCopy(lang);
-  return <div className={css.controls+" manifest-play"} role="group" aria-label={r.move}>
-    {(["load","unload"] as const).map(mode=><button key={mode} type="button" className="button small" data-direction={mode}
-      disabled={count===0||(mode==="unload"&&!unload)} aria-pressed={!!step&&direction===mode} onClick={()=>move(mode,1)}>{mode==="load"?j.loadStep:j.unloadStep}</button>)}
-    <button type="button" className="button small" aria-pressed={!step} onClick={()=>move(direction,0)}>{r.full}</button>
-    <div className={css.track}>
-      <button type="button" className="button small" aria-label={j.previous} disabled={step<2} onClick={()=>move(direction,step-1)}><ChevronLeft size={16}/></button>
-      <input type="range" aria-label={j.check} min={0} max={count} value={step} onChange={e=>move(direction,Number(e.target.value))}/>
-      <bdi>{step||count} / {count}</bdi>
-      <button type="button" className="button small" aria-label={j.next} disabled={step>=count} onClick={()=>move(direction,step+1)}><ChevronRight size={16}/></button>
-    </div>
   </div>;
 }
 

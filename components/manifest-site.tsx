@@ -2,6 +2,8 @@
 import {useEffect,useId,useRef,useState} from "react";
 import {Forklift as ForkliftIcon,LockKeyhole,RotateCcw} from "lucide-react";
 import {loadReviewCopy} from "../lib/packing/load-review-copy";
+import {adoptManifestScene} from "../lib/packing/fleet-scene-adoption";
+import type {PackingResult} from "../lib/packing/types";
 import {NumericInput} from "./numeric-input";
 import {useLanguage} from "./language";
 import {ManifestSiteReplay} from "./manifest-site-replay";
@@ -22,7 +24,8 @@ import css from "./manifest-site.module.css";
 
 type Props={
   readOnly?:boolean;
-  renderReview?:(machine:SiteOptions|undefined,demo:boolean,configure?:()=>void)=>React.ReactNode;
+  editingScene?:boolean;
+  renderReview?:(machine:SiteOptions|undefined,demo:boolean,locked:boolean,apply:(candidate:PackingResult)=>boolean,configure?:()=>void)=>React.ReactNode;
   sheet:ManifestSheet;
   plan:FieldPlan;
   selected:number;
@@ -105,9 +108,23 @@ export function ManifestSite(props:Props){
     setMode("machine");
     requestAnimationFrame(()=>document.getElementById(gear)?.scrollIntoView({block:"start"}));
   }
+  const editLocked=!!props.readOnly||blocked||!!measures.length;
+  const accept=(candidate:PackingResult)=>{
+    if(editLocked)return false;
+    const constraints=margins[selected];
+    if(constraints){
+      const margin=candidate.container.length-2*candidate.clearance-Math.max(...candidate.placements.map(b=>b.x+b.dx));
+      const gap=manifestClearances(candidate).spacing;
+      if(constraints.padding||margin+1e-6<constraints.reserve||(gap!==null&&gap+1e-6<constraints.spacing))return false;
+    }
+    const next=adoptManifestScene(sheet,plan,props.settings,selected,candidate);
+    if(!next)return false;
+    setFleetHistory(undefined);setHistory(undefined);commit(next);
+    return true;
+  };
   return <>
-    <div ref={review}>{props.renderReview?.(machine,rig.demo,props.readOnly?undefined:configure)}</div>
-    <fieldset disabled={props.readOnly} id={gear} style={{minWidth:0,margin:0,padding:0,border:0}}>
+    <div ref={review} style={{minWidth:0}}>{props.renderReview?.(machine,rig.demo,editLocked,accept,props.readOnly||props.editingScene?undefined:configure)}</div>
+    <fieldset disabled={props.readOnly||props.editingScene} id={gear} style={{minWidth:0,margin:0,padding:0,border:0}}>
     <section className={css.site} data-testid="manifest-site" aria-label={s.site}>
     <div className={css.bar}>
       <strong>{s.site} · {t.number} {selected+1}</strong>

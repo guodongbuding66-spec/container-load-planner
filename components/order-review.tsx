@@ -9,7 +9,8 @@ import type {ReviewSolid} from "../lib/packing/review-projection";
 import type {PackingResult} from "../lib/packing/types";
 import {useWorkbenchUnits} from "./workbench-units";
 import {tr,useLanguage} from "./language";
-import {LoadReview,StepControls} from "./load-review";
+import type {FleetActions} from "./fleet-workbench";
+import {LoadReview,FleetWorkbench} from "./load-review";
 import css from "./load-review.module.css";
 
 export function orderScene(plan:PackingResult){
@@ -47,7 +48,7 @@ export function orderScene(plan:PackingResult){
   return {solids,units,ranks,unload,audit,singleStop};
 }
 
-export function OrderReview({plan}:{plan:PackingResult}){
+export function OrderReview({plan,...actions}:{plan:PackingResult}&FleetActions){
   const lang=useLanguage(),r=loadReviewCopy(lang),t=manifestCopy(lang);
   const u=reportMeasures(useWorkbenchUnits());
   const {units,solids,ranks,unload,audit,singleStop}=useMemo(()=>orderScene(plan),[plan]);
@@ -55,18 +56,22 @@ export function OrderReview({plan}:{plan:PackingResult}){
   const move=(direction:"load"|"unload",step:number)=>set({direction,step});
   const loading=direction==="load";
   const labels=units.map((v,i)=>loading?i+1:ranks.get(v.id)!);
-  const visible=step?solids.filter(b=>b.unit<0||(loading?labels[b.unit]<=step:labels[b.unit]>=step)):solids;
+  const visible=step<0?solids.filter(v=>v.unit<0):step?solids.filter(b=>b.unit<0||(loading?labels[b.unit]<=step:labels[b.unit]>=step)):solids;
   const active=step?labels.indexOf(step):-1;
   const picked=units[active];
-  return <div className={css.review} data-testid="order-review">
-    <LoadReview plan={plan} solids={visible} active={active} choose={i=>move(direction,labels[i])} stepLabels={labels}/>
-    <StepControls step={step} direction={direction} count={units.length} unload={unload} move={move}/>
+  const unloadIds=unload?audit?.order.map(v=>v.id):undefined;
+  return <div style={{minWidth:0}} data-testid="order-review">
+    <FleetWorkbench {...actions} plan={plan} ids={units.map(v=>v.id)} {...{unloadIds,step,direction,move}}
+      fallback={
+    <LoadReview plan={plan} solids={visible} active={active} choose={i=>move(direction,labels[i])} stepLabels={labels}/>}
+      alerts={<>
     {singleStop&&unload&&<div role="status" className={css.hint} data-testid="order-trial">{r.oneStop}</div>}
     {!unload&&<div role="status" className={css.hint}>{t.unload} · {!audit?
       tr("部分柜超过路径检查预算；该柜路径和站次计数未核验。","Some containers exceed the access-review budget; their path and stop counts remain unverified."):
       !audit.complete?tr("缺少卸货站次","Unassigned unload stops"):tr("直线路径待复核","Straight-path review")}</div>}
+    </>}>
     <div className={css.active}>
-      <label>{r.select} <select value={step} onChange={e=>move(direction,Number(e.target.value))} style={{maxWidth:"100%"}}>
+      <label>{r.select} <select data-testid="order-step-select" value={Math.max(0,step)} onChange={e=>move(direction,Number(e.target.value))} style={{maxWidth:"100%"}}>
         <option value={0}>{r.full}</option>
         {units.map((v,i)=>({v,n:labels[i]})).sort((a,b)=>a.n-b.n).map(({v,n})=><option key={n} value={n}>{n} · {v.title} × {v.count}</option>)}
       </select></label>
@@ -76,5 +81,6 @@ export function OrderReview({plan}:{plan:PackingResult}){
         <bdi dir="ltr">X/Y/Z {u.lengths([picked.base.x,picked.base.y,picked.base.z])} {u.lengthUnit}</bdi>
       </div>:<span> {t.cartons} {plan.metrics.loadedCount} · {t.gross} {u.w(plan.metrics.grossWeight)} {u.weightUnit}</span>}
     </div>
+    </FleetWorkbench>
   </div>;
 }

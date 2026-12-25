@@ -372,7 +372,7 @@ export function SiteExclusionSettings({
             {tr("坐标起点为物理内壁柜头/左壁/地板", "Coordinates from physical inner nose / left / floor")} ({units.lengthUnit})
             <div style={{ marginTop: 2, opacity: 0.85 }}>
               {tr("并集占用", "Union occupied")}: <strong>{reservedM3.toFixed(4)} m³</strong> ·{" "}
-              {tr("剩余有效容积", "Remaining")}: <strong>{remainingPct.toFixed(1)}%</strong>
+              {tr("剩余有效容积", "Remaining usable volume")}: <strong>{remainingPct.toFixed(1)}%</strong>
               {accessories.length > 0 && (
                 <>
                   {" "}
@@ -701,7 +701,7 @@ export function SiteExclusionSettings({
                 <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12 }}>
                   <span>{tr("吸附", "Snap")}</span>
                   <select value={snapStep} onChange={(e) => setSnapStep(Number(e.target.value))} style={{ height: 28, fontSize: 12 }}>
-                    <option value={0}>{tr("自由", "Free")}</option>
+                    <option value={0}>{tr("自由", "Free movement")}</option>
                     <option value={10}>{units.length(10)} {units.lengthUnit}</option>
                     <option value={25}>{units.length(25)} {units.lengthUnit}</option>
                     <option value={50}>{units.length(50)} {units.lengthUnit}</option>
