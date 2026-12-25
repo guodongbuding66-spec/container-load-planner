@@ -11,7 +11,8 @@ import {auditAccess,accessReviewLimit} from "./access";
 import {doorLeft} from "./uld-profile";
 import {lightMetrics} from "./manifest-light";
 import {stackLimit} from "./manifest-search";
-import type {SiteRequest} from "./manifest-site";
+import {forkStep,type SiteRequest} from "./manifest-site";
+import {aisleTrials} from "./manifest-site-aisles";
 import {sequenceTrials,compactLanes,deckSearch,forkSummary,laneSearch,laneTrials,travelOrder,type ForkSummary} from "./manifest-site-travel";
 import type {PackingRequest, PackingResult, PlacedBox} from "./types";
 
@@ -256,8 +257,25 @@ export function reflowManifest({sheet,plan,settings,request}:ReflowInput):SiteRe
         {start:adjustedNose,end:maxDepth,preferred:preferredEnd});
       if(machine.forklift.sideShift&&best)
         yield* laneTrials(columnsFor(best.load,locked,padding,measures),minY,maxY,spacing,machine);
+      if(machine.forklift.sideShift||!initialOK||!checks.wall)return;
+      // Reconsider blocked jambs after the first pass. Each refinement
+      // keeps the previous door reserve, wall count and travel checks.
+      const stage=()=>{
+        const load=best?.load??source;
+        const checks=forkSummary(fieldGeometry(load,measures),best?.unload??plan.unload[selected],machine);
+        incumbent={door:best?.after??keptDoor,checks};
+        return checks.wall?columnsFor(load,locked,padding,measures):undefined;
+      };
+      const revise=stage();
+      if(!revise)return;
+      const stop=Math.min(end,usable-(best?.after??keptDoor));
+      yield* sequenceTrials(revise,minY,maxY,spacing,machine,
+        {start:adjustedNose,end:stop,preferred:stop,refine:true});
+      const remaining=stage();
+      if(remaining)yield* aisleTrials(remaining,minY,maxY,spacing,machine,lo,hi);
     }
   }
+  const palletIds=new Set(machine?.palletIds);
   const lo=Math.min(...columns.map(c=>c.base.y)),hi=Math.max(...columns.map(c=>c.base.y+c.base.dy));
   const nose=Math.min(...columns.map(c=>c.base.x));
   for(const boxes of candidates()){
@@ -268,6 +286,21 @@ export function reflowManifest({sheet,plan,settings,request}:ReflowInput):SiteRe
     const key=source.placements.map(b=>index.get(b.id)!.x+"/"+index.get(b.id)!.y).join(";");
     if(seen.has(key))continue;
     seen.add(key);
+    // With a fixed truck axis, reorderings cannot remove a jamb or fork-tip
+    // warning. Probe these constraints before rebuilding the full snapshot.
+    // Measurements and side shifts require the complete two-leg replay.
+    if(machine&&!machine.forklift.sideShift&&!measures.length&&initialOK&&kept){
+      const bound=incumbent?.checks??kept;
+      let wall=0,tip=0,alerts=0;
+      for(const b of boxes){
+        if(!machine.all&&!palletIds.has(b.productId))continue;
+        const {issues}=forkStep(source,b,0,[],machine.forklift);
+        if(issues.includes("wall"))wall+=2;
+        if(issues.includes("tip"))tip+=2;
+        alerts+=2*issues.length;
+      }
+      if(wall>bound.wall||tip>bound.tip||rank&&rank[0]===0&&alerts>rank[1])continue;
+    }
     let load:PackingResult;
     try {
       load=restorePackingSnapshot(local,{strategy:"practical",workflow:"direct",delivery:original.delivery,placements:boxes});

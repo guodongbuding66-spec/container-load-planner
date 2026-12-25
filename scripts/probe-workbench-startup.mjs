@@ -11,7 +11,9 @@ const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader"],
 });
 try {
-  for (const [lang, width, block] of [["zh", 1440, "stylesheet"], ["ar", 390, "script"], ["de", 1440, "locale"]]) {
+  const scenarios = [["zh", 1440, "stylesheet"], ["ar", 390, "script"], ["de", 1440, "locale"]];
+  if (hold >= 20000) scenarios.push(["en", 390, "two-scripts"]);
+  for (const [lang, width, block] of scenarios) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 500 });
     const page = await context.newPage();
     const errors = [], styles = [], workers = [], retries = [], languages = [];
@@ -42,6 +44,10 @@ try {
     const busy = block === "script" && hold >= 20000;
     await page.route("**/_next/static/**", async route => {
       const url = route.request().url();
+      if (block === "two-scripts" && !companion && /\/chunks\/\d+-[0-9a-f]+\.js$/.test(url)) {
+        companion = url;
+        await blocked;
+      }
       if (busy && !companion && /\/chunks\/\d+-[0-9a-f]+\.js$/.test(url)) {
         companion = url;
         // Reproduce a registration queue that outlives all three old checks.
@@ -67,7 +73,7 @@ try {
       assert.ok(paused && await picker.isVisible(), "Picker must remain usable while " + block + " is delayed");
       assert.equal(await gate.evaluate(el => el.intakeFile?.name), "probe.xlsx");
       // Once a timed-out chunk registers, the runtime removes its script tag.
-      if (block === "script") {
+      if (block === "script" || block === "two-scripts") {
         assert.equal(await page.locator('script[src*="/app/app/page-"]:not([src*="?"])').getAttribute("fetchpriority"), "high");
       }
       await page.waitForTimeout(hold);
@@ -77,7 +83,10 @@ try {
       }
       if (hold >= 8000) {
         await page.locator("dialog[open]").filter({ hasText: "probe.xlsx" }).waitFor({ timeout: 5000 });
-        assert.deepEqual(retries, [paused + "?retry=1"]);
+        if (block === "two-scripts") {
+          assert.ok(companion, "A second registration must be held until the workbench recovers");
+          assert.deepEqual(retries, [paused + "?retry=1", companion + "?retry=1"]);
+        } else assert.deepEqual(retries, [paused + "?retry=1"]);
       }
       console.log({ lang, block, intake, hold, retries: retries.length });
     } finally {
@@ -92,11 +101,50 @@ try {
     await page.getByTestId("quick-manifest").waitFor();
     assert.equal(workers.length, 1, "A warm worker must be handed off exactly once");
     assert.equal(new Set(styles).size, styles.length, "Duplicate stylesheet requests");
-    assert.deepEqual(languages.sort(), lang === "zh" ? [] : ["common", lang].sort(),
+    assert.deepEqual(languages.sort(), ["zh", "en"].includes(lang) ? [] : ["common", lang].sort(),
       "Only the saved locale and shared dictionary should load, once each");
     assert.deepEqual(errors, []);
     await context.close();
   }
+  // The fleet editor must not block startup. Its first download can fail
+  // separately from the solver worker; retrying should reuse the chosen file.
+  const context = await browser.newContext({viewport: {width: 390, height: 900}});
+  const page = await context.newPage();
+  const errors = [];
+  let blocked = true, requests = 0;
+  page.on("pageerror", error => errors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem("cargo-fit-language", "en");
+    window.filePosts = 0;
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function(message, ...args) {
+      if (message?.file instanceof File) ++window.filePosts;
+      return post.call(this, message, ...args);
+    };
+  });
+  await page.route(/\/chunks\/manifest-dialog\.[a-f0-9]+\.js$/, route => {
+    requests++;
+    return blocked ? route.abort() : route.continue();
+  });
+  await page.goto(site.url + "/app", {waitUntil: "domcontentloaded"});
+  const open = page.getByTestId("quick-manifest");
+  await open.waitFor();
+  assert.equal(requests, 0);
+  const chooser = page.waitForEvent("filechooser");
+  await open.click();
+  await (await chooser).setFiles({name: "offline.xlsx", mimeType: "application/octet-stream", buffer: Buffer.from("invalid")});
+  const retry = page.getByTestId("manifest-retry");
+  await retry.waitFor();
+  assert.ok(requests > 0);
+  assert.equal(await page.evaluate(() => window.filePosts), 0);
+  blocked = false;
+  await retry.click();
+  await page.waitForFunction(() => window.filePosts === 1);
+  await page.getByTestId("manifest-retry").waitFor();
+  assert.equal(await page.evaluate(() => window.filePosts), 1);
+  assert.deepEqual(errors, []);
+  await context.close();
+  console.log("PASS manifest lazy load and retry");
 } finally {
   await browser.close();
   await site.close();

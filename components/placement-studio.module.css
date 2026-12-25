@@ -141,3 +141,7 @@
 
 .studio button.mobilePut{display:none}
 @media(max-width:960px){.studio button.mobilePut{display:flex;background:var(--key);color:var(--panel);padding:5px 9px}}
+
+.field select{display:block;min-width:0;width:100%;border:1px solid var(--field);background:var(--panel);color:inherit;border-radius:5px;min-height:36px;padding-inline:6px}
+.notice:has([data-testid=studio-pair-cancel]){pointer-events:none}
+.notice [data-testid=studio-pair-cancel]{pointer-events:auto}

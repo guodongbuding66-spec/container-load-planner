@@ -19,6 +19,10 @@ const nextConfig: NextConfig = {
       // and cache the paired barcode tables and encoder together.
       const split = config.optimization?.splitChunks;
       if (!dev && !isServer && split && typeof split === "object") {
+        config.module.rules.push({
+          test: /[\\/]node_modules[\\/]@bwip-js[\\/]generic[\\/]dist[\\/]bwipp\.mjs$/,
+          loader: require.resolve("./scripts/barcode-lookup-loader.cjs"),
+        });
         split.minSize = 110_000;
         split.cacheGroups.markEncoders = {
           test: /[\\/]node_modules[\\/]@bwip-js[\\/]/,
