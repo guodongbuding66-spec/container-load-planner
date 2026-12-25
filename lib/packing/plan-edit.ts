@@ -2,7 +2,7 @@ import { palletQuarterTurns } from "./deck-support";
 import { bodyContactArea, quarterTurnOrientation } from "./cargo-body";
 import { getOrientations, rebuildPlacementLayers, restorePackingSnapshot, revisePackingResult } from "./engine";
 import { palletAnchors } from "./floor-pallets";
-import { siteExclusionBoxes } from "./site-exclusions";
+import { siteExclusionBoxes, usableCargoLength } from "./site-exclusions";
 import type { PackingResult, PlacedBox, ProductInput } from "./types";
 
 export type Delta = { x: number; y: number; z: number };
@@ -157,7 +157,7 @@ export function snapGroupTranslationDetailed(
     const d = ({ x: "dx", y: "dy", z: "dz" } as const)[axis];
     const target = bounds[axis] + delta[axis];
     const max = {
-      x: plan.container.length - 2 * plan.clearance,
+      x: usableCargoLength(plan.container, plan.clearance),
       y: plan.container.width - 2 * plan.clearance,
       z: plan.container.height - plan.clearance,
     }[axis];
@@ -266,7 +266,7 @@ export function diagnoseMoveFailure(
     };
   }
   const bounds = selectionBounds(boxes)!;
-  const maxX = plan.container.length - 2 * plan.clearance;
+  const maxX = usableCargoLength(plan.container, plan.clearance);
   const maxY = plan.container.width - 2 * plan.clearance;
   const maxZ = plan.container.height - plan.clearance;
 
@@ -542,7 +542,7 @@ export function alignSelection(
   const bounds = selectionBounds([...boxes, ...movingPallets]);
   if (!bounds) throw new Error("Select cargo first");
 
-  const maxX = plan.container.length - 2 * plan.clearance;
+  const maxX = usableCargoLength(plan.container, plan.clearance);
   const maxY = plan.container.width - 2 * plan.clearance;
   const delta: Delta = { x: 0, y: 0, z: 0 };
 
@@ -641,7 +641,7 @@ export function addBoxFromUnloadedPool(
     throw new Error(`No unloaded stock remaining for ${product.sku}`);
   }
 
-  const maxX = plan.container.length - 2 * plan.clearance;
+  const maxX = usableCargoLength(plan.container, plan.clearance);
   const maxY = plan.container.width - 2 * plan.clearance;
   const existingIds = new Set(plan.placements.map((b) => b.id));
   let seq = loadedCount + 1;
@@ -727,7 +727,7 @@ export function findFreeSpotForSelection(
   const bounds = selectionBounds([...boxes, ...movingPallets]);
   if (!bounds) throw new Error("Select cargo first");
 
-  const maxX = Math.max(0, plan.container.length - 2 * plan.clearance - bounds.dx);
+  const maxX = Math.max(0, usableCargoLength(plan.container, plan.clearance) - bounds.dx);
   const maxY = Math.max(0, plan.container.width - 2 * plan.clearance - bounds.dy);
   const selectedIds = new Set([...boxes.map((b) => b.id), ...movingPallets.map((p) => p.id)]);
   const others = [...plan.placements, ...palletAnchors(plan.pallets ?? [])].filter((o) => !selectedIds.has(o.id));

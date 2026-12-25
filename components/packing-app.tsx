@@ -2,6 +2,8 @@
 import {displayDemoField} from "../lib/packing/display-examples";
 import {MAX_WORKSPACE_LINE_CARTONS,workspaceLineLimitWarning} from "../lib/packing/order-quantity-limit";
 import Link from "next/link";
+import { Move3d } from "lucide-react";
+import type { StudioState } from "./placement-studio";
 import {getLanguageMeta,translateUi} from "../lib/packing/translate-ui";
 import {calculationDuration,calculationStrategyLabel,quantityUnit,renderCalculationNotice,strategyNoticeOf,type CalculationNotice} from "../lib/packing/calculation-notice";
 import {draftStampLabel,exportLabels,humanExportFilename,printDraftStyle} from "../lib/packing/export-locales";
@@ -221,6 +223,8 @@ import {catalogName,tr, useLanguage, useInitialLocaleReady, getAppLanguage, tt, 
 function loadingPanel(){return <span role="status" className="workbench-loading">{taskCopy(getAppLanguage())("loading")}</span>;}
 function loadingPreview(){return <div className="scene-loading" role="status">{tr("正在准备三维视图…")}</div>;}
 const SpaceModelPreview = dynamic(() => import("./space-model-preview").then(m => m.SpaceModelPreview), { ssr:false, loading: loadingPreview });
+const Studio = dynamic(()=>import("./placement-studio"), {ssr:false,loading:loadingPanel});
+const studioTitles={zh:"自由摆放","zh-TW":"自由擺放",en:"Free placement",de:"Freie Platzierung",fr:"Placement libre",es:"Colocación libre",pt:"Posicionamento livre",ja:"自由配置",ko:"자유 배치",ar:"ترتيب حر",ru:"Свободное размещение",it:"Posizionamento libero",pl:"Swobodne rozmieszczanie",nl:"Vrij plaatsen"};
 const ProductCatalog = dynamic(() => import("./product-catalog").then(m => m.ProductCatalog), { ssr:false, loading: loadingPanel });
 const CustomerReportPanel = dynamic(() => import("./product-catalog").then(m => m.CustomerReportPanel), { ssr:false, loading: loadingPanel });
 const DimensionScenarios = dynamic(() => import("./dimension-scenarios").then(m => m.DimensionScenarios), { ssr:false, loading: loadingPanel });
@@ -463,7 +467,7 @@ export function PackingApp() {
   const [sheetExample, setSheetExample] = useState<SheetExample>("kit");
   const [floorPallets, setFloorPallets] = useState<FloorPalletConfig | undefined>();
   const [pendingFleetTail,setPendingFleetTail]=useState<FleetSnapshot|null>(null);
-  const consumeFleetTail=useCallback((value:FleetSnapshot)=>setPendingFleetTail(current=>current===value?null:current),[]);
+  const consumeFleetTail=useCallback((value:FleetSnapshot)=>setPendingFleetTail(current=>current===value?null:current),[setPendingFleetTail]);
   const [showFloorPallets, setShowFloorPallets] = useState(false);
   const [loadingRules, setLoadingRules] = useState<LoadingRules>({...DEFAULT_LOADING_RULES});
   const [activeOrderLine,setActiveOrderLine]=useState<string|null>(null);
@@ -519,6 +523,8 @@ export function PackingApp() {
   const [products, setProducts] = useState<ProductInput[]>(() => structuredClone(DEMO_PRODUCTS));
   const [palletLayerTemplates,setPalletLayerTemplates]=useState<PalletLayerTemplate[]>([]);
   const [autoCalculate, setAutoCalculate] = useState(false);
+  const [studioOpen,setStudioOpen]=useState(false);
+  const [studioGroups,setStudioGroups]=useState<{planId:string;groups:Record<string,string>}>();
   const [workflowStep, setWorkflowStepRaw] = useState<WorkflowStep>(1);
   const [maxReachedStep, setMaxReachedStep] = useState<WorkflowStep>(1);
   const setWorkflowStep = useCallback((next: WorkflowStep | ((prev: WorkflowStep) => WorkflowStep)) => {
@@ -2723,10 +2729,44 @@ export function PackingApp() {
     scrollTo("unloaded-reasons",true);
   };
 
+  const openStudio=<button type="button" data-testid="free-placement" className="button studio-entry" disabled={!hydrated||upgradesDisabled||studioOpen}
+    onClick={()=>{setIsPlaying(false);setStudioOpen(true);}}><Move3d size={17} aria-hidden="true"/>{studioTitles[language]}</button>;
+  function finishStudio(doc:StudioState,plan?:PackingResult){
+    const {request,nominal,expansion}=doc;
+    const workflow=plan?.workflow??request.workflow??"direct";
+    const build=plan?.palletBuild??request.palletBuild;
+    if(plan)assertPlanAdoption(plan,request.products,workflow);
+    setStudioGroups(plan?{planId:plan.id,groups:Object.fromEntries(doc.items.flatMap(i=>!i.staged&&i.group&&i.kind==="box"&&!i.palletIds?.length?[[i.id,i.group]]:[]))}:undefined);
+    const inputs={products:nominal,mode:request.mode,workflow,container:request.container,clearance:request.clearance,
+      cartonExpansionPercent:expansion,floorPallets:plan?.floorPallets??request.floorPallets,preparedPalletLayout:undefined,
+      palletBuild:build??DEFAULT_PALLET_BUILD,strategy:plan?.strategy??strategy};
+    clearActiveCalculation();setAutoCalculate(false);clearNumericDraftErrors();
+    inputRevisionRef.current+=1;resultLayoutCache.current={revision:inputRevisionRef.current,plans:{}};
+    setLayoutReviews({});setLayoutAdoption(null);setLayoutTrial(null);
+    setLoadingWorkflow(workflow);setProducts(nominal);setMode(inputs.mode);setCartonExpansionPercent(expansion);
+    setFloorPallets(inputs.floorPallets);setPreparedPalletLayout(undefined);setPalletBuild(inputs.palletBuild);
+    setStrategy(inputs.strategy);strategyRef.current=inputs.strategy;
+    palletDraftRef.current=null;rulesDraftRef.current=null;modePackagingDrafts.current={};
+    setToolsOpen(false);setResultPane("view");setStudioOpen(false);
+    persistDraft(inputs);setResultBundle(plan??null);setDirty(!plan);setWorkflowStep(plan?7:3);
+    if(plan){
+      displayedPlanIdRef.current=null;presentPlan(plan);setStatus("done");
+      setMessage("已采用手动方案，三维、指标和导出已同步；自动重算已暂停。");
+    }else {setStatus("idle");setMessage("");}
+    requestAnimationFrame(()=>window.scrollTo(0,0));
+  }
+
   return (
     <WorkbenchUnits.Provider value={{lengthUnit,weightUnit}}>
     <WizardGpuSurfaces>
     <main className="app-shell compact-workspace cargo-workbench" data-workflow-step={workflowStep} data-loading-workflow={workflow} data-print-draft-stamp={printDraftStamp} aria-busy={!hydrated}>
+      {studioOpen&&<Studio request={fleetRequest} source={workflowStep===7&&!dirty&&result?result:undefined}
+        groups={workflowStep===7&&!dirty&&result&&studioGroups?.planId===result.id?studioGroups.groups:undefined}
+        locked={!!result&&!dirty&&(!!result.deliveryIdentity||!!result.handlingTasks?.length||result.placements.some(i=>i.locked)||!!result.pallets?.some(i=>i.locked))}
+        templates={<><button type="button" data-testid="studio-template-csv" onClick={downloadTemplate}>{sheetLabels.download.replace("%","CSV")}</button>
+          <button type="button" data-testid="studio-template-xlsx" onClick={()=>void downloadExcelTemplate()}>{sheetLabels.download.replace("%","Excel")}</button></>}
+        nominal={nominalProducts} expansion={cartonExpansionPercent} sample={demoOrder} colors={COLORS}
+        onClose={()=>setStudioOpen(false)} onApply={finishStudio} onTable={doc=>{if(doc)finishStudio(doc);else {setStudioOpen(false);goToStep(3);}}}/>}
       <input hidden ref={manifestInput} type="file" accept=".xlsx" onChange={event=>{const file=event.target.files?.[0];if(file){setParsedManifest(undefined);setManifestFile(file);}event.target.value="";}}/>
       {manifestFile&&<ManifestDialog file={manifestFile} parsed={parsedManifest} lengthUnit={lengthUnit} weightUnit={weightUnit} showLength={showLength} showWeight={showWeight} clearance={clearance} onClose={()=>{setManifestFile(null);setParsedManifest(undefined);}} download={downloadFile}/>}
       {workspaceConfirmation && <FeatureDialog
@@ -2925,6 +2965,7 @@ export function PackingApp() {
             </div>
           </div>
           <div className="quick-start-strip" role="region" aria-label={tr("新手快捷通道","Quick start")}>
+            {openStudio}
             <span className="quick-start-label"><Sparkles size={15} aria-hidden="true"/>{tr("新手快捷通道","Quick start")}</span>
             <div className="quick-start-actions">
               <button type="button" className="quick-start-pill" onClick={()=>quickStartScenario("40hq","direct",3)}><Box size={14} aria-hidden="true"/>{tr("40HQ 散箱直装（跳至录货）","40HQ Loose (Skip to Cargo)")}</button>
@@ -3431,7 +3472,7 @@ export function PackingApp() {
           </div>
         </section>}
         {workflowStep===7 && <section className="wizard-page" aria-label={tr("第七步：查看方案","Step 7: Results")}>
-          <div className="wizard-page-heading"><div><h2>{tr(workflow === "pallet-only" ? "打托方案" : "装箱方案", workflow === "pallet-only" ? "Pallet plan" : "Loading plan")}</h2><p>{workflow==="pallet-only"?tr("独立托盘编组","Independent pallet layout"): <>{transportSpaceName(result?.container ?? container)} · {isPalletWorkflow?tr("先打托，再装柜","Palletize first, then load"):floorPallets?tt`使用托盘 ${showDims(floorPallets.length,floorPallets.width,floorPallets.height)}`:tr("直接装柜，无底层托盘")}</>}</p></div><button className="button" onClick={()=>goToStep(3)}><ChevronLeft size={16}/>{tr("修改货物或布置","Edit cargo or layout")}</button></div>
+          <div className="wizard-page-heading"><div><h2>{tr(workflow === "pallet-only" ? "打托方案" : "装箱方案", workflow === "pallet-only" ? "Pallet plan" : "Loading plan")}</h2><p>{workflow==="pallet-only"?tr("独立托盘编组","Independent pallet layout"): <>{transportSpaceName(result?.container ?? container)} · {isPalletWorkflow?tr("先打托，再装柜","Palletize first, then load"):floorPallets?tt`使用托盘 ${showDims(floorPallets.length,floorPallets.width,floorPallets.height)}`:tr("直接装柜，无底层托盘")}</>}</p></div><div className="studio-actions">{openStudio}<button className="button" onClick={()=>goToStep(3)}><ChevronLeft size={16}/>{tr("修改货物或布置","Edit cargo or layout")}</button></div></div>
           {expandedOrder && <div className="helper-text"><strong>{cartonExpansionLabels(language).title} <bdi dir="ltr">{cartonExpansionPercent.toLocaleString(numberLocale,{maximumFractionDigits:12})}%</bdi></strong> · {nominalProducts.some(p=>p.dimensionAllowance?.axisPercent)&&cartonAxisCopy[language][1]} {cartonExpansionLabels(language).exports}</div>}
           {result&&<div id="result-navigation" className="result-task-nav"><WorkbenchTabs label={tr("装柜结果","Loading results")} value={resultPane} onChange={pane=>{
             setResultPane(pane);
