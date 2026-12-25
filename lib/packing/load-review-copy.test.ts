@@ -20,6 +20,15 @@ describe("per-container handling review", () => {
       }
       await prepareUiLanguage(code);
       const labels = [
+        ["订单号 PO", "PO No."],
+        ["20GP 盈亏平衡点", "20GP Break-Even"],
+        ["多方案分支 (A/B/C)", "Branches (A/B/C)"],
+        ["三维偏移", "3D offset"],
+        ["批量箱唛 PDF（连续箱号）", "Batch Shipping Marks PDF (Sequential C/NO.)"],
+        ["FREE 免费版", "FREE"],
+        ["PRO 专业版", "PRO"],
+        ["BUSINESS 企业团队版", "BUSINESS"],
+        ["ENTERPRISE 企业定制版", "ENTERPRISE"],
         ["按每托数量分配", "Split by quantity per pallet"],
         ["柜内障碍与禁占区", "Obstacles and keep-clear regions"],
         ["待现场复核签核", "Awaiting Site Sign-Off"],
@@ -32,7 +41,7 @@ describe("per-container handling review", () => {
         const text = translateUi(zh, code, en);
         if (code !== "en") {
           expect(text).not.toBe(en);
-          expect(text).not.toMatch(/Dynamic Securing|Unverified|Site Record|Abmeldung|разминированию|サインアウト|로그아웃|청소 지역|выхода сайта|подписки|lo[s]e Schwänze|colas sueltas/i);
+          expect(text).not.toMatch(/郵便番号|네, 맞습니다|Даже без перерыва|船舶標識|支部|Zweigstellen|Dynamic Securing|Unverified|Site Record|Abmeldung|разминированию|サインアウト|로그아웃|청소 지역|выхода сайта|подписки|lo[s]e Schwänze|colas sueltas/i);
         }
       }
     });

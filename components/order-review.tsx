@@ -41,14 +41,16 @@ export function orderScene(plan:PackingResult){
   for(const p of decks.values())solids.push({...p,kind:"deck",unit:-1,color:"#bb905d"});
   const audit=plan.placements.length<=accessReviewLimit(plan)?auditAccess(plan):undefined;
   const ranks=new Map(audit?.order.map((b,i)=>[b.id,i+1]));
-  const unload=!!audit?.valid&&audit.complete&&ranks.size===units.length&&units.every(v=>ranks.has(v.id));
-  return {solids,units,ranks,unload,audit};
+  // Only offer a single-stop preview if no real stop would be discarded.
+  const singleStop=!!audit?.valid&&!audit.complete&&plan.placements.every(b=>!plan.delivery?.[b.productId]?.stop);
+  const unload=!!audit?.valid&&(audit.complete||singleStop)&&ranks.size===units.length&&units.every(v=>ranks.has(v.id));
+  return {solids,units,ranks,unload,audit,singleStop};
 }
 
 export function OrderReview({plan}:{plan:PackingResult}){
   const lang=useLanguage(),r=loadReviewCopy(lang),t=manifestCopy(lang);
   const u=reportMeasures(useWorkbenchUnits());
-  const {units,solids,ranks,unload,audit}=useMemo(()=>orderScene(plan),[plan]);
+  const {units,solids,ranks,unload,audit,singleStop}=useMemo(()=>orderScene(plan),[plan]);
   const [{direction,step},set]=useState<{direction:"load"|"unload";step:number}>({direction:"load",step:0});
   const move=(direction:"load"|"unload",step:number)=>set({direction,step});
   const loading=direction==="load";
@@ -59,6 +61,7 @@ export function OrderReview({plan}:{plan:PackingResult}){
   return <div className={css.review} data-testid="order-review">
     <LoadReview plan={plan} solids={visible} active={active} choose={i=>move(direction,labels[i])} stepLabels={labels}/>
     <StepControls step={step} direction={direction} count={units.length} unload={unload} move={move}/>
+    {singleStop&&unload&&<div role="status" className={css.hint} data-testid="order-trial">{r.oneStop}</div>}
     {!unload&&<div role="status" className={css.hint}>{t.unload} · {!audit?
       tr("部分柜超过路径检查预算；该柜路径和站次计数未核验。","Some containers exceed the access-review budget; their path and stop counts remain unverified."):
       !audit.complete?tr("缺少卸货站次","Unassigned unload stops"):tr("直线路径待复核","Straight-path review")}</div>}

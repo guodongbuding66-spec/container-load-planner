@@ -39,6 +39,7 @@ const zh = {
   minFork: "伸缩叉最短长度",
   forkNote: "留空按固定叉计算。填写时将货叉长度用作上限，逐托在区间内选用，须核实最不利工况的有效载荷。",
   usedFork: "本托试算叉长",
+  oneStop: "未分配站次，暂按同一站卸货演示。",
   empty: "没有符合筛选条件的货物。",
 };
 
@@ -85,6 +86,7 @@ const labels: Record<UiLanguage, ReviewLabels> = {
     minFork: "伸縮貨叉最短長度",
     forkNote: "留空時以固定貨叉計算。填寫後以貨叉長度為上限，逐板在區間內選用。請核實最不利工況下的有效載重。",
     usedFork: "本板試算貨叉長度",
+    oneStop: "未分配站次，暫以同一站卸貨示範。",
     empty: "沒有符合篩選條件的貨物。",
   },
   en: {
@@ -126,6 +128,7 @@ const labels: Record<UiLanguage, ReviewLabels> = {
     minFork: "Minimum telescopic fork length",
     forkNote: "Leave blank for fixed forks. If set, fork length is the upper limit. A length is selected for each pallet within this range. Verify the load capacity under worst-case conditions.",
     usedFork: "Trial fork length for this pallet",
+    oneStop: "No stops assigned. This preview assumes a single unloading stop.",
     empty: "No loads match this filter.",
   },
   de: {
@@ -167,6 +170,7 @@ const labels: Record<UiLanguage, ReviewLabels> = {
     minFork: "Mindestlänge der Teleskopgabeln",
     forkNote: "Für feste Gabeln leer lassen. Bei Eingabe ist die Gabellänge die Obergrenze. Für jede Palette wird eine Länge im Bereich gewählt. Tragfähigkeit für den ungünstigsten Lastfall prüfen.",
     usedFork: "Berechnete Gabellänge dieser Palette",
+    oneStop: "Keine Stopps zugewiesen. Die Vorschau zeigt die Entladung an einem einzigen Stopp.",
     empty: "Keine Ladeeinheiten entsprechen dem Filter.",
   },
   fr: {
@@ -208,6 +212,7 @@ const labels: Record<UiLanguage, ReviewLabels> = {
     minFork: "Longueur minimale des fourches télescopiques",
     forkNote: "Laissez vide pour des fourches fixes. Sinon, la longueur des fourches fixe la limite supérieure. Une longueur est choisie par palette dans cette plage. Vérifiez la capacité dans les conditions les plus défavorables.",
     usedFork: "Longueur simulée pour cette palette",
+    oneStop: "Aucun arrêt défini. La simulation suppose un seul point de déchargement.",
     empty: "Aucune charge ne correspond au filtre.",
   },
   es: {
@@ -249,6 +254,7 @@ const labels: Record<UiLanguage, ReviewLabels> = {
     minFork: "Longitud mínima de horquillas telescópicas",
     forkNote: "Deje en blanco para horquillas fijas. Si se indica, la longitud de horquilla es el límite superior. Se elige una longitud dentro del intervalo para cada palé. Verifique la capacidad de carga en las condiciones más desfavorables.",
     usedFork: "Longitud simulada para este palé",
+    oneStop: "No hay paradas asignadas. La simulación supone un único punto de descarga.",
     empty: "Ninguna carga coincide con el filtro.",
   },
   pt: {
@@ -290,6 +296,7 @@ const labels: Record<UiLanguage, ReviewLabels> = {
     minFork: "Comprimento mínimo dos garfos telescópicos",
     forkNote: "Deixe em branco para garfos fixos. Se preenchido, o comprimento dos garfos é o limite superior. Para cada palete, escolhe-se um comprimento no intervalo. Verifique a capacidade de carga nas condições mais desfavoráveis.",
     usedFork: "Comprimento simulado para este palete",
+    oneStop: "Sem paragens atribuídas. A simulação considera um único ponto de descarga.",
     empty: "Nenhuma carga corresponde ao filtro.",
   },
   ja: {
@@ -331,6 +338,7 @@ const labels: Record<UiLanguage, ReviewLabels> = {
     minFork: "伸縮フォークの最短長さ",
     forkNote: "空欄の場合は固定長で計算します。入力時はフォーク長を上限とし、範囲内でパレットごとに長さを選びます。最も厳しい作業条件での許容荷重を確認してください。",
     usedFork: "このパレットの試算フォーク長",
+    oneStop: "配送先の順序が未設定のため、1か所で荷下ろしする場合のプレビューです。",
     empty: "条件に合う貨物がありません。",
   },
   ko: {
@@ -372,6 +380,7 @@ const labels: Record<UiLanguage, ReviewLabels> = {
     minFork: "신축식 포크 최소 길이",
     forkNote: "비워 두면 고정 길이로 계산합니다. 입력하면 포크 길이를 상한으로 하여 범위 내에서 팔레트별 길이를 선택합니다. 가장 불리한 작업 조건에서의 허용 하중을 확인하세요.",
     usedFork: "이 팔레트에 적용한 포크 길이",
+    oneStop: "배송 순서가 설정되지 않아 한 곳에서 하차하는 경우를 보여 줍니다.",
     empty: "필터에 맞는 화물이 없습니다.",
   },
   ar: {
@@ -413,6 +422,7 @@ const labels: Record<UiLanguage, ReviewLabels> = {
     minFork: "أدنى طول للشوكتين التلسكوبيتين",
     forkNote: "اترك الحقل فارغًا للشوكتين ثابتتي الطول. عند إدخال قيمة، يكون طول الشوكتين هو الحد الأعلى ويُختار طول ضمن النطاق لكل منصة. تحقّق من سعة الرفع في أسوأ ظروف التشغيل.",
     usedFork: "طول الشوكتين المُحاكى لهذه المنصة",
+    oneStop: "لم تُحدّد محطات التسليم. تفترض المعاينة تفريغ الحمولة في محطة واحدة.",
     empty: "لا توجد حمولات تطابق هذا المرشّح.",
   },
   ru: {
@@ -454,6 +464,7 @@ const labels: Record<UiLanguage, ReviewLabels> = {
     minFork: "Минимальная длина телескопических вил",
     forkNote: "Для вил фиксированной длины оставьте поле пустым. При заполнении длина вил задаёт верхний предел. Длина подбирается в этом диапазоне для каждого поддона. Проверьте грузоподъёмность в самых неблагоприятных условиях.",
     usedFork: "Расчётная длина вил для поддона",
+    oneStop: "Пункты доставки не назначены. Показан пример разгрузки в одном месте.",
     empty: "Нет грузов, соответствующих фильтру.",
   },
   it: {
@@ -495,6 +506,7 @@ const labels: Record<UiLanguage, ReviewLabels> = {
     minFork: "Lunghezza minima delle forche telescopiche",
     forkNote: "Lascia vuoto per le forche fisse. Se compilato, la lunghezza delle forche è il limite superiore. Per ogni pallet si sceglie una lunghezza nell’intervallo. Verifica la portata nelle condizioni più sfavorevoli.",
     usedFork: "Lunghezza simulata per questo pallet",
+    oneStop: "Nessuna tappa assegnata. La simulazione prevede un solo punto di scarico.",
     empty: "Nessun carico corrisponde al filtro.",
   },
   pl: {
@@ -536,6 +548,7 @@ const labels: Record<UiLanguage, ReviewLabels> = {
     minFork: "Minimalna długość wideł teleskopowych",
     forkNote: "Dla wideł stałych pozostaw puste. Po wypełnieniu długość wideł wyznacza górną granicę zakresu. Długość w tym zakresie dobiera się dla każdej palety. Sprawdź udźwig w najmniej korzystnych warunkach.",
     usedFork: "Obliczona długość wideł dla tej palety",
+    oneStop: "Nie przypisano przystanków. Podgląd zakłada rozładunek w jednym miejscu.",
     empty: "Żaden ładunek nie pasuje do filtra.",
   },
   nl: {
@@ -577,6 +590,7 @@ const labels: Record<UiLanguage, ReviewLabels> = {
     minFork: "Minimumlengte van telescopische vorken",
     forkNote: "Laat leeg voor vaste vorken. Bij invullen is de vorklengte de bovengrens. Per pallet wordt een lengte binnen het bereik gekozen. Controleer het hefvermogen onder de ongunstigste omstandigheden.",
     usedFork: "Berekende vorklengte voor deze pallet",
+    oneStop: "Geen stops toegewezen. Het voorbeeld gaat uit van één losadres.",
     empty: "Geen lading voldoet aan het filter.",
   },
 };
