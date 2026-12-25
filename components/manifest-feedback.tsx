@@ -22,7 +22,10 @@ export function Feedback({source,dispatch,log,trip,unit,expansion,disabled,apply
 }){
   const lang=useLanguage(),c=operationsCopy(lang),t=manifestCopy(lang);
   const [history,setHistory]=useState(historySnapshot);
-  const [message,setMessage]=useState("");
+  const [notice,setNotice]=useState<{key:"limit"|"invalid"|"conflict"}|{key:"saved";trip:string}>();
+  const message=!notice?"":notice.key==="saved"?c.local+" · "+notice.trip:
+    notice.key==="limit"?c.history+" · 200 / 200 · "+c.remove:
+    notice.key==="conflict"?c.conflict:c.conflict+" · "+c.invalid;
   const [values,setValues]=useState<Record<number,number>>({});
   const [observations,setObservations]=useState<Record<number,DimensionSize>>({});
   const [invalid,setInvalid]=useState<Record<string,boolean>>({});
@@ -39,7 +42,7 @@ export function Feedback({source,dispatch,log,trip,unit,expansion,disabled,apply
   const selected=rows[index],sample=selected&&observations[selected.row];
   const suggested=rows.map(r=>({r,...recommendation(history,r,trip,expansion)}));
   const valid=(id:string,ok:boolean)=>setInvalid(old=>({...old,[id]:!ok}));
-  const dirty=()=>{setConfirmed(false);setMessage("");};
+  const dirty=()=>{setConfirmed(false);setNotice(undefined);};
   function write(next:ActualOrder[]){
     if(JSON.stringify(historySnapshot())!==JSON.stringify(history))throw Error("stale");
     if(next.length)localStorage.setItem(FEEDBACK_KEY,JSON.stringify(next));
@@ -50,14 +53,14 @@ export function Feedback({source,dispatch,log,trip,unit,expansion,disabled,apply
     if(locked||!history)return;
     try{
       const record=feedbackOrder(source,trip,planned,actual,new Date().toISOString(),!!log,observations);
-      if(history.length>=200){setMessage(c.remove+" · 200 / 200");return;}
+      if(history.length>=200){setNotice({key:"limit"});return;}
       write([record,...history]);
-      setMessage(c.local+" · "+record.trip);
-    }catch{setMessage(c.conflict+" · "+c.invalid);}
+      setNotice({key:"saved",trip:record.trip});
+    }catch{setNotice({key:"invalid"});}
   }
   function exportHistory(){
     if(!history)return;
-    const header=[c.trip,"UTC",t.number,t.cartons,c.actual,c.difference,"QR","SKU",t.part,c.nominal+" L/W/H (mm)",c.measured+" L/W/H (mm)","L/W/H (%)"];
+    const header=[c.trip,"UTC",t.number,c.planned,c.actual,c.difference,"QR","SKU",c.partCode,c.nominal+" L/W/H (mm)",c.measured+" L/W/H (mm)",c.expansion+" L/W/H (%)"];
     downloadTable(download,c.history,[header,...history.flatMap(o=>[
       ...o.actual.map((n,i)=>[o.trip,o.at,i+1,o.planned[i],n,n-o.planned[i],Number(o.verified),"","","","",""]),
       ...o.samples.map(s=>{
@@ -80,7 +83,7 @@ export function Feedback({source,dispatch,log,trip,unit,expansion,disabled,apply
       })})}>{c.suggest} · {c.apply}</button>}
     {planned.length>0&&<>
       {!complete&&<strong>{c.incomplete} · {t.unallocated} {source.totals.cartons-planned.reduce((n,q)=>n+q,0)}</strong>}
-      <div className={css.form}>{planned.map((count,i)=><label key={i}>{t.number} {i+1} · {t.cartons} {count} · {c.actual}
+      <div className={css.form}>{planned.map((count,i)=><label key={i}>{t.number} {i+1} · {c.planned} {count} · {c.actual}
         <NumericInput integer min={0} max={1000000} value={actual[i]??0} disabled={!!log} empty={actual[i]===undefined}
           numberLocale={lang} showError ariaLabel={c.actual+" "+(i+1)}
           onValueChange={v=>{dirty();setValues({...values,[i]:v});}} onValidityChange={ok=>valid("#"+i,ok)}/>
@@ -106,7 +109,7 @@ export function Feedback({source,dispatch,log,trip,unit,expansion,disabled,apply
         {sample&&<Triple key={selected.row} title={c.measured} value={sample} unit={unit} onValid={valid}
           onChange={v=>{dirty();setObservations({...observations,[selected.row]:v});}}/>}
       </div>}
-      <label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{c.confirmActual} · {c.measured} {Object.keys(observations).length}/{rows.length} · {c.local}</label>
+      <label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{c.confirmActual} · {c.measured} {Object.keys(observations).length}/{rows.length} · {c.storage}</label>
       <div className={css.row}>
         <button type="button" className="button primary" data-testid="save-feedback" disabled={locked} onClick={save}>{c.save}</button>
         <output>{message||(duplicate?c.exists:log&&!matched?c.incomplete:"")}</output>
@@ -121,7 +124,7 @@ export function Feedback({source,dispatch,log,trip,unit,expansion,disabled,apply
       <td>{o.actual.join(" / ")}</td><td>{o.actual.map((n,i)=>n-o.planned[i]).join(" / ")}</td>
       <td>{o.samples.length}</td><td>{o.verified?"✓":"—"}</td>
       <td><button type="button" className="button small" onClick={()=>{
-        if(window.confirm(c.remove+" · "+o.trip+"?"))try{write(history.filter(x=>x!==o));}catch{setMessage(c.conflict);}
+        if(window.confirm(c.remove+" · "+o.trip+"?"))try{write(history.filter(x=>x!==o));}catch{setNotice({key:"conflict"});}
       }}>{c.remove}</button></td></tr>)}</tbody></table></div>}
   </div>;
 }

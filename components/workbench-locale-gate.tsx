@@ -98,7 +98,9 @@ const bootstrap = `(() => {
     button.textContent=label;
     button.append(file);
     const workerUrl=${JSON.stringify(process.env.NEXT_PUBLIC_MANIFEST_WORKER??"")};
-    file.onfocus=file.onpointerenter=()=>{
+    const warm=()=>{
+      // Only react to intent while this picker owns the handoff. A timer
+      // would compete with the workbench for bandwidth on slow networks.
       if(workerUrl && !gate.warmWorker && gate.hasAttribute("data-pending")){
         try {
           const worker=new Worker(workerUrl,{type:"module"});
@@ -106,6 +108,11 @@ const bootstrap = `(() => {
           worker.onerror=()=>{ if(gate.warmWorker===worker){worker.terminate();delete gate.warmWorker;} };
         }catch{}
       }
+    };
+    file.onpointerdown=file.onfocus=warm;
+    file.onpointerenter=()=>{
+      const connection=navigator.connection;
+      if (!connection?.saveData && !["slow-2g","2g"].includes(connection?.effectiveType)) warm();
     };
     file.onchange=()=>{
       const chosen=file.files && file.files[0];
@@ -115,6 +122,8 @@ const bootstrap = `(() => {
         gate.dispatchEvent(new CustomEvent("cargofit-file",{detail:chosen}));
         return;
       }
+      // Some native mobile file pickers fire change without pointer/focus.
+      warm();
       gate.intakeFile=chosen;
       status.textContent=chosen.name+" · "+copy[language][0];
     };
@@ -125,8 +134,42 @@ const bootstrap = `(() => {
     gate.setAttribute("data-pending", "");
     setTimeout(() => {
       if (gate.hasAttribute("data-pending")) gate.setAttribute("data-slow", "");
-    }, 12000);
+    }, 8000);
   } catch {}
+  // Static /app only. Keep the picker available while CSS downloads,
+  // then restore each link's normal React identity before hydration.
+  const styles = document.querySelectorAll("link[data-cargo-style]");
+  let remaining = styles.length;
+  const host = document.getElementById("cargo-workbench-locale-gate");
+  if (host && remaining) host.waitingForStyles = true;
+  for (const link of styles) {
+    let loaded = false, retry;
+    const recover = () => {
+      if (loaded || retry) return;
+      retry = document.createElement("link");
+      retry.rel = "stylesheet";
+      retry.href = link.href + "?retry=1";
+      retry.onload = ready;
+      retry.onerror = () => { if (!loaded) host?.setAttribute("data-slow", ""); };
+      // Keep cascade order and React's original link, even on a transient error.
+      link.after(retry);
+    };
+    const timer = setTimeout(recover, 4500);
+    function ready() {
+      if (this === link) retry?.remove();
+      if (loaded) return;
+      loaded = true;
+      clearTimeout(timer);
+      if (--remaining || !host) return;
+      delete host.waitingForStyles;
+      host.dispatchEvent(new Event("cargofit-styled"));
+    }
+    link.onload = ready;
+    link.onerror = recover;
+    link.removeAttribute("data-cargo-style");
+    link.rel = "stylesheet";
+    link.removeAttribute("as");
+  }
 })();`;
 
 /** Protect the static workbench until its controls and initial language are both ready. */
@@ -139,9 +182,18 @@ export function WorkbenchLocaleGate() {
 }
 
 /** Called after the localized workbench, not just the language store, commits. */
-export function finishWorkbenchLocaleGate(accept:(file:File)=>void,park:(worker:Worker)=>void) {
-  const gate = document.getElementById(id) as (HTMLElement & {intakeFile?:File;warmWorker?:Worker})|null;
+export function finishWorkbenchLocaleGate(accept:(file:File)=>void,park:(worker:Worker)=>void): (()=>void) | undefined {
+  const gate = document.getElementById(id) as (HTMLElement & {intakeFile?:File;warmWorker?:Worker;waitingForStyles?:boolean})|null;
   if (!gate) return;
+  if (gate.waitingForStyles) {
+    let cleanup: (() => void) | undefined;
+    const ready = () => { cleanup = finishWorkbenchLocaleGate(accept, park); };
+    gate.addEventListener("cargofit-styled", ready, { once: true });
+    return () => {
+      gate.removeEventListener("cargofit-styled", ready);
+      cleanup?.();
+    };
+  }
   const receive=(event:Event)=>{
     const file=(event as CustomEvent<File>).detail;
     if(file instanceof File)accept(file);

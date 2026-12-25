@@ -276,3 +276,111 @@ export function* deckSearch(columns:LaneColumn[],lo:number,hi:number,gap:number,
   }
   for(const best of winners)yield columns.flatMap(({stack,pad},i)=>stack.map(b=>({...b,x:best.x[i]+pad,y:best.y[i]+pad})));
 }
+
+// Sequence pairs encode one separation direction for every pair of stacks.
+// Compact those precedences in X and Y separately. A narrow pallet can move
+// to the centre while loose cartons take the edges of a row. Candidate walls
+// guide the search only; the full vehicle replay decides which plan wins.
+export function* sequenceTrials(columns:LaneColumn[],lo:number,hi:number,gap:number,machine:SiteOptions){
+  const n=columns.length;
+  if(n<3||n>42||columns.some(c=>c.fixed))return;
+  const deck=columns.map(c=>c.base),ids=new Set(machine.palletIds);
+  const truck=Math.max(machine.forklift.truckWidth,machine.forklift.forkSpan);
+  const need=deck.map(b=>machine.all||ids.has(b.productId)?Math.max(0,(truck-b.dy)/2):0);
+  if(!need.some(Boolean))return;
+  const xmin=Math.min(...deck.map(b=>b.x)),xmax=Math.max(...deck.map(b=>b.x+b.dx));
+  const ymin=Math.min(...deck.map(b=>b.y)),ymax=Math.max(...deck.map(b=>b.y+b.dy));
+  const dx=deck.map(b=>b.dx+gap),dy=deck.map(b=>b.dy+gap);
+  // For a diagonal pair both axes separate, so the two orders can break
+  // ties independently. Partial orders retain the other pairs exactly.
+  function order(sign:number){
+    const indices=deck.map((_,i)=>i);
+    const before=deck.map((b,i)=>indices.filter(j=>{
+      if(i===j)return false;
+      const a=deck[j],right=b.x+dx[i]<=a.x+EPS;
+      const below=a.y+dy[j]<=b.y+EPS,above=b.y+dy[i]<=a.y+EPS;
+      return !right&&!(sign===1?above:below);
+    }));
+    const result:number[]=[],used=new Set<number>();
+    indices.sort((i,j)=>deck[i].x-deck[j].x||sign*(deck[i].y-deck[j].y));
+    while(result.length<n){
+      const next=indices.find(i=>!used.has(i)&&before[i].every(j=>used.has(j)));
+      if(next===undefined)return;
+      used.add(next);result.push(next);
+    }
+    return result;
+  }
+  const pos=order(1),neg=order(-1);
+  if(!pos||!neg)return;
+  // Stable across repeated trials and worker restarts.
+  let seed=47;
+  const pick=(max:number)=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return Math.floor(seed*max/4294967296);};
+  const rank=new Int8Array(n),x=new Float64Array(n),y=new Float64Array(n),limit=new Float64Array(n);
+  let p=pos,m=neg,cost=Infinity;
+  type Winner={wall:number;depth:number;loss:number;x:number[];y:number[]};
+  const winners:Winner[]=[];
+  const compare=(a:Winner,b:Winner)=>a.wall-b.wall||a.depth-b.depth||a.loss-b.loss;
+  // Restart with different penalties for temporarily stepping outside the
+  // original envelope. No such intermediate state is ever returned.
+  const penalties=[15,3,120,8,4,35];
+  for(let round=0;round<penalties.length*1000;round++){
+    const reset=round%1000===0;
+    if(reset){p=pos;m=neg;cost=Infinity;}
+    const a=p.slice(),b=m.slice();
+    if(!reset){
+      const source=pick(2)?a:b;
+      const j=pick(n),k=pick(3)?Math.max(0,Math.min(n-1,j+pick(7)-3)):pick(n);
+      if(j===k)continue;
+      const which=pick(5);
+      if(which===0||which===1){
+        const other=source===a?b:a,l=other.indexOf(source[j]),r=other.indexOf(source[k]);
+        [other[l],other[r]]=[other[r],other[l]];
+      }
+      if(which===2)source.splice(k,0,...source.splice(j,1));
+      else [source[j],source[k]]=[source[k],source[j]];
+    }
+    for(let k=0;k<n;k++)rank[b[k]]=k;
+    // Reversed pairs stack across the width. Propagate the farthest
+    // admissible side position backwards before assigning coordinates.
+    let excess=0;
+    for(let k=n-1;k>=0;k--){
+      const i=a[k];
+      let top=ymax-deck[i].dy;
+      for(let h=k+1;h<n;h++){
+        const j=a[h];
+        if(rank[i]>rank[j])top=Math.min(top,limit[j]-dy[i]);
+      }
+      excess=Math.max(excess,ymin-top);
+      limit[i]=top;
+    }
+    // Pairs in the same order advance along the container. X compaction
+    // and the Y limits both use padded, measured floor footprints.
+    let depth=xmin,wall=0,loss=0;
+    for(let k=0;k<n;k++){
+      const i=a[k];
+      let left=xmin,bottom=ymin;
+      for(let h=0;h<k;h++){
+        const j=a[h];
+        if(rank[i]>rank[j])left=Math.max(left,x[j]+dx[j]);
+        else bottom=Math.max(bottom,y[j]+dy[j]);
+      }
+      x[i]=left;
+      depth=Math.max(depth,left+deck[i].dx);
+      y[i]=Math.max(bottom,Math.min(limit[i],lo+need[i]));
+      const miss=Math.max(0,lo+need[i]-y[i],y[i]+deck[i].dy+need[i]-hi);
+      if(miss>EPS)wall++;
+      loss+=miss;
+    }
+    const weight=penalties[Math.floor(round/1000)];
+    const grade=Math.max(0,depth-xmax)*weight+excess*weight*3+wall*320+loss+depth*.28;
+    if(grade<=cost){cost=grade;p=a;m=b;}
+    if(excess>EPS||depth>xmax+EPS)continue;
+    if(winners.some(s=>s.wall===wall&&s.depth===depth&&s.loss===loss))continue;
+    const last=winners[7];
+    if(last&&(last.wall<wall||last.wall===wall&&last.depth<depth))continue;
+    winners.push({wall,depth,loss,x:Array.from(x),y:Array.from(y)});
+    winners.sort(compare);
+    if(winners.length>8)winners.pop();
+  }
+  for(const w of winners)yield columns.flatMap(({stack,pad},i)=>stack.map(b=>({...b,x:w.x[i]+pad,y:w.y[i]+pad})));
+}

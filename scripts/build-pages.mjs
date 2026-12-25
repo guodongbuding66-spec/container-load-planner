@@ -77,6 +77,20 @@ for(const [path,data] of resources){
   console.log("[worker]",path,data.length);
 }
 
+// Only the full workbench document owns the parser-time upload gate.
+// Start fetching the same styles immediately, then activate them after
+// the gate is available. Leave Next's RSC links and other routes alone.
+if (existsSync("out/app.html")) {
+  const page = await readFile("out/app.html", "utf8");
+  if (page.includes('id="cargo-workbench-locale-gate"')) {
+    const optimized = page.replace(
+      /<link rel="stylesheet" href="(\/_next\/static\/css\/[a-f0-9]+\.css)" data-precedence="next"\/>/g,
+      '<link rel="preload" as="style" href="$1" data-precedence="next" data-cargo-style=""/><noscript>$&</noscript>',
+    );
+    if (optimized !== page) await writeFile("out/app.html", optimized);
+  }
+}
+
 // CF-225: Compute real post-build artifact file manifest & SHA-256 over `out/`
 const postStamp = spawnSync(process.execPath, [stampScript, "--artifact-dir=out", "--artifact-layout=pages", `--release-stamp=${JSON.stringify(sourceStamp)}`], {
   env: sharedEnv,

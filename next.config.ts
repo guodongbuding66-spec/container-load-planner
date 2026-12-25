@@ -4,7 +4,26 @@ const isCloudflarePages = process.env.CF_PAGES === "1";
 const constrainedLocalBuild = process.env.CARGOFIT_CONSTRAINED_BUILD === "1";
 
 const nextConfig: NextConfig = {
-  ...(isCloudflarePages ? { output: "export" as const, experimental: constrainedLocalBuild ? { cpus: 2, webpackMemoryOptimizations: true } : { cpus: 4 } } : {}),
+  ...(isCloudflarePages ? {
+    output: "export" as const,
+    experimental: {
+      // The workbench's global styles are imported in cascade order by
+      // the root layout. Keep them together instead of blocking the first
+      // inline file picker on seven independent stylesheet requests.
+      cssChunking: false as const,
+      ...(constrainedLocalBuild ? { cpus: 2, webpackMemoryOptimizations: true } : { cpus: 4 }),
+    },
+    webpack(config, { dev, isServer }) {
+      // Leave Next's framework/vendor groups and lazy imports intact.
+      // Only raise the threshold for factoring out small shared modules.
+      const split = config.optimization?.splitChunks;
+      if (!dev && !isServer && split && typeof split === "object") {
+        split.minSize = 75_000;
+        split.maxInitialRequests = 4;
+      }
+      return config;
+    },
+  } : {}),
 };
 
 export default nextConfig;

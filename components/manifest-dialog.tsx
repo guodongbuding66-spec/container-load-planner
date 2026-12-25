@@ -5,13 +5,13 @@ import {cartonExpansionLabels} from "../lib/packing/carton-expansion-labels";
 import {MAX_CARTON_EXPANSION_PERCENT} from "../lib/packing/carton-expansion";
 import {DEFAULT_CARGO_GAP,DEFAULT_LIGHT_LIMIT_KG} from "../lib/packing/manifest-defaults";
 import {ManifestOperations} from "./manifest-operations";
-import type {ScanLog} from "../lib/packing/manifest-dispatch";
+import {unassignedHandlingUnits,type ScanLog} from "../lib/packing/manifest-dispatch";
 import {cartonAxisCopy} from "../lib/packing/carton-axis-copy";
 import {operationsCopy} from "../lib/packing/operations-copy";
 import {expansionFor} from "../lib/packing/carton-expansion";
 import {ManifestSite} from "./manifest-site";
 import {taskCopy} from "../lib/packing/workbench-task-copy";
-import {canEstimate,claimManifestWorker,manifestConflicts,parkManifestWorker} from "../lib/packing/manifest-client";
+import {canEstimate,openManifestWorker,manifestConflicts,parkManifestWorker} from "../lib/packing/manifest-client";
 import {fromMillimeters,toMillimeters,type LengthUnit} from "../lib/packing/units";
 import type {ManifestSheet} from "../lib/packing/business-manifest";
 import {handlingCopy} from "../lib/packing/handling-copy";
@@ -59,12 +59,13 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
   const checkpoint=useRef<ManifestPlan|undefined>(undefined);
   const [retained,setRetained]=useState(false);
   const stats=useMemo(()=>plan?summarizeManifest(plan):undefined,[plan]);
-  const [previous,setPrevious]=useState<(NonNullable<typeof stats>&{missing:number;label:string})>();
+  const [previous,setPrevious]=useState<(NonNullable<typeof stats>&{missing:number;mode?:StackMode})>();
   const [selected,setSelected]=useState(0);
   const [progress,setProgress]=useState<number|null>(null);
   const [failed,setFailed]=useState(false);
   const [confirmed,setConfirmed]=useState(false);
   const action=useRef<Worker|null>(null);
+  const startup=useRef<AbortController|null>(null);
   const timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
   const report=useRef<HTMLElement|null>(null);
   const limits=useRef<HTMLDivElement>(null);
@@ -78,16 +79,21 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
   const footprint=current?footprintMetrics(current):undefined;
   const format=(v:number)=>v.toLocaleString(lang,{maximumFractionDigits:6});
   function stop(){
+    startup.current?.abort();startup.current=null;
     action.current?.terminate();action.current=null;clearTimeout(timer.current);
   }
   const endSearch=useCallback(()=>{
     stop();setProgress(null);
     setRetained(!!checkpoint.current);setFailed(!checkpoint.current);
   },[]);
-  const start=useCallback((input:{file:File}|{sheet:ManifestSheet;settings:ManifestSettings;stay?:boolean})=>{
+  const start=useCallback(async(input:{file:File}|{sheet:ManifestSheet;settings:ManifestSettings;stay?:boolean})=>{
+    stop();
+    const controller=new AbortController();
+    startup.current=controller;
     checkpoint.current=undefined;setRetained(false);setPlan(undefined);setSelected(0);setFailed(false);setProgress(0);setLocked(false);
     try{
-      const worker=action.current??claimManifestWorker();
+      const worker=await openManifestWorker(controller.signal);
+      if(controller.signal.aborted){worker.terminate();return;}
       action.current=worker;
       const fail=()=>{if(action.current===worker)endSearch();};
       function post(command:typeof input){
@@ -127,7 +133,7 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
       });
       if("file" in input&&parsed)receive(parsed);
       else post(input);
-    }catch{stop();setProgress(null);setFailed(true);}
+    }catch{if(!controller.signal.aborted)endSearch();}
   },[initial,parsed,endSearch]);
   useEffect(()=>{
     const id=window.setTimeout(()=>start({file}),0);
@@ -135,7 +141,7 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
   },[file,start]);
   function update(next:Partial<ManifestSettings>){
     if(locked||busy)return;
-    if(stats)setPrevious({...stats,missing,label:modeLabel});
+    if(stats)setPrevious({...stats,missing,mode:settings.stackMode});
     setRetained(false);checkpoint.current=undefined;
     setSettings(s=>({...s,...next}));setPlan(undefined);setFailed(false);setConfirmed(false);setSelected(0);
   }
@@ -159,7 +165,7 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
     const layers=auto?plan?.automatic?.layers?.[row]??2:settings.stackMode==="height"?99:2;
     return {layers:automatic(row)?layers:1,topKg:0};
   };
-  const modeLabel=settings.stackMode==="auto"?msg("auto"):settings.stackMode?h[settings.stackMode]:h.custom;
+  const modeLabel=(mode?:StackMode)=>mode==="auto"?msg("auto"):mode?h[mode]:h.custom;
   const space=useMemo(()=>current?manifestClearances(current):undefined,[current]);
   const editRule=(row:number,patch:Partial<ReturnType<typeof rule>>)=>
     update({stacking:{...settings.stacking,[row]:{...rule(row),...patch}}});
@@ -188,6 +194,7 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
   const byId=new Map(sheet?.rows.map(r=>[r.product.id,r]));
   const contained=(id:string)=>{const row=byId.get(id)!;return row.cartons/row.product.quantity;};
   const pending=plan?.result.remaining.filter(p=>p.quantity>0)??[];
+  const unassigned=useMemo(()=>plan?unassignedHandlingUnits(plan):0,[plan]);
   const missing=pending.reduce((sum,p)=>sum+contained(p.id)*p.quantity,0);
 
   const showReport=()=>{
@@ -205,11 +212,11 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
         ...(p.cargoType==="pallet"?["","",""]:[rate.length,rate.width,rate.height])];
     }
     const lines:(string|number)[][]=[
-      [t.draft,sheet.name,t.cartons,totals.cartons,t.unallocated,missing,t.balance,plan.review.balanceWarnings,t.missing,plan.review.unassigned],
+      [t.draft,sheet.name,t.cartons,totals.cartons,t.unallocated,missing,t.balance,plan.review.balanceWarnings,t.missing+" ("+t.units+")",unassigned],
       [t.review,j.origin,...(expansion?[expansionCopy.title+" (%)",expansion,t.loose,sheet.totals.loose,expansionCopy.enteredVolume+" (m³)",csvNumber(source.totals.volume),expansionCopy.plannedVolume+" (m³)",csvNumber(sheet.totals.volume)]:[]),...(retained?[msg("retained")]:[])],[j.confirm,j.bound,plan.lowerBound,"m²",plan.floorArea/1e6,t.gap+" (mm)",settings.clearance,
-        msg("head")+" (mm)",settings.minHeadroom??0,msg("pallets"),Number(!auto&&settings.stackMode!=="loose"&&settings.allowPalletStack!==false),h.spacing+" (mm)",manifestMm(plan.automatic?.gap??settings.cargoGap??0),...(plan.automatic?[msg("light")+" (kg)",plan.automatic.lightLimitKg,msg("turns"),plan.automatic.turns,h.load+" (kg)",plan.automatic.topKg]:[])],[policy,settings.stackMode?h.warning:j.stackNote,j.stacked,plan.stacked,j.tailFill,csvNumber(plan.tailFill),j.sets,plan.counts.flat().reduce((n,g)=>n+g.sets,0),h.label,modeLabel],
-      [t.number,t.type,t.load,t.unload,t.stop,t.row,"SKU",t.units,t.pallets,t.cartons,t.gross+" (kg)","X (mm)","Y (mm)","Z (mm)","ΔX (mm)","ΔY (mm)","ΔZ (mm)",j.support+" ("+t.load+")",j.kits,t.part,j.layers,j.rating+" (kg)",t.balance,copy.destination,
-        ...[copy.nominal,copy.measured,copy.axes].flatMap(x=>["L","W","H"].map(a=>x+" "+a+" ("+(x===copy.axes?"%":"mm")+")"))]
+        msg("head")+" (mm)",settings.minHeadroom??0,msg("pallets"),Number(!auto&&settings.stackMode!=="loose"&&settings.allowPalletStack!==false),h.spacing+" (mm)",manifestMm(plan.automatic?.gap??settings.cargoGap??0),...(plan.automatic?[msg("light")+" (kg)",plan.automatic.lightLimitKg,msg("turns"),plan.automatic.turns,h.load+" (kg)",plan.automatic.topKg]:[])],[policy,settings.stackMode?h.warning:j.stackNote,j.stacked,plan.stacked,j.tailFill,csvNumber(plan.tailFill),j.sets,plan.counts.flat().reduce((n,g)=>n+g.sets,0),h.label,modeLabel(settings.stackMode)],
+      [t.number,t.type,t.load,t.unload,t.stop,t.row,"SKU",t.units,t.pallets,t.cartons,t.gross+" (kg)","X (mm)","Y (mm)","Z (mm)","ΔX (mm)","ΔY (mm)","ΔZ (mm)",j.support+" ("+t.load+")",j.kits,copy.partCode,j.layers,j.rating+" (kg)",t.balance,copy.destination,
+        ...[copy.nominal,copy.measured,copy.expansion].flatMap(x=>["L","W","H"].map(a=>x+" "+a+" ("+(x===copy.expansion?"%":"mm")+")"))]
     ];
     plan.result.loads.forEach(({plan:load},i)=>load.placements.forEach((b,n)=>{
       const r=byId.get(b.productId)!;
@@ -284,8 +291,8 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
           <div className="manifest-table"><table><thead><tr>
             {[h.label,t.type,t.unallocated,msg("moves"),msg("lift"),h.load,h.spacing,h.headroom,j.tailFill].map(title=><th key={title} scope="col">{title}</th>)}
           </tr></thead><tbody>
-          {[{...stats,missing,label:modeLabel},previous].map((row,i)=>row&&<tr key={i}>
-            <th scope="row">{i?msg("previous"):msg("current")} · {row.label}</th>
+          {[{...stats,missing,mode:settings.stackMode},previous].map((row,i)=>row&&<tr key={i}>
+            <th scope="row">{i?msg("previous"):msg("current")} · {modeLabel(row.mode)}</th>
             <td><bdi>{row.containers}</bdi></td><td>{format(row.missing)}</td><td>{row.contact}</td>
             <td>{showLength(row.lift)} {lengthUnit}</td><td>{showWeight(row.pressure)} {weightUnit}</td>
             {[row.distance,row.head].map((n,j)=><td key={j}>{Number.isFinite(n)?showLength(n)+" "+lengthUnit:"—"}</td>)}
@@ -366,7 +373,7 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
         {settings.allowSmallTail&&settings.containerId!=="20gp"&&<p>{j.tailNote}</p>}
       {plan&&<section ref={report} tabIndex={-1} className="manifest-results" aria-label={t.draft}>
         <p>{j.bound} {plan.lowerBound} · {format(plan.floorArea/1e6)} m²</p>
-        <p role="status" className={missing||plan.review.balanceWarnings||plan.review.unassigned?"manifest-note":undefined}>{t.draft} · {t.balance} {plan.review.balanceWarnings} · {t.missing} {plan.review.unassigned}</p>
+        <p role="status" className={missing||plan.review.balanceWarnings||unassigned?"manifest-note":undefined}>{t.draft} · {t.balance} {plan.review.balanceWarnings} · {t.missing} ({t.units}) {format(unassigned)}</p>
         {!!pending.length&&<p className="manifest-note">{t.remaining} · {pending.map(p=>"#"+byId.get(p.id)!.row+" "+p.sku+" × "+p.quantity*contained(p.id)).join(" / ")}</p>}
         {!!plan.overArea.length&&<p role="alert">{j.area} · {plan.overArea.map(x=>x.name+" × "+x.sets+" ("+format(x.required/1e6)+" > "+format(x.available/1e6)+" m²)").join(" / ")}</p>}
         {plan.result.complete&&plan.lowerBound===plan.result.loads.length&&<p>{h.minimum} · {plan.lowerBound}</p>}
@@ -386,7 +393,7 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
             <div><dt>{h.load}</dt><dd>{showWeight(space.topKg)} {weightUnit}</dd></div>
           </dl>}
           {!busy&&<fieldset disabled={!!log||editingInputs} style={{minWidth:0,margin:0,padding:0,border:0}}><ManifestSite settings={siteSettings} {...{selected,plan,sheet,lengthUnit,weightUnit,showLength,showWeight}}
-            onLocked={setLocked} onChange={updated=>{if(stats)setPrevious({...stats,missing,label:modeLabel});setPlan(updated);setConfirmed(false);setRevision(n=>n+1);}}/></fieldset>}
+            onLocked={setLocked} onChange={updated=>{if(stats)setPrevious({...stats,missing,mode:settings.stackMode});setPlan(updated);setConfirmed(false);setRevision(n=>n+1);}}/></fieldset>}
           <ManifestSequence key={selected+"-"+revision} {...{selected,plan,settings,byId,lengthUnit,weightUnit,showLength,showWeight}}/>
         </>}
       </section>}

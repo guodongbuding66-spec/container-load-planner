@@ -579,6 +579,15 @@ export function PackingApp() {
       },parkManifestWorker);
     }
   }, [hydrated, initialLocaleReady, language, numberLocale]);
+  // A stored language may still be fetching its dictionary. Do not make
+  // it compete with a hidden 3D scene or a file picked during startup.
+  // Once mounted, keep the scene alive across later dialogs and steps.
+  const [spacePreviewStarted, setSpacePreviewStarted] = useState(false);
+  useEffect(() => {
+    if (spacePreviewStarted || !hydrated || !initialLocaleReady || manifestFile) return;
+    const frame = requestAnimationFrame(() => setSpacePreviewStarted(true));
+    return () => cancelAnimationFrame(frame);
+  }, [spacePreviewStarted, hydrated, initialLocaleReady, manifestFile]);
   const [restoredLocalDraft,setRestoredLocalDraft] = useState(false);
   const [visibleProducts, setVisibleProducts] = useState<Set<string>>(new Set());
   const [customContainers, setCustomContainers] = useState<ContainerSpec[]>([]);
@@ -3005,7 +3014,7 @@ export function PackingApp() {
             </div>
             <div className="panel space-stage-preview" hidden={workflow==="pallet-only"}>
               <div className="space-overview"><strong>{transportSpaceName(container)}</strong><span>{showDims(container.length,container.width,container.height)}</span><span>{showWeight(container.maxWeight)} {weightUnit} {tr("最大净载重","max. payload")}</span></div>
-              <WizardGpuSlot id="space"><SpaceModelPreview space={container} wizardStepPreview/></WizardGpuSlot>
+              <WizardGpuSlot id="space">{spacePreviewStarted ? <SpaceModelPreview space={container} wizardStepPreview/> : loadingPreview()}</WizardGpuSlot>
             </div>
           </div>
           {(workflow!=="pallet-only"||!!container.exclusions?.length)&&<SiteExclusionSettings
