@@ -5,7 +5,8 @@ import type {ManifestSheet} from "./business-manifest";
 import {allocateFleet} from "./fleet";
 import {parseFleetBackup,serializeFleetBackup} from "./fleet-file";
 import {fleetPool} from "./fleet-inventory";
-import {adoptManifestScene,adoptOrderScene} from "./fleet-scene-adoption";
+import {reviewPlan} from "./plan-review";
+import {fleetSceneProducts,adoptManifestScene,adoptOrderScene} from "./fleet-scene-adoption";
 import {planManifest,prepareManifest,type ManifestSettings} from "./manifest-fleet";
 import {editPlan} from "./plan-edit";
 import {SAMPLE_PRODUCTS} from "./presets";
@@ -135,4 +136,20 @@ describe("order scene adoption",()=>{
     candidate.placements[0].productId="tampered";
     expect(adoptOrderScene(value,0,candidate)).toBeUndefined();
   });
+});
+
+it("reviews each cabinet against its remaining pool without treating the next cabinet as a shortage",()=>{
+  const sheet=fixture(16),{products}=prepareManifest(sheet,settings);
+  const {result}=planManifest(sheet,settings);
+  expect(result.complete).toBe(true);
+  expect(result.loads.length).toBeGreaterThan(1);
+  const inputs=products.map(p=>({...p,mustLoad:true}));
+  for(const [i,load] of result.loads.entries()){
+    const scoped=fleetSceneProducts(inputs,result,i);
+    expect(reviewPlan(load.plan,scoped).checks.find(c=>c.id==="data")?.state).toBe("pass");
+    expect(scoped.every(p=>p.quantity===load.plan.summaries.find(s=>s.productId===p.id)?.requested)).toBe(true);
+  }
+  const partial={...result,loads:result.loads.slice(0,1)};
+  expect(reviewPlan(partial.loads[0].plan,fleetSceneProducts(inputs,partial,0)).checks.find(c=>c.id==="data")?.state).toBe("fail");
+  expect(inputs.every(p=>p.mustLoad&&p.quantity===16)).toBe(true);
 });

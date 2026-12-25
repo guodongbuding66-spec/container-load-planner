@@ -152,3 +152,21 @@ export function adoptManifestScene(sheet:ManifestSheet,plan:FieldPlan,settings:M
     return {...plan,result,review,counts,unload,automatic,stacked,tailFill};
   }catch{return;}
 }
+
+// A fleet snapshot's requested counts are the pool *before* this container.
+// Count the actual units assigned elsewhere by immutable product id, not SKU.
+// Order-wide mandatory shortfalls stay visible even when a bin is full.
+export function fleetSceneProducts(products:PackingRequest["products"],result:FleetResult,index:number){
+  if(!result.loads[index])return [];
+  const previous=new Map<string,number>(),allocated=new Map<string,number>();
+  for(const [i,entry] of result.loads.entries()){
+    for(const {productId:id} of entry.plan.placements){
+      if(i<index)previous.set(id,(previous.get(id)??0)+1);
+      allocated.set(id,(allocated.get(id)??0)+1);
+    }
+  }
+  return products.map(p=>({
+    ...p,quantity:p.quantity-(previous.get(p.id)??0),
+    mustLoad:p.mustLoad&&(allocated.get(p.id)??0)!==p.quantity,
+  }));
+}

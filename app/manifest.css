@@ -49,3 +49,28 @@
 .manifest-sizing strong {color:var(--text-primary);font-variant-numeric:tabular-nums}
 .manifest-controls .manifest-expansion {font-weight:600;color:var(--text-primary)}
 .manifest-body .manifest-space {grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));font-variant-numeric:tabular-nums}
+
+/* Keep the step-seven navigator inside the scrolling area. The dialog title,
+   close button and confirmation footer must remain reachable at any zoom. */
+.feature-dialog.feature-dialog-fullscreen[open]:has(.manifest-live) {
+  display:grid;
+  grid-template-rows:auto minmax(0,1fr) auto;
+  grid-template-columns:minmax(0,1fr);
+  overflow:hidden;
+}
+.feature-dialog.feature-dialog-fullscreen:has(.manifest-live) > .feature-dialog-body {
+  min-height:0;
+  overflow:auto;
+  overscroll-behavior:contain;
+  scroll-padding-block-start:10px;
+}
+.feature-dialog:has(.manifest-live) .feature-dialog-heading > div {min-width:0;overflow-wrap:anywhere;}
+.feature-dialog:has(.manifest-live) .feature-dialog-heading p {
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+@media(max-width:680px),(max-height:600px) {
+  .feature-dialog:has(.manifest-live) .feature-dialog-heading {padding:6px 10px;align-items:center;}
+  .feature-dialog:has(.manifest-live) .feature-dialog-heading p {display:none;}
+  .feature-dialog:has(.manifest-live) .feature-dialog-footer {max-block-size:30dvh;overflow:auto;}
+  .feature-dialog:has(.manifest-live) .result-task-nav {position:static;}
+}

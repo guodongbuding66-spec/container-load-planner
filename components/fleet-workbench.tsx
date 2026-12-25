@@ -68,17 +68,17 @@ export function FleetWorkbench({plan,palletIds,cartons,products,ids,unloadIds,di
   const locate=useRef<((id:string,step?:boolean)=>void)|null>(null);
   const host=useRef<HTMLDivElement>(null);
   const jump=useRef<HTMLDivElement>(null);
-  const loading=direction==="load",unitIds=loading?ids:unloadIds??ids;
+  const loading=step===0||direction==="load",unitIds=loading?ids:unloadIds??ids;
   const idOf=(b:PlacedBox)=>plan.palletization?b.palletIds?.[0]??b.id:b.id;
   const sequence=useMemo(()=>{
-    if(direction==="load"||!unloadIds)return plan;
+    if(loading||!unloadIds)return plan;
     const rank=new Map(unloadIds.map((v,i)=>[v,i]));
     // The scene clips a prefix. Reverse the actual unload order, preserving the
     // internal carton order of each handling unit. Do not rewrite the source.
     const id=(b:PlacedBox)=>(plan.palletization&&b.palletIds?.[0])||b.id;
     const placements=plan.placements.slice().sort((a,b)=>rank.get(id(b))!-rank.get(id(a))!);
     return {...plan,placements};
-  },[plan,direction,unloadIds]);
+  },[plan,loading,unloadIds]);
   const count=ids.length,current=step===0?count:Math.max(0,step);
   const onBoard=step===0?count:step<0?0:loading?step:count-step+1;
   const ranks=new Set(loading?unitIds.slice(0,onBoard):unitIds.slice(count-onBoard));
@@ -115,7 +115,7 @@ export function FleetWorkbench({plan,palletIds,cartons,products,ids,unloadIds,di
   const fromCount=(n:number)=>{
     if(n>=plan.placements.length){change("load",0);return;}
     const m=new Set(sequence.placements.slice(0,n).map(idOf)).size;
-    change(direction,!m?-1:loading?m:count-m+1);
+    change(loading?"load":"unload",!m?-1:loading?m:count-m+1);
   };
   useEffect(()=>{
     if(!playing||editor.enabled||pane!=="view")return;
@@ -214,17 +214,17 @@ export function FleetWorkbench({plan,palletIds,cartons,products,ids,unloadIds,di
         <div className="packing-timeline">
           <button type="button" className="timeline-play" disabled={!count||editing||editor.enabled}
             aria-label={playing?tr("暂停码垛动画"):tr("播放码垛动画")} onClick={()=>{
-              if(!playing&&(step<=0||step>=count))move(direction,1);
+              if(!playing&&(step<=0||step>=count))move(loading?"load":"unload",1);
               setPlaying(!playing);
             }}>{playing?<Pause size={15}/>:<Play size={15}/>}</button>
           <div className="timeline-count"><strong>{step===0?r.full:loading?t.load:t.unload} <bdi>{current} / {count}</bdi></strong>
             <span>{t.cartons} {inView} / {loaded}</span>
           </div>
           <input type="range" aria-label={j.check} min={loading?0:1} max={Math.max(count,1)}
-            value={step===0?(loading?count:1):current} disabled={editing||!count} onChange={e=>change(direction,Number(e.target.value)||-1)}/>
+            value={step===0?(loading?count:1):current} disabled={editing||!count} onChange={e=>change(loading?"load":"unload",Number(e.target.value)||-1)}/>
           <div className="timeline-step-controls">
             <button type="button" aria-label={tr("上一步")} disabled={editing||current<=(loading?0:1)||(!step&&!loading)}
-              onClick={()=>change(direction,current-1||-1)}><ChevronLeft size={14}/></button>
+              onClick={()=>change(loading?"load":"unload",current-1||-1)}><ChevronLeft size={14}/></button>
             <select aria-label={tr("播放速度")} value={speed} onChange={e=>setSpeed(Number(e.target.value))}>
               {[1,2,4].map(n=><option key={n} value={n}>{n}×</option>)}
             </select>

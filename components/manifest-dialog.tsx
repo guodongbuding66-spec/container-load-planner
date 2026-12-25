@@ -20,6 +20,7 @@ import type {ManifestSheet} from "../lib/packing/business-manifest";
 import {handlingCopy} from "../lib/packing/handling-copy";
 import {summarizeManifest} from "../lib/packing/manifest-comparison";
 import {manifestClearances} from "../lib/packing/manifest-clearances";
+import {fleetSceneProducts} from "../lib/packing/fleet-scene-adoption";
 import {prepareManifest} from "../lib/packing/manifest-fleet";
 import type {ManifestPlan,ManifestSettings,StackMode} from "../lib/packing/manifest-fleet";
 import {buildKitGroups} from "../lib/packing/manifest-kits";
@@ -169,9 +170,9 @@ export function ManifestDialog({file,parsed,clearance,onClose,download,lengthUni
   const frozen=busy||locked||editingInputs||sceneDirty;
   const sceneProducts=useMemo(()=>{
     if(!plan||!sheet||sheet.error||busy)return [];
-    try{return prepareManifest(sheet,plan.automatic?{...siteSettings,lightLimitKg:plan.automatic.lightLimitKg}:siteSettings).products;}catch{return [];}
+    try{return fleetSceneProducts(prepareManifest(sheet,plan.automatic?{...siteSettings,lightLimitKg:plan.automatic.lightLimitKg}:siteSettings).products,plan.result,selected);}catch{return [];}
   },
-    [plan,sheet,busy,siteSettings]);
+    [plan,sheet,busy,siteSettings,selected]);
   const automatic=(row:number)=>!!settings.stackMode&&!settings.stacking?.[row]&&
     (!(settings.stackMode==="loose"||auto||settings.allowPalletStack===false)||!sheet.rows.find(r=>r.row===row)?.pallets);
   const palletBlocked=(row:number)=>(auto||settings.stackMode==="loose"||settings.allowPalletStack===false)&&!!sheet.rows.find(r=>r.row===row)?.pallets;
