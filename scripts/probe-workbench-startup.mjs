@@ -5,7 +5,7 @@ import { chromium } from "@playwright/test";
 import { startStaticRelease } from "./serve-static-release.mjs";
 
 const site = await startStaticRelease(process.argv[2] || "out");
-const hold = Number(process.argv[3] || 1000);
+const hold = Number(process.argv[3] || 8000);
 const browser = await chromium.launch({
   executablePath: process.env.QA_CHROMIUM_PATH,
   args: ["--enable-unsafe-swiftshader"],
@@ -14,20 +14,31 @@ try {
   for (const [lang, width, block] of [["zh", 1440, "stylesheet"], ["ar", 390, "script"]]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 500 });
     const page = await context.newPage();
-    const errors = [], styles = [], workers = [];
+    const errors = [], styles = [], workers = [], retries = [];
     page.on("pageerror", error => errors.push(error.message));
-    page.on("request", req => { if (req.resourceType() === "stylesheet") styles.push(req.url()); });
+    page.on("request", req => {
+      if (req.resourceType() === "stylesheet") styles.push(req.url());
+      if (req.url().endsWith("?retry=1")) retries.push(req.url());
+    });
     page.on("worker", worker => {
       if (/\/workers\/manifest-[0-9a-f]+\.js/.test(worker.url())) workers.push(worker.url());
     });
     await page.addInitScript(locale => localStorage.setItem("cargo-fit-language", locale), lang);
     let unblock;
     const blocked = new Promise(resolve => { unblock = resolve; });
-    let paused = false;
+    await page.addInitScript(() => {
+      window.filePosts = 0;
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function(message, ...args) {
+        if (message?.file instanceof File) ++window.filePosts;
+        return post.call(this, message, ...args);
+      };
+    });
+    let paused = "";
     await page.route("**/_next/static/**", async route => {
       const url = route.request().url();
       if (!paused && (block === "stylesheet" ? url.endsWith(".css") : url.includes("/chunks/app/app/page-"))) {
-        paused = true;
+        paused = url;
         await blocked;
       }
       await route.continue();
@@ -41,16 +52,22 @@ try {
       assert.equal(await gate.getAttribute("lang"), lang);
       // No focus or hover. This is how a native mobile chooser can return.
       await picker.setInputFiles({ name: "probe.xlsx", mimeType: "application/octet-stream", buffer: Buffer.from("invalid") });
-      await page.waitForTimeout(hold);
       assert.ok(paused && await picker.isVisible(), "Picker must remain usable while " + block + " is delayed");
       assert.equal(await gate.evaluate(el => el.intakeFile?.name), "probe.xlsx");
-      assert.equal(workers.length, 1, "One worker should be warming");
-      console.log({ lang, block, intake, hold });
+      await page.waitForTimeout(hold);
+      if (hold >= 8000) {
+        await page.locator("dialog[open]").filter({ hasText: "probe.xlsx" }).waitFor({ timeout: 5000 });
+        assert.deepEqual(retries, [paused + "?retry=1"]);
+      }
+      console.log({ lang, block, intake, hold, retries: retries.length });
     } finally {
       unblock();
     }
     await page.locator("dialog[open]").filter({ hasText: "probe.xlsx" }).waitFor();
     assert.equal(await gate.evaluate(el => !!el.intakeFile || el.hasAttribute("data-pending")), false);
+    await page.waitForLoadState("load");
+    await page.waitForFunction(() => window.filePosts > 0);
+    assert.equal(await page.evaluate(() => window.filePosts), 1, "Late response must not restart file processing");
     await page.keyboard.press("Escape");
     await page.getByTestId("quick-manifest").waitFor();
     assert.equal(workers.length, 1, "A warm worker must be handed off exactly once");
