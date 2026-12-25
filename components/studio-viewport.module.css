@@ -1,0 +1,34 @@
+.viewport {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: #f6f9fa;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.viewport canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.floor, .gpu {
+  pointer-events: none;
+}
+.floor { z-index: 0; }
+.gpu { z-index: 1; }
+.viewport .gpu[hidden] { display: none; }
+.ink {
+  z-index: 2;
+  cursor: grab;
+  outline-offset: -3px;
+}
+.ink:focus-visible {
+  outline: 2px solid #0f766e;
+}

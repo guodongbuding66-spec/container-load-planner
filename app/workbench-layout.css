@@ -990,3 +990,8 @@ html:is(:lang(ru),:lang(it),:lang(pl),:lang(nl)) .cargo-workbench .cargo-entry-g
   height: auto;
   line-height: 1.3;
 }
+
+.cargo-workbench .studio-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.cargo-workbench .button.studio-entry { color:var(--text-primary);border:1px solid #168578; background:color-mix(in srgb,#14b8a6 12%,transparent);font-weight:650; }
+.cargo-workbench .button.studio-entry:hover { color:#fff; background:#086b64; }
+.cargo-workbench .button.studio-entry svg { flex-shrink:0; }
