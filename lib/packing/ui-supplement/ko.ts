@@ -2391,6 +2391,7 @@ const labels: Readonly<Record<string, string>> = {
   "For matching packaging, vehicle dimensions and constraints, calibration data adjusts quote estimates using actual/predicted ratios. Geometry is unchanged; validation data is not fitted.": "포장, 차량 치수 및 제약 조건을 일치시키기 위해 보정 데이터는 실제/예측 비율을 사용하여 견적 예상치를 조정합니다. 지오메트리는 변경되지 않았으며, 검증 데이터는 적용되지 않습니다.",
   "For ordinary cartons, check vertical alignment first. Consider an interlock only after verifying support conditions. Face contact does not establish compression strength, and top coverage does not authorize stacking.": "일반 판지의 경우, 먼저 수직 정렬을 확인하십시오. 지원 조건을 확인한 후에만 인터록을 고려하십시오. 얼굴 접촉은 압축 강도를 설정하지 않으며, 상단 커버는 스택을 허용하지 않습니다.",
   "For pallet-only mode, set a cargo height limit for every available specification.": "팔레트 전용 모드의 경우, 사용 가능한 모든 사양에 대해 화물 높이 제한을 설정합니다.",
+  "For tilted loads, check support, center of gravity and securing method.": "화물을 기울여 배치할 때는 지지 상태, 무게 중심 및 고정 방법을 확인하세요.",
   "Forecast adjustment matches calibration records by interior and door clearance, payload, cargo, packaging and solver settings.": "예측 조정은 내부 및 도어 클리어런스, 페이로드, 화물, 포장 및 솔버 설정에 따라 보정 기록과 일치합니다.",
   "Foreign currency": "외국 통화",
   "Foreign currency / rate": "외국 통화 / 환율",

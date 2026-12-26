@@ -2391,6 +2391,7 @@ const labels: Readonly<Record<string, string>> = {
   "For matching packaging, vehicle dimensions and constraints, calibration data adjusts quote estimates using actual/predicted ratios. Geometry is unchanged; validation data is not fitted.": "パッケージ，車両寸法，制約条件を一致させるために，キャリブレーションデータは実際／予測比を用いて価格推定を調整する。 幾何学的な変化はなく，検証データはフィットされない。",
   "For ordinary cartons, check vertical alignment first. Consider an interlock only after verifying support conditions. Face contact does not establish compression strength, and top coverage does not authorize stacking.": "普通箱では，まず垂直配列を確認する。 支承条件を確認した後にインタロックを考慮する。 面接触は圧縮強度を確立しないし，トップカバーは積層を許可しない。",
   "For pallet-only mode, set a cargo height limit for every available specification.": "パレットのみモードでは、利用可能なすべての仕様に対して荷物の高さ制限を設定します。",
+  "For tilted loads, check support, center of gravity and securing method.": "傾けて配置する場合は、支持状態、重心、固定方法を確認してください。",
   "Forecast adjustment matches calibration records by interior and door clearance, payload, cargo, packaging and solver settings.": "予測調整は，内部とドアの隙間，ペイロード，貨物，包装，ソルバの設定によるキャリブレーション記録と一致する。",
   "Foreign currency": "外貨",
   "Foreign currency / rate": "外貨",

@@ -2407,6 +2407,7 @@ const labels: Readonly<Record<string, string>> = {
   "For matching packaging, vehicle dimensions and constraints, calibration data adjusts quote estimates using actual/predicted ratios. Geometry is unchanged; validation data is not fitted.": "相同包裝版本、實測櫃尺寸和計算約束內，以校準集的實裝／預測比例生成報價修正參考；不修改幾何箱位，也不以驗收集擬合。",
   "For ordinary cartons, check vertical alignment first. Consider an interlock only after verifying support conditions. Face contact does not establish compression strength, and top coverage does not authorize stacking.": "普通紙箱優先檢視豎向對齊；錯縫適用於支撐條件已確認的貨物。面積貼合不代表抗壓合格，頂層覆蓋也不代表可以疊託。",
   "For pallet-only mode, set a cargo height limit for every available specification.": "只打託時，請給每種啟用規格填寫貨物限高。",
+  "For tilted loads, check support, center of gravity and securing method.": "傾斜擺放時，請複核支撐、重心與固定方式。",
   "Forecast adjustment matches calibration records by interior and door clearance, payload, cargo, packaging and solver settings.": "修正參考按相同櫃型淨空、門洞、載重、貨物、包裝與演算法設定匹配校準記錄。",
   "Foreign currency": "外幣程式碼",
   "Foreign currency / rate": "外幣／匯率",

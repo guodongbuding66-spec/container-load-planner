@@ -14,7 +14,7 @@ import { createSceneLabelMaterial, LABEL_RENDER_ORDER, tryLayoutSceneLabel, scen
 import { markArtworkUrl, resolveMarkBoard, type MarkFace } from "../lib/packing/shipping-mark-artwork";
 import { MARK_ASPECT, markLines, type ShippingMark } from "../lib/packing/shipping-mark";
 import { cartonMarkPlacement, type MarkQuarterTurn } from "../lib/packing/carton-mark-placement";
-import {sceneCargoGeometry,sceneCrateParts,sceneYaw,type SceneBoard} from "../lib/packing/scene-pose";
+import {sceneCargoGeometry,sceneCrateParts,sceneRotation,type SceneBoard} from "../lib/packing/scene-pose";
 import {physicalSize,type Frame} from "../lib/packing/pose-frame";
 import { packagingRenderBatches } from "../lib/packing/packaging-render-batches";
 import {paintKraftTile,paintTape,type CartonTapeBand} from "./carton-pbr";
@@ -184,16 +184,16 @@ function PackagingInstances({ parts, scale, offset, onSelect, acceptPoint, geome
     const dummy = new THREE.Object3D();
     const phases=materials[0].map ? new Float32Array(parts.length*2) : undefined;
     const basisMatrix=new THREE.Matrix4(),u=new THREE.Vector3(),v=new THREE.Vector3(),n=new THREE.Vector3();
-    const up=new THREE.Vector3(0,1,0);
+    const pose=new THREE.Quaternion(),euler=new THREE.Euler();
     parts.forEach((part, i) => {
-      const [dx,dz,dy]=part.visualSize??[part.unrotated?.[0]??part.dx,part.dz,part.unrotated?.[1]??part.dy];
+      const [dx,dz,dy]=part.visualSize??[part.unrotated?.[0]??part.dx,part.unrotated?.[2]??part.dz,part.unrotated?.[1]??part.dy];
       if(reduced)dummy.scale.set(dx*scale,dz*scale,dy*scale);
       else dummy.scale.setScalar(scale);
       if(part.visualAxes){
         const [a,b,c]=frameSceneBasis(part.visualAxes);
         dummy.setRotationFromMatrix(basisMatrix.makeBasis(u.fromArray(a),v.fromArray(b),n.fromArray(c)));
       }else dummy.rotation.set(0,0,0);
-      if(part.yawDeg)dummy.rotateOnWorldAxis(up,sceneYaw(part));
+      if(part.unrotated)dummy.quaternion.premultiply(pose.setFromEuler(euler.set(...sceneRotation(part))));
       dummy.position.set((part.x + part.dx / 2) * scale + offset.x, (part.z + part.dz / 2) * scale + offset.y, (part.y + part.dy / 2) * scale + offset.z);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
@@ -327,5 +327,5 @@ export function CargoSurfaceLabels({sku,source,dimensions,count,instanceRef,mark
 /** Selection is separate from measurements; the Dimensions switch never clears selection. */
 export function SelectionOutline({box,scale,offset}:{box:Frame;scale:number;offset:THREE.Vector3}) {
   const [dx,dy,dz]=physicalSize(box);
-  return <mesh name="selection-outline" rotation={[0,sceneYaw(box),0]} position={[(box.x+box.dx/2)*scale+offset.x,(box.z+box.dz/2)*scale+offset.y,(box.y+box.dy/2)*scale+offset.z]} raycast={()=>{}}><boxGeometry args={[dx*scale,dz*scale,dy*scale]}/><meshBasicMaterial visible={false}/><Edges color="#da8c2e" depthTest={false} depthWrite={false} renderOrder={LABEL_RENDER_ORDER-1}/></mesh>;
+  return <mesh name="selection-outline" rotation={sceneRotation(box)} position={[(box.x+box.dx/2)*scale+offset.x,(box.z+box.dz/2)*scale+offset.y,(box.y+box.dy/2)*scale+offset.z]} raycast={()=>{}}><boxGeometry args={[dx*scale,dz*scale,dy*scale]}/><meshBasicMaterial visible={false}/><Edges color="#da8c2e" depthTest={false} depthWrite={false} renderOrder={LABEL_RENDER_ORDER-1}/></mesh>;
 }

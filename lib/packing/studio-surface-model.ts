@@ -2,7 +2,8 @@ import {orientationAxes,validOrientationSigns} from "./cargo-body";
 import {cargoShapeOf,cylinderAxisOf,type ShapeFields} from "./cargo-shape";
 import {buildSolidModel,defaultSolidModel,type SolidModel} from "./solid-model";
 import {add,cross,dot,mul,norm,pointInPolygon,sub,type V2,type V3} from "./solid-math";
-import {studioLocalPointToWorld,studioLocalVectorToWorld,validStudioRotation,type RotationBody} from "./studio-rotation";
+import {validStudioRotation,type RotationBody} from "./studio-rotation";
+import {forward,hasPose,poseAxes,poseKey} from "./rotation-math";
 import type {StudioPoint as Point} from "./studio-types";
 import type {OrientationCode} from "./types";
 
@@ -50,6 +51,26 @@ export function studioModel(p?:ShapeFields){
 }
 
 const cache=new WeakMap<RotationBody,{model:SolidModel;key:string;surface:Geometry}>();
+// One local triangle topology per imported part and scale. Rebuilding and
+// classifying every coplanar patch on each drag or tilt costs more than
+// transforming the mesh. The world points and BVH still belong to the pose.
+const topology=new WeakMap<SolidModel,{key:string;surface:Geometry}>();
+function transformedShell(source:Geometry,transform:(p:V3)=>V3):Geometry{
+  const mapped=new Map<Point,Point>();
+  function apply(p:Point){
+    const hit=mapped.get(p);
+    if(hit)return hit;
+    const v=transform(xyz(p));
+    if(!v.every(Number.isFinite))throw Error("Invalid vertex");
+    const next=point(v);
+    mapped.set(p,next);
+    return next;
+  }
+  const edge=([a,b]:Edge):Edge=>[apply(a),apply(b)];
+  return {...source,vertices:source.vertices.map(apply),edges:source.edges.map(edge),
+    triangles:source.triangles.map(([a,b,c])=>[apply(a),apply(b),apply(c)]),
+    centers:source.centers.map(apply),bores:source.bores.map(edge)};
+}
 const boxModel=defaultSolidModel("box",[100,100,100]);
 const edgeKey=(i:number,j:number)=>i<j?i+"/"+j:j+"/"+i;
 const curved=new Set(["cylinder","tube","frustum","reel","ellipsoid","capsule","bend"]);
@@ -57,13 +78,16 @@ export const innerRing=(r:Ring,k:number):Ring=>({c:r.c,u:mul(r.u,k),v:mul(r.v,k)
 
 // Recognise interior loops of coplanar mesh patches. Shared triangulation
 // diagonals cancel. Do not treat an isolated open boundary as a bore.
-function meshLoops(points:Point[],faces:number[][],out:Geometry){
-  const patches=new Map<string,{n:V3;boundary:Map<string,[number,number]>}>();
-  for(const [a,b,c] of faces){
-    const v=xyz(points[a]),n=norm(cross(sub(xyz(points[b]),v),sub(xyz(points[c]),v)));
-    const key=[...n.map(x=>Math.round(x*1e7)),Math.round(dot(n,v)*1e5)].join("/");
-    const patch=patches.get(key)??{n,boundary:new Map<string,[number,number]>()};
-    patches.set(key,patch);
+function meshLoops(points:Point[],faces:number[][],out:Geometry,patchOf:(index:number)=>number){
+  const patches=new Map<number,{n:V3;boundary:Map<string,[number,number]>}>();
+  for(const [index,[a,b,c]] of faces.entries()){
+    const key=patchOf(index);
+    let patch=patches.get(key);
+    if(!patch){
+      const v=xyz(points[a]),n=norm(cross(sub(xyz(points[b]),v),sub(xyz(points[c]),v)));
+      patch={n,boundary:new Map()};
+      patches.set(key,patch);
+    }
     for(const [i,j]of [[a,b],[b,c],[c,a]]){
       const k=edgeKey(i,j);
       if(!patch.boundary.delete(k))patch.boundary.set(k,[i,j]);
@@ -94,11 +118,11 @@ function meshLoops(points:Point[],faces:number[][],out:Geometry){
         const a=xyz(points[ids[i]]),b=xyz(points[ids[(i+1)%ids.length]]);
         const signed=dot(n,cross(sub(a,origin),sub(b,origin)));
         area+=signed;
-        moment=add(moment,mul(add(origin,add(a,b)),signed/3));
+        moment=add(moment,mul(add(sub(a,origin),sub(b,origin)),signed/3));
       }
       if(area>=-1e-9)continue;
       const loop=ids.map(id=>points[id]);
-      const center=point(mul(moment,1/area));
+      const center=point(add(origin,mul(moment,1/area)));
       if(pointInPolygon(project(center),loop.map(project)))out.centers.push(center);
       for(let i=0;i<loop.length;i++)out.bores.push([loop[i],loop[(i+1)%loop.length]]);
     }
@@ -106,26 +130,43 @@ function meshLoops(points:Point[],faces:number[][],out:Geometry){
 }
 
 export function geometry(b:RotationBody,p?:ShapeFields):Geometry|undefined{
-  const model=studioModel(p)??(b.yawDeg?boxModel:undefined);
+  const model=studioModel(p)??(hasPose(b)?boxModel:undefined);
   if(!model)return;
   const code=(b.orientation??"LWH") as OrientationCode;
   if(!["LWH","WLH","WHL","LHW","HLW","HWL"].includes(code)||!validOrientationSigns(code,b.orientationSigns))return;
   const size=b.unrotated??[b.dx,b.dy,b.dz],pos=xyz(b);
   if(!validStudioRotation(b)||!size.every(n=>Number.isFinite(n)&&n>0)||!pos.every(Number.isFinite))return;
-  const key=[...size,...pos,b.dx,b.dy,b.dz,b.yawDeg,code,b.orientationSigns?.join()].join("/");
+  const key=[...size,...pos,b.dx,b.dy,b.dz,poseKey(b),code,b.orientationSigns?.join()].join("/");
   const old=cache.get(b);
   if(old?.key===key&&old.model===model)return old.surface;
   const axes=orientationAxes(code,b.orientationSigns);
+  // Compile the rigid transform once per body, not once per mesh vertex.
+  const basis=hasPose(b)?poseAxes(b):undefined,localCenter=mul(size,.5);
+  const center=add(pos,mul([b.dx,b.dy,b.dz],.5));
   const world=(v:V3)=>{
     const local=axes.map((a,i)=>size[i]*(a.negative?1-v[a.original]:v[a.original])) as V3;
-    return b.yawDeg?studioLocalPointToWorld(b,local):add(pos,local);
+    return basis?add(center,forward(basis,sub(local,localCenter))):add(pos,local);
   };
   const dir=(v:V3)=>{
     const local=axes.map((a,i)=>size[i]*(a.negative?-1:1)*v[a.original]) as V3;
-    return b.yawDeg?studioLocalVectorToWorld(b,local):local;
+    return basis?forward(basis,local):local;
   };
-  const built=buildSolidModel(model);
   const single=model.parts.length===1?model.parts[0]:undefined;
+  if(single?.kind==="mesh"&&(basis||pos.some(n=>n!==0))){
+    const id=[...size,code,b.orientationSigns?.join()].join("/");
+    let local=topology.get(model);
+    if(local?.key!==id){
+      const [dx,dy,dz]=size;
+      const surface=geometry({x:0,y:0,z:0,dx,dy,dz,orientation:code,orientationSigns:b.orientationSigns},{solidModel:model});
+      if(!surface)return;
+      local={key:id,surface};
+      topology.set(model,local);
+    }
+    const surface=transformedShell(local.surface,basis?v=>add(center,forward(basis,sub(v,localCenter))):v=>add(pos,v));
+    cache.set(b,{key,model,surface});
+    return surface;
+  }
+  const built=buildSolidModel(model);
   const mesh=model.parts.some(p=>p.kind==="mesh");
   const out:Geometry={mesh,triangles:[],vertices:[],edges:[],bores:[],centers:[],rims:[],caps:[],walls:[],rounds:[],certified:!!single?.mesh?.closed&&!single.mesh.proxyOnly};
   const index=new Map<string,number>(),points:Point[]=[];
@@ -158,8 +199,11 @@ export function geometry(b:RotationBody,p?:ShapeFields):Geometry|undefined{
   // Join closed faces by shared edges. Vertex connectivity alone incorrectly
   // joins two independent shells whose tips happen to touch at one vertex.
   const components=out.certified?Array.from({length:polygons.size},(_,i)=>i):undefined;
-  const root=(i:number)=>{
-    while(components&&components[i]!==i){components[i]=components[components[i]];i=components[i];}
+  // Adjacent faces define planar patches. Hashing world-plane offsets
+  // breaks a bore into fragments after a long move or a three-axis tilt.
+  const patches=components?.slice();
+  const root=(i:number,parents=components)=>{
+    while(parents&&parents[i]!==i){parents[i]=parents[parents[i]];i=parents[i];}
     return i;
   };
   let face=0;
@@ -179,6 +223,9 @@ export function geometry(b:RotationBody,p?:ShapeFields):Geometry|undefined{
       const i=ids[k],j=ids[(k+1)%ids.length],id=edgeKey(i,j);
       const edge=edges.get(id)??{i,j,n:normal,flat:true,count:0,balance:0,face};
       if(components)components[root(edge.face)]=root(face);
+      if(patches&&edge.count===1&&dot(edge.n,normal)>0&&Math.hypot(...cross(edge.n,normal))<1e-7){
+        patches[root(edge.face,patches)]=root(face,patches);
+      }
       edge.count++;edge.balance+=i<j?1:-1;
       if(Math.abs(dot(edge.n,normal))<1-1e-10)edge.flat=false;
       edges.set(id,edge);
@@ -199,7 +246,9 @@ export function geometry(b:RotationBody,p?:ShapeFields):Geometry|undefined{
   // A single shell is required for the winding test. Nested shells with
   // uncertain orientation may otherwise cancel and hide a containment.
   if(components&&components.some((_,i)=>root(i)!==root(0)))out.certified=false;
-  if(mesh)meshLoops(points,faces,out);
+  // Open, decimated or disconnected boundaries are not certified through
+  // holes. Surface, edge and vertex picks still use the original triangles.
+  if(mesh&&out.certified)meshLoops(points,faces,out,i=>root(i,patches));
   const caps=built.caps.map(v=>({ring:{c:world(v.center),u:dir(v.u),v:dir(v.v)},inner:v.inner}));
   if(single?.kind==="bend"){
     // Reconstruct the radial frame from the transformed first cap and

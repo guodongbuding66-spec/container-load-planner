@@ -60,6 +60,8 @@ export type FloorPalletConfig = {
 };
 export type PlacedPallet = {
   /** Positive rotation about the physical centre in degrees. x,y,dx,dy describe the world AABB. */
+  rollDeg?:number;
+  pitchDeg?:number;
   yawDeg?:number;
   unrotated?:[number,number,number];
   /** Adopted conservative loading envelope; physical base and cargo geometry stay unchanged. */
@@ -224,6 +226,8 @@ export type ReverseCountResult = {
 
 export type PlacedBox = {
   /** Positive rotation about the physical centre in degrees. x,y,dx,dy describe the world AABB. */
+  rollDeg?:number;
+  pitchDeg?:number;
   yawDeg?:number;
   unrotated?:[number,number,number];
   /** Signed world X/Y/Z axes preserve all four horizontal turns of asymmetric bodies. */

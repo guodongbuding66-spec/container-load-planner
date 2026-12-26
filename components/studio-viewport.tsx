@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef } from "react";
 import * as THREE from "three";
-import {studioLocalPointToWorld,studioRotatedPart,studioWorldPointToLocal,type RotationBody} from "../lib/packing/studio-rotation";
+import {hasPose,studioWorldVectorToLocal,studioLocalPointToWorld,studioRotatedPart,studioWorldPointToLocal,type RotationBody} from "../lib/packing/studio-rotation";
 import {studioSurface,nearestSurface,nearestHoleAlongRay} from "../lib/packing/studio-surface";
 import {planeNormal,type SnapKind} from "../lib/packing/studio-geometry";
 import { placedPackagingParts } from "../lib/packing/packaging";
@@ -27,8 +27,8 @@ const box = (r:Rect)=>new THREE.Box3(vector(r),new THREE.Vector3(r.x+r.dx,r.y+r.
 const center = (r:Rect)=>({x:r.x+r.dx/2,y:r.y+r.dy/2,z:r.z+r.dz/2});
 const envelope = (i:StudioItem):Rect=>i.kind==="pallet" && i.enclosureHeight ? {...i,dz:i.enclosureHeight} : i;
 const offsetBy = (r:Rect,d:Point):Rect=>({...r,x:r.x+d.x,y:r.y+d.y,z:r.z+d.z});
-const corners = (r:Rect)=>Array.from({length:8},(_,i)=>r.yawDeg&&r.unrotated?
-  new THREE.Vector3(...studioLocalPointToWorld(r,[i&1?r.unrotated[0]:0,i&2?r.unrotated[1]:0,i&4?r.dz:0])):
+const corners = (r:Rect)=>Array.from({length:8},(_,i)=>hasPose(r)&&r.unrotated?
+  new THREE.Vector3(...studioLocalPointToWorld(r,[i&1?r.unrotated[0]:0,i&2?r.unrotated[1]:0,i&4?r.unrotated[2]:0])):
   new THREE.Vector3(
   r.x+(i&1?r.dx:0),r.y+(i&2?r.dy:0),r.z+(i&4?r.dz:0)));
 const edges = [[0,1],[1,3],[3,2],[2,0],[0,4],[1,5],[2,6],[3,7],[4,5],[5,7],[7,6],[6,4]];
@@ -156,7 +156,7 @@ export function studioPieces(items:StudioItem[],shapes?:StudioViewportProps["sha
       const color=new THREE.Color(owner.color).lerp(new THREE.Color("#dab38a"),.16);
       const shape=shapes?.get(owner.productId);
       if(shape){
-        const key=JSON.stringify([owner.productId,owner.orientation,owner.orientationSigns,owner.yawDeg,owner.unrotated,owner.dx,owner.dy,owner.dz]);
+        const key=JSON.stringify([owner.productId,owner.orientation,owner.orientationSigns,owner.rollDeg,owner.pitchDeg,owner.yawDeg,owner.unrotated,owner.dx,owner.dy,owner.dz]);
         if(!cache.has(key)){
           const data=studioSurface({...owner,...origin},shape);
           cache.set(key,data?.triangles.flatMap(t=>t.map(vector)));
@@ -199,9 +199,9 @@ export function studioHit(ray:THREE.Ray,pieces:Piece[]){
       continue;
     }
     const r=piece.rect;
-    if(r.yawDeg&&r.unrotated){
+    if(hasPose(r)&&r.unrotated){
       const local=new THREE.Ray(new THREE.Vector3(...studioWorldPointToLocal(r,ray.origin.toArray())),
-        ray.direction.clone().applyAxisAngle(new THREE.Vector3(0,0,1),-r.yawDeg*Math.PI/180));
+        new THREE.Vector3(...studioWorldVectorToLocal(r,ray.direction.toArray())));
       if(!local.intersectBox(new THREE.Box3(new THREE.Vector3(),new THREE.Vector3(...r.unrotated)),candidate))continue;
       candidate.set(...studioLocalPointToWorld(r,candidate.toArray()));
     }
@@ -233,24 +233,23 @@ export function studioLandmark(ray:THREE.Ray,all:Piece[],props:StudioViewportPro
     if(bestHole&&depth>=bestHole.depth)continue;
     if(front&&ray.origin.distanceTo(vector(front.at))+1e-5<depth)continue;
     const hand=point(virtual);
-    const shape=props.shapes?.get(p.owner.productId),probe=query(hand,["hole"]);
+    const shape=props.shapes?.get(p.owner.productId),probe={...query(hand,["hole"]),plane:from?.[normal]};
     const axial=nearestHoleAlongRay(p.owner,shape,point(ray.origin),point(ray.direction),probe,
       front?ray.origin.distanceTo(vector(front.at)):Infinity);
     if(axial){
       if(!bestHole||axial.depth<bestHole.depth)bestHole={at:axial.target,depth:axial.depth};
       continue;
     }
-    const found=nearestSurface(p.owner,shape,hand,probe);
-    if(found)bestHole={at:found.target,depth};
+
   }
   if(bestHole)return {at:bestHole.at,kind:"hole"};
   if(front){
     const piece=front.piece;
     const hand=front.at;
-    if(piece.triangles||piece.rect.yawDeg){
+    if(piece.triangles||hasPose(piece.rect)){
       const shape=front.item.kind==="box"?props.shapes?.get(front.item.productId):undefined;
       // Points and edges get priority over a distance-zero hit on a face.
-      for(const set of [["hole","vertex","mid","center"],["edge"],["curve","face"]] as SnapKind[][]){
+      for(const set of [["vertex","mid","center"],["edge"],["curve","face"]] as SnapKind[][]){
         const kinds=set.filter(k=>enabled.has(k));
         if(!kinds.length)continue;
         const found=nearestSurface(piece.rect,shape,hand,query(hand,kinds));
@@ -384,7 +383,7 @@ function createCargoRenderer(host:HTMLElement,invalidate:()=>void){
         if(previous===pieces&&!active&&!wasMoving.has(owner.id))return;
         const d=active&&preview?preview.delta:origin;
         if(triangles)matrix.makeTranslation(r.x+d.x,r.y+d.y,r.z+d.z);
-        else if(r.yawDeg&&r.unrotated)matrix.makeRotationZ(r.yawDeg*Math.PI/180).scale(new THREE.Vector3(...r.unrotated))
+        else if(hasPose(r)&&r.unrotated)matrix.makeRotationFromEuler(new THREE.Euler((r.rollDeg??0)*Math.PI/180,(r.pitchDeg??0)*Math.PI/180,(r.yawDeg??0)*Math.PI/180,"ZYX")).scale(new THREE.Vector3(...r.unrotated))
           .setPosition(r.x+d.x+r.dx/2,r.y+d.y+r.dy/2,r.z+d.z+r.dz/2);
         else matrix.makeScale(r.dx,r.dy,r.dz).setPosition(r.x+d.x+r.dx/2,r.y+d.y+r.dy/2,r.z+d.z+r.dz/2);
         mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,active&&!preview?.valid?invalid:color);changed=true;
@@ -428,8 +427,8 @@ function frame(ctx:Ink,v:StudioProjection,r:Rect,color:string,width=1){
   const pts=corners(r).map(p=>v.project(p));
   for(const [a,b] of edges)stroke(ctx,pts[a],pts[b],color,width);
 }
-function faces(v:StudioProjection,yaw=0){
-  const toward=yaw?v.toward.clone().applyAxisAngle(new THREE.Vector3(0,0,1),-yaw*Math.PI/180):v.toward;
+function faces(v:StudioProjection,r?:Rect){
+  const toward=r?new THREE.Vector3(...studioWorldVectorToLocal(r,v.toward.toArray())):v.toward;
   return [
     {ids:toward.z>0?[4,5,7,6]:[0,1,3,2],light:1.14,weight:Math.abs(toward.z)},
     {ids:toward.x>0?[1,3,7,5]:[0,2,6,4],light:.59,weight:Math.abs(toward.x)},
@@ -463,7 +462,7 @@ function paintProjected(ctx:Ink,v:StudioProjection,pieces:Piece[],preview:Previe
     }
     const projected=corners(r).map(p=>v.project(p));
     ctx.globalAlpha=opacity;
-    for(const {ids,light} of r.yawDeg?faces(v,r.yawDeg):visible)polygon(ctx,ids.map(i=>projected[i]),color.clone().multiplyScalar(light).getStyle(),"rgba(44,32,22,.4)",.8);
+    for(const {ids,light} of hasPose(r)?faces(v,r):visible)polygon(ctx,ids.map(i=>projected[i]),color.clone().multiplyScalar(light).getStyle(),"rgba(44,32,22,.4)",.8);
   }
   ctx.globalAlpha=1;
 }
@@ -628,7 +627,7 @@ function paintDecorations(ctx:Ink,v:StudioProjection,p:StudioViewportProps,bay:R
       if(grouped){combined.union(box(r));continue;}
       if(active){ctx.setLineDash([4,4]);frame(ctx,v,envelope(item),"#8c9fab");ctx.setLineDash([]);}
       const pts=corners(r).map(q=>v.project(q));
-      for(const face of r.yawDeg?faces(v,r.yawDeg):visible)polygon(ctx,face.ids.map(i=>pts[i]),warning&&active?"rgba(239,68,68,.18)":"rgba(9,176,154,.13)");
+      for(const face of hasPose(r)?faces(v,r):visible)polygon(ctx,face.ids.map(i=>pts[i]),warning&&active?"rgba(239,68,68,.18)":"rgba(9,176,154,.13)");
       frame(ctx,v,r,"rgba(255,255,255,.8)",3.6);
       frame(ctx,v,r,active?accent:"#00796d",2);
     }

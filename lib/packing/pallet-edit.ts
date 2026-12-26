@@ -15,7 +15,7 @@ import type { PackingResult, PlacedBox, PlacedPallet, ProductInput } from "./typ
 export const MAX_CONSOLIDATION_PALLETS=6;
 export const MAX_CONSOLIDATION_CARTONS=240;
 export const MAX_ORDER_RELEASES=6;
-type PalletCartonPose=Pick<PlacedBox,"x"|"y"|"z"|"dx"|"dy"|"dz"|"orientation"|"orientationSigns"|"yawDeg"|"unrotated">;
+type PalletCartonPose=Pick<PlacedBox,"x"|"y"|"z"|"dx"|"dy"|"dz"|"orientation"|"orientationSigns"|"rollDeg"|"pitchDeg"|"yawDeg"|"unrotated">;
 export type PalletConsolidationMove={cartonId:string;targetId:string;pose:PalletCartonPose};
 export type PalletConsolidationStep={palletIds:string[];releaseId:string;moves:PalletConsolidationMove[]};
 export type PalletConsolidationEdit=PalletConsolidationStep&{type:"consolidate";sourceKey:string};
@@ -61,8 +61,8 @@ export function palletContentMeasures(p:PlacedPallet,cargo:PlacedBox[]):PalletRe
 }
 export function betterPalletContent(a:PalletRepackMeasures,b:PalletRepackMeasures){return a.cargoTopMm<b.cargoTopMm-EPS||Math.abs(a.cargoTopMm-b.cargoTopMm)<EPS&&a.footprintMm2<b.footprintMm2-EPS;}
 export const palletContentsSourceKey=(plan:PackingResult,products:ProductInput[],id:string|null)=>JSON.stringify([id,plan.id,plan.createdAt,plan.workflow,plan.strategy,plan.palletization,plan.palletBuild,plan.container,plan.clearance,plan.loadingRules,plan.pallets,plan.placements,plan.deliveryIdentity,products]);
-export function palletCartonPose({x,y,z,dx,dy,dz,orientation,orientationSigns,yawDeg,unrotated}:PalletCartonPose):PalletCartonPose {
-  return {x,y,z,dx,dy,dz,orientation,orientationSigns,yawDeg,unrotated};
+export function palletCartonPose({x,y,z,dx,dy,dz,orientation,orientationSigns,rollDeg,pitchDeg,yawDeg,unrotated}:PalletCartonPose):PalletCartonPose {
+  return {x,y,z,dx,dy,dz,orientation,orientationSigns,rollDeg,pitchDeg,yawDeg,unrotated};
 }
 
 export function palletConsolidationUnits(plan:PackingResult){
@@ -175,10 +175,10 @@ function replicatePalletLayout(plan:PackingResult,sourceId:string,targetIds:stri
   for(const {pallet,info,groups} of targets){
     if(info.issue||!groups)throw Error(`${info.id} · ${PALLET_LAYOUT_ISSUE_TEXT[info.issue??"contents"].join(" / ")}`);
     for(const [i,group] of groups.entries())for(const [j,box] of group.boxes.entries()){
-      const {x,y,z,dx,dy,dz,orientation,orientationSigns,yawDeg,unrotated}=pattern[i].boxes[j];
+      const {x,y,z,dx,dy,dz,orientation,orientationSigns,rollDeg,pitchDeg,yawDeg,unrotated}=pattern[i].boxes[j];
       if([x-box.x,y-box.y,z-box.z,dx-box.dx,dy-box.dy,dz-box.dz].every(d=>Math.abs(d)<EPS)&&
-        yawDeg===box.yawDeg&&orientation===box.orientation&&JSON.stringify(orientationSigns)===JSON.stringify(box.orientationSigns))continue;
-      replacements.set(box.id,palletWorldBox({...box,x,y,z,dx,dy,dz,orientation,orientationSigns,yawDeg,unrotated},pallet));
+        rollDeg===box.rollDeg&&pitchDeg===box.pitchDeg&&yawDeg===box.yawDeg&&orientation===box.orientation&&JSON.stringify(orientationSigns)===JSON.stringify(box.orientationSigns))continue;
+      replacements.set(box.id,palletWorldBox({...box,x,y,z,dx,dy,dz,orientation,orientationSigns,rollDeg,pitchDeg,yawDeg,unrotated},pallet));
     }
   }
   if(!replacements.size)throw Error("所选托盘的摆放已一致 / Selected pallets already use this layout");
@@ -200,7 +200,7 @@ export function capturePalletLayer(plan:PackingResult,products:ProductInput[],id
  const config=specificationForPallet(plan.palletization,p).config,kits=new Map<string,number>();
  return parsePalletLayerTemplates([{version:1,id:`layer-${Date.now().toString(36)}-${++serial}`,name,revision,createdAt:new Date().toISOString(),sourcePallet:{length:config.length,width:config.width},products:sources.map(p=>({sourceProductId:p.id,sku:p.sku,length:p.length,width:p.width,height:p.height,setCode:normalizedSetCode(p),unitsPerSet:normalizedUnitsPerSet(p),shape:layerProductShape(p)})),items:local.map(b=>{const key=`${b.setCode}/${b.setNumber}`;if(b.setCode&&!kits.has(key))kits.set(key,kits.size+1);return {product:sources.findIndex(p=>p.id===b.productId),x:b.x-bounds.x,y:b.y-bounds.y,z:b.z-bounds.z,orientation:b.orientation,orientationSigns:b.orientationSigns,...yawFields(b),...(b.setCode?{kit:kits.get(key),item:b.setItemNumber}:{})};})}])[0];
 }
-const identity=(b:PlacedBox)=>JSON.stringify([b.id,b.productId,b.sku,b.weight,b.x,b.y,b.z,b.dx,b.dy,b.dz,b.orientation,b.orientationSigns,b.yawDeg,b.unrotated,b.setCode,b.setNumber,b.setItemNumber,b.palletIds,b.locked]);
+const identity=(b:PlacedBox)=>JSON.stringify([b.id,b.productId,b.sku,b.weight,b.x,b.y,b.z,b.dx,b.dy,b.dz,b.orientation,b.orientationSigns,b.rollDeg,b.pitchDeg,b.yawDeg,b.unrotated,b.setCode,b.setNumber,b.setItemNumber,b.palletIds,b.locked]);
 function validPoint(p:Delta){if(![p.x,p.y,p.z].every(Number.isFinite))throw new Error("坐标必须是有效数字 / Coordinates must be finite");}
 
 /** One complete-plan transaction; neither the order nor the source snapshot is mutated. */

@@ -70,14 +70,16 @@ function cellCenter(c:SolidCell){const info=collisionInfo(c);return info.center?
 function strictInside(point:V3,cell:SolidCell){return collisionPlanes(cell).every(p=>dot(p.normal,point)<p.offset-EPS);}
 function cellNormals(c:SolidCell){const info=collisionInfo(c);if(info.normals)return info.normals;const normals:V3[]=[];for(const p of collisionPlanes(c))if(!normals.some(a=>Math.abs(dot(a,p.normal))>1-1e-9))normals.push(p.normal);info.normals=normals;return normals;}
 function cellEdges(c:SolidCell){const info=collisionInfo(c);if(info.edges)return info.edges;const edges:V3[]=[];for(const f of c.faces)for(let i=0;i<f.length;i++){const v=norm(sub(c.vertices[f[(i+1)%f.length]],c.vertices[f[i]]));if(Math.hypot(...v)>EPS&&!edges.some(a=>Math.abs(dot(a,v))>1-1e-9))edges.push(v);}info.edges=edges;return edges;}
-/** SAT is exact for convex polytopes; padding adds conservative separation distance. */
-export function convexOverlap(a:SolidCell,b:SolidCell,gap=0){
- const ai=collisionInfo(a),bi=collisionInfo(b),ab=ai.bounds,bb=bi.bounds,padding=(a.padding??0)+(b.padding??0)+gap;
- if(ab.min.some((n,i)=>ab.max[i]+gap<=bb.min[i]+EPS||bb.max[i]+gap<=n+EPS))return false;
+/** SAT is exact for convex polytopes; padding adds conservative separation distance.
+ * A placement aisle is horizontal. Its support on a tilted axis is the
+ * radius times that axis's XY projection. Physical padding stays isotropic. */
+export function convexOverlap(a:SolidCell,b:SolidCell,gap=0,horizontalGap=false){
+ const ai=collisionInfo(a),bi=collisionInfo(b),ab=ai.bounds,bb=bi.bounds,pad=(a.padding??0)+(b.padding??0);
+ if(ab.min.some((n,i)=>{const d=horizontalGap&&i===2?0:gap;return ab.max[i]+d<=bb.min[i]+EPS||bb.max[i]+d<=n+EPS;}))return false;
  // An interior witness proves real penetration without enumerating every edge-cross axis.
  const ac=cellCenter(a),bc=cellCenter(b),mid=mul(add(ac,bc),.5);
  if(strictInside(ac,b)||strictInside(bc,a)||(strictInside(mid,a)&&strictInside(mid,b)))return true;
- const separated=(n:V3)=>{let amin=Infinity,amax=-Infinity,bmin=Infinity,bmax=-Infinity;for(const v of a.vertices){const d=dot(v,n);amin=Math.min(amin,d);amax=Math.max(amax,d);}for(const v of b.vertices){const d=dot(v,n);bmin=Math.min(bmin,d);bmax=Math.max(bmax,d);}return amax+padding<=bmin+EPS||bmax+padding<=amin+EPS;};
+ const separated=(n:V3)=>{const padding=pad+(horizontalGap?gap*Math.hypot(n[0],n[1]):gap);let amin=Infinity,amax=-Infinity,bmin=Infinity,bmax=-Infinity;for(const v of a.vertices){const d=dot(v,n);amin=Math.min(amin,d);amax=Math.max(amax,d);}for(const v of b.vertices){const d=dot(v,n);bmin=Math.min(bmin,d);bmax=Math.max(bmax,d);}return amax+padding<=bmin+EPS||bmax+padding<=amin+EPS;};
  for(const n of cellNormals(a))if(separated(n))return false;for(const n of cellNormals(b))if(separated(n))return false;
  for(const x of cellEdges(a))for(const y of cellEdges(b)){const n=cross(x,y);if(Math.hypot(...n)>1e-7&&separated(norm(n)))return false;}
  return true;

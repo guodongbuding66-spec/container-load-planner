@@ -2407,6 +2407,7 @@ const labels: Readonly<Record<string, string>> = {
   "For matching packaging, vehicle dimensions and constraints, calibration data adjusts quote estimates using actual/predicted ratios. Geometry is unchanged; validation data is not fitted.": "ولتحقيق التطابق بين التغليف وأبعاد المركبة والقيود، تعدل بيانات المعايرة تقديرات الأسعار باستخدام النسب الفعلية/المتوقعة. لم تتغير هندسة النموذج؛ ولم توضع بيانات التحقق.",
   "For ordinary cartons, check vertical alignment first. Consider an interlock only after verifying support conditions. Face contact does not establish compression strength, and top coverage does not authorize stacking.": "وبالنسبة للعلب العادية، يتحقق أولاً من التطابق الرأسي. ولا ينظر في الترابط إلا بعد التحقق من ظروف الدعم. ولا يحدد اللمس الوجهـي قوة الضغط، ولا يسمح التغطيـة العلويـة بالتكديس.",
   "For pallet-only mode, set a cargo height limit for every available specification.": "وفي حالة طريقة المنصات فقط، يحدد حد لطول الحمولة لكل مواصفات متاحة.",
+  "For tilted loads, check support, center of gravity and securing method.": "عند إمالة الحمولة، تحقّق من الارتكاز ومركز الثقل وطريقة التثبيت.",
   "Forecast adjustment matches calibration records by interior and door clearance, payload, cargo, packaging and solver settings.": "وتطابق تعديل التنبؤ سجلات المعايرة حسب المساحة الداخلية ومساحة الأبواب والحمولة النافعة والبضائع والتغليف ووضعيات الحاسم.",
   "Foreign currency": "العملة الأجنبية",
   "Foreign currency / rate": "العملة الأجنبية/سعر الصرف",

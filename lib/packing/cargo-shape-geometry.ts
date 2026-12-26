@@ -1,3 +1,4 @@
+import {hasTilt,poseAxes,poseKey,forward} from "./rotation-math";
 import {cargoSectionOutline} from "./cargo-profile";
 import {convexHull2,polygonArea,unionPolygons,type V2} from "./solid-math";
 import * as THREE from "three";
@@ -64,15 +65,17 @@ const projectionCache=new WeakMap<object,Map<string,V2[][]>>();
 export function cargoShapeProjections(p:ShapeFields,orientation:OrientationCode,view:CargoProjectionView,orientationSigns?:OrientationSigns,pose?:Frame):V2[][] {
   // For an elevation, rotation mixes length and width BEFORE projecting.
   // Stretching the original elevation to the new bounds erases recesses.
-  const angled=view!=="top"&&pose?.yawDeg&&pose.unrotated?pose:undefined;
-  const suffix=angled?"/"+angled.yawDeg+"/"+angled.unrotated!.join("/"):"";
+  const angled=pose?.unrotated&&(view!=="top"||hasTilt(pose))?pose:undefined;
+  const suffix=angled?"/"+poseKey(angled)+"/"+angled.unrotated!.join("/"):"";
   const source=p.solidModel??p,key=orientation+'/'+orientationSigns?.join()+'/'+view+suffix,bucket=projectionCache.get(source)??new Map<string,V2[][]>(),old=bucket.get(key);if(old)return old;
   const worldAxes=view==='top'?[0,1]:view==='side'?[0,2]:[1,2];let polys:V2[][]=[];
-  const rad=(angled?.yawDeg??0)*Math.PI/180,c=Math.cos(rad),s=Math.sin(rad);
+  const basis=angled?poseAxes(angled):undefined;
   const projectPoint=(v:number[]):V2=>{
     if(!angled)return [v[worldAxes[0]],v[worldAxes[1]]];
-    const [dx,dy]=angled.unrotated!;
-    return [view==="side"?(c*v[0]*dx-s*v[1]*dy)/angled.dx:(s*v[0]*dx+c*v[1]*dy)/angled.dy,v[2]];
+    const [dx,dy,dz]=angled.unrotated!;
+    const [x,y,z]=forward(basis!,[dx*v[0],dy*v[1],dz*v[2]]);
+    const n=[x/angled.dx,y/angled.dy,z/angled.dz];
+    return [n[worldAxes[0]],n[worldAxes[1]]];
   };
   if(p.solidModel){
     const axes=orientationAxes(orientation,orientationSigns),project=(v:number[]):V2=>projectPoint(axes.map(a=>(a.negative?1-v[a.original]:v[a.original])-.5));

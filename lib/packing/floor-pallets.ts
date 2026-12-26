@@ -1,3 +1,4 @@
+import {hasTilt,studioWorldPointToLocal,studioLocalPointToWorld} from "./studio-rotation";
 import {deckSupportMass,palletDeckSupportGeometry} from "./deck-support";
 import {parseUnitStacking} from "./unit-stacking";
 import {containerAccessoryWeight} from "./container-accessories";
@@ -161,6 +162,16 @@ export function palletAnchors(pallets: PlacedPallet[]): PlacedBox[] {
   return palletSupportBoxes(pallets).map(b => ({ ...b, productId: b.id }));
 }
 
+// A deck can own a tilted load without claiming a flat support patch.
+export function isFixtureDeck(b:PlacedBox,p:PlacedBox){
+  if(!hasTilt(b)||!b.unrotated||!p.supportOnly||p.id!==p.productId||Math.abs(b.z-p.z-p.dz)>.0001)return false;
+  const [w,h,d]=b.unrotated,[l,t]=p.unrotated??[p.dx,p.dy];
+  for(const i of [0,w])for(const j of [0,h])for(const k of [0,d]){
+    const [x,y]=studioWorldPointToLocal(p,studioLocalPointToWorld(b,[i,j,k]));
+    if(x<-.0001||y<-.0001||x>l+.0001||y>t+.0001)return false;
+  }
+  return true;
+}
 export function assignPalletReferences(boxes: PlacedBox[], pallets: PlacedPallet[], products: ProductInput[] = []): PlacedBox[] {
   const rules=new Map(products.map(p=>[p.id,p]));
   const levels = new Map<number, PlacedBox[]>(), refs = new Map<string, string[]>();
@@ -170,7 +181,7 @@ export function assignPalletReferences(boxes: PlacedBox[], pallets: PlacedPallet
   const result = new Map<string, PlacedBox>();
   for (const box of [...boxes].sort((a, b) => a.z - b.z)) {
     const ids = new Set<string>();
-    for (const below of levels.get(key(box.z)) ?? []) if (bodyContactArea(box,below,rules.get(box.productId),rules.get(below.productId))>.0001) for (const id of refs.get(below.id) ?? []) ids.add(id);
+    for (const below of levels.get(key(box.z)) ?? []) if (isFixtureDeck(box,below)||bodyContactArea(box,below,rules.get(box.productId),rules.get(below.productId))>.0001) for (const id of refs.get(below.id) ?? []) ids.add(id);
     refs.set(box.id, [...ids]); result.set(box.id, { ...box, palletIds: ids.size ? [...ids].sort() : undefined });
     for(const z of bodyTopLevels(box,rules.get(box.productId)))levels.set(key(z),[...(levels.get(key(z))??[]),box]);
   }

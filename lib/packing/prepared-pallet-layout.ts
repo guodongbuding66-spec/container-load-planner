@@ -7,7 +7,7 @@ import {looseReservationErrors} from "./loose-cargo";
 import {packagingInterior} from "./packaging";
 import type {PackingRequest, PackingResult, PalletBuildOptions, PlacedBox} from "./types";
 
-type PreparedCarton = Pick<PlacedBox,"productId"|"x"|"y"|"z"|"dx"|"dy"|"dz"|"weight"|"layer"|"orientation"|"orientationSigns"|"yawDeg"|"unrotated"|"setCode"|"setNumber"|"setItemNumber">;
+type PreparedCarton = Pick<PlacedBox,"productId"|"x"|"y"|"z"|"dx"|"dy"|"dz"|"weight"|"layer"|"orientation"|"orientationSigns"|"rollDeg"|"pitchDeg"|"yawDeg"|"unrotated"|"setCode"|"setNumber"|"setItemNumber">;
 export type PreparedPalletLayout = {version:1; units:{specificationId:string; cartons:PreparedCarton[]}[]};
 
 export function parsePreparedPalletLayout(value:unknown):PreparedPalletLayout|undefined {

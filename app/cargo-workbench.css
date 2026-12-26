@@ -200,6 +200,18 @@ body:has(.cargo-workbench) {
   background: white;
   box-shadow: 0 4px 18px #253a4220;
 }
+/* The primary form can replace a single loading line with several screens
+   of controls. Only defer the footer while this fallback exists. If a request
+   stalls, restore navigation after eight seconds, even with reduced motion.
+   The default stays visible if CSS animations are disabled entirely. */
+.cargo-workbench:is([data-workflow-step="2"],[data-workflow-step="4"],[data-workflow-step="5"])
+  .wizard-page:has(> .workbench-loading, > #loading-rules > .workbench-loading) + .stage-action-bar {
+  animation: pending-stage-actions 1ms step-end 8s backwards;
+}
+@keyframes pending-stage-actions {
+  from { visibility:hidden; }
+  to { visibility:visible; }
+}
 .stage-action-bar .stage-context { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
 .stage-action-bar .button.primary { min-height: 44px; padding-inline: 16px; }
 .stage-options,
@@ -252,6 +264,26 @@ body:has(.cargo-workbench) {
 .space-stage-preview .transport-model-controls { margin-bottom: 7px; }
 .space-stage-preview .transport-model-modes { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .space-stage-preview .space-model-section { margin-bottom: 0; }
+/* Keep step actions stationary even if the 3D module arrives mid-press.
+   Localized controls wrap at their natural width. The canvas shares its
+   reserved space with the quality selector and camera actions. */
+.cargo-workbench .wizard-space-viewport {
+  --preview-height:clamp(240px,36dvh,355px);
+  display:flex;
+  flex-direction:column;
+  height:calc(var(--preview-height) + 78px);
+  min-height:min-content;
+}
+.cargo-workbench .wizard-space-viewport[data-air="true"] { --preview-height:clamp(280px,45dvh,480px); }
+.cargo-workbench .wizard-space-viewport > * { flex:none; }
+.cargo-workbench .space-stage-preview .wizard-space-viewport > .fitted-model-preview {
+  flex:1 1 0px;
+  height:auto;
+  min-height:170px;
+}
+@media (max-width:640px) {
+  .cargo-workbench .wizard-space-viewport { height:calc(var(--preview-height) + 112px); }
+}
 .kit-pallet-rule { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--teal-soft); cursor: pointer; }
 .kit-pallet-rule input,.kit-row-checkbox { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--teal); }
 .kit-pallet-rule span { display: grid; gap: 3px; }
@@ -894,7 +926,7 @@ body:has(.cargo-workbench) { background:#f4f6f8; }
   cursor:pointer;
   transition: transform 150ms ease-out, border-color 150ms ease-out;
 }
-.quick-start-pill:hover:not(:disabled) { border-color:var(--brand-primary); transform: translateY(-1px); }
+.quick-start-pill:hover:not(:disabled) { border-color:var(--brand-primary); }
 .quick-start-pill.is-accent {
   background:var(--brand-primary);
   border-color:var(--brand-primary);
@@ -999,7 +1031,7 @@ body:has(.cargo-workbench) { background:#f4f6f8; }
   transition: transform 140ms ease-out, border-color 140ms ease-out, background-color 140ms ease-out, color 140ms ease-out;
 }
 .cargo-workbench :is(.button,.quick-start-pill,.mode-switch-pill,.icon-button):active:not(:disabled) {
-  transform: scale(0.98);
+  filter: brightness(.93);
 }
 
 /* Independent horizontal scroll container for wide TradePro tables & strict mobile width constraints */
@@ -1162,7 +1194,7 @@ body:has(.cargo-workbench) { background:#f4f6f8; }
   transition: transform 140ms ease-out, border-color 140ms ease-out, background-color 140ms ease-out, color 140ms ease-out;
 }
 .cargo-workbench :is(.loading-workflow-options button,.wizard-steps button,.model-preview-reset,.transport-model-modes button,.dimension-controls button,.result-strategy-switch button,.plan-view-switch button):active:not(:disabled) {
-  transform: scale(0.985);
+  filter: brightness(.93);
 }
 
 /* 3. Dimension Controls Color Pickers Inline Alignment */

@@ -187,3 +187,14 @@
   }
   .desk .panelHead button{flex:none}
 }
+
+.rotation{display:grid;gap:6px;min-width:0}
+.rotationHeader{display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap}
+.rotationHeader button{min-height:28px;padding-inline:7px;font-size:12px}
+.rotationTabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.rotationTabs button{display:grid;justify-items:center;gap:1px;min-width:0;padding:5px 2px;font-variant-numeric:tabular-nums}
+.rotationTabs bdi{max-width:100%;overflow-wrap:anywhere;white-space:normal;font-size:12px}
+.rotationTabs button[aria-pressed=true]{background:var(--key);color:var(--panel);border-color:var(--key)}
+.rotation small{line-height:1.4}
+.tiltOption{display:flex;align-items:center;gap:7px;color:var(--key);font-weight:600;cursor:pointer}
+.tiltOption input[type=checkbox]{width:16px;height:16px;accent-color:var(--key)}

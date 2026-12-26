@@ -1,4 +1,5 @@
 "use client";
+import {hasTilt,poseLabel} from "../lib/packing/rotation-math";
 import {displayDemoField} from "../lib/packing/display-examples";
 import {MAX_WORKSPACE_LINE_CARTONS,workspaceLineLimitWarning} from "../lib/packing/order-quantity-limit";
 import Link from "next/link";
@@ -155,6 +156,7 @@ import {supportsRowTrial} from "../lib/packing/row-trial";
 import type {FleetSnapshot} from "../lib/packing/fleet-tail";
 import { RemainingCapacity } from "./remaining-capacity";
 import { WizardGpuSlot, WizardGpuSurfaces } from "./wizard-gpu-surfaces";
+import { WizardSpacePreview } from "./wizard-space-preview";
 import { usePlanEditor } from "./use-plan-editor";
 import {parseSiteExclusions} from "../lib/packing/site-exclusions";
 import {SiteExclusionSettings} from "./site-exclusion-settings";
@@ -224,8 +226,6 @@ import {catalogName,tr, useLanguage, useInitialLocaleReady, getAppLanguage, tt, 
 
 // Keep the solver and editable draft available while specialised viewers load.
 function loadingPanel(){return <span role="status" className="workbench-loading">{taskCopy(getAppLanguage())("loading")}</span>;}
-function loadingPreview(){return <div className="scene-loading" role="status">{tr("正在准备三维视图…")}</div>;}
-const SpaceModelPreview = dynamic(() => import("./space-model-preview").then(m => m.SpaceModelPreview), { ssr:false, loading: loadingPreview });
 const Studio = dynamic(()=>import("./placement-studio"), {ssr:false,loading:loadingPanel});
 const studioTitles={zh:"自由摆放","zh-TW":"自由擺放",en:"Free placement",de:"Freie Platzierung",fr:"Placement libre",es:"Colocación libre",pt:"Posicionamento livre",ja:"自由配置",ko:"자유 배치",ar:"ترتيب حر",ru:"Свободное размещение",it:"Posizionamento libero",pl:"Swobodne rozmieszczanie",nl:"Vrij plaatsen"};
 const ProductCatalog = dynamic(() => Promise.all([import("./product-catalog"),prepareBarcodeEncoder()]).then(([m]) => m.ProductCatalog), { ssr:false, loading: loadingPanel });
@@ -260,13 +260,22 @@ const LongSupportPanel = dynamic(() => import("./long-support-panel").then(m => 
 const PlacementManifest = dynamic(() => import("./placement-manifest").then(m => m.PlacementManifest), { ssr:false, loading: loadingPanel });
 const OrderLineEditor = dynamic(() => import("./order-line-editor").then(m => m.OrderLineEditor), { ssr:false, loading: loadingPanel });
 const VehicleEngineeringReview = dynamic(() => import("./vehicle-engineering").then(m => m.VehicleEngineeringReview), { ssr:false, loading: loadingPanel });
-const VehicleEngineeringSettings = dynamic(() => import("./vehicle-engineering").then(m => m.VehicleEngineeringSettings), { ssr:false, loading: loadingPanel });
+const VehicleLimitsForm = dynamic(() => import("./vehicle-engineering").then(m => m.VehicleLimitsForm), { ssr:false, loading: loadingPanel });
 const SmartPasteImporter = dynamic(() => import("./smart-paste-importer").then(m => m.SmartPasteImporter), { ssr:false, loading: loadingPanel });
 const SkuLibraryDrawer = dynamic(() => Promise.all([import("./sku-library-drawer"),prepareBarcodeEncoder()]).then(([m]) => m.SkuLibraryDrawer), { ssr:false, loading: loadingPanel });
 const ContainerScene = dynamic(() => import("./container-scene").then((module) => module.ContainerScene), {
   ssr: false,
   loading: () => <div className="scene-loading" role="status">{tr("正在准备三维视图…")}</div>,
 });
+
+// Keep the summary in the first layout, and keep the draft after collapse.
+function VehicleEngineeringSettings({container,onChange}:{container:ContainerSpec;onChange:(next:ContainerSpec)=>void}) {
+  const [opened,setOpened]=useState(false);
+  return <details className="stage-options vehicle-limits" onToggle={event=>{if(event.currentTarget.open)setOpened(true);}}>
+    <summary>{tr("地板载荷与配重约束","Floor loads and balance limits")}{container.engineering?` · ${container.engineering.revision}`:""}</summary>
+    {opened&&<VehicleLimitsForm container={container} onChange={onChange}/>}
+  </details>;
+}
 
 const STORAGE_KEY = "cargo-fit-workspace-v1";
 const STORAGE_SAVE_DELAY_MS = 320;
@@ -2755,7 +2764,7 @@ export function PackingApp() {
     if(layout){setPreparedPalletLayout(layout);persistDraft({preparedPalletLayout:layout});}
   }
   const resultAngles=useMemo(()=>!result||dirty?[]:[...new Set([...(result.pallets??[]),...result.placements]
-    .flatMap(item=>item.yawDeg?[item.yawDeg]:[]))].sort((a,b)=>a-b),[result,dirty]);
+    .flatMap(item=>hasTilt(item)?[poseLabel(item)]:item.yawDeg?[item.yawDeg+"°"]:[]))].sort((a,b)=>a.localeCompare(b,"en",{numeric:true})),[result,dirty]);
   const openStudio=<button type="button" data-testid="free-placement" className="button studio-entry" disabled={!hydrated||upgradesDisabled||studioOpen}
     onClick={()=>{setIsPlaying(false);setStudioOpen(true);}}><Move3d size={17} aria-hidden="true"/>{studioTitles[language]}</button>;
   function finishStudio(doc:StudioState,plan?:PackingResult){
@@ -3083,7 +3092,7 @@ export function PackingApp() {
             </div>
             <div className="panel space-stage-preview" hidden={workflow==="pallet-only"}>
               <div className="space-overview"><strong>{transportSpaceName(container)}</strong><span>{showDims(container.length,container.width,container.height)}</span><span>{showWeight(container.maxWeight)} {weightUnit} {tr("最大净载重","max. payload")}</span></div>
-              <WizardGpuSlot id="space">{spacePreviewStarted ? <SpaceModelPreview space={container} wizardStepPreview/> : loadingPreview()}</WizardGpuSlot>
+              <WizardGpuSlot id="space"><WizardSpacePreview space={container} started={spacePreviewStarted}/></WizardGpuSlot>
             </div>
           </div>
           {(workflow!=="pallet-only"||!!container.exclusions?.length)&&<SiteExclusionSettings
@@ -3505,11 +3514,11 @@ export function PackingApp() {
               disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors||studioOpen} onAdopt={adoptDeckLayout}/>}
             {workflow!=="pallet-only"&&openStudio}<button className="button" onClick={()=>goToStep(3)}><ChevronLeft size={16}/>{tr("修改货物或布置","Edit cargo or layout")}</button></div></div>
           {resultAngles.length>0&&<div className="studio-pose-summary" data-testid="pose-summary">
-            <strong><bdi dir="ltr">Rz · {resultAngles.slice(0,5).map(a=>a.toLocaleString(numberLocale,{maximumFractionDigits:9})+"°").join(" / ")}{resultAngles.length>5?" … +"+(resultAngles.length-5):""}</bdi></strong>
+            <strong><bdi dir="ltr">{resultAngles.some(a=>a.startsWith("Rx"))?"XYZ":"Rz"} · {resultAngles.slice(0,5).map(a=>a.startsWith("Rx")?a:Number.parseFloat(a).toLocaleString(numberLocale,{maximumFractionDigits:9})+"°").join(" / ")}{resultAngles.length>5?" … +"+(resultAngles.length-5):""}</bdi></strong>
             <button type="button" className="button primary small" data-testid="pose-backup" onClick={backupWorkspace} disabled={hasPendingDimensionChanges||!!invalidNumericFields.size}><Download size={15}/>{tr("备份工作区","Back up workspace")} · JSON</button>
             <button type="button" className="button small" data-testid="pose-download" onClick={exportJson} disabled={!canExport}>{tr("导出方案 JSON","Export plan JSON")}</button>
             <button type="button" className="button small" data-testid="pose-csv" onClick={exportReadableCsv} disabled={!canExport}>{readableCsvLabel}</button>
-            <button type="button" className="button small" data-testid="pose-xlsx" onClick={()=>void downloadPackingListExcel()} disabled={!canExport}>Excel · XYZ / Rz</button>
+            <button type="button" className="button small" data-testid="pose-xlsx" onClick={()=>void downloadPackingListExcel()} disabled={!canExport}>Excel · XYZ / Rx Ry Rz</button>
           </div>}
           {expandedOrder && <div className="helper-text"><strong>{cartonExpansionLabels(language).title} <bdi dir="ltr">{cartonExpansionPercent.toLocaleString(numberLocale,{maximumFractionDigits:12})}%</bdi></strong> · {nominalProducts.some(p=>p.dimensionAllowance?.axisPercent)&&cartonAxisCopy[language][1]} {cartonExpansionLabels(language).exports}</div>}
           {result&&<div id="result-navigation" className="result-task-nav"><WorkbenchTabs label={tr("装柜结果","Loading results")} value={resultPane} onChange={pane=>{

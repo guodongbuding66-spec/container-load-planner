@@ -53,7 +53,7 @@ export function nearby<T extends Feature>(items:T[],accept:(lo:V3,hi:V3)=>boolea
 }
 
 const tolerance=1e-6;
-function separated(a:Triangle,b:Triangle,gap:number,delta:V3){
+function separated(a:Triangle,b:Triangle,gap:number,delta:V3,horizontal:boolean){
   const p=a.map(xyz),q=b.map(v=>add(xyz(v),delta));
   const edges=(t:V3[])=>[sub(t[1],t[0]),sub(t[2],t[1]),sub(t[0],t[2])];
   const u=edges(p),v=edges(q);
@@ -61,7 +61,7 @@ function separated(a:Triangle,b:Triangle,gap:number,delta:V3){
   function axis(w:V3){
     const length=Math.hypot(...w);
     if(!(length>1e-12))return false;
-    const clearance=gap*Math.hypot(w[0],w[1])+tolerance*length;
+    const clearance=gap*(horizontal?Math.hypot(w[0],w[1]):length)+tolerance*length;
     const a=dot(p[0],w),b=dot(p[1],w),c=dot(p[2],w);
     const d=dot(q[0],w),e=dot(q[1],w),f=dot(q[2],w);
     return Math.max(a,b,c)+clearance<Math.min(d,e,f)||Math.max(d,e,f)+clearance<Math.min(a,b,c);
@@ -77,11 +77,11 @@ function separated(a:Triangle,b:Triangle,gap:number,delta:V3){
 
 // Only certify strict separation. Coincident edges or a budget overrun do
 // not prove free space. The caller still has to test containment both ways.
-export function separatedShells(a:Triangle[],b:Triangle[],gap:number,delta:V3=[0,0,0]){
+export function separatedShells(a:Triangle[],b:Triangle[],gap:number,delta:V3=[0,0,0],horizontal=true){
   let budget=150000;
   function apart(x:Bounds,y:Bounds){
     for(let i=0;i<3;i++){
-      const d=tolerance+(i===2?0:gap);
+      const d=tolerance+(horizontal&&i===2?0:gap);
       if(x.hi[i]+d<y.lo[i]+delta[i]||y.hi[i]+delta[i]+d<x.lo[i])return true;
     }
     return false;
@@ -93,7 +93,7 @@ export function separatedShells(a:Triangle[],b:Triangle[],gap:number,delta:V3=[0
     if("left" in y)return visit(x,y.left)&&visit(x,y.right);
     for(const p of x.leaves)for(const q of y.leaves){
       if(apart(p,q))continue;
-      if(--budget<0||!separated(a[p.index],b[q.index],gap,delta))return false;
+      if(--budget<0||!separated(a[p.index],b[q.index],gap,delta,horizontal))return false;
     }
     return true;
   }
