@@ -1,4 +1,4 @@
-import {catalogTrial,quarterTurn,turnFields,turnPose} from "./manifest-site-turn";
+import {catalogTrial,truckExamples,quarterTurn,turnFields,turnPose} from "./manifest-site-turn";
 import {describe,it,expect} from "vitest";
 import {aisleTrials} from "./manifest-site-aisles";
 import {reflowBatch} from "./manifest-site-batch";
@@ -484,4 +484,16 @@ describe("loaded constant-radius turns",()=>{
     expect(forkReplay(p,["A"],"load",{...options,forklift})[0].issues).not.toContain("sweep");
     expect(forkReplay(p,["A"],"load",{...options,forklift:{...forklift,yardWidth:small-.001}})[0].issues).toContain("sweep");
   });
+});
+
+it("compares compact and standard trucks without substituting the nominal capacity or Wa into a loaded turn",()=>{
+  for(const example of Object.values(truckExamples)){
+    expect(example.trial).toMatchObject(example.spec);
+    expect(example.trial.payload).toBe(600);
+    expect(example.trial.payload).toBeLessThan(example.reference.kg);
+    expect(example.trial.axleRadius).not.toBe(example.reference.wa);
+    expect(example.trial.turnRadius).not.toBe(example.reference.wa);
+  }
+  expect(truckExamples.still.trial.truckWidth).toBe(990);
+  expect(truckExamples.linde.trial.truckWidth).toBe(1086);
 });

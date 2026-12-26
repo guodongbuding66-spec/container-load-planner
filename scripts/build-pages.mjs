@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { compileBrowserLocales } from "./compile-browser-locales.mjs";
 import { createHash } from "node:crypto";
 import { copyFile, readFile, readdir, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
@@ -54,9 +53,13 @@ for (const [name, key] of [["spreadsheet","NEXT_PUBLIC_SHEET_WORKER"],["manifest
 const temp=mkdtempSync(join(tmpdir(),"cargofit-locales-"));
 let build;
 try {
-  const languages=await compileBrowserLocales(temp);
+  if (existsSync("lib/packing/ui-supplement.ts")) {
+    const {compileBrowserLocales} = await import("./compile-browser-locales.mjs");
+    sharedEnv.CARGOFIT_LANGUAGES = JSON.stringify(await compileBrowserLocales(temp));
+    sharedEnv.NEXT_PUBLIC_PACKED_LOCALES = "1";
+  }
   build = spawnSync(process.execPath, [next, "build", "--webpack"], {
-    env: { ...sharedEnv, CARGOFIT_PAGES_WEBPACK:"1", CARGOFIT_LANGUAGES:JSON.stringify(languages), NEXT_PUBLIC_PACKED_LOCALES:"1" },
+    env: { ...sharedEnv, CARGOFIT_PAGES_WEBPACK:"1" },
     stdio: "inherit",
   });
 } finally {

@@ -4,17 +4,29 @@ import type {PackingResult,PlacedBox} from "./types";
 export const turnFields=["axleOffset","axleRadius","yardWidth","yardDepth"] as const;
 export type TurnInput=Partial<Record<typeof turnFields[number]|"centerLimit",number>>;
 export const catalogUrl="https://www.linde-mh.com/media/Datasheets/EN_ds_e14_e20_1251_en_a_1024_view.pdf#page=2";
-// Linde E16 C, series 1251, data sheet 10/2024, p. 2. Wa is NOT the
+// Linde E16 C, series 1251, VDI data sheet, p. 2. Wa is NOT the
 // radius traced by the drive axle and Q is NOT residual lifting capacity.
 export const catalog={
-  truckWidth:1086,truckLength:1869,forkLength:900,axleOffset:369.9,centerLimit:500,
+  truckWidth:1086,truckLength:1869,forkLength:900,axleOffset:369.9,centerLimit:500,mast:2141,
 } as const;
-export const catalogReference={wa:1458,kg:1600} as const;
+export const catalogReference={wa:1499,kg:1600} as const;
 // All other values are illustrative inputs. Never treat catalogue figures
 // as evidence of the user's load chart, shift attachment, mast or apron.
 export const catalogTrial:Forklift={
-  ...catalog,mast:2105,forkSpan:700,rise:70,maxLift:1900,payload:600,
+  ...catalog,forkSpan:700,rise:70,maxLift:1900,payload:600,
   turnRadius:2500,apron:5100,axleRadius:700,yardDepth:5200,yardWidth:6800,
+};
+// Published base vehicles only. A vehicle's Wa is not its steering axle
+// path or an attached load envelope. Both trials use the same hypothetical
+// apron, 600 kg operating limit, fork spread and turn path for comparison.
+const compact={
+  truckWidth:990,truckLength:1559,forkLength:800,axleOffset:330,centerLimit:500,mast:2160,
+} as const;
+export const truckExamples = {
+  linde:{name:"Linde E16 C",spec:catalog,reference:catalogReference,url:catalogUrl,trial:catalogTrial},
+  still:{name:"STILL RX 50-10 C",spec:compact,reference:{wa:1229,kg:1000},
+    url:"https://data.still.de/assets/products/Vehicles/Electric_Forklift_Trucks/Predecessor_trucks/RX_50_10-16/pdfs/RX_50_EN_TD.pdf?mod=1545404223&s=473efb932b33681a8581c878926a9a1c#page=2",
+    trial:{...catalogTrial,...compact}},
 };
 export function validTurn(f:Partial<Forklift>){
   const valid=(v?:number)=>v!==undefined&&Number.isFinite(v)&&v>0&&v<=1e6;

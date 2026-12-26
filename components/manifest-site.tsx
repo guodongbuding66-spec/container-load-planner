@@ -14,7 +14,7 @@ import {handlingCopy} from "../lib/packing/handling-copy";
 import type {ManifestSheet} from "../lib/packing/business-manifest";
 import type {ManifestSettings} from "../lib/packing/manifest-fleet";
 import type {SiteResult} from "../lib/packing/manifest-site-reflow";
-import {catalog,catalogTrial,catalogReference,catalogUrl,turnFields,validTurn} from "../lib/packing/manifest-site-turn";
+import {truckExamples,turnFields,validTurn} from "../lib/packing/manifest-site-turn";
 import {forkFields,hasMachine,type Forklift,type SiteOptions} from "../lib/packing/manifest-site";
 import type {ForkBatchResult} from "../lib/packing/manifest-site-batch";
 import {siteCopy,batchCopy} from "../lib/packing/manifest-site-copy";
@@ -38,7 +38,7 @@ type Props={
   onChange:(plan:FieldPlan)=>void;
   onLocked?:(locked:boolean)=>void;
 };
-type MachineState={catalog?:boolean;data:Partial<Forklift>;demo:boolean;all:boolean;reset:number};
+type MachineState={catalog?:keyof typeof truckExamples;data:Partial<Forklift>;demo:boolean;all:boolean;reset:number};
 type Margins={spacing:number;padding:number;reserve:number};
 type BatchProps={
   blocked:boolean;
@@ -159,22 +159,25 @@ function Equipment({lengthUnit,weightUnit,rig,setRig,machine,plan,selected,showL
   const lang=useLanguage(),s=siteCopy(lang);
   const unit=isLengthUnit(lengthUnit)?lengthUnit:"mm";
   const copy=loadReviewCopy(lang);
+  const {spec:catalog,reference:catalogReference,url:catalogUrl,name} = truckExamples[rig.catalog??"linde"];
   const mark=(k:keyof Forklift)=>rig.catalog&&rig.data[k]!==undefined&&
     (!(k in catalog)||rig.data[k]!==catalog[k as keyof typeof catalog])?" *":"";
   return <>
     <div className={css.bar}>
       <label><input type="checkbox" checked={rig.all} onChange={e=>setRig({...rig,all:e.target.checked})}/>{s.all}</label>
       <button type="button" className="button" data-testid="site-sample" aria-pressed={rig.demo&&!rig.catalog}
-        onClick={()=>setRig({...rig,reset:rig.reset+1,demo:true,catalog:false,data:sample})}>{s.demo}</button>
-      <button type="button" className="button" data-testid="site-catalog" aria-pressed={!!rig.catalog}
-        onClick={()=>setRig({...rig,reset:rig.reset+1,demo:true,catalog:true,data:catalogTrial})}>
-        <bdi>Linde E16 C</bdi> · {s.demo}
-      </button>
-      <button type="button" className="button" data-testid="site-clear" onClick={()=>setRig({...rig,reset:rig.reset+1,demo:false,catalog:false,data:{}})}>{s.clear}</button>
+        onClick={()=>setRig({...rig,reset:rig.reset+1,demo:true,catalog:undefined,data:sample})}>{s.demo}</button>
+      {(["linde","still"] as const).map(key=>
+        <button type="button" key={key} className="button" data-testid={key==="linde"?"site-catalog":"site-catalog-still"}
+          aria-pressed={rig.catalog===key}
+          onClick={()=>setRig({...rig,reset:rig.reset+1,demo:true,catalog:key,data:truckExamples[key].trial})}>
+          <bdi>{truckExamples[key].name}</bdi> · {s.demo}
+        </button>)}
+      <button type="button" className="button" data-testid="site-clear" onClick={()=>setRig({...rig,reset:rig.reset+1,demo:false,catalog:undefined,data:{}})}>{s.clear}</button>
       {rig.demo&&<strong className={css.lock}>{s.demo} · {s.missing}</strong>}
     </div>
     {rig.catalog&&<div className={css.bar} data-testid="site-catalog-note">
-      <a href={catalogUrl} target="_blank" rel="noreferrer">{s.catalog} · <bdi>Linde E16 C</bdi></a>
+      <a href={catalogUrl} target="_blank" rel="noreferrer">{s.catalog} · <bdi>{name}</bdi></a>
       <bdi dir="ltr">Q {showWeight(catalogReference.kg)} {weightUnit} @ {showLength(catalog.centerLimit)} {unit}
         {" · "}Wa {showLength(catalogReference.wa)} {unit}</bdi>
       <span className={css.warning}>{s.assumptions}</span>

@@ -1,6 +1,6 @@
 import {describe,it,expect} from "vitest";
 import * as THREE from "three";
-import {studioHit,studioLandmark,studioPieces} from "./studio-viewport";
+import {movedBetweenZones,studioHit,studioLandmark,studioPieces} from "./studio-viewport";
 import {rotateStudioBy,studioLocalPointToWorld,studioLocalVectorToWorld} from "../lib/packing/studio-rotation";
 import {defaultSolidModel} from "../lib/packing/solid-model";
 import type {StudioItem,StudioViewportProps} from "../lib/packing/studio-types";
@@ -46,4 +46,15 @@ describe("picking after a precise turn",()=>{
     expect(pieces[0].triangles?.length).toBeGreaterThan(0);
     expect(pieces[0].triangles).not.toBe(pieces[1].triangles);
   });
+});
+
+it("follows a focused group to the container without following its neighbour or zooming on rotation",()=>{
+  const staged={...plain,staged:true};
+  const neighbour={...staged,id:"second"};
+  const before=[staged,neighbour];
+  const after=[box,{...neighbour,y:staged.y}];
+  expect(movedBetweenZones(before,after,[plain.id])).toBe(true);
+  expect(movedBetweenZones(before,after,[neighbour.id])).toBe(false);
+  expect(movedBetweenZones([plain],[box],[plain.id])).toBe(false);
+  expect(movedBetweenZones(before,after,[])).toBe(false);
 });

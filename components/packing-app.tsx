@@ -727,7 +727,7 @@ export function PackingApp() {
 
   useEffect(() => {
     let cancelled = false;
-    const timer = window.setTimeout(async () => {
+    const hydrate = async () => {
       try {
         const saved = localStorage.getItem(STORAGE_KEY);
         if (saved) {
@@ -800,7 +800,8 @@ export function PackingApp() {
       } finally {
         if (!cancelled) setHydrated(true);
       }
-    }, 0);
+    };
+    const timer = window.setTimeout(() => { void hydrate(); }, 0);
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [setMessage]);
 

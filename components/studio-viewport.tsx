@@ -34,6 +34,13 @@ const corners = (r:Rect)=>Array.from({length:8},(_,i)=>r.yawDeg&&r.unrotated?
 const edges = [[0,1],[1,3],[3,2],[2,0],[0,4],[1,5],[2,6],[3,7],[4,5],[5,7],[7,6],[6,4]];
 const clamp = THREE.MathUtils.clamp;
 
+export function movedBetweenZones(before:readonly StudioItem[],after:readonly StudioItem[],ids:readonly string[]){
+  if(!ids.length)return false;
+  const selected=new Set(ids);
+  const staged=new Map(before.filter(i=>selected.has(i.id)).map(i=>[i.id,i.staged]));
+  return after.some(i=>staged.has(i.id)&&staged.get(i.id)!==i.staged);
+}
+
 function staging(items:StudioItem[],size:Point){
   const pad=Math.min(size.x,size.y)*.045;
   const bounds=new THREE.Box3();
@@ -837,7 +844,11 @@ function mount(host:HTMLDivElement,floor:HTMLCanvasElement,ink:HTMLCanvasElement
       if(!prev){resize();return;}
       const reset=prev.resetKey!==next.resetKey||prev.view!==next.view||
         prev.size.x!==next.size.x||prev.size.y!==next.size.y||prev.size.z!==next.size.z;
-      const focus=prev.focusKey!==next.focusKey;
+      // The rack immediately closes the gap when a focused item enters
+      // the container. Follow that item so its neighbour cannot appear to
+      // be the selected cargo. Keep drag, zoom and normal fit unchanged.
+      const focus=prev.focusKey!==next.focusKey ||
+        (focused && !reset && prev.items!==next.items && movedBetweenZones(prev.items,next.items,next.selected));
       if(reset||focus){
         cancel();
         focused=focus&&next.selected.length>0;

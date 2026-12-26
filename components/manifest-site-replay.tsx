@@ -64,16 +64,16 @@ export function ManifestSiteReplay(props:Props){
         {showLength(box.dx/2)} / {f.centerLimit===undefined?"—":showLength(f.centerLimit)} {lengthUnit}
       </bdi></span>
       {!turn&&<span className={css.warning}>{s.loadedTurn} · —</span>}
-      {forkDeficit>1e-7&&<span className={css.warning}>{s.forkLength} <bdi dir="ltr">−{showLength(forkDeficit)} {lengthUnit}</bdi></span>}
-      {loadDeficit>1e-7&&<span className={css.warning}>{s.payload} <bdi dir="ltr">−{showWeight(loadDeficit)} {weightUnit}</bdi></span>}
+      {forkDeficit>1e-7&&<span className={css.warning}>{s.forkLength} <bdi dir="ltr">{showLength(box.dx)} / {showLength(active.forkLength)} {lengthUnit} (−{showLength(forkDeficit)} {lengthUnit})</bdi></span>}
+      {loadDeficit>1e-7&&<span className={css.warning}>{s.payload} <bdi dir="ltr">{showWeight(box.weight)} / {showWeight(f.payload)} {weightUnit} (−{showWeight(loadDeficit)} {weightUnit})</bdi></span>}
     </div>
     <p role="status" data-testid="site-status" className={issues.length?css.warning:css.hint}>
       {issues.length?issues.map(why=>s[why]).join(" · "):s.clearPath}
       {blocking.length>0&&<> · {t.load} {blocking.map(id=>before.findIndex(b=>b.id===id)+1).join(", ")}</>}
     </p>
-    {turn&&<ManifestSiteTurn key={phase+"/"+box.id} turn={turn} forklift={f} door={plan.container.doorWidth}
+    {turn&&<ManifestSiteTurn key={"turn/"+phase+"/"+box.id} turn={turn} forklift={f} door={plan.container.doorWidth}
       {...{showLength,lengthUnit,phase}}/>}
-    <Motion key={phase+"/"+box.id} {...props} step={active} phase={phase}/>
+    <Motion key={"straight/"+phase+"/"+box.id} {...props} step={active} phase={phase}/>
   </>;
 }
 
