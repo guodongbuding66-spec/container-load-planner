@@ -2,7 +2,7 @@ import {orientationAxes,validOrientationSigns} from "./cargo-body";
 import {cargoShapeOf,cylinderAxisOf,type ShapeFields} from "./cargo-shape";
 import {buildSolidModel,defaultSolidModel,type SolidModel} from "./solid-model";
 import {add,cross,dot,mul,norm,pointInPolygon,sub,type V2,type V3} from "./solid-math";
-import type {ModelBody} from "./model-body";
+import {studioLocalPointToWorld,studioLocalVectorToWorld,validStudioRotation,type RotationBody} from "./studio-rotation";
 import type {StudioPoint as Point} from "./studio-types";
 import type {OrientationCode} from "./types";
 
@@ -49,7 +49,8 @@ export function studioModel(p?:ShapeFields){
   return model;
 }
 
-const cache=new WeakMap<ModelBody,{model:SolidModel;key:string;surface:Geometry}>();
+const cache=new WeakMap<RotationBody,{model:SolidModel;key:string;surface:Geometry}>();
+const boxModel=defaultSolidModel("box",[100,100,100]);
 const edgeKey=(i:number,j:number)=>i<j?i+"/"+j:j+"/"+i;
 const curved=new Set(["cylinder","tube","frustum","reel","ellipsoid","capsule","bend"]);
 export const innerRing=(r:Ring,k:number):Ring=>({c:r.c,u:mul(r.u,k),v:mul(r.v,k)});
@@ -104,23 +105,29 @@ function meshLoops(points:Point[],faces:number[][],out:Geometry){
   }
 }
 
-export function geometry(b:ModelBody,p?:ShapeFields):Geometry|undefined{
-  const model=studioModel(p);
+export function geometry(b:RotationBody,p?:ShapeFields):Geometry|undefined{
+  const model=studioModel(p)??(b.yawDeg?boxModel:undefined);
   if(!model)return;
   const code=(b.orientation??"LWH") as OrientationCode;
   if(!["LWH","WLH","WHL","LHW","HLW","HWL"].includes(code)||!validOrientationSigns(code,b.orientationSigns))return;
-  const size=[b.dx,b.dy,b.dz],pos=xyz(b);
-  if(!size.every(n=>Number.isFinite(n)&&n>0)||!pos.every(Number.isFinite))return;
-  const key=[...size,...pos,code,b.orientationSigns?.join()].join("/");
+  const size=b.unrotated??[b.dx,b.dy,b.dz],pos=xyz(b);
+  if(!validStudioRotation(b)||!size.every(n=>Number.isFinite(n)&&n>0)||!pos.every(Number.isFinite))return;
+  const key=[...size,...pos,b.dx,b.dy,b.dz,b.yawDeg,code,b.orientationSigns?.join()].join("/");
   const old=cache.get(b);
   if(old?.key===key&&old.model===model)return old.surface;
   const axes=orientationAxes(code,b.orientationSigns);
-  const world=(v:V3)=>axes.map((a,i)=>pos[i]+size[i]*(a.negative?1-v[a.original]:v[a.original])) as V3;
-  const dir=(v:V3)=>axes.map((a,i)=>size[i]*(a.negative?-1:1)*v[a.original]) as V3;
+  const world=(v:V3)=>{
+    const local=axes.map((a,i)=>size[i]*(a.negative?1-v[a.original]:v[a.original])) as V3;
+    return b.yawDeg?studioLocalPointToWorld(b,local):add(pos,local);
+  };
+  const dir=(v:V3)=>{
+    const local=axes.map((a,i)=>size[i]*(a.negative?-1:1)*v[a.original]) as V3;
+    return b.yawDeg?studioLocalVectorToWorld(b,local):local;
+  };
   const built=buildSolidModel(model);
   const single=model.parts.length===1?model.parts[0]:undefined;
   const mesh=model.parts.some(p=>p.kind==="mesh");
-  const out:Geometry={mesh,triangles:[],vertices:[],edges:[],bores:[],centers:[],rims:[],caps:[],walls:[],rounds:[],certified:!!single?.mesh?.closed};
+  const out:Geometry={mesh,triangles:[],vertices:[],edges:[],bores:[],centers:[],rims:[],caps:[],walls:[],rounds:[],certified:!!single?.mesh?.closed&&!single.mesh.proxyOnly};
   const index=new Map<string,number>(),points:Point[]=[];
   const polygons=new Map<string,number[]|null>();
   // Work from display geometry, never from the imported convex collision proxy.
@@ -146,8 +153,16 @@ export function geometry(b:ModelBody,p?:ShapeFields):Geometry|undefined{
       }else polygons.set(k,ids);
     }
   }
-  const edges=new Map<string,{i:number;j:number;n:V3;flat:boolean;count:number;balance:number}>();
+  const edges=new Map<string,{i:number;j:number;n:V3;flat:boolean;count:number;balance:number;face:number}>();
   const faces:number[][]=[];
+  // Join closed faces by shared edges. Vertex connectivity alone incorrectly
+  // joins two independent shells whose tips happen to touch at one vertex.
+  const components=out.certified?Array.from({length:polygons.size},(_,i)=>i):undefined;
+  const root=(i:number)=>{
+    while(components&&components[i]!==i){components[i]=components[components[i]];i=components[i];}
+    return i;
+  };
+  let face=0;
   for(const ids of polygons.values()){
     if(!ids)continue;
     const origin=xyz(points[ids[0]]);
@@ -162,23 +177,19 @@ export function geometry(b:ModelBody,p?:ShapeFields):Geometry|undefined{
     if(!normal)continue;
     for(let k=0;k<ids.length;k++){
       const i=ids[k],j=ids[(k+1)%ids.length],id=edgeKey(i,j);
-      const edge=edges.get(id)??{i,j,n:normal,flat:true,count:0,balance:0};
+      const edge=edges.get(id)??{i,j,n:normal,flat:true,count:0,balance:0,face};
+      if(components)components[root(edge.face)]=root(face);
       edge.count++;edge.balance+=i<j?1:-1;
       if(Math.abs(dot(edge.n,normal))<1-1e-10)edge.flat=false;
       edges.set(id,edge);
     }
+    face++;
   }
   if(!out.triangles.length)return;
   const featureVertices=new Set<Point>();
-  const components=out.certified?Array.from({length:points.length},(_,i)=>i):undefined;
-  const root=(i:number)=>{
-    while(components&&components[i]!==i){components[i]=components[components[i]];i=components[i];}
-    return i;
-  };
   const smooth=single&&curved.has(single.kind);
   for(const edge of edges.values()){
     if(edge.count!==2||edge.balance!==0)out.certified=false;
-    if(components)components[root(edge.i)]=root(edge.j);
     if(edge.count>1&&edge.flat)continue;
     if(smooth&&edge.count===2)continue;
     out.edges.push([points[edge.i],points[edge.j]]);

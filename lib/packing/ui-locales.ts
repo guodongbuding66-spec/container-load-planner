@@ -292,7 +292,7 @@ const TRANSLATIONS: Record<string, Record<LegacySixLanguage, string>> = {
   "Required boxes": { es: "Cajas requeridas", de: "Benötigte Kartons", fr: "Cartons requis", ja: "必要箱数", ko: "필요 박스", pt: "Caixas necessárias" },
   "Orientation": { es: "Orientación", de: "Ausrichtung", fr: "Orientation", ja: "向き", ko: "회전", pt: "Orientação" },
   "Priority": { es: "Prioridad", de: "Priorität", fr: "Priorité", ja: "優先度", ko: "우선순위", pt: "Prioridade" },
-  "Floor only": { es: "Solo suelo", de: "Nur Boden", fr: "Sol uniquement", ja: "底面のみ", ko: "바닥 전용", pt: "Apenas piso" },
+  "Floor only": { es: "Solo en el suelo", de: "Nur am Boden", fr: "Au sol uniquement", ja: "床置き限定", ko: "바닥에만 적재", pt: "Só no piso" },
   "Import CSV / Excel": {
     es: "Importar CSV / Excel", de: "CSV / Excel importieren", fr: "Importer CSV / Excel",
     ja: "CSV / Excel 取込", ko: "CSV / Excel 가져오기", pt: "Importar CSV / Excel",

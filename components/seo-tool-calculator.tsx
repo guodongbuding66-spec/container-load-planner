@@ -15,7 +15,9 @@ import { fromKilograms, fromMillimeters, editableUnitValue, toMillimeters, type 
 import { TOOL_TRANSFER_KEY, createTransferToken, type ToolTransfer } from "../lib/packing/tool-transfer";
 import type { PackingRequest, ProductInput, WorkerResponse } from "../lib/packing/types";
 import { tr, useLanguage } from "./language";
-import { ShippingMarkEditor } from "./shipping-mark-editor";
+import dynamic from "next/dynamic";
+import {prepareBarcodeEncoder} from "../lib/packing/code-generator";
+const ShippingMarkEditor = dynamic(() => Promise.all([import("./shipping-mark-editor"),prepareBarcodeEncoder()]).then(([m])=>m.ShippingMarkEditor),{ssr:false});
 import { PublicSiteFooter, PublicSiteHeader } from "./public-site-chrome";
 import { CartonDesignStudio } from "./carton-design-studio";
 import { PackagingOptimizerStudio } from "./packaging-optimizer-studio";

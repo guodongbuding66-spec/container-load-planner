@@ -76,6 +76,7 @@ import {
   X,
 } from "lucide-react";
 import dynamic from "next/dynamic";
+import {prepareBarcodeEncoder} from "../lib/packing/code-generator";
 import { parseShippingMark } from "../lib/packing/shipping-mark";
 import {adoptOrderDelivery,inheritOrderDelivery,orderDelivery,copyOrderRows,importOrderRows,updateOrderQuantities,assertOrderReferences,parseOrderLine} from "../lib/packing/order-lines";
 import { shapeDetails, shapeCanSupport } from "../lib/packing/cargo-shape";
@@ -225,10 +226,10 @@ function loadingPreview(){return <div className="scene-loading" role="status">{t
 const SpaceModelPreview = dynamic(() => import("./space-model-preview").then(m => m.SpaceModelPreview), { ssr:false, loading: loadingPreview });
 const Studio = dynamic(()=>import("./placement-studio"), {ssr:false,loading:loadingPanel});
 const studioTitles={zh:"自由摆放","zh-TW":"自由擺放",en:"Free placement",de:"Freie Platzierung",fr:"Placement libre",es:"Colocación libre",pt:"Posicionamento livre",ja:"自由配置",ko:"자유 배치",ar:"ترتيب حر",ru:"Свободное размещение",it:"Posizionamento libero",pl:"Swobodne rozmieszczanie",nl:"Vrij plaatsen"};
-const ProductCatalog = dynamic(() => import("./product-catalog").then(m => m.ProductCatalog), { ssr:false, loading: loadingPanel });
+const ProductCatalog = dynamic(() => Promise.all([import("./product-catalog"),prepareBarcodeEncoder()]).then(([m]) => m.ProductCatalog), { ssr:false, loading: loadingPanel });
 const CustomerReportPanel = dynamic(() => import("./product-catalog").then(m => m.CustomerReportPanel), { ssr:false, loading: loadingPanel });
 const DimensionScenarios = dynamic(() => import("./dimension-scenarios").then(m => m.DimensionScenarios), { ssr:false, loading: loadingPanel });
-const ArchiveLibrary = dynamic(() => import("./planning-upgrades").then(m => m.ArchiveLibrary), { ssr:false, loading: loadingPanel });
+const ArchiveLibrary = dynamic(() => Promise.all([import("./planning-upgrades"),prepareBarcodeEncoder()]).then(([m]) => m.ArchiveLibrary), { ssr:false, loading: loadingPanel });
 const BearingRules = dynamic(() => import("./planning-upgrades").then(m => m.BearingRules), { ssr:false, loading: loadingPanel });
 const UnloadedReasons = dynamic(() => import("./planning-upgrades").then(m => m.UnloadedReasons), { ssr:false, loading: loadingPanel });
 const ManualPlan = dynamic(() => import("./planning-upgrades").then(m => m.ManualPlan), { ssr:false, loading: loadingPanel });
@@ -237,7 +238,7 @@ const FleetPlanner = dynamic(() => import("./planning-upgrades").then(m => m.Fle
 const PalletBuildSettings = dynamic(() => import("./pallet-build-settings").then(m => m.PalletBuildSettings), { ssr:false, loading: loadingPanel });
 const PalletManifest = dynamic(() => import("./pallet-manifest").then(m => m.PalletManifest), { ssr:false, loading: loadingPanel });
 const PlanViews = dynamic(() => import("./plan-views").then(m => m.PlanViews), { ssr:false, loading: loadingPanel });
-const CargoSettings = dynamic(() => import("./cargo-settings").then(m => m.CargoSettings), { ssr:false, loading: loadingPanel });
+const CargoSettings = dynamic(() => Promise.all([import("./cargo-settings"),prepareBarcodeEncoder()]).then(([m]) => m.CargoSettings), { ssr:false, loading: loadingPanel });
 const PlanViewer = dynamic(() => import("./plan-viewer").then(m => m.PlanViewer), { ssr:false, loading: loadingPanel });
 const FloorPalletSettings = dynamic(() => import("./floor-pallet-settings").then(m => m.FloorPalletSettings), { ssr:false, loading: loadingPanel });
 const OrderCapacityTrial = dynamic(() => import("./order-capacity-trial").then(m => m.OrderCapacityTrial), { ssr:false, loading: loadingPanel });
@@ -259,7 +260,7 @@ const OrderLineEditor = dynamic(() => import("./order-line-editor").then(m => m.
 const VehicleEngineeringReview = dynamic(() => import("./vehicle-engineering").then(m => m.VehicleEngineeringReview), { ssr:false, loading: loadingPanel });
 const VehicleEngineeringSettings = dynamic(() => import("./vehicle-engineering").then(m => m.VehicleEngineeringSettings), { ssr:false, loading: loadingPanel });
 const SmartPasteImporter = dynamic(() => import("./smart-paste-importer").then(m => m.SmartPasteImporter), { ssr:false, loading: loadingPanel });
-const SkuLibraryDrawer = dynamic(() => import("./sku-library-drawer").then(m => m.SkuLibraryDrawer), { ssr:false, loading: loadingPanel });
+const SkuLibraryDrawer = dynamic(() => Promise.all([import("./sku-library-drawer"),prepareBarcodeEncoder()]).then(([m]) => m.SkuLibraryDrawer), { ssr:false, loading: loadingPanel });
 const ContainerScene = dynamic(() => import("./container-scene").then((module) => module.ContainerScene), {
   ssr: false,
   loading: () => <div className="scene-loading" role="status">{tr("正在准备三维视图…")}</div>,
@@ -574,6 +575,7 @@ export function PackingApp() {
   ) | null>(null);
   const restoreAttempt = useRef(0);
   const [dirty, setDirty] = useState(false);
+  const draftReadBlocked = useRef(false);
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
     if (hydrated && initialLocaleReady && language === getAppLanguage() && document.documentElement.lang === numberLocale) {
@@ -724,7 +726,8 @@ export function PackingApp() {
   }, [discardObsoleteCalculation, finishActiveCalculation, presentPlan, setResultBundle, setStatus, setDirty, setMessage]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    let cancelled = false;
+    const hydrate = async () => {
       try {
         const saved = localStorage.getItem(STORAGE_KEY);
         if (saved) {
@@ -748,6 +751,20 @@ export function PackingApp() {
             lengthUnit?: LengthUnit;
             weightUnit?: WeightUnit;
           };
+          if (data.products?.some(product => product?.shippingMark?.artwork)) {
+            try {
+              await prepareBarcodeEncoder();
+            } catch {
+              // Keep the original local draft intact if a lazy request failed.
+              if (!cancelled) {
+                draftReadBlocked.current = true;
+                setStorageState("error");
+                setMessage("本机草稿读取失败，已使用示例数据");
+              }
+              return;
+            }
+            if (cancelled) return;
+          }
           setLoadingWorkflow(parseLoadingWorkflow(data.workflow, data.mode));
           if (data.palletLayerTemplates) setPalletLayerTemplates(parsePalletLayerTemplates(data.palletLayerTemplates));
           if (data.palletBuild) setPalletBuild(parsePalletBuild(data.palletBuild,true));
@@ -781,15 +798,16 @@ export function PackingApp() {
       } catch {
         setMessage("本机草稿读取失败，已使用示例数据");
       } finally {
-        setHydrated(true);
+        if (!cancelled) setHydrated(true);
       }
-    }, 0);
-    return () => window.clearTimeout(timer);
+    };
+    const timer = window.setTimeout(() => { void hydrate(); }, 0);
+    return () => { cancelled = true; window.clearTimeout(timer); };
   }, [setMessage]);
 
   const lastSavedDraftRef = useRef<Partial<WorkspaceInputs> & { cartonExpansionPercent?: number }>({});
   const persistDraft = useCallback((patch: Partial<WorkspaceInputs> = {}) => {
-    if (!hydrated) return;
+    if (!hydrated || draftReadBlocked.current) return;
     try {
       const snapshot = { palletLayerTemplates, workflow, palletBuild, preparedPalletLayout, floorPallets, loadingRules, mode, strategy, practicalTargetPercent, container, clearance, cartonExpansionPercent, products, customContainers, targetVolumePercent, targetWeightPercent, lengthUnit, weightUnit, ...patch };
       lastSavedDraftRef.current = snapshot;
@@ -1910,7 +1928,7 @@ export function PackingApp() {
     setWorkspaceConfirmation(null);
     try {
       if (file.size > MAX_WORKSPACE_BYTES) throw new Error(tt`工作区备份不能超过 ${MAX_WORKSPACE_BYTES / 1024 / 1024} MB。`);
-      const contents = await file.text();
+      const [contents] = await Promise.all([file.text(),prepareBarcodeEncoder()]);
       if (attempt !== restoreAttempt.current) return;
       const {inputs:restored,plan:restoredPlan,discardedMeasuredDeckCoordinates}=restoreWorkspaceForEditing(contents);
       if (revision !== inputRevisionRef.current || pendingDimensionChangesRef.current.size > 0) {

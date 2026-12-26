@@ -21,7 +21,7 @@ const loaders = {
   "nl": () => import(/* webpackChunkName: "locale-nl" */ "./ui-supplement/nl.ts"),
 } satisfies Record<Language, () => Promise<{default: Labels}>>;
 const cache = new Map<UiLanguage,Labels>();
-let dictionary: typeof import("./ui-locales.ts") | undefined;
+let dictionary: Pick<typeof import("./ui-locales.ts"),"translateLocaleFromEnglish"> | undefined;
 export function preparedLocaleFromEnglish(text:string,language:UiLanguage) {
   return dictionary?.translateLocaleFromEnglish(text,language);
 }
@@ -32,9 +32,12 @@ export function prepareUiLanguage(language: UiLanguage): Promise<void> | undefin
   if (language==="zh" || language==="en" || cache.has(language)) return;
   const existing = pending.get(language);
   if (existing) return existing;
-  // Start the common domain dictionary and the language-specific supplement
-  // together. Neither is required for the native Chinese and English UI.
-  const ready = Promise.all([loaders[language](),import(/* webpackChunkName: "locale-common" */ "./ui-locales.ts")]).then(([module,shared]) => {
+  // Static Pages builds already merged domain strings with the selected
+  // supplement. Keep normal synchronous lookup for other builds and audits.
+  const lookup = process.env.NEXT_PUBLIC_PACKED_LOCALES === "1"
+    ? {translateLocaleFromEnglish:supplementalLabel}
+    : import(/* webpackChunkName: "locale-common" */ "./ui-locales.ts");
+  const ready = Promise.all([loaders[language](),lookup]).then(([module,shared]) => {
     dictionary=shared;
     cache.set(language,module.default);
   }).finally(() => pending.delete(language));

@@ -15,10 +15,17 @@ const nextConfig: NextConfig = {
       ...(constrainedLocalBuild ? { cpus: 2, webpackMemoryOptimizations: true } : { cpus: 4 }),
     },
     webpack(config, { dev, isServer }) {
+      // Use the exact dictionary compiled from this build's sources only.
+      if (process.env.CARGOFIT_LANGUAGES) {
+        for (const [locale, path] of Object.entries(JSON.parse(process.env.CARGOFIT_LANGUAGES))) {
+          config.resolve.alias["./ui-supplement/" + locale + ".ts$"] = path;
+        }
+      }
       // Keep the framework and lazy boundaries. Avoid tiny initial splits,
       // and cache the paired barcode tables and encoder together.
       const split = config.optimization?.splitChunks;
       if (!dev && !isServer && split && typeof split === "object") {
+        config.resolve.alias["./barcode-provider$"] = require.resolve("./lib/packing/barcode-browser.ts");
         config.module.rules.push({
           test: /[\\/]node_modules[\\/]@bwip-js[\\/]generic[\\/]dist[\\/]bwipp\.mjs$/,
           loader: require.resolve("./scripts/barcode-lookup-loader.cjs"),

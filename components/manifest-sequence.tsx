@@ -81,6 +81,7 @@ export function ManifestSequence({plan,selected,settings,byId,lengthUnit,weightU
     {configure&&<button type="button" className="button small" data-testid="review-configure" onClick={configure}>{site.machine}</button>}
     {machine?<div className={css.flags} data-testid="review-alerts">
       <strong>{demo?site.demo:site.machine}</strong>
+      {machine.forklift.axleOffset===undefined&&<span className={css.flag}>{site.loadedTurn} · —</span>}
       <bdi>{site.flags} {warnings.length} / {requirements.length}</bdi>
       <bdi className={side.length?css.flag:undefined}>{r.risk} {side.length}</bdi>
       {side.length>0&&<button type="button" className="button small" data-testid="review-next-risk" onClick={()=>next(side)}>{r.nextRisk}</button>}
@@ -104,6 +105,7 @@ export function ManifestSequence({plan,selected,settings,byId,lengthUnit,weightU
         [r.sideGap,len(req.side),req.side<0],[r.truckMax,len(req.truckLimit),false],
         [r.reach,len(req.depth),req.issues.includes("short")],[r.reachMax,len(req.reachLimit),req.reachLimit<req.depth],
         [r.usedFork,len(req.forkLength),req.forkLength>req.reachLimit],[r.loadMin,mass(req.weight),req.issues.includes("capacity")],
+        [site.centerEstimate,len(req.depth/2),req.issues.includes("center")],
         [r.offset,len(direction==="load"?req.loadShift:req.unloadShift),false]
       ] as const).map(([label,value,warn])=><div key={label}><dt>{label}</dt><dd><bdi className={warn?css.flag:undefined}>{value}</bdi></dd></div>)}</dl>
       {req.issues.length>0&&<strong className={css.flag}>{req.issues.map(k=>site[k]).join(" · ")}</strong>}

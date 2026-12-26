@@ -1,7 +1,8 @@
 import type { UiLanguage } from "./ui-locales";
 // Ported from guodongbuding66-spec/BoxStudio src/codeGeneratorV72.js.
 // Keep the encoder, physical quiet zones and moduleSize-density policy in sync.
-import * as bwip from "@bwip-js/generic";
+import {encoder} from "./barcode-provider";
+export {prepareBarcodeEncoder} from "./barcode-provider";
 
 export const CODE_TYPES = [
  ["code128","Code 128","ITEM-2026-001"], ["code39","Code 39","ITEM-001"], ["code93","Code 93","BOX-2026"],
@@ -13,10 +14,7 @@ export const CODE_TYPES = [
 export type CodeType=typeof CODE_TYPES[number][0];
 export type CodeConfig={codeType:CodeType;value:string;width:number;height:number;showText:boolean};
 export type CodeVariables=Record<string,string|number>;
-type Raw={bbs:number[];bhs:number[];sbs:number[]}|{pixs:number[];pixx:number;pixy:number;height:number;width:number};
-// The generic package's named `raw` is a rendering wrapper; its ESM default
-// exposes the raw encoder used by BoxStudio. Upstream typings omit that default.
-const encoder=(bwip as unknown as {default:{raw:(options:Record<string,unknown>)=>Raw[]}}).default;
+type Raw = ReturnType<typeof encoder.raw>[number];
 const cache=new Map<string,Raw>();
 const xml=(s:string)=>s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]!));
 export class CodeGenerationError extends Error{

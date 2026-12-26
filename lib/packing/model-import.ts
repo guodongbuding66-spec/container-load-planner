@@ -71,7 +71,7 @@ export async function importCargoModel(files:File[],options:ModelImportOptions):
   if(groups.length>24)throw Error('最多保留 24 个子网格，请选择合并后导入。');
   let trianglesAfter=0,simplified=false,coarse=false,closed=true;const target=Math.max(100,Math.floor(options.targetTriangles/groups.length));
   const parts:ModelPart[]=groups.map((g,i)=>{const original=weld(g.vertices,g.faces),hull=hullOf(original.vertices),actualClosed=isClosed(original.faces),small=simplify(original.vertices,original.faces,target);coarse||=hull.coarse;closed&&=actualClosed;simplified||=small.simplified;trianglesAfter+=small.faces.length;
-   return {...defaultModelPart('mesh',[1,1,1],`mesh-${i+1}`),name:g.name.slice(0,120),mesh:{vertices:small.vertices,triangles:small.faces,proxy:hull.cell,filename:primary[0].name.slice(0,200),closed:actualClosed}};
+   return {...defaultModelPart('mesh',[1,1,1],`mesh-${i+1}`),name:g.name.slice(0,120),mesh:{vertices:small.vertices,triangles:small.faces,proxy:hull.cell,filename:primary[0].name.slice(0,200),closed:actualClosed,...(small.simplified?{proxyOnly:true}:{})}};
   });
   const model=parseSolidModel({version:1,parts,restFaces:['L-','L+','W-','W+','H-','H+'],loadFaces:['L-','L+','W-','W+','H-','H+'],antiRoll:false})!,size=buildSolidModel(model).size;
   return {model,size,trianglesBefore,trianglesAfter,parts:parts.length,closed,simplified,proxy:coarse?'bounding-box':'convex-hull'};

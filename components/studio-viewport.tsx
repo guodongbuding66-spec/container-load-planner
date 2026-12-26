@@ -2,7 +2,8 @@
 
 import { useLayoutEffect, useRef } from "react";
 import * as THREE from "three";
-import {studioSurface,nearestSurface} from "../lib/packing/studio-surface";
+import {studioLocalPointToWorld,studioRotatedPart,studioWorldPointToLocal,type RotationBody} from "../lib/packing/studio-rotation";
+import {studioSurface,nearestSurface,nearestHoleAlongRay} from "../lib/packing/studio-surface";
 import {planeNormal,type SnapKind} from "../lib/packing/studio-geometry";
 import { placedPackagingParts } from "../lib/packing/packaging";
 import { studioCopy } from "../lib/packing/studio-copy";
@@ -12,7 +13,7 @@ import { useDisplayMeasures } from "./workbench-units";
 import styles from "./studio-viewport.module.css";
 
 type Point = StudioPoint;
-type Rect = Point & {dx:number;dy:number;dz:number};
+type Rect = RotationBody;
 type Screen = {x:number;y:number};
 type Measures = ReturnType<typeof useDisplayMeasures> & {bay:string};
 type Piece = {triangles?:THREE.Vector3[];owner:StudioItem; rect:Rect; color:THREE.Color; finish:string; opacity:number; bounds:THREE.Box3};
@@ -25,11 +26,20 @@ const point = ({x,y,z}:Point)=>({x,y,z});
 const box = (r:Rect)=>new THREE.Box3(vector(r),new THREE.Vector3(r.x+r.dx,r.y+r.dy,r.z+r.dz));
 const center = (r:Rect)=>({x:r.x+r.dx/2,y:r.y+r.dy/2,z:r.z+r.dz/2});
 const envelope = (i:StudioItem):Rect=>i.kind==="pallet" && i.enclosureHeight ? {...i,dz:i.enclosureHeight} : i;
-const offsetBy = (r:Rect,d:Point):Rect=>({x:r.x+d.x,y:r.y+d.y,z:r.z+d.z,dx:r.dx,dy:r.dy,dz:r.dz});
-const corners = (r:Rect)=>Array.from({length:8},(_,i)=>new THREE.Vector3(
+const offsetBy = (r:Rect,d:Point):Rect=>({...r,x:r.x+d.x,y:r.y+d.y,z:r.z+d.z});
+const corners = (r:Rect)=>Array.from({length:8},(_,i)=>r.yawDeg&&r.unrotated?
+  new THREE.Vector3(...studioLocalPointToWorld(r,[i&1?r.unrotated[0]:0,i&2?r.unrotated[1]:0,i&4?r.dz:0])):
+  new THREE.Vector3(
   r.x+(i&1?r.dx:0),r.y+(i&2?r.dy:0),r.z+(i&4?r.dz:0)));
 const edges = [[0,1],[1,3],[3,2],[2,0],[0,4],[1,5],[2,6],[3,7],[4,5],[5,7],[7,6],[6,4]];
 const clamp = THREE.MathUtils.clamp;
+
+export function movedBetweenZones(before:readonly StudioItem[],after:readonly StudioItem[],ids:readonly string[]){
+  if(!ids.length)return false;
+  const selected=new Set(ids);
+  const staged=new Map(before.filter(i=>selected.has(i.id)).map(i=>[i.id,i.staged]));
+  return after.some(i=>staged.has(i.id)&&staged.get(i.id)!==i.staged);
+}
 
 function staging(items:StudioItem[],size:Point){
   const pad=Math.min(size.x,size.y)*.045;
@@ -146,7 +156,7 @@ export function studioPieces(items:StudioItem[],shapes?:StudioViewportProps["sha
       const color=new THREE.Color(owner.color).lerp(new THREE.Color("#dab38a"),.16);
       const shape=shapes?.get(owner.productId);
       if(shape){
-        const key=JSON.stringify([owner.productId,owner.orientation,owner.orientationSigns,owner.dx,owner.dy,owner.dz]);
+        const key=JSON.stringify([owner.productId,owner.orientation,owner.orientationSigns,owner.yawDeg,owner.unrotated,owner.dx,owner.dy,owner.dz]);
         if(!cache.has(key)){
           const data=studioSurface({...owner,...origin},shape);
           cache.set(key,data?.triangles.flatMap(t=>t.map(vector)));
@@ -159,11 +169,13 @@ export function studioPieces(items:StudioItem[],shapes?:StudioViewportProps["sha
       }
       pieces.push({owner,rect:owner,color,finish:"box"+owner.orientation.indexOf("H"),opacity:1,bounds:box(owner)});
     }else{
-      for(const part of placedPackagingParts(owner)){
+      const base=owner.unrotated?{...owner,...origin,dx:owner.unrotated[0],dy:owner.unrotated[1]}:owner;
+      for(const part of placedPackagingParts(base)){
         const finish=part.finish??owner.packaging?.material??"wood";
         const tint=finish==="steel"?"#879fae":finish==="plastic"?"#447a86":"#c69a65";
         const color=new THREE.Color(owner.packaging?.color??tint).multiplyScalar(part.kind==="block" ? .7 : 1);
-        pieces.push({owner,rect:part,color,finish,opacity:owner.packaging?.opacity??1,bounds:box(part)});
+        const rect=owner.yawDeg?studioRotatedPart(owner,part):part;
+        pieces.push({owner,rect,color,finish,opacity:owner.packaging?.opacity??1,bounds:box(rect)});
       }
     }
   }
@@ -173,7 +185,7 @@ export function studioPieces(items:StudioItem[],shapes?:StudioViewportProps["sha
 // Hit the physical boards, not empty lift pockets or the transparent bay.
 export function studioHit(ray:THREE.Ray,pieces:Piece[]){
   const candidate=new THREE.Vector3();
-  let nearest=Infinity,hit:{item:StudioItem;at:Point}|undefined;
+  let nearest=Infinity,hit:{item:StudioItem;at:Point;piece:Piece}|undefined;
   for(const piece of pieces){
     if(!piece.opacity||!ray.intersectBox(piece.bounds,candidate))continue;
     if(piece.triangles){
@@ -182,12 +194,19 @@ export function studioHit(ray:THREE.Ray,pieces:Piece[]){
       for(let i=0;i<vertices.length;i+=3){
         if(!local.intersectTriangle(vertices[i],vertices[i+1],vertices[i+2],false,candidate))continue;
         const distance=candidate.distanceToSquared(local.origin);
-        if(distance<nearest){nearest=distance;hit={item:piece.owner,at:point(candidate.add(offset))};}
+        if(distance<nearest){nearest=distance;hit={item:piece.owner,piece,at:point(candidate.add(offset))};}
       }
       continue;
     }
+    const r=piece.rect;
+    if(r.yawDeg&&r.unrotated){
+      const local=new THREE.Ray(new THREE.Vector3(...studioWorldPointToLocal(r,ray.origin.toArray())),
+        ray.direction.clone().applyAxisAngle(new THREE.Vector3(0,0,1),-r.yawDeg*Math.PI/180));
+      if(!local.intersectBox(new THREE.Box3(new THREE.Vector3(),new THREE.Vector3(...r.unrotated)),candidate))continue;
+      candidate.set(...studioLocalPointToWorld(r,candidate.toArray()));
+    }
     const distance=candidate.distanceToSquared(ray.origin);
-    if(distance<nearest){nearest=distance;hit={item:piece.owner,at:point(candidate)};}
+    if(distance<nearest){nearest=distance;hit={item:piece.owner,piece,at:point(candidate)};}
   }
   return hit;
 }
@@ -201,7 +220,7 @@ type Capture=NonNullable<StudioViewportProps["capture"]>;
 export function studioLandmark(ray:THREE.Ray,all:Piece[],props:StudioViewportProps,capture:Capture):Landmark|undefined{
   const {settings:s,from}=capture;
   const normal=planeNormal(s.view),selected=new Set(props.selected);
-  const visible=all.filter(p=>from?!selected.has(p.owner.id)&&!p.owner.staged:selected.has(p.owner.id));
+  const visible=capture.angle?all:all.filter(p=>from?!selected.has(p.owner.id)&&!p.owner.staged:selected.has(p.owner.id));
   const front=studioHit(ray,visible);
   const plane=s.mode==="2D"&&from?from[normal]:undefined;
   const enabled=new Set(s.features);
@@ -214,20 +233,27 @@ export function studioLandmark(ray:THREE.Ray,all:Piece[],props:StudioViewportPro
     if(bestHole&&depth>=bestHole.depth)continue;
     if(front&&ray.origin.distanceTo(vector(front.at))+1e-5<depth)continue;
     const hand=point(virtual);
-    const found=nearestSurface(p.owner,props.shapes?.get(p.owner.productId),hand,query(hand,["hole"]));
+    const shape=props.shapes?.get(p.owner.productId),probe=query(hand,["hole"]);
+    const axial=nearestHoleAlongRay(p.owner,shape,point(ray.origin),point(ray.direction),probe,
+      front?ray.origin.distanceTo(vector(front.at)):Infinity);
+    if(axial){
+      if(!bestHole||axial.depth<bestHole.depth)bestHole={at:axial.target,depth:axial.depth};
+      continue;
+    }
+    const found=nearestSurface(p.owner,shape,hand,probe);
     if(found)bestHole={at:found.target,depth};
   }
   if(bestHole)return {at:bestHole.at,kind:"hole"};
   if(front){
-    const piece=visible.find(p=>p.owner===front.item&&p.bounds.distanceToPoint(vector(front.at))<1e-4);
+    const piece=front.piece;
     const hand=front.at;
-    if(piece?.triangles&&front.item.kind==="box"){
-      const shape=props.shapes?.get(front.item.productId);
+    if(piece.triangles||piece.rect.yawDeg){
+      const shape=front.item.kind==="box"?props.shapes?.get(front.item.productId):undefined;
       // Points and edges get priority over a distance-zero hit on a face.
       for(const set of [["hole","vertex","mid","center"],["edge"],["curve","face"]] as SnapKind[][]){
         const kinds=set.filter(k=>enabled.has(k));
         if(!kinds.length)continue;
-        const found=nearestSurface(front.item,shape,hand,query(hand,kinds));
+        const found=nearestSurface(piece.rect,shape,hand,query(hand,kinds));
         if(found)return {at:found.target,kind:found.kind};
       }
     }else if(piece){
@@ -250,8 +276,8 @@ export function studioLandmark(ray:THREE.Ray,all:Piece[],props:StudioViewportPro
       if(candidate)return candidate;
     }
   }
-  if(from&&enabled.has("grid")&&s.grid>0&&!front&&Math.abs(ray.direction[normal])>1e-8){
-    const gridPlane=s.mode==="3D"?0:from[normal];
+  if((from||capture.angle)&&enabled.has("grid")&&s.grid>0&&!front&&Math.abs(ray.direction[normal])>1e-8){
+    const gridPlane=s.mode==="3D"?0:from?.[normal]??0;
     const q=ray.at((gridPlane-ray.origin[normal])/ray.direction[normal],virtual);
     const at=point(q);at[normal]=gridPlane;
     for(const k of ["x","y","z"]as const)if(k!==normal)at[k]=Math.round(q[k]/s.grid)*s.grid;
@@ -358,6 +384,8 @@ function createCargoRenderer(host:HTMLElement,invalidate:()=>void){
         if(previous===pieces&&!active&&!wasMoving.has(owner.id))return;
         const d=active&&preview?preview.delta:origin;
         if(triangles)matrix.makeTranslation(r.x+d.x,r.y+d.y,r.z+d.z);
+        else if(r.yawDeg&&r.unrotated)matrix.makeRotationZ(r.yawDeg*Math.PI/180).scale(new THREE.Vector3(...r.unrotated))
+          .setPosition(r.x+d.x+r.dx/2,r.y+d.y+r.dy/2,r.z+d.z+r.dz/2);
         else matrix.makeScale(r.dx,r.dy,r.dz).setPosition(r.x+d.x+r.dx/2,r.y+d.y+r.dy/2,r.z+d.z+r.dz/2);
         mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,active&&!preview?.valid?invalid:color);changed=true;
       });
@@ -400,11 +428,12 @@ function frame(ctx:Ink,v:StudioProjection,r:Rect,color:string,width=1){
   const pts=corners(r).map(p=>v.project(p));
   for(const [a,b] of edges)stroke(ctx,pts[a],pts[b],color,width);
 }
-function faces(v:StudioProjection){
+function faces(v:StudioProjection,yaw=0){
+  const toward=yaw?v.toward.clone().applyAxisAngle(new THREE.Vector3(0,0,1),-yaw*Math.PI/180):v.toward;
   return [
-    {ids:v.toward.z>0?[4,5,7,6]:[0,1,3,2],light:1.14,weight:Math.abs(v.toward.z)},
-    {ids:v.toward.x>0?[1,3,7,5]:[0,2,6,4],light:.59,weight:Math.abs(v.toward.x)},
-    {ids:v.toward.y>0?[2,3,7,6]:[0,1,5,4],light:.84,weight:Math.abs(v.toward.y)},
+    {ids:toward.z>0?[4,5,7,6]:[0,1,3,2],light:1.14,weight:Math.abs(toward.z)},
+    {ids:toward.x>0?[1,3,7,5]:[0,2,6,4],light:.59,weight:Math.abs(toward.x)},
+    {ids:toward.y>0?[2,3,7,6]:[0,1,5,4],light:.84,weight:Math.abs(toward.y)},
   ].filter(face=>face.weight>.001);
 }
 
@@ -434,7 +463,7 @@ function paintProjected(ctx:Ink,v:StudioProjection,pieces:Piece[],preview:Previe
     }
     const projected=corners(r).map(p=>v.project(p));
     ctx.globalAlpha=opacity;
-    for(const {ids,light} of visible)polygon(ctx,ids.map(i=>projected[i]),color.clone().multiplyScalar(light).getStyle(),"rgba(44,32,22,.4)",.8);
+    for(const {ids,light} of r.yawDeg?faces(v,r.yawDeg):visible)polygon(ctx,ids.map(i=>projected[i]),color.clone().multiplyScalar(light).getStyle(),"rgba(44,32,22,.4)",.8);
   }
   ctx.globalAlpha=1;
 }
@@ -599,7 +628,7 @@ function paintDecorations(ctx:Ink,v:StudioProjection,p:StudioViewportProps,bay:R
       if(grouped){combined.union(box(r));continue;}
       if(active){ctx.setLineDash([4,4]);frame(ctx,v,envelope(item),"#8c9fab");ctx.setLineDash([]);}
       const pts=corners(r).map(q=>v.project(q));
-      for(const face of visible)polygon(ctx,face.ids.map(i=>pts[i]),warning&&active?"rgba(239,68,68,.18)":"rgba(9,176,154,.13)");
+      for(const face of r.yawDeg?faces(v,r.yawDeg):visible)polygon(ctx,face.ids.map(i=>pts[i]),warning&&active?"rgba(239,68,68,.18)":"rgba(9,176,154,.13)");
       frame(ctx,v,r,"rgba(255,255,255,.8)",3.6);
       frame(ctx,v,r,active?accent:"#00796d",2);
     }
@@ -815,7 +844,11 @@ function mount(host:HTMLDivElement,floor:HTMLCanvasElement,ink:HTMLCanvasElement
       if(!prev){resize();return;}
       const reset=prev.resetKey!==next.resetKey||prev.view!==next.view||
         prev.size.x!==next.size.x||prev.size.y!==next.size.y||prev.size.z!==next.size.z;
-      const focus=prev.focusKey!==next.focusKey;
+      // The rack immediately closes the gap when a focused item enters
+      // the container. Follow that item so its neighbour cannot appear to
+      // be the selected cargo. Keep drag, zoom and normal fit unchanged.
+      const focus=prev.focusKey!==next.focusKey ||
+        (focused && !reset && prev.items!==next.items && movedBetweenZones(prev.items,next.items,next.selected));
       if(reset||focus){
         cancel();
         focused=focus&&next.selected.length>0;

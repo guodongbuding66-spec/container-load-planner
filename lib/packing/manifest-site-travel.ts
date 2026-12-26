@@ -5,11 +5,11 @@ import {fieldPath} from "./manifest-site-field";
 const EPS=1e-7;
 export function forkSummary(p:PackingResult,order:string[],machine:SiteOptions){
   const rows=(["load","unload"] as const).flatMap(d=>forkReplay(p,order,d,machine));
-  const count=(flag:"corridor"|"wall"|"tip"|"capacity"|"short"|"span")=>
+  const count=(flag:"sweep"|"corridor"|"wall"|"tip"|"capacity"|"short"|"span")=>
     rows.filter(row=>row.issues.includes(flag)).length;
   return {
     moves:rows.length, flagged:rows.filter(row=>row.issues.length).length,
-    corridor:count("corridor"),wall:count("wall"),tip:count("tip"),
+    corridor:count("corridor"),sweep:count("sweep"),wall:count("wall"),tip:count("tip"),
     capacity:count("capacity"),short:count("short"),span:count("span"),
     shiftMax:rows.reduce((m,r)=>Math.max(m,Math.abs(r.shift)),0),
     shiftTotal:rows.reduce((m,r)=>m+Math.abs(r.shift),0),
@@ -306,7 +306,7 @@ export function* deckSearch(columns:LaneColumn[],lo:number,hi:number,gap:number,
 // to the centre while loose cartons take the edges of a row. Candidate walls
 // guide the search only; the full vehicle replay decides which plan wins.
 export function* sequenceTrials(columns:LaneColumn[],lo:number,hi:number,gap:number,machine:SiteOptions,
-  polish?:{start:number;end:number;preferred:number;refine?:boolean}){
+  polish?:{start:number;end:number;preferred:number;refine?:boolean;aisle?:{lower:number;upper:number}}){
   const n=columns.length;
   if(n<3||n>42||columns.some(c=>c.fixed))return;
   const deck=columns.map(c=>c.base),ids=new Set(machine.palletIds);
@@ -314,7 +314,8 @@ export function* sequenceTrials(columns:LaneColumn[],lo:number,hi:number,gap:num
   const need=Float64Array.from(deck,b=>machine.all||ids.has(b.productId)?Math.max(0,(truck-b.dy)/2):0);
   if(!need.some(Boolean))return;
   const xmin=polish?.start??Math.min(...deck.map(b=>b.x)),xmax=polish?.end??Math.max(...deck.map(b=>b.x+b.dx));
-  const ymin=Math.min(...deck.map(b=>b.y)),ymax=Math.max(...deck.map(b=>b.y+b.dy));
+  const aisle=polish?.aisle;
+  const ymin=aisle?.lower??Math.min(...deck.map(b=>b.y)),ymax=aisle?.upper??Math.max(...deck.map(b=>b.y+b.dy));
   const dx=Float64Array.from(deck,b=>b.dx+gap),dy=Float64Array.from(deck,b=>b.dy+gap);
   const length=Float64Array.from(deck,b=>b.dx),width=Float64Array.from(deck,b=>b.dy);
   // For a diagonal pair both axes separate, so the two orders can break
@@ -354,15 +355,17 @@ export function* sequenceTrials(columns:LaneColumn[],lo:number,hi:number,gap:num
   // Compare low-temperature moves with two wider perturbations using
   // the same seed so a difficult aisle is not stuck at one local optimum.
   const refine=polish?.refine;
-  const temperatures=[40,120,95];
+  // A final pass may use the original transverse envelope. Penalise
+  // missed truck lanes before residual length, keeping all hard margins.
+  const temperatures=aisle?[110,70,90]:[40,120,95];
   const penalties=refine?[1,.5,1.5]:polish?[1,3,.5,1.5]:[15,3,120,8,4,35];
   const block=refine?Math.min(11000,Math.floor(6e6/(n*n))):polish?Math.min(15000,Math.floor(12e6/(n*n))):1000;
   const cycle=block*penalties.length;
-  for(let round=0;round<cycle*(polish&&!refine?2:1);round++){
+  for(let round=0;round<cycle*(aisle||polish&&!refine?2:1);round++){
     if(round===cycle)seed=3;
     const reset=round%block===0;
     const stage=Math.floor(round/block)%penalties.length;
-    if(refine&&reset)seed=stage?4:2;
+    if(refine&&reset)seed=aisle?(round<cycle?25:150)+stage:stage?4:2;
     if(reset){p=pos;m=neg;cost=Infinity;}
     const a=p.slice(),b=m.slice();
     if(!reset){
@@ -410,7 +413,8 @@ export function* sequenceTrials(columns:LaneColumn[],lo:number,hi:number,gap:num
       loss+=miss;
     }
     const weight=penalties[stage];
-    const grade=Math.max(0,depth-xmax)*weight+excess*weight*3+wall*(polish?50:320)+loss+depth*(polish ? .1 : .28);
+    const grade=Math.max(0,depth-xmax)*weight+excess*weight*3+
+      (aisle?wall*(round<cycle?200:300)+loss*.5+depth*.04:wall*(polish?50:320)+loss+depth*(polish ? .1 : .28));
     // Cooling allows temporary uphill moves out of local optima. Output
     // still must fit both axes and pass every physical and access check.
     const heat=refine?temperatures[stage]:100;

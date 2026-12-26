@@ -273,6 +273,12 @@ export function reflowManifest({sheet,plan,settings,request}:ReflowInput):SiteRe
         {start:adjustedNose,end:stop,preferred:stop,refine:true});
       const remaining=stage();
       if(remaining)yield* aisleTrials(remaining,minY,maxY,spacing,machine,lo,hi);
+      const tight=stage();
+      if(tight){
+        const limit=Math.min(end,usable-(best?.after??keptDoor));
+        yield* sequenceTrials(tight,minY,maxY,spacing,machine,
+          {start:adjustedNose,end:limit,preferred:limit,refine:true,aisle:{lower:lo,upper:hi}});
+      }
     }
   }
   const palletIds=new Set(machine?.palletIds);
@@ -317,8 +323,8 @@ export function reflowManifest({sheet,plan,settings,request}:ReflowInput):SiteRe
     const consider=(physical:PackingResult,unload:string[])=>{
       if(!fieldPath(physical,unload))return;
       const summary=trouble(physical,unload);
-      if(kept&&summary&&initialOK&&(summary.corridor>kept.corridor||summary.wall>kept.wall||summary.tip>kept.tip))return;
-      if(incumbent&&summary&&(after<incumbent.door-EPS||summary.corridor>incumbent.checks.corridor||
+      if(kept&&summary&&initialOK&&(summary.sweep>kept.sweep||summary.corridor>kept.corridor||summary.wall>kept.wall||summary.tip>kept.tip))return;
+      if(incumbent&&summary&&(after<incumbent.door-EPS||summary.sweep>incumbent.checks.sweep||summary.corridor>incumbent.checks.corridor||
         summary.wall>incumbent.checks.wall||summary.tip>incumbent.checks.tip))return;
       if(best&&preferredEnd>0&&after<Math.min(usable-preferredEnd,best.after)-EPS)return;
       const next=score(load,summary,after,moved);

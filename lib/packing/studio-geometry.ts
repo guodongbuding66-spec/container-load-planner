@@ -1,3 +1,4 @@
+import {rotateStudioBy,validStudioRotation,type RotationBody} from "./studio-rotation";
 import {nearestSurface, surfaceClash, studioSurface} from "./studio-surface";
 import {cargoShapeOf,type ShapeFields} from "./cargo-shape";
 import type {StudioItem as Item, StudioPoint as Point, StudioView} from "./studio-types";
@@ -8,7 +9,7 @@ import {getOrientations} from "./engine";
 export const axes=["x","y","z"] as const;
 export type Axis=typeof axes[number];
 export type SnapKind="vertex"|"edge"|"mid"|"center"|"face"|"grid"|"curve"|"hole";
-export type Solid=Point & {dx:number;dy:number;dz:number};
+export type Solid=RotationBody;
 export type StudioRules={size:Point;gap:number;guard:boolean;doorInset?:number;obstacles:PlacedBox[];shapes?:ReadonlyMap<string,ShapeFields>};
 export type SnapSettings={view:StudioView;mode:"2D"|"2.5D"|"3D";radius:number;grid:number;features:SnapKind[];lock:Axis|"all";base?:"nearest"|"min"|"center"|"max"};
 export const origin={x:0,y:0,z:0};
@@ -41,15 +42,15 @@ export function itemShape(item:Solid,r:StudioRules){
 }
 function blocked(a:Solid,b:Solid,r:StudioRules){
   const pa=itemShape(a,r),pb=itemShape(b,r);
-  if(!pa&&!pb)return clashes(a,b,r.gap);
+  if(!pa&&!pb&&!a.yawDeg&&!b.yawDeg)return clashes(a,b,r.gap);
   return surfaceClash(a,b,pa,pb,r.gap);
 }
 export function validPlacement(changed:Item[],others:Item[],r:StudioRules){
   const installed=changed.filter(i=>!i.staged);
   for(let i=0;i<installed.length;i++){
     const b=installed[i];
-    if(axes.some(k=>!Number.isFinite(b[k])||b[k]<-tol||end(b,k)>r.size[k]+tol) ||
-      r.obstacles.some(o=>clashes(o,b,0))||
+    if(!validStudioRotation(b)||axes.some(k=>!Number.isFinite(b[k])||b[k]<-tol||end(b,k)>r.size[k]+tol) ||
+      r.obstacles.some(o=>b.yawDeg?surfaceClash(o,b,undefined,itemShape(b,r),0):clashes(o,b,0))||
       others.some(o=>!o.staged&&blocked(b,o,r)))return false;
     for(let j=0;j<i;j++)if(blocked(installed[j],b,r))return false;
   }
@@ -59,7 +60,16 @@ export function shift<T extends Solid>(item:T,d:Point):T{return {...item,...poin
 export function translated(items:Item[],delta:Point,staged:boolean){
   return items.map(i=>({...shift(i,delta),staged}));
 }
+export function rotateBy(items:Item[],degrees:number,products:ProductInput[]){
+  const allowed=new Map(products.map(p=>[p.id,new Set(getOrientations(p,false).map(o=>o.label))]));
+  for(const i of items)if(i.kind==="box"){
+    const options=allowed.get(i.productId);
+    if(!options?.has(i.orientation)||!options.has(quarterTurnOrientation(i).orientation))throw Error("orientation");
+  }
+  return rotateStudioBy(items,degrees);
+}
 export function rotate(items:Item[],products:ProductInput[]){
+  if(items.some(i=>i.yawDeg))return rotateBy(items,-90,products);
   const box=bounds(items);
   return items.map(i=>{
     const v={x:clean(box.x+i.y-box.y),y:clean(box.y+box.dx-(i.x-box.x)-i.dx),dx:i.dy,dy:i.dx};
@@ -72,13 +82,14 @@ export function rotate(items:Item[],products:ProductInput[]){
 }
 export function restingDelta(items:Item[],others:Item[],r:StudioRules){
   let drop=bounds(items).z;
-  for(const i of items)for(const b of [...others.filter(i=>!i.staged),...r.obstacles]){
+  const supports:Solid[]=[...others.filter(i=>!i.staged),...r.obstacles];
+  for(const i of items)for(const b of supports){
     if(end(b,"z")>i.z+tol)continue;
     const top=end(b,"z");
     if(i.z-top>=drop||i.x>=end(b,"x")+r.gap-tol||end(i,"x")<=b.x-r.gap+tol||
       i.y>=end(b,"y")+r.gap-tol||end(i,"y")<=b.y-r.gap+tol)continue;
     const fixed=itemShape(b,r);
-    if(fixed){
+    if(fixed||i.yawDeg||b.yawDeg){
       // Sweep the full occupied height, not just the final pose. Only a vertical
       // cylinder or tube has the same round section throughout this sweep.
       const shape=itemShape(i,r);
@@ -86,7 +97,8 @@ export function restingDelta(items:Item[],others:Item[],r:StudioRules){
       const vertical=shape&&["tube","cylinder"].includes(cargoShapeOf(shape))&&i.orientation.endsWith("H")&&
         (part?part.length===1&&part[0].axis==="H"&&part[0].orientation==="LWH"&&!part[0].tiltDegrees:
           (shape.shapeAxis??"H")==="H"&&shape.cargoType!=="roll");
-      const sweep={...i,z:i.z-drop,dz:i.dz+drop};
+      const sweep:Solid={...i,z:i.z-drop,dz:i.dz+drop};
+      if(i.unrotated)sweep.unrotated=[i.unrotated[0],i.unrotated[1],sweep.dz];
       if(!surfaceClash(sweep,b,vertical?shape:undefined,fixed,r.gap))continue;
     }
     drop=Math.min(drop,i.z-top);
@@ -131,12 +143,12 @@ export function snapDrag(selected:Item[],others:Item[],requested:Point,hit:Point
   const wall={...origin,dx:r.size.x,dy:r.size.y,dz:r.size.z};
   const features=new Set(s.features);
   const radius=s.radius;
-  const candidates=[wall,...r.obstacles,...others.filter(b=>!b.staged)];
+  const candidates:Solid[]=[wall,...r.obstacles,...others.filter(b=>!b.staged)];
   const workPlane=source[normal];
   const compatible=(p:Point)=>s.mode!=="2D"||Math.abs(p[normal]-workPlane)<tol;
   const near=(b:Solid)=>plane.every(k=>b[k]<=end(moved,k)+radius+r.gap&&end(b,k)>=moved[k]-radius-r.gap);
   const surfaceQuery={mode:s.mode,normal,features:s.features,radius,plane:workPlane};
-  const anchorItem=selected.find(i=>itemShape(i,r)&&axes.every(k=>hit[k]>=i[k]-tol&&hit[k]<=end(i,k)+tol));
+  const anchorItem=selected.find(i=>(i.yawDeg||itemShape(i,r))&&axes.every(k=>hit[k]>=i[k]-tol&&hit[k]<=end(i,k)+tol));
   const selectedPoint=anchorItem&&(!s.base||s.base==="nearest")?
     nearestSurface(anchorItem,itemShape(anchorItem,r),hit,{...surfaceQuery,mode:"3D"}):undefined;
   const anchor=selectedPoint?.target??point(k=>s.base==="min"?source[k]:s.base==="center"?(source[k]+end(source,k))/2:s.base==="max"?end(source,k):Math.abs(hit[k]-source[k])<Math.abs(hit[k]-end(source,k))?source[k]:end(source,k));
@@ -159,7 +171,7 @@ export function snapDrag(selected:Item[],others:Item[],requested:Point,hit:Point
   for(const b of candidates){
     if(!near(b))continue;
     const shape=itemShape(b,r);
-    if(shape&&studioSurface(b,shape)){
+    if((shape||b.yawDeg)&&studioSurface(b,shape)){
       // A shaped target has no selectable phantom corners or faces across its holes.
       const q=nearestSurface(b,shape,hand,surfaceQuery);
       if(q)offer(q.target,q.kind);
@@ -228,7 +240,7 @@ export function makeArray(items:Item[],selected:Item[],counts:Point,spacing:Poin
       const next=available.get(i.productId)?.pop();
       if(!next)throw Error("short");
       const item=shift(i,offset);
-      copies.push({...next,group,staged:false,x:item.x,y:item.y,z:item.z,dx:i.dx,dy:i.dy,dz:i.dz,orientation:i.orientation,orientationSigns:i.orientationSigns});
+      copies.push({...next,group,staged:false,x:item.x,y:item.y,z:item.z,dx:i.dx,dy:i.dy,dz:i.dz,orientation:i.orientation,orientationSigns:i.orientationSigns,yawDeg:i.yawDeg,unrotated:i.unrotated});
     }
   }
   if(r.guard&&!validPlacement(copies,items,r))throw Error("invalid");
