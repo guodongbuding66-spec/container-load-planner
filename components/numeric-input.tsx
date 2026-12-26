@@ -1,7 +1,7 @@
 "use client";
 
 import { flushSync } from "react-dom";
-import { useEffect, useId, useRef, useState } from "react";
+import { useLayoutEffect, useId, useRef, useState } from "react";
 import { useLanguage } from "./language";
 import { numericErrorMessage } from "../lib/packing/numeric-error-message";
 import { formatEditableNumber, normalizeNumericDraft, parseNumericDraft } from "../lib/packing/numeric-draft";
@@ -58,7 +58,9 @@ export function NumericInput({
   const pointerFocus = useRef(false);
   const previousResetToken = useRef(resetToken);
 
-  useEffect(() => {
+  // Reset the draft before paint. A passive update can overwrite a new edit
+  // if the user types immediately after an external reset or undo.
+  useLayoutEffect(() => {
     const resetRequested = previousResetToken.current !== resetToken;
     previousResetToken.current = resetToken;
     if (!focusedRef.current || resetRequested) {

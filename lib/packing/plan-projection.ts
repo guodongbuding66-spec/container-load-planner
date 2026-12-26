@@ -1,3 +1,4 @@
+import {hasTilt} from "./rotation-math";
 import {palletLoadEnvelope} from "./unit-envelope";
 import {siteExclusionBoxes} from "./site-exclusions";
 import { cargoShapeProjections, type CargoProjectionView } from "./cargo-shape-geometry";
@@ -16,7 +17,7 @@ export function projectBox(box: PlacedBox, view: CargoProjectionView) {
 export function shapePolygons(box: PlacedBox, view: CargoProjectionView, details: PackingResult["cargoDetails"]) {
   const p = projectBox(box, view);
   const polygons=cargoShapeProjections(box.supportOnly ? {} : details?.[box.productId] ?? {}, box.orientation as OrientationCode, view, box.orientationSigns,box);
-  if(view==="top"&&box.yawDeg&&box.unrotated){
+  if(view==="top"&&!hasTilt(box)&&box.yawDeg&&box.unrotated){
     const [dx,dy]=box.unrotated;
     return polygons.map(poly=>poly.map(([x,y])=>{
       const [u,v]=studioLocalPointToWorld(box,[(x+.5)*dx,(y+.5)*dy,0]);

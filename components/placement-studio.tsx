@@ -1,4 +1,8 @@
 "use client";
+import RotationAxes from "./rotation-axes";
+import {rotationCopy} from "../lib/packing/rotation-copy";
+import {angleKey,hasPose,poseLabel,type SpinAxis,hasTilt,poseKey} from "../lib/packing/rotation-math";
+import {rotationLimit} from "../lib/packing/studio-geometry";
 
 import {useEffect,useMemo,useRef,useState, type ReactNode} from "react";
 import {ArrowLeft, ArrowDownToLine, Box, Boxes, Check, ChevronLeft, ChevronRight, CircleAlert, Crosshair, FileUp, Focus, Grid3X3, Group, Magnet, Maximize, PackagePlus, Redo2, RotateCw, Save, ShieldCheck, Undo2, Ungroup, X} from "lucide-react";
@@ -18,7 +22,7 @@ import {palletSpecifications} from "../lib/packing/pallet-specifications";
 import StudioViewport from "./studio-viewport";
 import type {PalletBuildOptions,PackingRequest,PackingResult,ProductInput} from "../lib/packing/types";
 import type {StudioItem as Item, StudioPoint as Point, StudioPreview} from "../lib/packing/studio-types";
-import {axes, bounds, landmarkDelta, makeArray, members, origin, planeNormal, point, restingDelta, rotate, rotateBy, snapDrag, translated, validPlacement, type Axis, type SnapKind, type SnapSettings} from "../lib/packing/studio-geometry";
+import {axes, bounds, landmarkDelta, makeArray, members, origin, planeNormal, point, restingDelta, rotate, rotateOnAxis, snapDrag, translated, validPlacement, type Axis, type SnapKind, type SnapSettings} from "../lib/packing/studio-geometry";
 import {addDeck,emptyDeck,batches,pageSize,placeInside,removeDeck,replaceItems,shelve} from "../lib/packing/studio-actions";
 import {siteExclusionBoxes,usableCargoLength} from "../lib/packing/site-exclusions";
 import {normalizedYaw,referenceYaw,rotationDeck,snapYaw,validStudioRotation} from "../lib/packing/studio-rotation";
@@ -74,6 +78,8 @@ export default function PlacementStudio(props:Props){
   const [ids,setIds]=useState<string[]>([]);
   const [focusKey,setFocus]=useState(0),[resetKey,setReset]=useState(0);
   const [capture,setCapture]=useState<{from?:Point;angle?:boolean}>();
+  const [spinAxis,setSpinAxis]=useState<SpinAxis>("z"),rxText=rotationCopy(lang);
+  const [allowTilt,setAllowTilt]=useState(false);
   const [degree,setDegree]=useState<number|null>(null),[increment,setIncrement]=useState(15);
   const draftFile=useRef<HTMLInputElement>(null);
   const [shape,setShape]=useState<typeof quickShapes[number]>("box");
@@ -124,9 +130,10 @@ export default function PlacementStudio(props:Props){
     return [...placed,...staged.values()];
   },[displayed,selection,placed]);
   const first=selection[0];
-  const yaw=(rotationDeck(selection)??first)?.yawDeg??0;
-  const oblique=placed.find(i=>i.yawDeg&&i.yawDeg%90);
-  const obliqueHint=oblique?SKU(oblique)+" · "+oblique.yawDeg+"° · "+t.oblique:undefined;
+  const rotationSource=rotationDeck(selection)??first,yaw=rotationSource?.[angleKey[spinAxis]]??0;
+  const limit=rotationLimit(selection,request.products);
+  const oblique=placed.find(i=>hasTilt(i)||i.yawDeg&&i.yawDeg%90);
+  const obliqueHint=oblique?SKU(oblique)+" · "+poseLabel(oblique)+" · "+(hasTilt(oblique)?rxText.review:t.oblique):undefined;
   const selectedBox=first&&first.kind==="box"?first:undefined;
   const protectedItems=(list:Item[])=>list.some(i=>i.locked||request.floorPallets&&i.kind==="pallet");
   const pickedPosition=point(k=>box[k]);
@@ -185,7 +192,7 @@ export default function PlacementStudio(props:Props){
     const patched=replaceItems(items,changed,remove);
     const oldItems=new Map(items.map(i=>[i.id,i]));
     const oneBatch=changed.length===1||!!changed[0]?.group&&changed.every(i=>i.group===changed[0].group);
-    const resized=oneBatch&&changed.some(i=>i.staged&&oldItems.get(i.id)?.yawDeg!==i.yawDeg);
+    const resized=oneBatch&&changed.some(i=>i.staged&&poseKey(oldItems.get(i.id)??{})!==poseKey(i));
     const restock=resized||patched.length!==items.length||changed.some(i=>oldItems.get(i.id)?.staged!==i.staged);
     commit({...doc,items:restock?shelve(patched,size.x):patched},nextIds);
   }
@@ -316,10 +323,11 @@ export default function PlacementStudio(props:Props){
     const apply=()=>{try{addRows(rows);}catch(e){message(rejected(e)==="locked"?t.locked:t.importError,true);}};
     if(replace&&items.length&&(!props.sample||doc!==initial.state||props.source))ask(t.confirm,apply);else apply();
   }
-  function turnTo(target:number){
+  function turnTo(target:number,reset=false){
     const delta=normalizedYaw(target)-yaw;
-    if(!delta){setDegree(null);return;}
-    change(rotateBy(selection,delta,request.products));
+    if(!reset&&!delta){setDegree(null);return;}
+    if(!reset&&spinAxis!=="z"&&limit){setDegree(null);message(rxText[limit],true);return;}
+    change(rotateOnAxis(selection,target,request.products,spinAxis,reset,size));
   }
   function startCapture(angle=false){
     if(capture){setCapture(undefined);setFeature(undefined);return;}
@@ -335,7 +343,7 @@ export default function PlacementStudio(props:Props){
     if(capture.angle){
       const from=capture.from;
       setCapture(undefined);setFeature(undefined);
-      act(()=>turnTo(referenceYaw(from,at)));
+      act(()=>turnTo(referenceYaw(from,at,spinAxis)));
       return;
     }
     const d=landmarkDelta(capture.from,at,settings);
@@ -354,7 +362,7 @@ export default function PlacementStudio(props:Props){
     if(model&&shape==="tube")model.parts[0].dimensions.innerDiameter=inner;
     insert([withShapeSupport({id:id(),sku,name:sku,length,width:size[1],height,weight,quantity,priority:50,
       ...(model?{cargoShape:shape,solidModel:model}:{}),
-      rotationPolicy:"upright",stackable:true,maxStackLayers:0,color:props.colors[(n-1)%props.colors.length]})]);
+      rotationPolicy:allowTilt?"any":"upright",stackable:true,maxStackLayers:0,color:props.colors[(n-1)%props.colors.length]})]);
   }
   async function importFile(file:File){
     if(adding)return;
@@ -434,7 +442,7 @@ export default function PlacementStudio(props:Props){
           if(raw&&row?.kind==="box")i.name=row.name;
           const local=i.unrotated??[i.dx,i.dy,i.dz];
           const dims=[product.length,product.width,product.height];
-          if(i.yawDeg&&[...i.orientation].some((k,j)=>Math.abs(local[j]-dims["LWH".indexOf(k)])>1e-5))throw Error();
+          if(hasPose(i)&&[...i.orientation].some((k,j)=>Math.abs(local[j]-dims["LWH".indexOf(k)])>1e-5))throw Error();
         }
         rowIds.add(i.id);
       }
@@ -607,6 +615,7 @@ export default function PlacementStudio(props:Props){
             {shape==="tube"&&measure(t.bore,inner,setInner,"inner",.001)}
             {number(t.quantity,input.quantity,n=>setInput(v=>({...v,quantity:n})),"qty")}
           </div>
+          <label className={css.tiltOption}><input type="checkbox" data-testid="studio-allow-tilt" checked={allowTilt} onChange={e=>setAllowTilt(e.target.checked)}/>{rxText.full} · XYZ</label>
           <button type="button" className={css.primary} data-testid="studio-add" onClick={manual} disabled={actionLock}>{t.add}</button>
           <small>{t.direct}</small><small>{t.surfaceHint}</small>
         </div>:<>
@@ -665,10 +674,13 @@ export default function PlacementStudio(props:Props){
           {tab==="work"&&<>
             <button type="button" className={css.primary} data-testid="studio-put" disabled={!available} onClick={first?.staged?place:bringBack}>{!first||first.staged?t.put:t.return}</button>
             {positionForm}
-            <section className={css.yaw} aria-label={t.yaw}>
+            <section className={css.yaw} aria-label={rxText.xyz}>
+              <RotationAxes lang={lang} scope="studio" axis={spinAxis} item={rotationSource} limit={limit}
+                disabled={!available} select={k=>{setSpinAxis(k);setDegree(null);setCapture(undefined);}}
+                reset={()=>act(()=>turnTo(0,true))}/>
               <div className={css.pair} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();act(()=>turnTo(degree??yaw));}}}>
-                <label className={css.field} data-testid="studio-yaw-angle"><span>{t.yaw} (°)</span>
-                  <NumericInput numberLocale={getLanguageMeta(lang).htmlLang} ariaLabel={t.yaw} value={degree??yaw} onValueChange={setDegree} min={-360} max={360} precision={9} showError disabled={!available}/>
+                <label className={css.field} data-testid="studio-yaw-angle"><span>{spinAxis.toUpperCase()} · {rxText.angle}</span>
+                  <NumericInput numberLocale={getLanguageMeta(lang).htmlLang} key={spinAxis} ariaLabel={spinAxis.toUpperCase()+" "+rxText.angle} value={degree??yaw} onValueChange={setDegree} min={-360} max={360} precision={9} showError disabled={!available}/>
                 </label>
                 <label className={css.field} data-testid="studio-yaw-step"><span>{t.yawStep} (°)</span>
                   <NumericInput numberLocale={getLanguageMeta(lang).htmlLang} ariaLabel={t.yawStep} value={increment} onValueChange={setIncrement} min={.001} max={180} precision={3} showError/>

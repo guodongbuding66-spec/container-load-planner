@@ -1,4 +1,5 @@
 "use client";
+import {hasTilt,poseKey} from "../lib/packing/rotation-math";
 import { markArtworkUrl, type MarkBoard } from "../lib/packing/shipping-mark-artwork";
 import { topViewCartonMark } from "../lib/packing/top-view-carton-mark";
 import { embeddedPalletGeometry } from "../lib/packing/embedded-pallet-geometry";
@@ -10,7 +11,7 @@ import { inspectionPallets, isolatedBounds, selectedBounds, indexPalletCargo } f
 import { MARK_ASPECT, markLines } from "../lib/packing/shipping-mark";
 import { cargoShapeOf } from "../lib/packing/cargo-shape";
 import {cargoFootprintLabel} from "../lib/packing/cargo-surface-labels";
-import { cargoShapeFootprints } from "../lib/packing/cargo-shape-geometry";
+import { cargoShapeFootprints,cargoShapeProjections } from "../lib/packing/cargo-shape-geometry";
 import type { OrientationCode } from "../lib/packing/types";
 import type {Frame} from "../lib/packing/pose-frame";
 import { Fragment, useMemo, useRef, useId, useEffect, type PointerEvent } from "react";
@@ -25,15 +26,19 @@ import type { AnalysisRegion } from "./scene-analysis-overlay";
 import { DimensionSvg } from "./dimension-svg";
 import { useModelViewport } from "./use-model-viewport";
 import { useTransportAppearance } from "./transport-appearance";
-import { tr, useLanguage } from "./language";
+import { getAppLanguage, tr, useLanguage } from "./language";
+import { moveDiagnosticCopy } from "../lib/packing/move-copy";
 import { transportOpacity, TRANSPORT_COLORS } from "../lib/packing/transport-model";
 import { EMPTY_SECTION, formatMeasure, inspectBoxes, sectionBox, visibleCartonCount, type Point3, type Section } from "../lib/packing/inspection";
 
 // An SVG group rotates its contents around the world centre. Prepare the
 // true unrotated footprint first so translation, marks and skewed silhouettes
 // agree with the WebGL instances, including in a clipped section.
+function silhouetteKey(b:PlacedBox){
+  return [b.productId,b.orientation,b.orientationSigns?.join("/")??"",hasTilt(b)?poseKey(b):""].join("/");
+}
 function flat<T extends Frame>(b:T):T{
-  if(!b.yawDeg||!b.unrotated)return b;
+  if(hasTilt(b)||!b.yawDeg||!b.unrotated)return b;
   const [dx,dy]=b.unrotated;
   return {...b,x:b.x+(b.dx-dx)/2,y:b.y+(b.dy-dy)/2,dx,dy};
 }
@@ -42,7 +47,7 @@ function flat<T extends Frame>(b:T):T{
 export function topViewFootprints(placements:PlacedBox[],visibleProducts:Set<string>,visibleCount:number) {
   const map=new Map<string,PlacedBox>();
   for(const b of placements.slice(0,visibleCartonCount(visibleCount,placements.length)))if(visibleProducts.has(b.productId)){
-    const key=[b.x,b.y,b.dx,b.dy,b.yawDeg,b.unrotated?.[0],b.unrotated?.[1]].join(":"),previous=map.get(key);
+    const key=[b.x,b.y,b.dx,b.dy,poseKey(b),b.unrotated?.[0],b.unrotated?.[1]].join(":"),previous=map.get(key);
     if(!previous||b.z+b.dz>=previous.z+previous.dz)map.set(key,b);
   }
   return [...map.values()].sort((a,b)=>a.z+a.dz-b.z-b.dz);
@@ -62,7 +67,7 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
   const appearance=useTransportAppearance(),{host,viewport}=useModelViewport({width:720,height:340});
   const clipId=useId();
   const originalBoxes=useMemo(()=>new Map(result.placements.map(b=>[b.id,b])),[result.placements]);
-  const silhouettes=useMemo(()=>{const map=new Map<string,Array<Array<[number,number]>>>();for(const b of result.placements){const meta=result.cargoDetails?.[b.productId]??{};const key=`${b.productId}/${b.orientation}/${b.orientationSigns?.join("/")??""}`;if((meta.solidModel||cargoShapeOf(meta)!=="box")&&!map.has(key))map.set(key,cargoShapeFootprints(meta,b.orientation as OrientationCode,b.orientationSigns));}return map;},[result]);
+  const silhouettes=useMemo(()=>{const map=new Map<string,Array<Array<[number,number]>>>();for(const b of result.placements){const meta=result.cargoDetails?.[b.productId]??{};const key=silhouetteKey(b);if(hasTilt(b)){if(!map.has(key))map.set(key,cargoShapeProjections(meta,b.orientation as OrientationCode,"top",b.orientationSigns,b));continue;}if((meta.solidModel||cargoShapeOf(meta)!=="box")&&!map.has(key))map.set(key,cargoShapeFootprints(meta,b.orientation as OrientationCode,b.orientationSigns));}return map;},[result]);
   const space=result.container,base=space.baseHeight??0,scale=5.6/Math.max(space.length-result.clearance*2,space.width-result.clearance*2,space.height-result.clearance+base);
   const isolated = section.isolation !== "all";
   const cartons = useMemo(() => inspectBoxes(result, visibleProducts, visibleCount, section), [result, visibleProducts, visibleCount, section]);
@@ -97,6 +102,7 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
     return meta && cargoShapeOf(meta)==="box" && !meta.solidModel ? meta.shippingMark?.artwork : undefined;
   };
   if (appearance.labels) for (const b of footprints) {
+    if(hasTilt(b))continue;
     const artwork=physicalArt(b);
     if (!artwork) continue;
     const meta=result.cargoDetails?.[b.productId],source=originalBoxes.get(b.id)??b;
@@ -149,7 +155,7 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
   };
   const drawingBox=(b:PlacedBox)=>b.yawDeg?flat(originalBoxes.get(b.id)??b):b;
   function layer(b:Frame & {id:string},display:Frame,key:string,contents:React.ReactNode){
-    if(!b.yawDeg)return <Fragment key={key}>{contents}</Fragment>;
+    if(hasTilt(b)||!b.yawDeg)return <Fragment key={key}>{contents}</Fragment>;
     const r=rectFor(b),clip=clipId+"-section-"+key;
     const cut=section.axis==="x"||section.axis==="y";
     return <g key={key} transform={dragTransform(b.id)} clipPath={cut?`url(#${clip})`:undefined}>
@@ -184,7 +190,7 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
     const board = mark?.artwork?.front.elements.length ? mark.artwork.front : mark?.artwork?.side.elements.length ? mark.artwork.side : undefined;
     const image = board ? markArtworkUrl(board) : mark?.image;
     const lines = markLines(mark?.text ?? (image ? "" : box.sku));
-    const points = silhouettes.get(`${box.productId}/${box.orientation}/${box.orientationSigns?.join("/") ?? ""}`) ?? [[[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]]];
+    const points = silhouettes.get(silhouetteKey(box)) ?? [[[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]]];
     const ratio = board ? board.width/board.height : mark ? MARK_ASPECT : (box.sku.length * 7 + 12) / 20;
     const label = appearance.labels ? cargoFootprintLabel(points, rectFor(flat(originalBoxes.get(box.id) ?? box)), ratio)
       : layoutSceneLabel({x:rect.x+rect.width/2-box.sku.length*3.5,y:rect.y+rect.height/2-9,width:box.sku.length*7+12,height:20},viewport,occupied);
@@ -207,23 +213,23 @@ export function LoadingSceneFallback({result,visibleProducts,visibleCount,select
   };
   const drawSilhouette=(b:PlacedBox,i:number)=>{
     const source=flat(originalBoxes.get(b.id)??b),meta=result.cargoDetails?.[b.productId]??{},shape=cargoShapeOf(meta);
-    const points=silhouettes.get(`${b.productId}/${b.orientation}/${b.orientationSigns?.join("/")??""}`);
-    if((shape==="box"||shape==="irregular")&&!meta.solidModel||!points)return null;
+    const points=silhouettes.get(silhouetteKey(b));
+    if(!hasTilt(b)&&(shape==="box"||shape==="irregular")&&!meta.solidModel||!points)return null;
     const id=`${clipId}-${i}`,polygons=points.map(outline=>outline.map(([x,y])=>{
       const p=project([(source.x+(x+.5)*source.dx)*scale+offset[0],source.z*scale+offset[1],(source.y+(y+.5)*source.dy)*scale+offset[2]]);
       return `${p.x},${p.y}`;
     }).join(" "));
-    return <g className="fallback-cargo-shapes" pointerEvents="none" transform={b.yawDeg?undefined:dragTransform(b.id)} data-cargo-shape={shape}>
+    return <g className="fallback-cargo-shapes" pointerEvents="none" transform={!hasTilt(b)&&b.yawDeg?undefined:dragTransform(b.id)} data-cargo-shape={shape}>
       <defs><clipPath id={id}><rect {...rectFor(drawingBox(b))}/></clipPath></defs>
       <path clipPath={`url(#${id})`} d={polygons.map(polygon=>`M${polygon.split(" ").join("L")}Z`).join(" ")} fillRule="nonzero" fill={heatColors?.get(b.id)??b.color}/>
     </g>;
   };
-  return <div className="scene-fallback">{editor?.previewDiagnostic && editor.previewDiagnostic.type!=="none" && <div className="cad-move-feedback" role="status">{tr(editor.previewDiagnostic.messageZh,editor.previewDiagnostic.messageEn)}</div>}<div ref={host} className="fallback-model-stage"><svg viewBox={`0 0 ${viewport.width} ${viewport.height}`} style={editor?.enabled ? { touchAction: "none" } : undefined} role="img" aria-label={tr("真实坐标俯视图", "Actual-coordinate top view")} onPointerDown={e=>begin(e)} onPointerMove={e=>updateDrag(e)} onPointerUp={e=>updateDrag(e,true)} onPointerCancel={()=>{drag.current=null;editor?.setDragPreview(null);}} onLostPointerCapture={()=>{if(drag.current){drag.current=null;editor?.setDragPreview(null);}}} onClick={event=>{if(suppressClick.current){suppressClick.current=false;return;}if(event.target===event.currentTarget&&!editor?.rectangle)onClearSelection?.();}}>
+  return <div className="scene-fallback">{editor?.previewDiagnostic && editor.previewDiagnostic.type!=="none" && <div className="cad-move-feedback" role="status">{moveDiagnosticCopy(editor.previewDiagnostic, getAppLanguage())}</div>}<div ref={host} className="fallback-model-stage"><svg viewBox={`0 0 ${viewport.width} ${viewport.height}`} style={editor?.enabled ? { touchAction: "none" } : undefined} role="img" aria-label={tr("真实坐标俯视图", "Actual-coordinate top view")} onPointerDown={e=>begin(e)} onPointerMove={e=>updateDrag(e)} onPointerUp={e=>updateDrag(e,true)} onPointerCancel={()=>{drag.current=null;editor?.setDragPreview(null);}} onLostPointerCapture={()=>{if(drag.current){drag.current=null;editor?.setDragPreview(null);}}} onClick={event=>{if(suppressClick.current){suppressClick.current=false;return;}if(event.target===event.currentTarget&&!editor?.rectangle)onClearSelection?.();}}>
     {!isolated&&<rect className="fallback-container-outline" x={Math.min(corners[0].x,corners[1].x)} y={Math.min(corners[0].y,corners[1].y)} width={Math.abs(corners[1].x-corners[0].x)} height={Math.abs(corners[1].y-corners[0].y)} fill={result.workflow!=="pallet-only"&&appearance.mode==="model"?TRANSPORT_COLORS.body:"none"} fillOpacity={transportOpacity(appearance.transparency)} stroke="#70939d" strokeWidth={2} pointerEvents="none"/>}
     {pallets.flatMap(p=>{const display=sectionBox(p,result,section);return display?[{original:p,display}]:[];}).map(({original:p,display},i)=>layer(p,display,"deck-"+i,<rect {...rectFor(p.yawDeg?flat(p):display)} transform={p.yawDeg?undefined:dragTransform(p.id)} fill="#dbc099" stroke={selected?.id===p.id?"#da8c2e":"#b39670"} strokeWidth={selected?.id===p.id?3:1} role={palletPicking?"button":undefined} tabIndex={palletPicking?0:undefined} pointerEvents={palletPicking?"auto":"none"} aria-label={palletPicking?`${tr("托盘", "Pallet")} ${p.id}`:undefined} onPointerDown={e=>begin(e,{...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true})} onClick={event=>{if(suppressClick.current){suppressClick.current=false;return;}onSelect({...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true},undefined,event.shiftKey);}} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onSelect({...p,productId:p.id,sku:p.name,color:"#d4af7b",layer:0,orientation:"LWH",supportOnly:true});}}}/>))}
     {markSources.size>0&&<defs>{[...markSources].map(([board,id])=><image key={id} id={id} href={markArtworkUrl(board)} width={1} height={1} preserveAspectRatio="none"/>)}</defs>}
-    {footprints.map((b,i)=>{const art=faceArtwork.get(b.id),badge=labelsById.get(b.id),transform=b.yawDeg?undefined:dragTransform(b.id);return layer(originalBoxes.get(b.id)??b,b,"cargo-"+i,<>
-      <rect {...rectFor(drawingBox(b))} fill={heatColors?.get(b.id)??b.color} fillOpacity={cargoShapeOf(result.cargoDetails?.[b.productId]??{})==="box"&&!result.cargoDetails?.[b.productId]?.solidModel?1:0} stroke={(editor?.enabled?editor.selected.some(s=>s.id===b.id):selected?.id===b.id)?"#da8c2e":"#ffffffaa"} strokeWidth={(editor?.enabled?editor.selected.some(s=>s.id===b.id):selected?.id===b.id)?3:1} role="button" tabIndex={0} aria-label={`${b.sku} ${b.id}`} transform={transform} onPointerDown={e=>begin(e,b)} onClick={e=>{if(editor?.enabled){if(suppressClick.current){suppressClick.current=false;return;}onSelect(b,undefined,e.shiftKey);return;}const r=rectFor(b),svg=e.currentTarget.ownerSVGElement!,matrix=svg.getScreenCTM(),p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const local=matrix?p.matrixTransform(matrix.inverse()):{x:r.x+r.width/2,y:r.y+r.height/2};onSelect(b,[b.x+(local.x-r.x)/r.width*b.dx,b.y+(local.y-r.y)/r.height*b.dy,b.z+b.dz]);}} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onSelect(b,[b.x+b.dx/2,b.y+b.dy/2,b.z+b.dz],e.shiftKey);}}}/>
+    {footprints.map((b,i)=>{const art=faceArtwork.get(b.id),badge=labelsById.get(b.id),transform=!hasTilt(b)&&b.yawDeg?undefined:dragTransform(b.id);return layer(originalBoxes.get(b.id)??b,b,"cargo-"+i,<>
+      <rect {...rectFor(drawingBox(b))} fill={heatColors?.get(b.id)??b.color} fillOpacity={!hasTilt(b)&&cargoShapeOf(result.cargoDetails?.[b.productId]??{})==="box"&&!result.cargoDetails?.[b.productId]?.solidModel?1:0} stroke={(editor?.enabled?editor.selected.some(s=>s.id===b.id):selected?.id===b.id)?"#da8c2e":"#ffffffaa"} strokeWidth={(editor?.enabled?editor.selected.some(s=>s.id===b.id):selected?.id===b.id)?3:1} role="button" tabIndex={0} aria-label={`${b.sku} ${b.id}`} transform={transform} onPointerDown={e=>begin(e,b)} onClick={e=>{if(editor?.enabled){if(suppressClick.current){suppressClick.current=false;return;}onSelect(b,undefined,e.shiftKey);return;}const r=rectFor(b),svg=e.currentTarget.ownerSVGElement!,matrix=svg.getScreenCTM(),p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const local=matrix?p.matrixTransform(matrix.inverse()):{x:r.x+r.width/2,y:r.y+r.height/2};onSelect(b,[b.x+(local.x-r.x)/r.width*b.dx,b.y+(local.y-r.y)/r.height*b.dy,b.z+b.dz]);}} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onSelect(b,[b.x+b.dx/2,b.y+b.dy/2,b.z+b.dz],e.shiftKey);}}}/>
       {drawSilhouette(b,i)}
       {art&&<g transform={transform} pointerEvents="none" data-mark-face={art.face}>
         <defs><clipPath id={art.clip}><rect {...art.rect}/></clipPath></defs>

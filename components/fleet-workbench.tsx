@@ -31,6 +31,8 @@ type Direction="load"|"unload";
 type Pane="view"|"review"|"optimize"|"exports";
 export type FleetActions={
   products:ProductInput[];
+  // Use the complete order before container splitting, never infer from customer text.
+  demoOrder?:boolean;
   locked:boolean;
   onApply:(value:PackingResult)=>boolean;
   onDraft:(value:boolean)=>void;
@@ -55,7 +57,7 @@ type Props=FleetActions&{
   notice?:ReactNode;
   children:ReactNode;
 };
-export function FleetWorkbench({plan,palletIds,cartons,products,ids,unloadIds,direction,step,move,
+export function FleetWorkbench({plan,palletIds,cartons,products,demoOrder=false,ids,unloadIds,direction,step,move,
   onApply,onDraft,locked,metrics,optimize,exportFleet,canExport,index,fallback,alerts,notice,children}:Props){
   const lang=useLanguage(),r=loadReviewCopy(lang),t=manifestCopy(lang),j=jointCopy(lang);
   const measures=reportMeasures(useWorkbenchUnits());
@@ -156,7 +158,7 @@ export function FleetWorkbench({plan,palletIds,cartons,products,ids,unloadIds,di
     try{
       const {buildReadablePlacementCsv}=await import("../lib/packing/readable-placement-csv");
       const stamp=policy.draftStamp==="FORMAL_VALIDATED"?"DRAFT_UNVERIFIED":policy.draftStamp;
-      const url=URL.createObjectURL(new Blob(["\uFEFF",buildReadablePlacementCsv(plan,lang,stamp)],{type:"text/csv;charset=utf-8"}));
+      const url=URL.createObjectURL(new Blob(["\uFEFF",buildReadablePlacementCsv(plan,lang,stamp,demoOrder)],{type:"text/csv;charset=utf-8"}));
       const a=document.createElement("a");a.href=url;
       a.download=humanExportFilename(lang,"coordinates",(index+1)+"-"+plan.container.id,stamp);
       a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);

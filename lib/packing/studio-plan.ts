@@ -1,3 +1,4 @@
+import {hasTilt} from "./rotation-math";
 import {referenceBase} from "./studio-actions";
 import {orthogonalStudioItem,validStudioRotation} from "./studio-rotation";
 import {accessReviewLimit,auditAccess} from "./access";
@@ -88,7 +89,7 @@ export function studioItems(request:PackingRequest,source?:PackingResult):Studio
 }
 
 function unchanged(a:PlacedPallet|PlacedBox,b:PlacedPallet|PlacedBox){
-  return a.x===b.x&&a.y===b.y&&a.z===b.z&&a.dx===b.dx&&a.dy===b.dy&&a.dz===b.dz&&a.orientation===b.orientation&&a.yawDeg===b.yawDeg&&same(a.unrotated,b.unrotated);
+  return a.x===b.x&&a.y===b.y&&a.z===b.z&&a.dx===b.dx&&a.dy===b.dy&&a.dz===b.dz&&a.orientation===b.orientation&&a.rollDeg===b.rollDeg&&a.pitchDeg===b.pitchDeg&&a.yawDeg===b.yawDeg&&same(a.unrotated,b.unrotated);
 }
 
 // Reindex only complete groups. Staging the first group must not leave a
@@ -205,7 +206,7 @@ function verifyUnit(old:PlacedPallet,p:PlacedPallet,original:PlacedBox[],active:
     const local=palletLocalBox(b,old),moved=palletLocalBox(next,p);
     if(!near(moved.x,local.x)||!near(moved.y,local.y)||!near(moved.z,local.z)||
       !near(moved.dx,local.dx)||!near(moved.dy,local.dy)||!near(moved.dz,b.dz)||
-      moved.yawDeg!==local.yawDeg||!same(moved.unrotated,local.unrotated)||
+      moved.rollDeg!==local.rollDeg||moved.pitchDeg!==local.pitchDeg||moved.yawDeg!==local.yawDeg||!same(moved.unrotated,local.unrotated)||
       moved.orientation!==local.orientation||!same(moved.orientationSigns,local.orientationSigns))fail("pallet");
   }
 }
@@ -285,12 +286,12 @@ export function studioPlan(request:PackingRequest,items:StudioItem[],source?:Pac
     for(const i of items){
       if(i.staged)continue;
       if(!validStudioRotation(i))fail("invalid");
-      if(i.yawDeg&&i.yawDeg%90){
+      if(hasTilt(i)||i.yawDeg&&i.yawDeg%90){
         if(i.kind==="pallet")oblique.add(i.id);
         else i.palletIds?.forEach(id=>oblique.add(id));
       }
     }
-    return assemble(request,items.map(i=>i.staged||i.yawDeg&&i.yawDeg%90||
+    return assemble(request,items.map(i=>i.staged||hasTilt(i)||i.yawDeg&&i.yawDeg%90||
       (i.kind==="pallet"?oblique.has(i.id):i.palletIds?.some(id=>oblique.has(id)))?i:orthogonalStudioItem(i)),source);
   });
 }

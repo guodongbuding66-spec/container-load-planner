@@ -25,7 +25,8 @@ import { revisePackingResult } from "../lib/packing/engine";
 import { editPalletContents, editPalletOrder, type PalletEdit, type PalletOrderConsolidationEdit } from "../lib/packing/pallet-edit";
 import { palletAnchors } from "../lib/packing/floor-pallets";
 import type { PackingResult, ProductInput } from "../lib/packing/types";
-import { tr } from "./language";
+import { getAppLanguage, tr } from "./language";
+import { moveDiagnosticCopy } from "../lib/packing/move-copy";
 
 export interface PlanBranch {
   id: string;
@@ -148,21 +149,17 @@ export function usePlanEditor(
         const draftErrMsg = hasDraftError
           ? (nextPlan.validation.errors?.[0] ?? tr("草稿存在冲突，请调整位置或点击一键落地/智能避让后再采用。", "Draft has conflicts; adjust or use Drop/Find Free Spot before applying."))
           : message;
+        const conflict: MoveDiagnostic | null = hasDraftError
+          ? { type: "invalid", conflictIds: state.ids, detail: draftErrMsg, messageZh: draftErrMsg, messageEn: "Invalid position." }
+          : null;
         update({
           plan: nextPlan,
           undo: [...state.undo.slice(-29), state.plan!],
           redo: [],
-          message: hasDraftError
-            ? tr("已移动（草稿待解决冲突：{0}）", "Moved in draft (conflict: {0})", [draftErrMsg])
+          message: conflict
+            ? tr("已移动（草稿待解决冲突：{0}）", "Moved in draft (conflict: {0})", [moveDiagnosticCopy(conflict, getAppLanguage())])
             : message,
-          lastDiagnostic: hasDraftError
-            ? {
-                type: "invalid",
-                conflictIds: state.ids,
-                messageZh: draftErrMsg,
-                messageEn: draftErrMsg,
-              }
-            : null,
+          lastDiagnostic: conflict,
           previewDelta: null,
           previewSnaps: [],
           previewDiagnostic: null,
@@ -170,7 +167,7 @@ export function usePlanEditor(
         return true;
       } catch (e) {
         const diag = diagnosticOnFail ? diagnosticOnFail() : null;
-        const msg = diag ? tr(diag.messageZh, diag.messageEn) : e instanceof Error ? e.message : String(e);
+        const msg = diag ? moveDiagnosticCopy(diag, getAppLanguage()) : e instanceof Error ? e.message : String(e);
         update({
           message: msg,
           lastDiagnostic: diag,

@@ -96,27 +96,10 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
   const updateFinish=(patch:Partial<NonNullable<FloorPalletConfig["packaging"]>>)=>{if(pallet)onPalletChange?.({...pallet,packaging:{...DEFAULT_PACKAGING,...pallet.packaging,...patch}});};
   if (![length,width,height].every(v=>Number.isFinite(v)&&v>0)) return <div className="space-model-preview model-invalid"><p>{tr("填写有效的长、宽、高后显示尺寸模型。")}</p></div>;
   const fallback = <ModelPreviewFallback key={view==="bottom"?"underside":"overview"} underside={view==="bottom"} space={space} pallet={model} trial={shownTrial} mode={pallet&&wireframe?"wireframe":appearance.mode} transparency={appearance.transparency} showDimensions={showDimensions}/>;
-  return <section className="space-model-section" aria-label={`${model ? tr("托盘三维模型","Pallet 3D model") : tr("装载空间三维模型","Load space 3D model")} · ${units.dimensions(length,width,height)}`}>
-    {!model&&<TransportModelControls showDimensions={false}/>}
-    {(crate||!appearanceOnly)&&<div className="model-preview-controls">
-      {crate&&<div className="model-inspection" role="group" aria-label={tr("查看包装部位","Inspect packaging")}>
-        <button type="button" className="button small" aria-pressed={!isBase&&!isInside} onClick={()=>setInspection("model")}><Box size={14}/>{tr("外观","Exterior")}</button>
-        {pallet.packaging?.lid&&<button type="button" className="button small" aria-pressed={isInside} onClick={()=>setInspection("interior")}><PackageOpen size={14}/>{tr("开盖","Lid off")}</button>}
-        <button type="button" className="button small" aria-pressed={isBase} onClick={()=>setInspection("base")}><Layers3 size={14}/>{tr("底座","Base")}</button>
-      </div>}
-      {!appearanceOnly&&<DimensionControls compact={!!trial}/>}
-    </div>}
-    {pallet&&onPalletChange&&<div className="packaging-appearance-controls">
-      <label>{tr("材质","Material")}<select aria-label={tr("预览包装材质","Preview packaging material")} value={pallet.packaging?.material??"wood"} onChange={e=>updateFinish({material:e.target.value as "wood"|"plywood"|"plastic"|"steel"})}>
-        <option value="wood">{tr("实木","Wood")}</option><option value="plywood">{tr("胶合板","Plywood")}</option><option value="plastic">{tr("塑料","Plastic")}</option><option value="steel">{tr("钢材","Steel")}</option>
-      </select></label>
-      <label>{tr("颜色","Color")}<input type="color" aria-label={tr("包装颜色","Packaging color")} value={pallet.packaging?.color??DEFAULT_PACKAGING.color} onChange={e=>updateFinish({color:e.target.value})}/></label>
-      <label>{tr("不透明度","Opacity")}<input type="range" aria-label={tr("包装不透明度","Packaging opacity")} min={0} max={100} step={5} value={Math.round((pallet.packaging?.opacity??1)*100)} onChange={e=>updateFinish({opacity:Number(e.target.value)/100})}/><output>{Math.round((pallet.packaging?.opacity??1)*100)}%</output></label>
-      <button type="button" className="button small" aria-pressed={wireframe} onClick={()=>setWireframe(v=>!v)}>{tr("线框","Wireframe")}</button>
-    </div>}
+  const viewport = <>
     <RenderQualityControl {...renderQuality}/>
     {contextLost&&<button type="button" className="button small" onClick={()=>setContextLost(false)}>{tr("重试 3D","Retry 3D")}</button>}
-    <div style={air?{minHeight:"clamp(280px, 45dvh, 480px)"}:undefined} className={`space-model-preview fitted-model-preview${touchActive?" touch-active":""}`}>
+    <div style={air&&!wizardStepPreview?{minHeight:"clamp(280px, 45dvh, 480px)"}:undefined} className={`space-model-preview fitted-model-preview${touchActive?" touch-active":""}`}>
       <ViewportRenderer key={wizardStepPreview?undefined:fitVersion} resetKey={`${length}-${width}-${height}`} fallback={fallback} forceFallback={contextLost}>
         <Canvas frameloop="demand" dpr={reduced?1:[1,1.5]} gl={glOptions} shadows={!!model&&!reduced}>
           {wizardStepPreview&&<PauseParkedSpacePreview/>}
@@ -147,6 +130,27 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
       <span>{tr("拖动旋转 · 滚轮缩放","Drag to rotate · scroll to zoom")}</span>
       <button type="button" className="button small model-touch-toggle" aria-pressed={touchActive} onClick={()=>setTouchActive(active=>!active)}>{touchActive?tr("完成旋转，继续滚动","Done rotating"):tr("触控旋转模型","Rotate with touch")}</button>
     </div>
+  </>;
+  if (wizardStepPreview) return viewport;
+  return <section className="space-model-section" aria-label={`${model ? tr("托盘三维模型","Pallet 3D model") : tr("装载空间三维模型","Load space 3D model")} · ${units.dimensions(length,width,height)}`}>
+    {!model&&<TransportModelControls showDimensions={false}/>}
+    {(crate||!appearanceOnly)&&<div className="model-preview-controls">
+      {crate&&<div className="model-inspection" role="group" aria-label={tr("查看包装部位","Inspect packaging")}>
+        <button type="button" className="button small" aria-pressed={!isBase&&!isInside} onClick={()=>setInspection("model")}><Box size={14}/>{tr("外观","Exterior")}</button>
+        {pallet.packaging?.lid&&<button type="button" className="button small" aria-pressed={isInside} onClick={()=>setInspection("interior")}><PackageOpen size={14}/>{tr("开盖","Lid off")}</button>}
+        <button type="button" className="button small" aria-pressed={isBase} onClick={()=>setInspection("base")}><Layers3 size={14}/>{tr("底座","Base")}</button>
+      </div>}
+      {!appearanceOnly&&<DimensionControls compact={!!trial}/>}
+    </div>}
+    {pallet&&onPalletChange&&<div className="packaging-appearance-controls">
+      <label>{tr("材质","Material")}<select aria-label={tr("预览包装材质","Preview packaging material")} value={pallet.packaging?.material??"wood"} onChange={e=>updateFinish({material:e.target.value as "wood"|"plywood"|"plastic"|"steel"})}>
+        <option value="wood">{tr("实木","Wood")}</option><option value="plywood">{tr("胶合板","Plywood")}</option><option value="plastic">{tr("塑料","Plastic")}</option><option value="steel">{tr("钢材","Steel")}</option>
+      </select></label>
+      <label>{tr("颜色","Color")}<input type="color" aria-label={tr("包装颜色","Packaging color")} value={pallet.packaging?.color??DEFAULT_PACKAGING.color} onChange={e=>updateFinish({color:e.target.value})}/></label>
+      <label>{tr("不透明度","Opacity")}<input type="range" aria-label={tr("包装不透明度","Packaging opacity")} min={0} max={100} step={5} value={Math.round((pallet.packaging?.opacity??1)*100)} onChange={e=>updateFinish({opacity:Number(e.target.value)/100})}/><output>{Math.round((pallet.packaging?.opacity??1)*100)}%</output></label>
+      <button type="button" className="button small" aria-pressed={wireframe} onClick={()=>setWireframe(v=>!v)}>{tr("线框","Wireframe")}</button>
+    </div>}
+    {viewport}
     {!pallet&&<p className="model-reference-note">{tr("通用外形示意，标注为可用装载空间。", "The generic model shows the usable cargo dimensions.")}</p>}
   </section>;
 }

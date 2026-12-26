@@ -38,6 +38,9 @@ export interface MoveDiagnostic {
     | "invalid";
   conflictIds: string[];
   overflowMm?: number;
+  axis?: string;
+  detail?: string;
+  localized?: string;
   messageZh: string;
   messageEn: string;
 }
@@ -287,8 +290,9 @@ export function diagnoseMoveFailure(
       type: "out-of-bounds",
       conflictIds: boxes.map((b) => b.id),
       overflowMm: Math.round(maxOverflow),
+      axis: axisName[0],
       messageZh: `超出柜内有效边界：${axisName} 越界 ${Math.round(maxOverflow)} mm。`,
-      messageEn: `Out of container bounds on ${axisName} by ${Math.round(maxOverflow)} mm.`,
+      messageEn: `Out of container bounds on ${axisName[0]} by ${Math.round(maxOverflow)} mm.`,
     };
   }
 
@@ -341,7 +345,8 @@ export function diagnoseMoveFailure(
         type: "unsupported",
         conflictIds: boxes.map((b) => b.id),
         messageZh: `承托不足或悬空：${msg}`,
-        messageEn: `Insufficient support / floating: ${msg}`,
+        detail: msg,
+        messageEn: "Insufficient support / floating.",
       };
     }
     if (lower.includes("exclusion") || lower.includes("禁占") || lower.includes("障碍")) {
@@ -349,7 +354,8 @@ export function diagnoseMoveFailure(
         type: "forbidden-zone",
         conflictIds: boxes.map((b) => b.id),
         messageZh: `与柜内障碍/禁占区冲突：${msg}`,
-        messageEn: `Intersects container obstacle / exclusion zone: ${msg}`,
+        detail: msg,
+        messageEn: "Intersects container obstacle / exclusion zone.",
       };
     }
     if (lower.includes("weight") || lower.includes("超重")) {
@@ -357,14 +363,16 @@ export function diagnoseMoveFailure(
         type: "overweight",
         conflictIds: boxes.map((b) => b.id),
         messageZh: `超出载重或承压限制：${msg}`,
-        messageEn: `Exceeds payload or bearing limit: ${msg}`,
+        detail: msg,
+        messageEn: "Exceeds payload or bearing limit.",
       };
     }
     return {
       type: "invalid",
       conflictIds: boxes.map((b) => b.id),
       messageZh: msg,
-      messageEn: msg,
+      detail: msg,
+      messageEn: "Invalid position.",
     };
   }
 }

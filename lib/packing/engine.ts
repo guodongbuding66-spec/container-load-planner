@@ -1,3 +1,4 @@
+import {hasTilt,hasPose,poseKey} from "./rotation-math";
 import {validStudioRotation} from "./studio-rotation";
 import {yawFields} from "./pose-frame";
 import { payloadCapacity, payloadExceeds, payloadMass, scaledPayloadMasses } from "./payload-capacity";
@@ -23,7 +24,7 @@ import { buildSolidModel } from "./solid-model";
 import { envelopeMetrics } from "./solid-utilization";
 import { parseAccessConfig } from "./maneuver";
 
-import { arrangeFloorPallets, parseFloorPalletConfig, palletAnchors, palletSupportProducts, assignPalletReferences, palletCargoCeiling, supportingPalletIds } from "./floor-pallets";
+import { arrangeFloorPallets, parseFloorPalletConfig, isFixtureDeck, palletAnchors, palletSupportProducts, assignPalletReferences, palletCargoCeiling, supportingPalletIds } from "./floor-pallets";
 import { parseLoadingRules, parseOrientations, CARGO_TYPES, requiredSupport, applyTypeSupport } from "./loading-rules";
 import { executionAudit } from "./execution";
 import {improveFreshRows} from "./row-shifts";
@@ -2503,7 +2504,7 @@ function calculateCenterOfGravity(placements: PlacedBox[], container: EffectiveC
   let weightedY = 0;
   let weightedZ = 0;
   for (const box of placements) {
-    const mass = box.weight > 0 ? box.weight : ((box.unrotated?.[0]??box.dx) * (box.unrotated?.[1]??box.dy) * box.dz) / 1_000_000_000;
+    const mass = box.weight > 0 ? box.weight : ((box.unrotated?.[0]??box.dx) * (box.unrotated?.[1]??box.dy) * (box.unrotated?.[2]??box.dz)) / 1_000_000_000;
     totalMass += mass;
     const center=box.supportOnly&&"packaging" in box ? packagingMassCenter(box as unknown as PlacedPallet) : modelMassCenter(box,rules.get(box.productId)??{});
     weightedX += center[0] * mass;weightedY += center[1] * mass;weightedZ += center[2] * mass;
@@ -2646,22 +2647,22 @@ export function validatePacking(
           (isPallet || orientation.label === box.orientation) &&
           Math.abs(orientation.dx - (box.unrotated?.[0]??box.dx)) <= EPS &&
           Math.abs(orientation.dy - (box.unrotated?.[1]??box.dy)) <= EPS &&
-          Math.abs(orientation.dz - box.dz) <= EPS,
+          Math.abs(orientation.dz - (box.unrotated?.[2]??box.dz)) <= EPS,
       );
-      if(box.yawDeg&&!isPallet&&(hasLongSupportLimits(product)||nestedDeltaHeight(product)>0||
+      if(hasPose(box)&&!isPallet&&(hasTilt(box)&&new Set(getOrientations(product,false).map(o=>o.label)).size!==6||hasLongSupportLimits(product)||nestedDeltaHeight(product)>0||
         !getOrientations(product,false).some(o=>o.label===box.orientation[1]+box.orientation[0]+box.orientation[2])))errors.push("箱体旋转方向无效。");
       if (!allowedOrientation) errors.push(`${box.sku} 的箱体 ${index + 1} 使用了未允许的摆放方向。`);
-      if (strategy === "practical" && !product.allowedOrientations && Math.abs(box.dz - positive(product.height)) > EPS) {
+      if (strategy === "practical" && !product.allowedOrientations && Math.abs((box.unrotated?.[2]??box.dz) - positive(product.height)) > EPS) {
         errors.push(`${box.sku} 的箱体 ${index + 1} 在现场易执行方案中发生侧翻；现场模式只允许保持原包装高度。`);
       }
-      if (product.bottomOnly === true && box.z > EPS && !(pallets.some(p=>Math.abs(box.z-p.z-p.dz)<EPS&&contactArea(box,palletAnchors([p])[0])>EPS)||fixed.boxes.some(b=>b.id.startsWith(DECK_SUPPORT_PREFIX)&&Math.abs(b.z+b.dz-box.z)<EPS&&contactArea(box,b)>EPS)||container.category==="pallet"&&fixed.boxes.some(b=>Math.abs(b.z+b.dz-box.z)<EPS&&contactArea(box,b)>EPS))) errors.push(`${box.sku} 的箱体 ${index + 1} 未按“必须底置”规则放在柜底。`);
+      if (product.bottomOnly === true && box.z > EPS && !(pallets.some(p=>isFixtureDeck(box,palletAnchors([p])[0])||Math.abs(box.z-p.z-p.dz)<EPS&&contactArea(box,palletAnchors([p])[0])>EPS)||fixed.boxes.some(b=>b.id.startsWith(DECK_SUPPORT_PREFIX)&&Math.abs(b.z+b.dz-box.z)<EPS&&contactArea(box,b)>EPS)||container.category==="pallet"&&fixed.boxes.some(b=>Math.abs(b.z+b.dz-box.z)<EPS&&contactArea(box,b)>EPS))) errors.push(`${box.sku} 的箱体 ${index + 1} 未按“必须底置”规则放在柜底。`);
       if (!canPassDoor({ dx: box.dx, dy: box.dy, dz: box.dz, label: box.orientation }, effective)) {
         errors.push(`${box.sku} 的箱体 ${index + 1} 无法按当前方向通过门洞。`);
       }
       const orientations = orientationsByProduct.get(box.productId) ?? new Set<string>();
       // Count packaging orientations (which face is up), not trigonometric
       // footprint variants. Explicit yaw is authorized separately per SKU.
-      orientations.add(`${box.unrotated?.[0]??box.dx}:${box.unrotated?.[1]??box.dy}:${box.dz}`);
+      orientations.add(`${box.unrotated?.[0]??box.dx}:${box.unrotated?.[1]??box.dy}:${box.unrotated?.[2]??box.dz}`);
       orientationsByProduct.set(box.productId, orientations);
     }
     const nestedParent = !isPallet && nestedDeltaHeight(product) > 0 ? findDirectNestedParent(box, placements.slice(0, index), product) : undefined;
@@ -2673,10 +2674,10 @@ export function validatePacking(
     }
     if (!isPallet && support.longSupportError) errors.push(support.longSupportError);
     const supportThreshold = requiredSupport(product, strategy);
-    if(product?.solidModel&&box.z<=EPS&&support.ratio+EPS<supportThreshold)errors.push(`${box.sku} 的实体模型缺少稳定平底、有效承托面或防滚支架。`);
+    if(product?.solidModel&&!hasTilt(box)&&box.z<=EPS&&support.ratio+EPS<supportThreshold)errors.push(`${box.sku} 的实体模型缺少稳定平底、有效承托面或防滚支架。`);
     // Crate decks use the independently checked four-path column, not cargo below the lid.
     const crateDeck = isPallet && palletization && pallets.some(p=>p.id===box.id&&p.packaging&&p.packaging.enclosure!=="none");
-    if (box.z > EPS && support.ratio + EPS < supportThreshold && !crateDeck) {
+    if (box.z > EPS && support.ratio + EPS < supportThreshold && !crateDeck && !(hasTilt(box)&&pallets.some(p=>isFixtureDeck(box,palletAnchors([p])[0])))) {
       errors.push(`${box.sku} 的箱体 ${index + 1} 底面支撑不足 ${(supportThreshold * 100).toFixed(1)}%。`);
     }
     const layerLimit = product ? maxStackLayers(product) : 0;
@@ -2863,7 +2864,7 @@ function calculateExecutionComplexity(
     orientations.add(`${box.dx}:${box.dy}:${box.dz}`);
     orientationsByProduct.set(box.productId, orientations);
     const product = productMap.get(box.productId);
-    if (product && Math.abs(box.dz - positive(product.height)) > EPS) tippedCartonCount += 1;
+    if (product && Math.abs((box.unrotated?.[2]??box.dz) - positive(product.height)) > EPS) tippedCartonCount += 1;
     if (box.z > EPS && supportDetails(box, topLevels, productMap).ratio < PRACTICAL_SUPPORT_RATIO) {
       partialSupportCount += 1;
     }
@@ -3386,7 +3387,7 @@ export function revisePackingResult(original: PackingResult, placements: PlacedB
   for (const b of placements) {
     const old = before.get(b.id);
     if (!old || old.productId !== b.productId || old.weight !== b.weight || old.setCode !== b.setCode || old.setNumber !== b.setNumber || old.setItemNumber !== b.setItemNumber) throw new Error("箱体身份和成套关系不能改变。");
-    if ((old.locked || original.pallets?.some(p=>p.locked&&old.palletIds?.includes(p.id))) && (["x", "y", "z", "dx", "dy", "dz", "orientation"].some(k => old[k as keyof PlacedBox] !== b[k as keyof PlacedBox])||JSON.stringify(old.orientationSigns)!==JSON.stringify(b.orientationSigns)||old.yawDeg!==b.yawDeg||JSON.stringify(old.unrotated)!==JSON.stringify(b.unrotated))) throw new Error("请先解除箱位锁定。");
+    if ((old.locked || original.pallets?.some(p=>p.locked&&old.palletIds?.includes(p.id))) && (["x", "y", "z", "dx", "dy", "dz", "orientation"].some(k => old[k as keyof PlacedBox] !== b[k as keyof PlacedBox])||JSON.stringify(old.orientationSigns)!==JSON.stringify(b.orientationSigns)||poseKey(old)!==poseKey(b)||JSON.stringify(old.unrotated)!==JSON.stringify(b.unrotated))) throw new Error("请先解除箱位锁定。");
   }
   const relayered = rebuildPlacementLayers(placements,pallets,products,original.loadingRules,original.container,original.clearance);
   const referenced = assignPalletReferences(orderForLoading([...palletAnchors(pallets),...relayered],[...products,...palletSupportProducts(pallets)]).filter(b=>!b.supportOnly), pallets, products);

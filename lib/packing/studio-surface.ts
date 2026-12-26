@@ -32,26 +32,97 @@ const sq=(x:V3)=>dot(x,x);
 const evaluate=(r:Ring,t:number)=>add(r.c,add(mul(r.u,Math.cos(t)),mul(r.v,Math.sin(t))));
 const clamp=(n:number)=>Math.min(1,Math.max(0,n));
 
+function angles(u:number,v:number,offset:number){
+  const length=Math.hypot(u,v);
+  if(length<eps)return [];
+  const k=offset/length;
+  if(Math.abs(k)>1+eps)return [];
+  const t=Math.atan2(v,u),d=Math.acos(Math.max(-1,Math.min(1,k)));
+  return [(t+d+tau)%tau,(t-d+tau)%tau];
+}
+
 // Rotated or recessed bores need not lie on the enclosing box. A visible
 // centre is selectable even when the ray passes through air; an intervening
 // physical surface sets the depth limit in world units.
 export function nearestHoleAlongRay(b:RotationBody,p:ShapeFields|undefined,origin:Point,direction:Point,query:SurfaceQuery,maxDepth=Infinity){
   const d=xyz(direction),length=Math.hypot(...d);
-  if(!query.features.includes("hole")||!(query.radius>=0)||!(length>eps)||!Number.isFinite(length))return;
+  if(!query.features.includes("hole")||!(query.radius>=0)||!(length>eps)||!Number.isFinite(length)||!(maxDepth>=0))return;
   const g=resolved(b,p);
-  if(!g?.centers.length)return;
+  if(!g||!g.centers.length&&!g.bores.length)return;
   const start=xyz(origin),unit=mul(d,1/length);
+  const normal={x:0,y:1,z:2}[query.normal],plane=query.mode==="2D"?query.plane:undefined;
+  const depth=(v:V3)=>dot(sub(v,start),unit);
+  const radial=(v:V3)=>sub(sub(v,start),mul(unit,depth(v)));
   let best:{target:Point;depth:number}|undefined;
   let closest=Infinity;
-  for(const center of g.centers){
-    if(query.mode==="2D"&&query.plane!==undefined&&Math.abs(center[query.normal]-query.plane)>eps)continue;
-    const delta=sub(xyz(center),start),depth=dot(delta,unit);
-    if(!Number.isFinite(depth)||depth<0||depth>maxDepth+eps||best&&depth>best.depth+eps)continue;
-    const distance=Math.hypot(...sub(delta,mul(unit,depth)));
-    if(distance>query.radius+eps||best&&depth>=best.depth-eps&&distance>=closest)continue;
-    const target={...center};
+  function offer(v:V3|undefined){
+    if(!v||plane!==undefined&&Math.abs(v[normal]-plane)>eps)return;
+    const t=depth(v);
+    if(!Number.isFinite(t)||t<0||t>maxDepth+eps)return;
+    const distance=Math.hypot(...radial(v));
+    if(distance>query.radius+eps||distance>closest+eps||best&&distance>=closest-eps&&t>=best.depth-eps)return;
+    const target=point(v);
     if(query.mode!=="3D"&&query.plane!==undefined)target[query.normal]=query.plane;
-    closest=distance;best={target,depth};
+    closest=distance;best={target,depth:t};
+  }
+  // Traverse only boxes intersected by the finite ray expanded by the
+  // pick tolerance. The exact radial distance is checked by offer().
+  const visible=(lo:V3,hi:V3)=>{
+    if(plane!==undefined&&(lo[normal]>plane+eps||hi[normal]<plane-eps))return false;
+    let from=0,to=maxDepth+eps;
+    for(let i=0;i<3;i++){
+      const a=lo[i]-start[i]-query.radius-eps,b=hi[i]-start[i]+query.radius+eps;
+      if(unit[i]===0){
+        if(a>0||b<0)return false;
+      }else{
+        const t=a/unit[i],u=b/unit[i];
+        from=Math.max(from,Math.min(t,u));
+        to=Math.min(to,Math.max(t,u));
+        if(from>to)return false;
+      }
+    }
+    return true;
+  };
+  for(const center of nearby(g.centers,visible))offer(xyz(center));
+
+  // Probe the actual finite lip rather than a point on the bounding box.
+  // Clip every candidate against the first visible surface before choosing
+  // the closest feature in screen space. This also handles a recessed bore.
+  for(const [a,q]of nearby(g.bores,visible)){
+    const u=xyz(a),v=xyz(q),edge=sub(v,u);
+    if(plane!==undefined&&Math.abs(edge[normal])>eps){
+      const t=(plane-u[normal])/edge[normal];
+      if(t>=0&&t<=1)offer(add(u,mul(edge,t)));
+      continue;
+    }
+    const t0=depth(u),step=dot(edge,unit);
+    let lo=0,hi=1;
+    if(Math.abs(step)>eps){
+      const from=-t0/step,to=(maxDepth-t0)/step;
+      lo=Math.max(0,Math.min(from,to));hi=Math.min(1,Math.max(from,to));
+      if(lo>hi)continue;
+    }
+    const r=radial(u),s=sub(edge,mul(unit,step));
+    const t=sq(s)>1e-18?-dot(r,s)/sq(s):step<0?hi:lo;
+    offer(add(u,mul(edge,Math.max(lo,Math.min(t,hi)))));
+  }
+  for(const {ring:r,hole}of g.rims){
+    if(!hole)continue;
+    if(plane!==undefined&&Math.hypot(r.u[normal],r.v[normal])>=eps){
+      for(const t of angles(r.u[normal],r.v[normal],plane-r.c[normal]))offer(evaluate(r,t));
+      continue;
+    }
+    const u=dot(r.u,unit),v=dot(r.v,unit),center=depth(r.c);
+    const marks=[0,tau,...angles(u,v,-center)];
+    if(Number.isFinite(maxDepth))marks.push(...angles(u,v,maxDepth-center));
+    marks.sort((a,b)=>a-b);
+    for(const t of marks)offer(evaluate(r,t));
+    for(let i=1;i<marks.length;i++){
+      const lo=marks[i-1],hi=marks[i];
+      if(hi-lo<eps)continue;
+      const t=depth(evaluate(r,(lo+hi)/2));
+      if(t>=0&&t<=maxDepth+eps)offer(closestParameter(t=>evaluate(r,t),v=>sq(radial(v)),lo,hi));
+    }
   }
   return best;
 }
@@ -152,14 +223,6 @@ export function nearestSurface(b:RotationBody,p:ShapeFields|undefined,hand:Point
       if(x>=0&&y>=0&&x+y<=1){offer(add(o,add(mul(u,x),mul(v,y))),kind);return;}
     }
     offer(segment(a,b),kind);offer(segment(a,c),kind);offer(segment(b,c),kind);
-  }
-  function angles(u:number,v:number,offset:number){
-    const length=Math.hypot(u,v);
-    if(length<eps)return [];
-    const k=offset/length;
-    if(Math.abs(k)>1+eps)return [];
-    const t=Math.atan2(v,u),d=Math.acos(Math.max(-1,Math.min(1,k)));
-    return [(t+d+tau)%tau,(t-d+tau)%tau];
   }
   const roots=(r:Ring)=>angles(r.u[normal],r.v[normal],plane-r.c[normal]);
   function rim(r:Ring){

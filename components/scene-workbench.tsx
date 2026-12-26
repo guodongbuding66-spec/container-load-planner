@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { ChevronLeft, ChevronRight, PanelLeft, PanelRight, RotateCcw, Search, X } from "lucide-react";
 import type { PlanEditor } from "./use-plan-editor";
 import type { PackingResult, PlacedBox } from "../lib/packing/types";
-import { tr, useLanguage } from "./language";
+import { getAppLanguage, tr, useLanguage } from "./language";
+import { moveDiagnosticCopy } from "../lib/packing/move-copy";
 import {compactSceneLayout} from "../lib/packing/scene-layout";
 import { useTransportAppearance } from "./transport-appearance";
 
@@ -56,7 +57,7 @@ export function SceneWorkbench({result,boxes,selected,onSelect,inspector,childre
       }}>{tr("手动摆位", "Manual placement")}</button>}
       {editor?.enabled && <button type="button" data-testid="reset-placement" disabled={!editor.changed || editor.disabled} onClick={editor.resetPlacement} title={tr("恢复本轮编辑前的位置和方向，可撤销", "Restore positions and rotations from before this edit session. Undo is available.")}><RotateCcw size={14}/>{tr("复位摆位","Reset placement")}</button>}
       {editor?.enabled && editor.lastDiagnostic && editor.lastDiagnostic.type!=="none" &&
-        <span className="cad-move-feedback" role="status">{tr(editor.lastDiagnostic.messageZh,editor.lastDiagnostic.messageEn)}</span>}
+        <span className="cad-move-feedback" role="status">{moveDiagnosticCopy(editor.lastDiagnostic, getAppLanguage())}</span>}
       {a.saveFailed&&<span className="scene-preference-status" data-failed role="status">{tr("偏好仅保留本次会话","Preferences saved for this session only")}</span>}
       <button className="scene-preferences-reset" aria-label={tr("恢复查看默认值","Reset view preferences")} title={tr("恢复查看默认值","Reset view preferences")} onClick={()=>{a.resetPreferences();setCompactPanel(null);}}><RotateCcw size={14}/><span className="scene-reset-label">{tr("恢复查看默认值","Reset view preferences")}</span></button>
     </div>

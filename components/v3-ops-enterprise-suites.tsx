@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useLanguage } from "./language";
+import { approvalDemoCopy } from "../lib/packing/approval-demo-copy";
 import { TRANSPORT_PRESETS } from "../lib/packing/transport-library";
 import {
   estimateProgressiveUnloadingAxleLoads,
@@ -79,7 +81,8 @@ export function V3OpsEnterpriseSuites({
       "planner@company.com",
     ),
   );
-  const [govError, setGovError] = useState<string>("");
+  const language = useLanguage();
+  const [govError, setGovError] = useState<ApprovalStatus | null>(null);
   const [localDemoOpen, setLocalDemoOpen] = useState(false);
 
   // D24: Economic ROI Calculator
@@ -171,9 +174,9 @@ export function V3OpsEnterpriseSuites({
       tr(`工作台审批状态变更为 ${next}`, `Workflow transitioned to ${next}`),
     );
     if (!res.ok) {
-      setGovError(res.errorZh ?? "Transition not allowed");
+      setGovError(next);
     } else {
-      setGovError("");
+      setGovError(null);
       setGovRecord(res.record);
     }
   };
@@ -205,6 +208,8 @@ export function V3OpsEnterpriseSuites({
   const showLogistics = focusSection === "all" && (rolePreset === "pro" || rolePreset === "packaging" || rolePreset === "field");
   const showEnterprise = process.env.NEXT_PUBLIC_CARGOFIT_APPROVAL_DEMO === "1"
     && (focusSection === "governance" || (focusSection === "all" && (rolePreset === "enterprise" || rolePreset === "pro")));
+  const approval = showEnterprise ? approvalDemoCopy[language] : null;
+  const formatDelta = (n: number) => n.toLocaleString(language, { signDisplay: "exceptZero", maximumFractionDigits: 2 });
   const showRoi = focusSection === "roi" || (focusSection === "all" && (rolePreset === "quick" || rolePreset === "pro" || rolePreset === "enterprise"));
   const showFlywheel = focusSection === "calibration" || (focusSection === "all" && (rolePreset === "pro" || rolePreset === "enterprise" || rolePreset === "field"));
 
@@ -424,53 +429,65 @@ export function V3OpsEnterpriseSuites({
       )}
 
       {/* D21: 企业级数据治理、审批状态机、不可变审计日志与 4 级商业化方案 */}
-      {showEnterprise && (
-        <section className="analytics-card" aria-label={tr("企业级审批治理与商业化分级", "Enterprise Approval Governance & Plans")}>
+      {showEnterprise && approval && (
+        <section className="analytics-card" aria-label={approval.title}>
           <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <h4 style={{ margin: 0 }}>{tr("企业级数据管理：审批工作流 · 不可变审计日志 · 版本对比", "Enterprise Governance: Approval Flow, Immutable Audit & Diff")}</h4>
+            <h4 style={{ margin: 0 }}>{approval.title}</h4>
             <span className="pill-badge">
-              {tr("当前状态", "Status")}: <strong>{govRecord.status.toUpperCase()}</strong> (R{govRecord.revision})
+              {approval.status} · <strong>{approval.states[govRecord.status]}</strong> ({govRecord.revision.toLocaleString(language)})
             </span>
           </header>
 
           <div role="status" style={{ fontSize: 12, padding: "8px 10px", borderRadius: 8, background: "rgba(245,158,11,0.10)", border: "1px solid rgba(245,158,11,0.35)", marginTop: 8 }}>
-            <strong>{tr("服务端审批状态：未接入企业组织权限", "Server Approval Status: Not Connected")}</strong>
+            <strong>{approval.offline}</strong>
             <div style={{ marginTop: 3, opacity: 0.88 }}>
-              {tr("当前浏览器未连接服务端组织权限与不可变审计库，因此不会生成正式签发记录。如需演示状态机流转，请展开下方本地模拟区。", "No server organization RBAC or immutable audit backend is connected. No formal approval record will be created.")}
+              {approval.unavailable}
             </div>
             {!result.validation.valid && (
               <div style={{ marginTop: 4, color: "#b91c1c", fontWeight: 600 }}>
-                {tr("阻断：当前方案存在复核/校验失败项，禁止正式签发。", "Blocked: Plan has validation failures and cannot be formally issued.")}
+                {approval.blocked}
               </div>
             )}
           </div>
           <div style={{ marginTop: 8 }}>
-            <button type="button" className="button small ghost" data-testid="toggle-local-approval-demo" onClick={() => setLocalDemoOpen((v) => !v)}>
-              {localDemoOpen ? tr("收起本地模拟演示", "Hide Local Simulation Demo") : tr("展开本地状态机模拟演示（非正式签发）", "Open Local Simulation Demo (Non-Formal)")}
+            <button type="button" className="button small ghost" data-testid="toggle-local-approval-demo" aria-expanded={localDemoOpen} onClick={() => setLocalDemoOpen((v) => !v)}>
+              {localDemoOpen ? approval.close : approval.open}
             </button>
           </div>
           {localDemoOpen && (
             <div style={{ marginTop: 8, padding: "8px 10px", borderRadius: 8, border: "1px dashed rgba(148,163,184,0.55)" }}>
-              <p role="note" style={{ fontSize: 11, margin: "0 0 8px", opacity: 0.85 }}>{tr("【模拟演示模式】以下按钮仅在本地内存中演示流转，使用示例身份，绝不产生正式签发凭证。", "[SIMULATION ONLY] Local in-memory state demo using sample identities; does not create a formal release.")}</p>
+              <p role="note" style={{ fontSize: 11, margin: "0 0 8px", opacity: 0.85 }}>{approval.note}</p>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                <button type="button" className="button small ghost" onClick={() => handleGovTransition("pending_review")}>{tr("模拟：提交审核", "Sim: Submit Review")}</button>
-                <button type="button" className="button small" onClick={() => handleGovTransition("approved")}>{tr("模拟：审批通过", "Sim: Approve")}</button>
-                <button type="button" className="button small ghost" onClick={() => handleGovTransition("rejected")}>{tr("模拟：驳回修改", "Sim: Reject")}</button>
-                <button type="button" className="button small" disabled={!result.validation.valid} title={!result.validation.valid ? tr("方案校验未通过，禁止签发", "Blocked by validation failure") : undefined} onClick={() => handleGovTransition("issued")}>{tr("模拟：签发锁定", "Sim: Issue Lock")}</button>
+                {(["pending_review", "approved", "rejected", "issued"] as const).map(next => (
+                  <button key={next} type="button"
+                    className={next === "approved" || next === "issued" ? "button small" : "button small ghost"}
+                    disabled={next === "issued" && !result.validation.valid}
+                    title={next === "issued" && !result.validation.valid ? approval.blocked : undefined}
+                    onClick={() => handleGovTransition(next)}>
+                    {approval.simulate} · {approval.commands[next]}
+                  </button>
+                ))}
               </div>
             </div>
           )}
-          {govError && <div style={{ color: "#b91c1c", fontSize: 11, marginTop: 6 }}>⚠ {govError}</div>}
+          {govError && <div role="alert" style={{ color: "#b91c1c", fontSize: 11, marginTop: 6 }}>
+            ⚠ {approval.invalid} <bdi dir="ltr">{approval.states[govRecord.status]} → {approval.states[govError]}</bdi>
+            {govRecord.status === "issued" && <> {approval.locked}</>}
+          </div>}
 
           <div style={{ fontSize: 11, marginTop: 8, padding: "6px 8px", borderRadius: 6, background: "rgba(15,23,42,0.04)" }}>
-            <strong>{tr("版本差异预览", "Version Diff")}:</strong> {versionDiff.summaryZh}
+            <strong>{approval.compare}</strong> <bdi dir="ltr">{versionDiff.fromRevision.toLocaleString(language)} → {versionDiff.toRevision.toLocaleString(language)}</bdi>
+            {" · "}{approval.cartons} <bdi>{formatDelta(versionDiff.cartonsDelta)}</bdi>
+            {" · "}{approval.utilization} <bdi>{formatDelta(versionDiff.volumeUtilDeltaPct)}</bdi>
+            {" · "}{approval.weight} <bdi>{formatDelta(versionDiff.weightDeltaKg)} kg</bdi>
           </div>
 
           <div style={{ marginTop: 8, fontSize: 11, display: "grid", gap: 3 }}>
-            <strong>{tr(`操作审计日志 (${govRecord.auditTrail.length} 条不可变记录)`, `Immutable Audit Trail (${govRecord.auditTrail.length})`)}</strong>
-            {govRecord.auditTrail.slice(-4).map((entry) => (
+            <strong>{approval.audit} ({govRecord.auditTrail.length.toLocaleString(language)})</strong>
+            {govRecord.auditTrail.slice(-4).map(entry => (
               <div key={entry.id} style={{ opacity: 0.85 }}>
-                • [{entry.timestamp.slice(11, 19)}] <strong>{entry.actor}</strong> ({entry.role}) → <code>{entry.action}</code> {entry.toStatus ? `(${entry.toStatus})` : ""}
+                • <bdi dir="ltr">[{entry.timestamp.slice(11, 19)}]</bdi> <bdi dir="ltr">{entry.actor}</bdi> (<strong>{approval.roles[entry.role]}</strong>)
+                {" · "}{approval.actions[entry.action]} {entry.toStatus && <>({approval.states[entry.toStatus]})</>}
               </div>
             ))}
           </div>

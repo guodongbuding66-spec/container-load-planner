@@ -71,3 +71,28 @@ for(const workflow of ["pallet-only","palletized"]){
     await page.getByTestId("desk-cancel").click();
   });
 }
+
+test("a reset cannot overwrite an immediate repeat edit on the same rotation axis",async({page})=>{
+  const get=(key:string)=>page.getByTestId(key);
+  await get("free-placement").click();
+  await get("studio-intake").click();
+  await get("studio-import-replace").click();
+  await get("studio-sku").fill("POSE-RESET");
+  await get("studio-allow-tilt").check();
+  await get("studio-add").click();
+  if(await get("studio-confirm").isVisible())await get("studio-confirm").click();
+  await get("studio-stock").locator("button[data-item]").first().click();
+  await get("studio-tab-work").click();
+  await get("studio-rotation-x").click();
+  const field=get("studio-yaw-angle").locator("input");
+  const apply=get("studio-yaw-apply");
+  for(let i=0;i<4;i++){
+    await field.fill("13.125");
+    await field.press("Tab");
+    await apply.click();
+    await expect(get("studio-current-yaw")).toHaveText("13.125°");
+    await get("studio-xyz-reset").click();
+    await expect(get("studio-current-yaw")).toHaveText("0°");
+    expect(await field.inputValue()).toBe("0");
+  }
+});

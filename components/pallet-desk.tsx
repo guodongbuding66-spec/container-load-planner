@@ -1,4 +1,8 @@
 "use client";
+import RotationAxes from "./rotation-axes";
+import {rotationCopy} from "../lib/packing/rotation-copy";
+import {angleKey,hasPose,poseLabel,type SpinAxis} from "../lib/packing/rotation-math";
+import {rotationLimit} from "../lib/packing/studio-geometry";
 import {useEffect,useMemo,useRef,useState,type KeyboardEvent} from "react";
 import {Boxes,Crosshair,Maximize,Redo2,Undo2,X} from "lucide-react";
 import {studioCopy} from "../lib/packing/studio-copy";
@@ -37,6 +41,7 @@ export default function PalletDesk({deck,boxes,stock,plan,products,headroom,init
   const [settings,setSettings]=useState<SnapSettings>(defaults),[reset,setReset]=useState(0);
   const {view,grid}=settings;
   const [gap,setGap]=useState(initialGap),[snap,setSnap]=useState(true);
+  const [spinAxis,setSpinAxis]=useState<SpinAxis>("z"),rxText=rotationCopy(lang);
   const [degree,setDegree]=useState<number|null>(null),[increment,setIncrement]=useState(15);
   const [capture,setCapture]=useState<{from?:StudioPoint;angle:boolean}>();
   const [feature,setFeature]=useState<SnapKind>();
@@ -52,7 +57,8 @@ export default function PalletDesk({deck,boxes,stock,plan,products,headroom,init
   const selected=new Set(ids);
   const moving=rows.filter(b=>selected.has(b.id)),others=rows.filter(b=>!selected.has(b.id));
   const movable=!!moving.length&&!moving.some(b=>b.locked);
-  const yaw=moving[0]?.yawDeg??0;
+  const rotationSource=moving[0],yaw=rotationSource?.[angleKey[spinAxis]]??0;
+  const limit=rotationLimit(moving,products);
   const group=bounds(moving),pos=typed??point(k=>group[k]);
   const layers=[...new Set(rows.map(b=>Math.round(b.z*1e6)/1e6))].sort((a,b)=>a-b);
   const cut=level!==null&&layers.includes(level)?level:null;
@@ -117,13 +123,14 @@ export default function PalletDesk({deck,boxes,stock,plan,products,headroom,init
     commit(replaceItems(rows,next) as Carton[],ids);
   }
   function move(delta:StudioPoint){change(translated(moving,delta,false));}
-  function turnTo(target:number){
+  function turnTo(target:number,reset=false){
     if(!movable||!ready())return;
     const delta=normalizedYaw(target)-yaw;
-    if(!delta){setDegree(null);return;}
-    try{change(turnCartons(moving,delta,products,rules));}catch(e){report(e);}
+    if(!reset&&!delta){setDegree(null);return;}
+    if(!reset&&spinAxis!=="z"&&limit){setDegree(null);setError(rxText[limit]);return;}
+    try{change(turnCartons(moving,target,products,rules,spinAxis,reset));}catch(e){report(e);}
   }
-  function spin(){turnTo(yaw-90);}
+  function spin(){try{change(turnCartons(moving,-90,products,rules));}catch(e){report(e);}}
   function editSettings(patch:Partial<SnapSettings>){
     cancelCapture();
     setSettings(s=>({...s,...patch}));
@@ -143,7 +150,7 @@ export default function PalletDesk({deck,boxes,stock,plan,products,headroom,init
     if(!capture.from){setCapture({...capture,from:at});setFeature(kind);return;}
     cancelCapture();
     try{
-      if(capture.angle)turnTo(referenceYaw(capture.from,at));
+      if(capture.angle)turnTo(referenceYaw(capture.from,at,spinAxis));
       else move(landmarkDelta(capture.from,at,settings));
     }catch(e){report(e);}
   }
@@ -206,7 +213,7 @@ export default function PalletDesk({deck,boxes,stock,plan,products,headroom,init
       <button type="button" data-testid="desk-snap" aria-pressed={snap} onClick={()=>{cancelCapture();setSnap(!snap);}}>{t.snap}</button>
       <button type="button" data-testid="desk-snap-options" onClick={()=>showOptions("snap")}><Crosshair/>{settings.mode}</button>
       <button type="button" data-testid="desk-pair" aria-pressed={!!capture&&!capture.angle} disabled={!movable||!settings.features.some(k=>k!=="grid")} onClick={()=>startCapture()}>{t.pairSnap}</button>
-      <button type="button" data-testid="desk-yaw-options" onClick={()=>showOptions("yaw")}>{t.yaw}{movable&&<bdi>{yaw}°</bdi>}</button>
+      <button type="button" data-testid="desk-yaw-options" onClick={()=>showOptions("yaw")}>{rxText.xyz}{movable&&<bdi>{yaw}°</bdi>}</button>
       <button type="button" data-testid="desk-rotate" disabled={!movable} onClick={spin}>{t.rotate}</button>
       <button type="button" data-testid="desk-remove" disabled={!movable} onClick={()=>commit(others,[])}>{l.off}</button>
       <button type="button" data-testid="desk-clear" disabled={!rows.length||rows.some(b=>b.locked)} onClick={()=>commit([],[])}>{l.clear}</button>
@@ -242,7 +249,7 @@ export default function PalletDesk({deck,boxes,stock,plan,products,headroom,init
         <div className={css.stock} data-testid="desk-list">
           {current.map(b=><button key={b.id} type="button" data-item={b.id} aria-pressed={selected.has(b.id)} onClick={e=>{select(b.id,e.ctrlKey||e.metaKey||e.shiftKey);if(!multi)setDock(null);}}>
             <i style={{background:b.color}}/><span><b>{b.sku} · {b.id}</b>
-              {b.setCode&&<small>{b.setCode} · #{b.setNumber}</small>}<small dir="ltr">{axes.map(k=>k.toUpperCase()+" "+m.length(b[k])).join(" · ")} {m.lengthUnit}{b.yawDeg?" · "+b.yawDeg+"°":""}</small></span>
+              {b.setCode&&<small>{b.setCode} · #{b.setNumber}</small>}<small dir="ltr">{axes.map(k=>k.toUpperCase()+" "+m.length(b[k])).join(" · ")} {m.lengthUnit}{hasPose(b)?" · "+poseLabel(b):""}</small></span>
             {b.locked?"🔒":selected.has(b.id)?"✓":""}
           </button>)}
         </div>
@@ -277,11 +284,14 @@ export default function PalletDesk({deck,boxes,stock,plan,products,headroom,init
       </section>
       <aside className={css.right}>
         <div className={css.panelHead}><strong>{moving.length?moving[0].sku+" × "+ids.length:t.choose}</strong><button type="button" aria-label={t.cancel} onClick={()=>setDock(null)}><X/></button></div>
-        <section ref={yawPanel} className={css.yaw} aria-label={t.yaw}>
+        <section ref={yawPanel} className={css.yaw} aria-label={rxText.xyz}>
+              <RotationAxes lang={lang} scope="desk" axis={spinAxis} item={rotationSource} limit={limit}
+                disabled={!movable} select={k=>{setSpinAxis(k);setDegree(null);setCapture(undefined);}}
+                reset={()=>turnTo(0,true)}/>
           <div className={css.pair}>
             <label className={css.field} data-testid="desk-yaw-angle" onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();turnTo(degree??yaw);}}}>
-              <span>{t.yaw} (°)</span>
-              <NumericInput ariaLabel={t.yaw} numberLocale={numberLocale} value={degree??yaw} onValueChange={setDegree} min={-360} max={360} precision={9} disabled={!movable} showError/>
+              <span>{spinAxis.toUpperCase()} · {rxText.angle}</span>
+              <NumericInput key={spinAxis} ariaLabel={spinAxis.toUpperCase()+" "+rxText.angle} numberLocale={numberLocale} value={degree??yaw} onValueChange={setDegree} min={-360} max={360} precision={9} disabled={!movable} showError/>
             </label>
             <label className={css.field} data-testid="desk-yaw-step">
               <span>{t.yawStep} (°)</span>

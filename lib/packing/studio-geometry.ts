@@ -1,3 +1,5 @@
+import {hasPose,hasTilt,angleKey,type SpinAxis} from "./rotation-math";
+import {rotationDeck,rotateStudioTo} from "./studio-rotation";
 import {rotateStudioBy,validStudioRotation,type RotationBody} from "./studio-rotation";
 import {nearestSurface, surfaceClash, studioSurface} from "./studio-surface";
 import {nearestBoxContact,type FaceContact} from "./studio-face-snap";
@@ -45,7 +47,7 @@ export function itemShape(item:Solid,r:StudioRules){
 }
 function blocked(a:Solid,b:Solid,r:StudioRules){
   const pa=itemShape(a,r),pb=itemShape(b,r);
-  if(!pa&&!pb&&!a.yawDeg&&!b.yawDeg)return clashes(a,b,r.gap);
+  if(!pa&&!pb&&!hasPose(a)&&!hasPose(b))return clashes(a,b,r.gap);
   return surfaceClash(a,b,pa,pb,r.gap);
 }
 export function validPlacement(changed:Item[],others:Item[],r:StudioRules){
@@ -55,7 +57,7 @@ export function validPlacement(changed:Item[],others:Item[],r:StudioRules){
     const b=installed[i];
     const shape=itemShape(b,r);
     if(!validStudioRotation(b)||axes.some(k=>!Number.isFinite(b[k])||b[k]<-tol||end(b,k)>r.size[k]+tol) ||
-      r.obstacles.some(o=>b.yawDeg||shape?surfaceClash(o,b,undefined,shape,0):clashes(o,b,0))||
+      r.obstacles.some(o=>hasPose(b)||shape?surfaceClash(o,b,undefined,shape,0):clashes(o,b,0))||
       others.some(o=>!o.staged&&blocked(b,o,r)))return false;
     for(let j=0;j<i;j++)if(blocked(installed[j],b,r))return false;
   }
@@ -73,8 +75,33 @@ export function rotateBy(items:Item[],degrees:number,products:ProductInput[]){
   }
   return rotateStudioBy(items,degrees);
 }
+export function rotationLimit(items:Item[],products:ProductInput[]){
+  if(items.some(i=>i.kind==="pallet"))return "level";
+  for(const i of items)if(i.kind==="box"){
+    const p=products.find(p=>p.id===i.productId);
+    if(!p||new Set(getOrientations(p,false).map(o=>o.label)).size!==6)return "upright";
+  }
+}
+export function rotateOnAxis(items:Item[],target:number,products:ProductInput[],axis:SpinAxis,reset=false,size?:Point){
+  const ref=rotationDeck(items)??items[0];
+  if(!ref)throw Error("invalid");
+  const limit=rotationLimit(items,products);
+  if(!reset&&axis!=="z"&&limit)throw Error(limit);
+  const next=reset&&hasTilt(ref)?rotateStudioTo(items,{}):
+    reset||axis==="z"?rotateBy(items,(reset?0:target)-(ref.yawDeg??0),products):
+    rotateStudioTo(items,{rollDeg:ref.rollDeg,pitchDeg:ref.pitchDeg,yawDeg:ref.yawDeg,[angleKey[axis]]:target});
+  const before=bounds(items),b=bounds(next);
+  // Keep the lowest point at the previous level. Only correct overhang
+  // at a wall, never relax collisions with other items.
+  const delta={x:0,y:0,z:before.z-b.z};
+  if(size&&!ref.staged){
+    delta.x=Math.max(-b.x,Math.min(0,size.x-b.dx-b.x));
+    delta.y=Math.max(-b.y,Math.min(0,size.y-b.dy-b.y));
+  }
+  return translated(next,delta,ref.staged);
+}
 export function rotate(items:Item[],products:ProductInput[]){
-  if(items.some(i=>i.yawDeg))return rotateBy(items,-90,products);
+  if(items.some(i=>hasPose(i)))return rotateBy(items,-90,products);
   const box=bounds(items);
   return items.map(i=>{
     const v={x:clean(box.x+i.y-box.y),y:clean(box.y+box.dx-(i.x-box.x)-i.dx),dx:i.dy,dy:i.dx};
@@ -94,7 +121,7 @@ export function restingDelta(items:Item[],others:Item[],r:StudioRules){
     if(i.z-top>=drop||i.x>=end(b,"x")+r.gap-tol||end(i,"x")<=b.x-r.gap+tol||
       i.y>=end(b,"y")+r.gap-tol||end(i,"y")<=b.y-r.gap+tol)continue;
     const fixed=itemShape(b,r),shape=itemShape(i,r);
-    if(fixed||shape||i.yawDeg||b.yawDeg){
+    if(fixed||shape||hasPose(i)||hasPose(b)){
       // Sweep the full occupied height, not just the final pose. Only a vertical
       // cylinder or tube has the same round section throughout this sweep.
       const part=shape?.solidModel?.parts;
@@ -103,8 +130,9 @@ export function restingDelta(items:Item[],others:Item[],r:StudioRules){
           part[0].orientation.indexOf(part[0].axis)==="LWH".indexOf(i.orientation[2]):
         cargoShapeOf(shape)==="cylinder"&&i.orientation[2]===cylinderAxisOf(shape));
       const sweep:Solid={...i,z:i.z-drop,dz:i.dz+drop};
-      if(i.unrotated)sweep.unrotated=[i.unrotated[0],i.unrotated[1],sweep.dz];
-      if(!surfaceClash(sweep,b,vertical?shape:undefined,fixed,r.gap))continue;
+      if(hasTilt(i)){delete sweep.rollDeg;delete sweep.pitchDeg;delete sweep.yawDeg;delete sweep.unrotated;}
+      else if(i.unrotated)sweep.unrotated=[i.unrotated[0],i.unrotated[1],sweep.dz];
+      if(!surfaceClash(sweep,b,vertical&&!hasTilt(i)?shape:undefined,fixed,r.gap))continue;
     }
     drop=Math.min(drop,i.z-top);
   }
@@ -153,13 +181,13 @@ export function snapDrag(selected:Item[],others:Item[],requested:Point,hit:Point
   const compatible=(p:Point)=>s.mode!=="2D"||Math.abs(p[normal]-workPlane)<tol;
   const plain=(p?:ShapeFields)=>!p||!p.solidModel&&cargoShapeOf(p)==="box";
   const cuboids=features.has("face")?selected.filter(i=>plain(itemShape(i,r))).map(i=>shift(i,raw)):[];
-  const turning=cuboids.some(i=>i.yawDeg);
+  const turning=cuboids.some(i=>hasPose(i));
   let maxGap=r.gap;
   for(const i of selected)maxGap=Math.max(maxGap,itemShape(i,r)?.protectionGap??0);
   const near=(b:Solid,m=moved,gap=maxGap)=>plane.every(k=>b[k]<=end(m,k)+radius+gap&&end(b,k)>=m[k]-radius-gap);
   const surfaceQuery={mode:s.mode,normal,features:s.features,radius,plane:workPlane};
   const withoutFaces={...surfaceQuery,features:s.features.filter(k=>k!=="face")};
-  const anchorItem=selected.find(i=>(i.yawDeg||itemShape(i,r))&&axes.every(k=>hit[k]>=i[k]-tol&&hit[k]<=end(i,k)+tol));
+  const anchorItem=selected.find(i=>(hasPose(i)||itemShape(i,r))&&axes.every(k=>hit[k]>=i[k]-tol&&hit[k]<=end(i,k)+tol));
   const selectedPoint=anchorItem&&(!s.base||s.base==="nearest")?
     nearestSurface(anchorItem,itemShape(anchorItem,r),hit,{...surfaceQuery,mode:"3D"}):undefined;
   const anchor=selectedPoint?.target??(anchorItem&&(!s.base||s.base==="nearest")?hit:
@@ -186,16 +214,16 @@ export function snapDrag(selected:Item[],others:Item[],requested:Point,hit:Point
     const reach=Math.max(maxGap,shape?.protectionGap??0);
     if(!near(b,moved,reach))continue;
     const faces=features.has("face")&&(s.mode!=="2D"||b[normal]-tol<=workPlane&&end(b,normal)+tol>=workPlane);
-    const oriented=faces&&b!==wall&&plain(shape)&&cuboids.length>0&&(turning||!!b.yawDeg);
+    const oriented=faces&&b!==wall&&plain(shape)&&cuboids.length>0&&(turning||hasPose(b));
     if(oriented){
       for(const a of cuboids){
         const gap=Math.max(r.gap,itemShape(a,r)?.protectionGap??0,shape?.protectionGap??0);
         if(!near(b,a,gap))continue;
-        const q=nearestBoxContact(a,b,gap,radius,enabled,s.mode==="2.5D"&&normal==="z");
+        const q=nearestBoxContact(a,b,gap,radius,enabled,s.mode==="2.5D"&&normal==="z",Math.max(itemShape(a,r)?.protectionGap??0,shape?.protectionGap??0));
         if(q&&(!contact||q.cost<contact.cost-tol))contact=q;
       }
     }
-    if((shape||b.yawDeg)&&studioSurface(b,shape)){
+    if((shape||hasPose(b))&&studioSurface(b,shape)){
       // A shaped target has no selectable phantom corners or faces across its holes.
       const q=nearestSurface(b,shape,hand,oriented?withoutFaces:surfaceQuery);
       if(q)offer(q.target,q.kind);
@@ -271,7 +299,7 @@ export function makeArray(items:Item[],selected:Item[],counts:Point,spacing:Poin
       const next=available.get(i.productId)?.pop();
       if(!next)throw Error("short");
       const item=shift(i,offset);
-      copies.push({...next,group,staged:false,x:item.x,y:item.y,z:item.z,dx:i.dx,dy:i.dy,dz:i.dz,orientation:i.orientation,orientationSigns:i.orientationSigns,yawDeg:i.yawDeg,unrotated:i.unrotated});
+      copies.push({...next,group,staged:false,x:item.x,y:item.y,z:item.z,dx:i.dx,dy:i.dy,dz:i.dz,orientation:i.orientation,orientationSigns:i.orientationSigns,rollDeg:i.rollDeg,pitchDeg:i.pitchDeg,yawDeg:i.yawDeg,unrotated:i.unrotated});
     }
   }
   if(r.guard&&!validPlacement(copies,items,r))throw Error("invalid");

@@ -66,7 +66,7 @@ import { SceneInspector } from "./scene-inspector";
 import { SceneWorkbench } from "./scene-workbench";
 import { SceneMeasurement } from "./scene-measurement";
 import { SectionGeometry } from "./section-geometry";
-import {sceneCargoGeometry,sceneYaw} from "../lib/packing/scene-pose";
+import {sceneCargoGeometry,sceneRotation} from "../lib/packing/scene-pose";
 import {physicalSize} from "../lib/packing/pose-frame";
 import { cartonTextureEdge } from "../lib/packing/scene-texture-budget";
 import { buildPalletPlaybackSteps, playbackSlider } from "../lib/packing/progress";
@@ -171,7 +171,7 @@ export function updateCargoInstances(mesh:THREE.InstancedMesh,label:THREE.Instan
       const box=height?sceneCargoGeometry(source,height,false).body:source;
       const [dx,dy,dz]=physicalSize(box);
       transform.position.set((box.x+box.dx/2)*scale+offset.x,(box.z+box.dz/2)*scale+offset.y,(box.y+box.dy/2)*scale+offset.z);
-      transform.rotation.set(0,sceneYaw(box),0);
+      transform.rotation.set(...sceneRotation(box));
       transform.scale.set(dx*scale,dz*scale,dy*scale);
       transform.updateMatrix();mesh.setMatrixAt(index,transform.matrix);slots[index]=source;boxChanged=true;
       if(label){label.setMatrixAt(index,transform.matrix);labelChanged=true;}
@@ -304,11 +304,11 @@ export function ContainerModel({ result, handlingPalletIds, visibleProducts, vis
   const outline=useMemo(()=>{
     if(!selectedEnvelope)return;
     const clipped=sectionBox(selectedEnvelope,result,section);
-    if(!clipped||!selected?.yawDeg||!selected.unrotated)return clipped;
+    if(!clipped||!selected?.unrotated)return clipped;
     // The GPU clipping plane already cuts the edges. A clipped AABB would
     // incorrectly move the pivot, and a pallet outline includes its cargo.
     const [dx,dy]=selected.unrotated;
-    return {...selectedEnvelope,yawDeg:selected.yawDeg,unrotated:[dx,dy,selectedEnvelope.dz] as Point3};
+    return {...selectedEnvelope,rollDeg:selected.rollDeg,pitchDeg:selected.pitchDeg,yawDeg:selected.yawDeg,unrotated:[dx,dy,selected.supportOnly?selectedEnvelope.dz:selected.unrotated[2]] as Point3};
   },[selectedEnvelope,selected,result,section]);
   const dimensionTarget=useMemo(()=>isolatedBounds(result,section,cartons,pallets,palletCargo)??selectedEnvelope,[result,section,cartons,pallets,selectedEnvelope,palletCargo]);
   const measurement=sceneMeasurement(result.container,result.clearance,dimensionTarget);
@@ -454,7 +454,7 @@ export function ContainerScene({
   onCameraViewChange,
   onProjectionModeChange,
 }: Props) {
-  useLanguage();
+  const sceneLanguage = useLanguage();
   const result=editor?.plan&&(editor.enabled||editor.changed)?editor.plan:source;
   const [tool,setTool]=useState("inspect"),[spaceOpen,setSpaceOpen]=useState(true),[gapId,setGapId]=useState(""),[heat,setHeat]=useState<HeatMode>("off"),[highlight,setHighlight]=useState<string[]>([]),[dragging,setDragging]=useState(false);
   const spaces=useMemo(()=>result&&tool==="space"&&spaceOpen?analyzeEmptySpaces(result):null,[result,tool,spaceOpen]);
@@ -572,7 +572,9 @@ export function ContainerScene({
   const selectedHandlingId = selected && !selected.supportOnly && handlingPalletIds?.has(selected.id) ? selected.id : undefined;
   const visibleCounts = hasHandlingPallets
     ? <>{tr("整托","Pallet loads")} {visibleHandlingCount+inspection.displayPallets.length} · {tr("散箱","Loose cartons")} {inspection.displayBoxes.length-visibleHandlingCount}</>
-    : <>{inspection.displayBoxes.length} {tr("箱", "cartons")} · {inspection.displayPallets.length} {tr("托", "pallets")}</>;
+    : ["zh", "zh-TW", "ja", "ko"].includes(sceneLanguage)
+      ? <>{inspection.displayBoxes.length} {tr("箱", "cartons")} · {inspection.displayPallets.length} {tr("托", "pallets")}</>
+      : <>{tr("箱", "cartons")} × {inspection.displayBoxes.length} · {tr("托", "pallets")} × {inspection.displayPallets.length}</>;
   const setKey = selected ? isolationKey(selected, "set") : "";
   const selectionTools = result && <>
     <div className="scene-pick-mode" role="group" aria-label={tr("选择对象", "Pick objects")}>

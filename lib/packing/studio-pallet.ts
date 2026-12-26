@@ -1,8 +1,9 @@
+import {hasTilt,type SpinAxis} from "./rotation-math";
 import {editPalletContents,palletCartonPose,palletContentsSourceKey,palletLocalBox,palletWorldBox} from "./pallet-edit";
 import {packagingInterior} from "./packaging";
 import {specificationForPallet} from "./pallet-specifications";
 import {payloadExceeds} from "./payload-capacity";
-import {axes,bounds,origin,rotate,rotateBy,translated,validPlacement,type StudioRules} from "./studio-geometry";
+import {axes,bounds,origin,rotate,rotateBy,rotateOnAxis,translated,validPlacement,type StudioRules} from "./studio-geometry";
 import {studioLocalPointToWorld,studioWorldPointToLocal,validStudioRotation} from "./studio-rotation";
 import {replaceItems,shelve} from "./studio-actions";
 import type {StudioItem} from "./studio-types";
@@ -40,7 +41,7 @@ export function arrangePallet(plan:PackingResult,products:ProductInput[],id:stri
     const pose=palletCartonPose(toWorld(p,box,inset));
     if(axes.every(k=>Math.abs(pose[k]-b[k])<1e-7)
       &&pose.orientation===b.orientation&&JSON.stringify(pose.orientationSigns)===JSON.stringify(b.orientationSigns)
-      &&pose.yawDeg===b.yawDeg&&JSON.stringify(pose.unrotated)===JSON.stringify(b.unrotated)
+      &&pose.rollDeg===b.rollDeg&&pose.pitchDeg===b.pitchDeg&&pose.yawDeg===b.yawDeg&&JSON.stringify(pose.unrotated)===JSON.stringify(b.unrotated)
       &&pose.dx===b.dx&&pose.dy===b.dy&&pose.dz===b.dz)return b;
     return {...b,...pose};
   });
@@ -84,8 +85,8 @@ export function applyDeck(items:StudioItem[],deck:Deck,local:Carton[],inset:numb
 
 // Rotate in the deck's local frame. If a corner would leave the deck, slide the
 // entire rigid selection back by the smallest amount. Never snap through cargo.
-export function turnCartons(rows:Carton[],degrees:number,products:ProductInput[],rules:StudioRules){
-  const next=rotateBy(rows,degrees,products),b=bounds(next);
+export function turnCartons(rows:Carton[],degrees:number,products:ProductInput[],rules:StudioRules,axis?:SpinAxis,reset=false){
+  const next=axis?rotateOnAxis(rows,degrees,products,axis,reset):rotateBy(rows,degrees,products),b=bounds(next);
   if(b.dx>rules.size.x+1e-6||b.dy>rules.size.y+1e-6)throw Error("invalid");
   const x=Math.max(-b.x,Math.min(0,rules.size.x-b.dx-b.x));
   const y=Math.max(-b.y,Math.min(0,rules.size.y-b.dy-b.y));
@@ -119,7 +120,7 @@ export function putCartons(rows:Carton[],add:Carton[],products:ProductInput[],ru
       const x=q.x+q.dx+rules.gap,y=q.y+q.dy+rules.gap;
       if(q.z===0)slots.push({x,y:q.y,z:q.z,dx:rules.size.x-x,dy:rules.size.y-q.y},
         {x:q.x,y,z:q.z,dx:rules.size.x-q.x,dy:rules.size.y-y});
-      if(byId.get(q.productId)?.stackable)slots.push({x:q.x,y:q.y,z:q.z+q.dz,dx:q.dx,dy:q.dy,support:q});
+      if(!hasTilt(q)&&!hasTilt(item)&&byId.get(q.productId)?.stackable)slots.push({x:q.x,y:q.y,z:q.z+q.dz,dx:q.dx,dy:q.dy,support:q});
     }
     let placed:Carton|undefined;
     for(const slot of slots.sort((a,b)=>a.z-b.z||a.y-b.y||a.x-b.x)){
