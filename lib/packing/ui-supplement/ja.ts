@@ -3812,7 +3812,7 @@ const labels: Readonly<Record<string, string>> = {
   "Older revisions": "古いバージョン",
   "On": "オン",
   "On units": "オンユニット",
-  "On-site verification acknowledgment is required.": "現場検証の認証が必要である。",
+  "On-site verification acknowledgment is required.": "現場での確認を済ませたことを示す欄にチェックを入れてください。",
   "Once per order": "注文ごとに一度",
   "One SKU / one kit": "1つのSKU/1つのキット",
   "One SKU / whole kits": "1SKU/全キット",
