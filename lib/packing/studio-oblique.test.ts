@@ -1,7 +1,7 @@
 import {describe,expect,it} from "vitest";
 import {defaultSolidModel} from "./solid-model";
 import {origin,restingDelta,snapDrag,translated,validPlacement,type SnapSettings,type StudioRules} from "./studio-geometry";
-import {normalizedYaw,rotateStudioBy,studioLocalPointToWorld,validStudioRotation} from "./studio-rotation";
+import {normalizedYaw,rotationDeck,rotateStudioBy,studioLocalPointToWorld,validStudioRotation} from "./studio-rotation";
 import type {StudioItem} from "./studio-types";
 
 const sample:Extract<StudioItem,{kind:"box"}>={
@@ -27,6 +27,14 @@ describe("oblique placement in the bay and within a deck",()=>{
     const deck:StudioItem={kind:"pallet",id:"p",group:"g",staged:false,presetId:"studio",name:"P",
       x:300,y:300,z:0,dx:1200,dy:800,dz:100,orientation:"LWH",weight:15,maxLoad:500};
     const carton={...sample,group:"g",palletIds:["p"],z:100};
+    const [diagonal]=rotateStudioBy([carton],37.125);
+    for(const selection of [[diagonal,deck],[deck,diagonal]]){
+      const base=rotationDeck(selection);
+      expect(base).toBe(deck);
+      const moved=rotateStudioBy(selection,25-(base?.yawDeg??0));
+      expect(moved.find(i=>i.kind==="pallet")?.yawDeg).toBe(25);
+      expect(moved.find(i=>i.kind==="box")?.yawDeg).toBe(62.125);
+    }
     const [p,q]=rotateStudioBy([deck,carton],31.25);
     expect(center(p)).toEqual(center(deck));
     const [x,y]=studioLocalPointToWorld(p,[center(carton).x-deck.x,center(carton).y-deck.y,100]);

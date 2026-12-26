@@ -53,6 +53,13 @@ export function validStudioRotation(b:RotationBody){
   return Math.abs(e.dx-b.dx)<1e-6&&Math.abs(e.dy-b.dy)<1e-6&&e.dz===b.dz;
 }
 
+// Both the input bearing and the pivot belong to the deck, regardless of
+// inventory order. Unrelated multi-selections retain their own group pivot.
+export function rotationDeck(items:readonly StudioItem[]){
+  const decks=items.filter(i=>i.kind==="pallet");
+  return decks.length===1&&items.every(i=>i===decks[0]||i.kind==="box"&&i.palletIds?.includes(decks[0].id))?decks[0]:undefined;
+}
+
 // Unlike the centre of a world AABB, a centroid is invariant as an asymmetric
 // group turns. Turning backwards therefore also restores all world positions.
 export function rotateStudioBy(items:StudioItem[],degrees:number):StudioItem[]{
@@ -62,8 +69,8 @@ export function rotateStudioBy(items:StudioItem[],degrees:number):StudioItem[]{
   const {c,s}=turn(angle);
   // For a loaded pallet the deck is the rotation fixture. Adding one more
   // carton on one side must not displace the centre of the pallet itself.
-  const decks=items.filter(i=>i.kind==="pallet");
-  const pivots=decks.length===1&&items.every(i=>i===decks[0]||i.kind==="box"&&i.palletIds?.includes(decks[0].id))?decks:items;
+  const deck=rotationDeck(items);
+  const pivots=deck?[deck]:items;
   let px=0,py=0;
   for(const i of pivots){px+=i.x+i.dx/2;py+=i.y+i.dy/2;}
   px/=pivots.length;py/=pivots.length;

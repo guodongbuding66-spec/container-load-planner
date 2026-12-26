@@ -4,6 +4,8 @@ import {useEffect,useMemo,useRef,useState, type ReactNode} from "react";
 import {ArrowLeft, ArrowDownToLine, Box, Boxes, Check, ChevronLeft, ChevronRight, CircleAlert, Crosshair, FileUp, Focus, Grid3X3, Group, Magnet, Maximize, PackagePlus, Redo2, RotateCw, Save, ShieldCheck, Undo2, Ungroup, X} from "lucide-react";
 import {defaultSolidModel} from "../lib/packing/solid-model";
 import {cargoShapeOf,SHAPE_LABELS,withShapeSupport} from "../lib/packing/cargo-shape";
+import {localizedDownloadReplacer} from "../lib/packing/download-labels";
+import {decodeLocalizedWorkspace} from "../lib/packing/workspace-labels";
 import {getLanguageMeta} from "../lib/packing/translate-ui";
 import {catalogName,tr,useLanguage} from "./language";
 import {NumericInput} from "./numeric-input";
@@ -19,7 +21,7 @@ import type {StudioItem as Item, StudioPoint as Point, StudioPreview} from "../l
 import {axes, bounds, landmarkDelta, makeArray, members, origin, planeNormal, point, restingDelta, rotate, rotateBy, snapDrag, translated, validPlacement, type Axis, type SnapKind, type SnapSettings} from "../lib/packing/studio-geometry";
 import {addDeck,emptyDeck,batches,pageSize,placeInside,removeDeck,replaceItems,shelve} from "../lib/packing/studio-actions";
 import {siteExclusionBoxes,usableCargoLength} from "../lib/packing/site-exclusions";
-import {normalizedYaw,referenceYaw,snapYaw,validStudioRotation} from "../lib/packing/studio-rotation";
+import {normalizedYaw,referenceYaw,rotationDeck,snapYaw,validStudioRotation} from "../lib/packing/studio-rotation";
 import {studioItems,studioPlan} from "../lib/packing/studio-plan";
 import {studioCopy} from "../lib/packing/studio-copy";
 import {assertOrderReferences,importOrderRows,orderDelivery} from "../lib/packing/order-lines";
@@ -122,7 +124,7 @@ export default function PlacementStudio(props:Props){
     return [...placed,...staged.values()];
   },[displayed,selection,placed]);
   const first=selection[0];
-  const yaw=first?.yawDeg??0;
+  const yaw=(rotationDeck(selection)??first)?.yawDeg??0;
   const oblique=placed.find(i=>i.yawDeg&&i.yawDeg%90);
   const obliqueHint=oblique?SKU(oblique)+" · "+oblique.yawDeg+"° · "+t.oblique:undefined;
   const selectedBox=first&&first.kind==="box"?first:undefined;
@@ -374,15 +376,18 @@ export default function PlacementStudio(props:Props){
       else message(t.applied+(loaded<cargoCount?" · "+t.remain:""));
     }catch(e){message(reason(rejected(e)),true);}
   }
-  function serializeDraft(){
-    return JSON.stringify({container:props.request.container,source:doc.source?props.source?.id:undefined,edited:doc.edited,nominal:doc.nominal,
-      expansion:doc.expansion,items,gap,increment,settings,clearance:props.request.clearance});
+  function draftDocument(){
+    return {container:props.request.container,source:doc.source?props.source?.id:undefined,edited:doc.edited,nominal:doc.nominal,
+      expansion:doc.expansion,items,gap,increment,settings,clearance:props.request.clearance};
+  }
+  function serializeDraft(download=false){
+    return JSON.stringify(draftDocument(),download?localizedDownloadReplacer(lang,true):undefined);
   }
   function exportDraft(){
     if(incomplete())return;
     try{
       const link=document.createElement("a");
-      const blob=new Blob([serializeDraft()],{type:"application/json"});
+      const blob=new Blob([serializeDraft(true)],{type:"application/json"});
       link.href=URL.createObjectURL(blob);
       link.download=t.title+"-"+new Date().toISOString().slice(0,10)+".json";
       try{link.click();}finally{window.setTimeout(()=>URL.revokeObjectURL(link.href),10000);}
@@ -404,7 +409,7 @@ export default function PlacementStudio(props:Props){
   }
   function restore(raw?:string){
     try{
-      const data=JSON.parse(raw??localStorage.getItem(draftKey)??"null");
+      const data=decodeLocalizedWorkspace(raw??localStorage.getItem(draftKey)??"null") as ReturnType<typeof draftDocument>;
       if(!data||JSON.stringify(data.container)!==JSON.stringify(props.request.container)||props.request.clearance!==data.clearance||
         (data.source&&data.source!==props.source?.id)||!Array.isArray(data.nominal)||!Array.isArray(data.items)||
         data.increment!==undefined&&(!Number.isFinite(data.increment)||data.increment<.001||data.increment>180)||
@@ -426,6 +431,7 @@ export default function PlacementStudio(props:Props){
           const product=byId.get(i.productId);
           if(!product||typeof i.sku!=="string"||typeof i.color!=="string"||typeof i.orientation!=="string"||
             !["LWH","LHW","WLH","WHL","HLW","HWL"].includes(i.orientation))throw Error();
+          if(raw&&row?.kind==="box")i.name=row.name;
           const local=i.unrotated??[i.dx,i.dy,i.dz];
           const dims=[product.length,product.width,product.height];
           if(i.yawDeg&&[...i.orientation].some((k,j)=>Math.abs(local[j]-dims["LWH".indexOf(k)])>1e-5))throw Error();
