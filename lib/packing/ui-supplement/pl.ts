@@ -2982,7 +2982,7 @@ const labels: Readonly<Record<string, string>> = {
   "Irregular solid geometry collision active": "Nieregularna geometria bryły kolizji aktywnej",
   "Irregular tolerance proxy is not a field instruction": "Nieregularne proxy tolerancji nie jest instrukcją polową",
   "Isolate": "Izolat",
-  "Isolate product set": "Zestaw produktów Isolate",
+  "Isolate product set": "Pokaż tylko ten zestaw",
   "Isolated view": "Widok izolowany",
   "Isolation target": "Cel izolacyjny",
   "Issue a complete valid current delivery revision before entering readings.": "Wydanie pełnej ważnej bieżącej wersji dostawy przed wprowadzeniem odczytów.",

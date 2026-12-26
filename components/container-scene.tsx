@@ -454,7 +454,7 @@ export function ContainerScene({
   onCameraViewChange,
   onProjectionModeChange,
 }: Props) {
-  useLanguage();
+  const sceneLanguage = useLanguage();
   const result=editor?.plan&&(editor.enabled||editor.changed)?editor.plan:source;
   const [tool,setTool]=useState("inspect"),[spaceOpen,setSpaceOpen]=useState(true),[gapId,setGapId]=useState(""),[heat,setHeat]=useState<HeatMode>("off"),[highlight,setHighlight]=useState<string[]>([]),[dragging,setDragging]=useState(false);
   const spaces=useMemo(()=>result&&tool==="space"&&spaceOpen?analyzeEmptySpaces(result):null,[result,tool,spaceOpen]);
@@ -572,7 +572,9 @@ export function ContainerScene({
   const selectedHandlingId = selected && !selected.supportOnly && handlingPalletIds?.has(selected.id) ? selected.id : undefined;
   const visibleCounts = hasHandlingPallets
     ? <>{tr("整托","Pallet loads")} {visibleHandlingCount+inspection.displayPallets.length} · {tr("散箱","Loose cartons")} {inspection.displayBoxes.length-visibleHandlingCount}</>
-    : <>{inspection.displayBoxes.length} {tr("箱", "cartons")} · {inspection.displayPallets.length} {tr("托", "pallets")}</>;
+    : ["zh", "zh-TW", "ja", "ko"].includes(sceneLanguage)
+      ? <>{inspection.displayBoxes.length} {tr("箱", "cartons")} · {inspection.displayPallets.length} {tr("托", "pallets")}</>
+      : <>{tr("箱", "cartons")} × {inspection.displayBoxes.length} · {tr("托", "pallets")} × {inspection.displayPallets.length}</>;
   const setKey = selected ? isolationKey(selected, "set") : "";
   const selectionTools = result && <>
     <div className="scene-pick-mode" role="group" aria-label={tr("选择对象", "Pick objects")}>
