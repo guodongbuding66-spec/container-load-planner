@@ -54,3 +54,6 @@
 .batch .fields bdi {font-weight:650;padding-block:4px;white-space:normal}
 .batch .fields {grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr))}
 @media(max-width:640px){.batch .fields {grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.turn {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
+.turn .figure {background:#dce6ea}

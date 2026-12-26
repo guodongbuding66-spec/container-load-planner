@@ -19,6 +19,7 @@ try {
     const errors = [], styles = [], workers = [], retries = [], languages = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", req => {
+      if (req.url().includes("mark-encoders")) errors.push("Eager barcode encoder");
       if (req.resourceType() === "stylesheet") styles.push(req.url());
       if (req.url().endsWith("?retry=1")) retries.push(req.url());
       else {
@@ -101,8 +102,8 @@ try {
     await page.getByTestId("quick-manifest").waitFor();
     assert.equal(workers.length, 1, "A warm worker must be handed off exactly once");
     assert.equal(new Set(styles).size, styles.length, "Duplicate stylesheet requests");
-    assert.deepEqual(languages.sort(), ["zh", "en"].includes(lang) ? [] : ["common", lang].sort(),
-      "Only the saved locale and shared dictionary should load, once each");
+    assert.deepEqual(languages.sort(), ["zh", "en"].includes(lang) ? [] : [lang],
+      "Only the saved locale dictionary should load, once each");
     assert.deepEqual(errors, []);
     await context.close();
   }

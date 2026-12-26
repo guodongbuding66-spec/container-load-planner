@@ -1,8 +1,9 @@
 import type {ShapeFields} from "./cargo-shape";
-import type {ModelBody} from "./model-body";
+import type {RotationBody} from "./studio-rotation";
 import type {StudioPoint as Point} from "./studio-types";
 import {add,cross,dot,mul,norm,sub,type V3} from "./solid-math";
 import {geometry,point,xyz,type Ring,type StudioSurface} from "./studio-surface-model";
+import {nearby} from "./studio-surface-index";
 
 export {surfaceClash} from "./studio-surface-collision";
 export type {StudioSurface} from "./studio-surface-model";
@@ -17,11 +18,11 @@ export type SurfaceQuery={
   plane?:number;
 };
 
-function resolved(b:ModelBody,p?:ShapeFields){
+function resolved(b:RotationBody,p?:ShapeFields){
   try{return geometry(b,p);}catch{return;}
 }
 
-export function studioSurface(b:ModelBody,p?:ShapeFields):StudioSurface|undefined{
+export function studioSurface(b:RotationBody,p?:ShapeFields):StudioSurface|undefined{
   return resolved(b,p);
 }
 
@@ -30,6 +31,30 @@ const tau=Math.PI*2;
 const sq=(x:V3)=>dot(x,x);
 const evaluate=(r:Ring,t:number)=>add(r.c,add(mul(r.u,Math.cos(t)),mul(r.v,Math.sin(t))));
 const clamp=(n:number)=>Math.min(1,Math.max(0,n));
+
+// Rotated or recessed bores need not lie on the enclosing box. A visible
+// centre is selectable even when the ray passes through air; an intervening
+// physical surface sets the depth limit in world units.
+export function nearestHoleAlongRay(b:RotationBody,p:ShapeFields|undefined,origin:Point,direction:Point,query:SurfaceQuery,maxDepth=Infinity){
+  const d=xyz(direction),length=Math.hypot(...d);
+  if(!query.features.includes("hole")||!(query.radius>=0)||!(length>eps)||!Number.isFinite(length))return;
+  const g=resolved(b,p);
+  if(!g?.centers.length)return;
+  const start=xyz(origin),unit=mul(d,1/length);
+  let best:{target:Point;depth:number}|undefined;
+  let closest=Infinity;
+  for(const center of g.centers){
+    if(query.mode==="2D"&&query.plane!==undefined&&Math.abs(center[query.normal]-query.plane)>eps)continue;
+    const delta=sub(xyz(center),start),depth=dot(delta,unit);
+    if(!Number.isFinite(depth)||depth<0||depth>maxDepth+eps||best&&depth>best.depth+eps)continue;
+    const distance=Math.hypot(...sub(delta,mul(unit,depth)));
+    if(distance>query.radius+eps||best&&depth>=best.depth-eps&&distance>=closest)continue;
+    const target={...center};
+    if(query.mode!=="3D"&&query.plane!==undefined)target[query.normal]=query.plane;
+    closest=distance;best={target,depth};
+  }
+  return best;
+}
 
 // Refine every local minimum, not just the first minimum near the pointer.
 // This handles eccentric, projected and tilted elliptical rims. A finite
@@ -59,7 +84,7 @@ function closestParameter(sample:(t:number)=>V3|undefined,distance:(v:V3)=>numbe
   return best;
 }
 
-export function nearestSurface(b:ModelBody,p:ShapeFields|undefined,hand:Point,query:SurfaceQuery):SurfaceHit|undefined{
+export function nearestSurface(b:RotationBody,p:ShapeFields|undefined,hand:Point,query:SurfaceQuery):SurfaceHit|undefined{
   const {radius,normal:axis}=query;
   // A near edge of a large moving group does not imply that its chosen
   // anchor is close enough to snap to this target.
@@ -79,6 +104,14 @@ export function nearestSurface(b:ModelBody,p:ShapeFields|undefined,hand:Point,qu
   };
   const h=flatten(xyz(hand));
   if(slicing)h[normal]=plane;
+  function visible(lo:V3,hi:V3){
+    for(let i=0;i<3;i++){
+      if(project&&i===normal)continue;
+      const extent=slicing&&i===normal?eps:radius+eps;
+      if(lo[i]>h[i]+extent||hi[i]<h[i]-extent)return false;
+    }
+    return true;
+  }
   const dist=(v:V3)=>sq(sub(flatten(v),h));
   let best:SurfaceHit|undefined;
   function offer(v:V3|undefined,kind:SurfaceFeature){
@@ -120,14 +153,15 @@ export function nearestSurface(b:ModelBody,p:ShapeFields|undefined,hand:Point,qu
     }
     offer(segment(a,b),kind);offer(segment(a,c),kind);offer(segment(b,c),kind);
   }
-  function roots(r:Ring){
-    const u=r.u[normal],v=r.v[normal],length=Math.hypot(u,v);
+  function angles(u:number,v:number,offset:number){
+    const length=Math.hypot(u,v);
     if(length<eps)return [];
-    const k=(plane-r.c[normal])/length;
+    const k=offset/length;
     if(Math.abs(k)>1+eps)return [];
     const t=Math.atan2(v,u),d=Math.acos(Math.max(-1,Math.min(1,k)));
     return [(t+d+tau)%tau,(t-d+tau)%tau];
   }
+  const roots=(r:Ring)=>angles(r.u[normal],r.v[normal],plane-r.c[normal]);
   function rim(r:Ring){
     if(slicing&&Math.hypot(r.u[normal],r.v[normal])>=eps){
       const candidates=roots(r).map(t=>evaluate(r,t));
@@ -152,17 +186,28 @@ export function nearestSurface(b:ModelBody,p:ShapeFields|undefined,hand:Point,qu
       }
     }else offer(closestParameter(sample,dist),kind);
   }
+  function clippedCurve(sample:(t:number)=>V3|undefined,marks:number[],kind:SurfaceFeature){
+    marks.sort((a,b)=>a-b);
+    for(const t of marks)offer(sample(t),kind);
+    for(let i=1;i<marks.length;i++){
+      const lo=marks[i-1],hi=marks[i];
+      if(hi>lo&&sample((lo+hi)/2))offer(closestParameter(sample,dist,lo,hi),kind);
+    }
+  }
   if(features.has("hole")){
-    for(const center of g.centers)offer(xyz(center),"hole");
-    for(const [a,q]of g.bores)offer(segment(xyz(a),xyz(q)),"hole");
+    for(const center of nearby(g.centers,visible))offer(xyz(center),"hole");
+    for(const [a,q]of nearby(g.bores,visible))offer(segment(xyz(a),xyz(q)),"hole");
   }
   if(features.has("center")){
     for(const {ring}of g.caps)offer(ring.c,"center");
     offer([b.x+b.dx/2,b.y+b.dy/2,b.z+b.dz/2],"center");
   }
-  if(features.has("vertex"))for(const v of g.vertices)offer(xyz(v),"vertex");
-  if(features.has("mid"))for(const [a,q]of g.edges)offer(mul(add(xyz(a),xyz(q)),.5),"mid");
-  if(features.has("edge"))for(const [a,q]of g.edges)offer(segment(xyz(a),xyz(q)),"edge");
+  if(features.has("vertex"))for(const v of nearby(g.vertices,visible))offer(xyz(v),"vertex");
+  if(features.has("mid")||features.has("edge")){
+    const edges=nearby(g.edges,visible);
+    if(features.has("mid"))for(const [a,q]of edges)offer(mul(add(xyz(a),xyz(q)),.5),"mid");
+    if(features.has("edge"))for(const [a,q]of edges)offer(segment(xyz(a),xyz(q)),"edge");
+  }
   for(const {ring,hole}of g.rims){
     if(hole&&features.has("hole"))offer(rim(ring),"hole");
     else if(features.has("edge"))offer(rim(ring),"edge");
@@ -177,10 +222,19 @@ export function nearestSurface(b:ModelBody,p:ShapeFields|undefined,hand:Point,qu
     if(g.bend){
       const bend=g.bend;
       for(const scale of bend.inner>0?[1,bend.inner]:[1]){
-        offer(closestParameter(t=>{
+        const sample=(t:number)=>{
           const radius=add(mul(bend.u,Math.cos(t)),mul(bend.w,Math.sin(t)));
           return rim({c:add(bend.c,mul(radius,bend.ratio)),u:mul(radius,scale),v:mul(bend.v,scale)});
-        },dist,0,bend.angle),kind);
+        };
+        if(!slicing){offer(closestParameter(sample,dist,0,bend.angle),kind);continue;}
+        // A swept ring meets the section while (d - R*r)^2 <= s^2*(r^2 + v^2),
+        // where r is the radial vector's component along the section normal.
+        // Include both tangency stations, even for a cut narrower than one sample.
+        const d=plane-bend.c[normal],v=bend.v[normal],R=bend.ratio,k=R*R-scale*scale;
+        const delta=scale*Math.sqrt(d*d+k*v*v);
+        const radii=k>1e-12?[(d*R-delta)/k,(d*R+delta)/k]:d?[(d*d-scale*scale*v*v)/(2*d*R)]:[];
+        const marks=radii.flatMap(r=>angles(bend.u[normal],bend.w[normal],r)).filter(t=>t<bend.angle);
+        clippedCurve(sample,[0,...marks,bend.angle],kind);
       }
     }
     for(const round of g.rounds){
@@ -188,14 +242,20 @@ export function nearestSurface(b:ModelBody,p:ShapeFields|undefined,hand:Point,qu
       // A planar section of an oriented ellipsoid is an ellipse. Intersect
       // the unit sphere in parameter space before transforming the section,
       // including near tangency where a latitude scan can miss the entire cut.
-      if(slicing&&!half){
+      if(slicing){
         const row:V3=[u[normal],v[normal],w[normal]],n=norm(row);
         const offset=(plane-c[normal])/Math.hypot(...row);
         if(Math.abs(offset)>1+1e-10)continue;
         const scale=Math.sqrt(Math.max(0,1-offset**2));
         const basis=norm(cross(n,Math.abs(n[0])<.8?[1,0,0]:[0,1,0]));
         const world=([x,y,z]:V3)=>add(mul(u,x),add(mul(v,y),mul(w,z)));
-        offer(rim({c:add(c,world(mul(n,offset))),u:world(mul(basis,scale)),v:world(mul(cross(n,basis),scale))}),kind);
+        const origin=mul(n,offset),a=mul(basis,scale),b=mul(cross(n,basis),scale);
+        const section={c:add(c,world(origin)),u:world(a),v:world(b)};
+        if(!half)offer(rim(section),kind);
+        else{
+          const sample=(t:number)=>half*(origin[2]+a[2]*Math.cos(t)+b[2]*Math.sin(t))>=-1e-12?evaluate(section,t):undefined;
+          clippedCurve(sample,[0,...angles(a[2],b[2],-origin[2]),tau],kind);
+        }
         continue;
       }
       if(query.mode==="3D"&&Math.abs(sq(u)-sq(v))<eps&&Math.abs(sq(v)-sq(w))<eps&&
@@ -210,16 +270,13 @@ export function nearestSurface(b:ModelBody,p:ShapeFields|undefined,hand:Point,qu
         c:add(round.c,mul(round.w,Math.sin(angle))),
         u:mul(round.u,Math.cos(angle)),v:mul(round.v,Math.cos(angle))
       });
-      if(slicing&&Math.hypot(round.u[normal],round.v[normal])<eps){
-        const t=Math.asin((plane-round.c[normal])/round.w[normal]);
-        if(t>=lo&&t<=hi)offer(rim(latitude(t)),kind);
-      }else offer(closestParameter(t=>rim(latitude(t)),dist,lo,hi),kind);
+      offer(closestParameter(t=>rim(latitude(t)),dist,lo,hi),kind);
     }
   }else{
     // For imported meshes, custom sections and compound models the
     // tessellated surface is authoritative for picking, not a fitted primitive.
     const curvedMesh=g.mesh||g.caps.length>0;
-    if(face||curve&&curvedMesh)for(const [a,q,c]of g.triangles)triangle(xyz(a),xyz(q),xyz(c),curvedMesh?kind:"face");
+    if(face||curve&&curvedMesh)for(const [a,q,c]of nearby(g.triangles,visible))triangle(xyz(a),xyz(q),xyz(c),curvedMesh?kind:"face");
   }
   return best;
 }

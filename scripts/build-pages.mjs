@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { compileBrowserLocales } from "./compile-browser-locales.mjs";
 import { createHash } from "node:crypto";
 import { copyFile, readFile, readdir, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
@@ -49,10 +51,17 @@ for (const [name, key] of [["spreadsheet","NEXT_PUBLIC_SHEET_WORKER"],["manifest
   sharedEnv[key]=path;
   resources.set(path,data);
 }
-const build = spawnSync(process.execPath, [next, "build", "--webpack"], {
-  env: { ...sharedEnv, CARGOFIT_PAGES_WEBPACK: "1" },
-  stdio: "inherit",
-});
+const temp=mkdtempSync(join(tmpdir(),"cargofit-locales-"));
+let build;
+try {
+  const languages=await compileBrowserLocales(temp);
+  build = spawnSync(process.execPath, [next, "build", "--webpack"], {
+    env: { ...sharedEnv, CARGOFIT_PAGES_WEBPACK:"1", CARGOFIT_LANGUAGES:JSON.stringify(languages), NEXT_PUBLIC_PACKED_LOCALES:"1" },
+    stdio: "inherit",
+  });
+} finally {
+  rmSync(temp,{recursive:true,force:true});
+}
 if (build.error) throw build.error;
 if (build.status !== 0) process.exit(build.status ?? 1);
 
@@ -77,7 +86,7 @@ for(const [path,data] of resources){
   console.log("[worker]",path,data.length);
 }
 
-// Start only the saved language's two ordinary webpack requests alongside
+// Start only the saved language's dictionary alongside
 // the application, rather than waiting for React to initialize the store.
 // The browser can reuse these same URLs when import() injects its scripts.
 function scheduleWorkbench(chunks, locales, recover) {
@@ -86,16 +95,14 @@ function scheduleWorkbench(chunks, locales, recover) {
     const net = navigator.connection;
     if (language && Object.hasOwn(locales, language) && language !== "common" &&
         !net?.saveData && !["slow-2g", "2g"].includes(net?.effectiveType)) {
-      for (const entry of [locales.common, locales[language]]) {
-        if (!entry) continue;
-        const preload = document.createElement("link");
-        preload.rel = "preload";
-        preload.as = "script";
-        preload.fetchPriority = "low";
-        preload.href = entry[0];
-        document.head.appendChild(preload);
-        chunks.push(entry);
-      }
+      const entry = locales[language];
+      const preload = document.createElement("link");
+      preload.rel = "preload";
+      preload.as = "script";
+      preload.fetchPriority = "low";
+      preload.href = entry[0];
+      document.head.appendChild(preload);
+      chunks.push(entry);
     }
   } catch { /* Storage may be unavailable. Normal import() still works. */ }
   setTimeout(recover, 4500, chunks);
@@ -175,6 +182,9 @@ if (existsSync("out/app.html")) {
       if (!code) continue;
       const entry = await registration("/_next/static/chunks/" + file);
       if (entry) locales[code] = entry;
+    }
+    if (Object.keys(locales).length !== 12 || locales.common || /<script[^>]+src="[^"]*mark-encoders/.test(page)) {
+      throw Error("Workbench must load just the active language and defer the barcode encoder");
     }
     const fallback = chunks.length > 1
       ? "<script>(" + scheduleWorkbench.toString() + ")(" + JSON.stringify(chunks) + "," +

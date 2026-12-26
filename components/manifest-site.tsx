@@ -14,6 +14,7 @@ import {handlingCopy} from "../lib/packing/handling-copy";
 import type {ManifestSheet} from "../lib/packing/business-manifest";
 import type {ManifestSettings} from "../lib/packing/manifest-fleet";
 import type {SiteResult} from "../lib/packing/manifest-site-reflow";
+import {catalog,catalogTrial,catalogReference,catalogUrl,turnFields,validTurn} from "../lib/packing/manifest-site-turn";
 import {forkFields,hasMachine,type Forklift,type SiteOptions} from "../lib/packing/manifest-site";
 import type {ForkBatchResult} from "../lib/packing/manifest-site-batch";
 import {siteCopy,batchCopy} from "../lib/packing/manifest-site-copy";
@@ -37,7 +38,7 @@ type Props={
   onChange:(plan:FieldPlan)=>void;
   onLocked?:(locked:boolean)=>void;
 };
-type MachineState={data:Partial<Forklift>;demo:boolean;all:boolean;reset:number};
+type MachineState={catalog?:boolean;data:Partial<Forklift>;demo:boolean;all:boolean;reset:number};
 type Margins={spacing:number;padding:number;reserve:number};
 type BatchProps={
   blocked:boolean;
@@ -158,17 +159,29 @@ function Equipment({lengthUnit,weightUnit,rig,setRig,machine,plan,selected,showL
   const lang=useLanguage(),s=siteCopy(lang);
   const unit=isLengthUnit(lengthUnit)?lengthUnit:"mm";
   const copy=loadReviewCopy(lang);
+  const mark=(k:keyof Forklift)=>rig.catalog&&rig.data[k]!==undefined&&
+    (!(k in catalog)||rig.data[k]!==catalog[k as keyof typeof catalog])?" *":"";
   return <>
     <div className={css.bar}>
       <label><input type="checkbox" checked={rig.all} onChange={e=>setRig({...rig,all:e.target.checked})}/>{s.all}</label>
-      <button type="button" className="button" data-testid="site-sample" aria-pressed={rig.demo}
-        onClick={()=>setRig({...rig,reset:rig.reset+1,demo:true,data:sample})}>{s.demo}</button>
-      <button type="button" className="button" data-testid="site-clear" onClick={()=>setRig({...rig,reset:rig.reset+1,demo:false,data:{}})}>{s.clear}</button>
+      <button type="button" className="button" data-testid="site-sample" aria-pressed={rig.demo&&!rig.catalog}
+        onClick={()=>setRig({...rig,reset:rig.reset+1,demo:true,catalog:false,data:sample})}>{s.demo}</button>
+      <button type="button" className="button" data-testid="site-catalog" aria-pressed={!!rig.catalog}
+        onClick={()=>setRig({...rig,reset:rig.reset+1,demo:true,catalog:true,data:catalogTrial})}>
+        <bdi>Linde E16 C</bdi> · {s.demo}
+      </button>
+      <button type="button" className="button" data-testid="site-clear" onClick={()=>setRig({...rig,reset:rig.reset+1,demo:false,catalog:false,data:{}})}>{s.clear}</button>
       {rig.demo&&<strong className={css.lock}>{s.demo} · {s.missing}</strong>}
     </div>
+    {rig.catalog&&<div className={css.bar} data-testid="site-catalog-note">
+      <a href={catalogUrl} target="_blank" rel="noreferrer">{s.catalog} · <bdi>Linde E16 C</bdi></a>
+      <bdi dir="ltr">Q {showWeight(catalogReference.kg)} {weightUnit} @ {showLength(catalog.centerLimit)} {unit}
+        {" · "}Wa {showLength(catalogReference.wa)} {unit}</bdi>
+      <span className={css.warning}>{s.assumptions}</span>
+    </div>}
     <div className={css.fields}>
       {forkFields.map(k=>{
-        const kg=k==="payload",v=rig.data[k],label=s[k]+" ("+(kg?weightUnit:unit)+")";
+        const kg=k==="payload",v=rig.data[k],label=s[k]+" ("+(kg?weightUnit:unit)+")"+mark(k);
         const convert=(n:number)=>kg?fromKilograms(n,weightUnit):fromMillimeters(n,unit);
         const edit=(n?:number)=>setRig({...rig,data:{...rig.data,[k]:n}});
         return <label key={k} data-field={k}><span>{label}</span>
@@ -179,8 +192,8 @@ function Equipment({lengthUnit,weightUnit,rig,setRig,machine,plan,selected,showL
             onValueChange={n=>edit(kg?toKilograms(n,weightUnit):toMillimeters(n,unit))}/>
         </label>;
       })}
-      {(["sideShift","minForkLength"] as const).map(k=>{
-        const v=rig.data[k],label=(k==="sideShift"?copy.shift:copy.minFork)+" ("+unit+")";
+      {(["sideShift","minForkLength","centerLimit",...turnFields] as const).map(k=>{
+        const v=rig.data[k],label=(k==="sideShift"?copy.shift:k==="minForkLength"?copy.minFork:s[k])+" ("+unit+")"+mark(k);
         const convert=(n:number)=>fromMillimeters(n,unit);
         const edit=(n?:number)=>setRig({...rig,data:{...rig.data,[k]:n}});
         return <label key={k} data-field={k}><span>{label}</span>
@@ -193,7 +206,12 @@ function Equipment({lengthUnit,weightUnit,rig,setRig,machine,plan,selected,showL
       })}
     </div>
     {(rig.data.minForkLength??0)>(rig.data.forkLength??Infinity)&&<strong role="alert" className={css.lock}>{copy.minFork} ≤ {s.forkLength}</strong>}
-    <p className={css.hint}>{copy.shiftNote} {copy.forkNote}</p>
+    <div className={css.bar}>
+      <strong className={validTurn(rig.data)?undefined:css.warning}>{s.loadedTurn}</strong>
+      <span className={css.hint}>{s.turnNote}</span>
+      {(rig.data.axleOffset??0)>(rig.data.truckLength??Infinity)&&<span role="alert" className={css.warning}>{s.axleOffset} ≤ {s.truckLength}</span>}
+    </div>
+    <p className={css.hint}>{s.loadNote} {copy.shiftNote} {copy.forkNote}</p>
     {machine&&<BatchTrial key={JSON.stringify(machine)} {...rest} {...{plan,machine,lengthUnit,showLength}}/>}
     {machine?<ManifestSiteReplay plan={fieldGeometry(plan.result.loads[selected].plan,plan.siteMeasured?.[selected]??[])} unload={plan.unload[selected]}
       {...{machine,lengthUnit,weightUnit,showLength,showWeight}}/>:<p role="status">{s.missing}</p>}

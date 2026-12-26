@@ -7,6 +7,7 @@ import { clearPendingWrite, pendingWriteScope, readPendingWrite, reservePendingW
 import { reviewedRevision, revisionReviewKey } from "../lib/cloud/revision-review";
 import { CloudAuditHistory } from "./cloud-audit-history";
 import { isLocalPrivacyModeEnabled } from "../lib/packing/version-meta";
+import {prepareBarcodeEncoder} from "../lib/packing/code-generator";
 import { parseWorkspaceBackup } from "../lib/packing/workspace-file";
 import { cargoRequest, CloudClientError, cloudMessage, type CloudNotice, downloadCloud } from "./cloud-client";
 import { CloudMembership, CloudSharing } from "./cloud-membership";
@@ -162,10 +163,11 @@ export function CloudOrgWorkspace({ org, actorEmail, backup, disabled, sandbox, 
     clearPendingWrite(sessionStorage, journalScope.current, pending.key);
     setPending(null); setReceiptMissing(false); setApprovedHead(null);
   }
-  function preview(payload: string, source?: string) {
+  async function preview(payload: string, source?: string) {
     const bytes = new TextEncoder().encode(payload).length;
     if (bytes > MAX_CLOUD_FILE_BYTES) throw new CloudClientError("file-too-large", 413);
     try {
+      await prepareBarcodeEncoder();
       const inputs = parseWorkspaceBackup(payload);
       setStage({ payload, source, bytes, rows: inputs.products.length });
       setApprovedHead(null);
@@ -273,7 +275,7 @@ export function CloudOrgWorkspace({ org, actorEmail, backup, disabled, sandbox, 
             const file = event.target.files?.[0]; event.target.value = "";
             if (file) void run(async () => {
               if (file.size > MAX_CLOUD_FILE_BYTES) throw new CloudClientError("file-too-large", 413);
-              preview(await file.text(), file.name);
+              await preview(await file.text(), file.name);
             });
           }}/></label>
         </div>

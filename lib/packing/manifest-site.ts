@@ -1,4 +1,5 @@
 import type {PackingResult, PlacedBox} from "./types";
+import {quarterTurn,validTurn,type TurnInput} from "./manifest-site-turn";
 import type {SiteMeasure} from "./manifest-site-field";
 
 export const forkFields = [
@@ -8,10 +9,10 @@ export const forkFields = [
 export type ForkField = typeof forkFields[number];
 // User-confirmed travel on each side, with payload already de-rated for
 // the actual load centre, attachment, lift height and side-shift range.
-export type Forklift = Record<ForkField, number> & {sideShift?:number; minForkLength?:number};
+export type Forklift = Record<ForkField, number> & TurnInput & {sideShift?:number; minForkLength?:number};
 export type SitePhase = "load" | "unload";
 export type SiteIssue = "wall" | "roof" | "corridor" | "tip" | "short" | "span"
-  | "capacity" | "lift" | "turn" | "radius";
+  | "sweep" | "center" | "capacity" | "lift" | "turn" | "radius";
 export type ForkStep = {
   box: PlacedBox;
   ordinal: number;
@@ -27,7 +28,7 @@ export type SiteRequest = {selected: number; locked: number; spacing: number; re
 const EPS = 1e-7;
 
 export function hasMachine(values: Partial<Forklift>):values is Forklift {
-  if(!validTravel(values.sideShift)||!validRange(values))return false;
+  if(!validTurn(values)||!validTravel(values.sideShift)||!validRange(values))return false;
   return forkFields.every(k => {
     const n=values[k];
     return n!==undefined && Number.isFinite(n) && n>0 && n<=1e6;
@@ -108,6 +109,11 @@ export function forkStep(plan:PackingResult, b:PlacedBox, ordinal:number, others
   if (forkLength < b.dx-EPS) issues.add("short");
   if (f.forkSpan > b.dy+EPS) issues.add("span");
   if (f.payload < b.weight) issues.add("capacity");
+  // Half depth assumes a uniform mass distribution, flush against the
+  // fork face. A flagged load centre requires a different verified chart.
+  if (f.centerLimit!==undefined&&b.dx/2>f.centerLimit+EPS)issues.add("center");
+  const sweep=quarterTurn(plan,b,f,shift,forkLength);
+  if(sweep&&sweep.candidates[0].margin < -EPS)issues.add("sweep");
   if (f.maxLift < floor-EPS) issues.add("lift");
   // A loaded outer turning circle must at least enclose the two opposite
   // extremities. This lower bound cannot predict a vehicle's turn radius.

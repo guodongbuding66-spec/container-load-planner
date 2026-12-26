@@ -1,3 +1,4 @@
+import {orthogonalStudioItem} from "./studio-rotation";
 import {accessReviewLimit,auditAccess} from "./access";
 import {resolveKitQuantities} from "./automatic-quantities";
 import {accessoryMassTerms} from "./container-accessories";
@@ -272,5 +273,5 @@ function assemble(request:PackingRequest,items:StudioItem[],source?:PackingResul
 /** Rebuild all counts, weights and supports from the authoritative request.
  * Only stable error codes cross into the multilingual workbench. */
 export function studioPlan(request:PackingRequest,items:StudioItem[],source?:PackingResult):PackingResult{
-  return checked(()=>assemble(request,items,source));
+  return checked(()=>assemble(request,items.map(i=>i.staged?i:orthogonalStudioItem(i)),source));
 }

@@ -10,9 +10,10 @@ import {WorkbenchMeasureInput,useDisplayMeasures} from "./workbench-units";
 import StudioViewport from "./studio-viewport";
 import type {PackingRequest,PackingResult,ProductInput} from "../lib/packing/types";
 import type {StudioItem as Item, StudioPoint as Point, StudioPreview} from "../lib/packing/studio-types";
-import {axes, bounds, landmarkDelta, makeArray, members, origin, planeNormal, point, restingDelta, rotate, snapDrag, translated, validPlacement, type Axis, type SnapKind, type SnapSettings} from "../lib/packing/studio-geometry";
+import {axes, bounds, landmarkDelta, makeArray, members, origin, planeNormal, point, restingDelta, rotate, rotateBy, snapDrag, translated, validPlacement, type Axis, type SnapKind, type SnapSettings} from "../lib/packing/studio-geometry";
 import {addDeck,batches,pageSize,placeInside,removeDeck,replaceItems,shelve} from "../lib/packing/studio-actions";
 import {siteExclusionBoxes,usableCargoLength} from "../lib/packing/site-exclusions";
+import {normalizedYaw,referenceYaw,snapYaw,validStudioRotation} from "../lib/packing/studio-rotation";
 import {studioItems,studioPlan} from "../lib/packing/studio-plan";
 import {studioCopy} from "../lib/packing/studio-copy";
 import {assertOrderReferences,importOrderRows,orderDelivery} from "../lib/packing/order-lines";
@@ -46,7 +47,7 @@ function SKU(i:Item){return i.kind==="box"?i.sku:i.name;}
 function id(){return crypto.randomUUID();}
 function loose(i:Item){return i.kind==="box"&&!i.palletIds?.length&&!i.locked;}
 function rejected(e:unknown){return e instanceof Error?e.message:"invalid";}
-function positionValid(v:Item){return [v.x,v.y,v.z,v.dx,v.dy,v.dz].every(Number.isFinite)&&v.dx>0&&v.dy>0&&v.dz>0&&typeof v.staged==="boolean";}
+function positionValid(v:Item){return [v.x,v.y,v.z,v.dx,v.dy,v.dz].every(Number.isFinite)&&v.dx>0&&v.dy>0&&v.dz>0&&typeof v.staged==="boolean"&&validStudioRotation(v);}
 
 export default function PlacementStudio(props:Props){
   const lang=useLanguage(), t=studioCopy(lang),m=useDisplayMeasures();
@@ -64,7 +65,9 @@ export default function PlacementStudio(props:Props){
   const [saved,setSaved]=useState<StudioState|null>(initial.state);
   const [ids,setIds]=useState<string[]>([]);
   const [focusKey,setFocus]=useState(0),[resetKey,setReset]=useState(0);
-  const [capture,setCapture]=useState<{from?:Point}>();
+  const [capture,setCapture]=useState<{from?:Point;angle?:boolean}>();
+  const [degree,setDegree]=useState<number|null>(null),[increment,setIncrement]=useState(15);
+  const draftFile=useRef<HTMLInputElement>(null);
   const [shape,setShape]=useState<typeof quickShapes[number]>("box");
   const [inner,setInner]=useState(300);
   const [settings,setSettings]=useState(initialSettings);
@@ -110,6 +113,9 @@ export default function PlacementStudio(props:Props){
     return [...placed,...staged.values()];
   },[displayed,selection,placed]);
   const first=selection[0];
+  const yaw=first?.yawDeg??0;
+  const oblique=placed.find(i=>i.yawDeg&&i.yawDeg%90);
+  const obliqueHint=oblique?SKU(oblique)+" · "+oblique.yawDeg+"° · "+t.oblique:undefined;
   const selectedBox=first&&first.kind==="box"?first:undefined;
   const protectedItems=(list:Item[])=>list.some(i=>i.locked||request.floorPallets&&i.kind==="pallet");
   const pickedPosition=point(k=>box[k]);
@@ -123,6 +129,7 @@ export default function PlacementStudio(props:Props){
   }
   function reason(code:string){
     switch(code){
+      case "orientation":return t.orientationBlocked;
       case "short":case "stock":return t.short;
       case "empty":return t.empty;
       case "locked":return t.locked;
@@ -136,7 +143,7 @@ export default function PlacementStudio(props:Props){
   }
   function ask(message:string,go:()=>void){setConfirm({message,go});}
   function close(){if(adding)return;if(saved!==doc)ask(t.exit,props.onClose);else props.onClose();}
-  function select(next:string[]){setCapture(undefined);setIds(next);setTyped(null);setNotice(null);setPreview(null);setFeature(undefined);}
+  function select(next:string[]){setDegree(null);setCapture(undefined);setIds(next);setTyped(null);setNotice(null);setPreview(null);setFeature(undefined);}
   function pick(key:string|null,additive:boolean){
     if(!key){select([]);return;}
     const current=members(items,[key]).map(i=>i.id);
@@ -166,7 +173,9 @@ export default function PlacementStudio(props:Props){
     if(!changed.every(positionValid)||guard&&!validPlacement(changed,items.filter(i=>!active.has(i.id)),rules))throw Error("invalid");
     const patched=replaceItems(items,changed,remove);
     const oldItems=new Map(items.map(i=>[i.id,i]));
-    const restock=patched.length!==items.length||changed.some(i=>oldItems.get(i.id)?.staged!==i.staged);
+    const oneBatch=changed.length===1||!!changed[0]?.group&&changed.every(i=>i.group===changed[0].group);
+    const resized=oneBatch&&changed.some(i=>i.staged&&oldItems.get(i.id)?.yawDeg!==i.yawDeg);
+    const restock=resized||patched.length!==items.length||changed.some(i=>oldItems.get(i.id)?.staged!==i.staged);
     commit({...doc,items:restock?shelve(patched,size.x):patched},nextIds);
   }
   function act(fn:()=>void){
@@ -174,7 +183,7 @@ export default function PlacementStudio(props:Props){
     try{if(!selection.length){message(t.choose,true);return;}fn();}
     catch(e){
       // Never leave rejected coordinates in the position panel as if the move succeeded.
-      setTyped(null);
+      setTyped(null);setDegree(null);
       const code=rejected(e);message(code==="invalid"?t.invalid:reason(code),true);
     }
   }
@@ -267,17 +276,28 @@ export default function PlacementStudio(props:Props){
     const apply=()=>{try{addRows(rows);}catch(e){message(rejected(e)==="locked"?t.locked:t.importError,true);}};
     if(replace&&items.length&&(!props.sample||doc!==initial.state||props.source))ask(t.confirm,apply);else apply();
   }
-  function startCapture(){
+  function turnTo(target:number){
+    const delta=normalizedYaw(target)-yaw;
+    if(!delta){setDegree(null);return;}
+    change(rotateBy(selection,delta,request.products));
+  }
+  function startCapture(angle=false){
     if(capture){setCapture(undefined);setFeature(undefined);return;}
     if(!selection.length){message(t.choose,true);return;}
     if(incomplete())return;
-    setSnap(true);setCapture({});setNotice(null);setDock(null);
+    setSnap(true);setCapture({angle});setNotice(null);setDock(null);
     // Offer the capture controls alongside the crosshair and the geometry.
-    setTab("snap");
+    if(!angle)setTab("snap");
   }
   function pairPoint(at:Point,kind:SnapKind){
     if(!capture)return;
-    if(!capture.from){setCapture({from:at});setFeature(kind);return;}
+    if(!capture.from){setCapture({...capture,from:at});setFeature(kind);return;}
+    if(capture.angle){
+      const from=capture.from;
+      setCapture(undefined);setFeature(undefined);
+      act(()=>turnTo(referenceYaw(from,at)));
+      return;
+    }
     const d=landmarkDelta(capture.from,at,settings);
     setCapture(undefined);setFeature(undefined);
     act(()=>move(d));
@@ -309,6 +329,7 @@ export default function PlacementStudio(props:Props){
     if(incomplete())return;
     try{
       if(!loaded){message(cargoCount?t.stageHint:t.empty,true);return;}
+      if(obliqueHint){message(obliqueHint,true);return;}
       if(!validPlacement(placed,[],rules)){message(t.invalid,true);return;}
       const plan=studioPlan(request,items,doc.source);
       if(!plan.validation.valid)throw Error("invalid");
@@ -316,30 +337,62 @@ export default function PlacementStudio(props:Props){
       else message(t.applied+(loaded<cargoCount?" · "+t.remain:""));
     }catch(e){message(reason(rejected(e)),true);}
   }
+  function serializeDraft(){
+    return JSON.stringify({container:props.request.container,source:doc.source?.id,nominal:doc.nominal,
+      expansion:doc.expansion,items,gap,increment,settings,clearance:props.request.clearance});
+  }
+  function exportDraft(){
+    if(incomplete())return;
+    try{
+      const link=document.createElement("a");
+      const blob=new Blob([serializeDraft()],{type:"application/json"});
+      link.href=URL.createObjectURL(blob);
+      link.download=t.title+"-"+new Date().toISOString().slice(0,10)+".json";
+      try{link.click();}finally{window.setTimeout(()=>URL.revokeObjectURL(link.href),10000);}
+    }catch{message(t.failure,true);}
+  }
+  async function readDraft(file:File){
+    if(file.size>64*1024*1024){message(t.failure,true);return;}
+    setAdding(true);
+    try{restore(await file.text());}
+    catch{message(t.failure,true);}
+    finally{setAdding(false);}
+  }
   function save(){
     if(incomplete())return;
     try{
-      localStorage.setItem(draftKey,JSON.stringify({container:props.request.container,source:doc.source?.id,nominal:doc.nominal,
-        expansion:doc.expansion,items,gap,settings,clearance:props.request.clearance}));
+      localStorage.setItem(draftKey,serializeDraft());
       setSaved(doc);setHasDraft(true);message(t.saved);
     }catch{message(t.failure,true);}
   }
-  function restore(){
+  function restore(raw?:string){
     try{
-      const data=JSON.parse(localStorage.getItem(draftKey)??"null");
+      const data=JSON.parse(raw??localStorage.getItem(draftKey)??"null");
       if(!data||JSON.stringify(data.container)!==JSON.stringify(props.request.container)||props.request.clearance!==data.clearance||
         (data.source&&data.source!==props.source?.id)||!Array.isArray(data.nominal)||!Array.isArray(data.items)||
+        data.increment!==undefined&&(!Number.isFinite(data.increment)||data.increment<.001||data.increment>180)||
         !Number.isFinite(data.expansion)||data.expansion<0||!Number.isFinite(data.gap)||data.gap<0||data.items.length>20200)throw Error();
       const nominal=data.nominal as ProductInput[];
       const products=cartonsForCalculation(nominal,data.expansion);
       const next=start({...props.request,products,delivery:orderDelivery(products)},nominal,data.expansion,data.source?props.source:undefined);
       const inventory=new Map(next.items.map(i=>[i.id,i]));
       const rowIds=new Set<string>();
+      const byId=new Map(products.map(p=>[p.id,p]));
       for(const i of data.items as Item[]){
         if(!positionValid(i)||!i.id||rowIds.has(i.id)||!["box","pallet"].includes(i.kind))throw Error();
         const row=inventory.get(i.id);
         if(i.kind==="box"&&(row?.kind!=="box"||i.productId!==row.productId||row.sku!==i.sku))throw Error();
         if(i.kind==="pallet"&&row?.kind!=="pallet"&&i.presetId!=="studio")throw Error();
+        if(row&&(row.weight!==i.weight||!!row.locked!==!!i.locked)||typeof i.name!=="string"||
+          !Number.isFinite(i.weight)||i.weight<0||typeof i.id!=="string"||i.group!==undefined&&typeof i.group!=="string")throw Error();
+        if(i.kind==="box"){
+          const product=byId.get(i.productId);
+          if(!product||typeof i.sku!=="string"||typeof i.color!=="string"||typeof i.orientation!=="string"||
+            !["LWH","LHW","WLH","WHL","HLW","HWL"].includes(i.orientation))throw Error();
+          const local=i.unrotated??[i.dx,i.dy,i.dz];
+          const dims=[product.length,product.width,product.height];
+          if(i.yawDeg&&[...i.orientation].some((k,j)=>Math.abs(local[j]-dims["LWH".indexOf(k)])>1e-5))throw Error();
+        }
         rowIds.add(i.id);
       }
       if([...inventory.keys()].some(k=>!rowIds.has(k)))throw Error();
@@ -348,9 +401,9 @@ export default function PlacementStudio(props:Props){
         !["all","x","y","z"].includes(cfg.lock)||!["nearest","min","center","max"].includes(cfg.base??"nearest")||
         !Array.isArray(cfg.features)||cfg.features.some(k=>!features.includes(k))||!Number.isFinite(cfg.grid)||cfg.grid<=0||
         !Number.isFinite(cfg.radius)||cfg.radius<0)throw Error();
-      setSettings(cfg);setGuard(true);setSnap(true);
+      setSettings(cfg);setGuard(true);setSnap(true);setIncrement(data.increment??15);
       next.items=data.items;
-      commit(next,[]);setSaved(next);setGap(data.gap);setPage(0);setQuery("");setSide(next.items.some(i=>!i.staged)?"inside":"bay");setReset(n=>n+1);
+      commit(next,[]);if(!raw)setSaved(next);setGap(data.gap);setPage(0);setQuery("");setSide(next.items.some(i=>!i.staged)?"inside":"bay");setReset(n=>n+1);
     }catch{message(t.failure,true);}
   }
   useEffect(()=>{
@@ -373,6 +426,7 @@ export default function PlacementStudio(props:Props){
     if(e.metaKey||e.ctrlKey||e.altKey)return;
     if(key==="s"){setCapture(undefined);setFeature(undefined);setSnap(v=>!v);}
     if(key==="f")setFocus(n=>n+1);
+    if(key==="["||key==="]"){e.preventDefault();act(()=>turnTo(yaw+(key==="]"?increment:-increment)));}
     if(key==="r")act(()=>change(rotate(selection,request.products)));
     if(key==="delete")bringBack();
     if(key.startsWith("arrow")||key==="pageup"||key==="pagedown"){
@@ -446,7 +500,7 @@ export default function PlacementStudio(props:Props){
       {tool("array",t.array,()=>{setTab("array");setDock("settings");},<Grid3X3/>,tab==="array")}
       <i/>
       {tool("magnet",t.snap,()=>{setCapture(undefined);setFeature(undefined);setSnap(v=>!v);},<Magnet/>,snap)}
-      {tool("pair-quick",t.pairSnap,startCapture,<Crosshair/>,!!capture,!available||!settings.features.some(k=>k!=="grid"))}
+      {tool("pair-quick",t.pairSnap,()=>startCapture(),<Crosshair/>,!!capture&&!capture.angle,!available||!settings.features.some(k=>k!=="grid"))}
       {tool("collision",t.collision,()=>setGuard(v=>!v),<ShieldCheck/>,guard)}
       {tool("outside",t.outside,reset,undefined,undefined,!placed.length||accessLocked)}
       {props.source&&tool("original",t.source,()=>ask(t.confirm,()=>{commit(initial.state,[]);setReset(k=>k+1);setSide("inside");}))}
@@ -506,7 +560,7 @@ export default function PlacementStudio(props:Props){
         <div className={css.frame}>
           <StudioViewport shapes={shapes} capture={capture?{...capture,settings,onPoint:pairPoint}:undefined} items={visible} lock={settings.lock} stackOnFace={snap&&settings.mode==="3D"&&settings.features.includes("face")} obstacles={rules.obstacles} size={size} selected={[...keys]} view={settings.view} resetKey={resetKey} focusKey={focusKey}
             grid={settings.features.includes("grid")?settings.grid:0} onSelect={pick} onDrag={drag} preview={preview}/>
-          {capture&&<div className={css.notice} role="status" data-testid="studio-selection-prompt"><Crosshair/><span>{capture.from?t.pickTarget:t.pickBase}</span>
+          {capture&&<div className={css.notice} role="status" data-testid="studio-selection-prompt"><Crosshair/><span>{capture.angle?t.yawHint:capture.from?t.pickTarget:t.pickBase}</span>
             <button type="button" onClick={()=>{setCapture(undefined);setFeature(undefined);}} data-testid="studio-pair-cancel" aria-label={t.cancel}><X/></button></div>}
           {!capture&&(!guard||accessLocked||invalid||notice||preview?.valid===false)&&<div role="status" className={css.notice} data-error={!!(notice?.bad||invalid||!guard||accessLocked||preview?.valid===false)}>
             <CircleAlert/><span>{preview?.valid===false?t.invalid:notice?.message??(accessLocked?t.locked:invalid?reason(initial.issue):t.warning)}</span>
@@ -530,6 +584,27 @@ export default function PlacementStudio(props:Props){
           {tab==="work"&&<>
             <button type="button" className={css.primary} data-testid="studio-put" disabled={!available} onClick={first?.staged?place:bringBack}>{!first||first.staged?t.put:t.return}</button>
             {positionForm}
+            <section className={css.yaw} aria-label={t.yaw}>
+              <div className={css.pair} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();act(()=>turnTo(degree??yaw));}}}>
+                <label className={css.field} data-testid="studio-yaw-angle"><span>{t.yaw} (°)</span>
+                  <NumericInput ariaLabel={t.yaw} value={degree??yaw} onValueChange={setDegree} min={-360} max={360} precision={9} showError disabled={!available}/>
+                </label>
+                <label className={css.field} data-testid="studio-yaw-step"><span>{t.yawStep} (°)</span>
+                  <NumericInput ariaLabel={t.yawStep} value={increment} onValueChange={setIncrement} min={.001} max={180} precision={3} showError/>
+                </label>
+              </div>
+              <div className={css.row} dir="ltr">
+                {tool("yaw-minus","−"+increment+"°",()=>act(()=>turnTo(yaw-increment)),undefined,undefined,!available)}
+                {tool("yaw-apply",t.yawApply,()=>act(()=>turnTo(degree??yaw)),<RotateCw/>,undefined,!available)}
+                {tool("yaw-plus","+"+increment+"°",()=>act(()=>turnTo(yaw+increment)),undefined,undefined,!available)}
+                {tool("yaw-reset","0°",()=>act(()=>turnTo(0)),undefined,undefined,!available)}
+              </div>
+              <div className={css.pair}>
+                {tool("yaw-snap",t.yawSnap,()=>act(()=>turnTo(snapYaw(degree??yaw,increment))),<Magnet/>,undefined,!available)}
+                {tool("yaw-line",t.yawLine,()=>startCapture(true),<Crosshair/>,!!capture?.angle,!available||!settings.features.length)}
+              </div>
+              {obliqueHint&&<small role="status" className={css.angleWarning}>{obliqueHint}</small>}
+            </section>
             <h3>{t.axis}</h3>
             {pill(["all","x","y","z"] as const,settings.lock,v=>editSettings({lock:v}),v=>v==="all"?t.all:v.toUpperCase(),"axis")}
             <div className={css.pair}>
@@ -543,13 +618,21 @@ export default function PlacementStudio(props:Props){
             {pill(["min","center","max"]as const,anchor,setAnchor,v=>t[v],"align-edge")}
             <div className={css.row}>{axes.map(k=>tool("align-"+k,t.align+" "+k.toUpperCase(),()=>align(k),undefined,undefined,selection.length<2))}</div>
             <small>{first?.group&&selectedDeck?t.fixed:t.note}</small>
+            <div className={css.pair}>
+              {tool("draft-export",t.draftExport,exportDraft,<Save/>,undefined,!items.length)}
+              {tool("draft-import",t.draftImport,()=>draftFile.current?.click(),<FileUp/>,undefined,!!accessLocked)}
+            </div>
+            <input ref={draftFile} hidden type="file" data-testid="studio-draft-file" accept=".json" onChange={e=>{
+              const file=e.target.files?.[0];e.target.value="";
+              if(file){const open=()=>void readDraft(file);if(saved!==doc)ask(t.confirm,open);else open();}
+            }}/>
           </>}
           {tab==="snap"&&<>
             <h3>{t.snap}</h3>
             {pill(["2D","2.5D","3D"]as const,settings.mode,v=>{editSettings({mode:v});setSnap(true);},v=>v,"snap")}
             <small>{settings.mode==="2D"?t.snap2:settings.mode==="3D"?t.snap3:t.snap25}</small>
             <div className={css.pair}>{features.map(k=>tool("feature-"+k,t[k],()=>toggleFeature(k),undefined,settings.features.includes(k)))}</div>
-            {tool("pair",t.pairSnap,startCapture,<Crosshair/>,!!capture,!available||!settings.features.some(k=>k!=="grid"))}
+            {tool("pair",t.pairSnap,()=>startCapture(),<Crosshair/>,!!capture&&!capture.angle,!available||!settings.features.some(k=>k!=="grid"))}
             <h3>{t.hitPoint}</h3>
             {pill(["nearest","min","center","max"]as const,settings.base??"nearest",v=>editSettings({base:v}),v=>t[v],"base")}
             <div className={css.pair}>

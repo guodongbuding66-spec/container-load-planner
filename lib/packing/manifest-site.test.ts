@@ -1,3 +1,4 @@
+import {catalogTrial,quarterTurn,turnFields,turnPose} from "./manifest-site-turn";
 import {describe,it,expect} from "vitest";
 import {aisleTrials} from "./manifest-site-aisles";
 import {reflowBatch} from "./manifest-site-batch";
@@ -276,7 +277,7 @@ describe("field checks and measured envelopes",()=>{
       expect(trial.every(label=>label.trim().length>0)).toBe(true);
       if(!["zh","zh-TW","ja"].includes(lang))expect(trial.join(" ")).not.toMatch(/\p{Script=Han}/u);
       const messages=Object.values(siteCopy(lang));
-      expect(messages).toHaveLength(73);
+      expect(messages).toHaveLength(88);
       expect(messages.every(x=>x.trim()&&!x.includes("undefined"))).toBe(true);
       if(!["zh","zh-TW","ja"].includes(lang))expect(messages.join(" ")).not.toMatch(/\p{Script=Han}/u);
       if(lang!=="en")expect(siteCopy(lang).scope).not.toEqual(siteCopy("en").scope);
@@ -424,5 +425,63 @@ describe("forklift aisle refinements",()=>{
       expect(boxes.every(b=>b.x===20&&b.dx===1000)).toBe(true);
       expect(forkSummary(dock(...boxes),["0","1","2"],options).wall).toBeGreaterThanOrEqual(2);
     }
+  });
+});
+
+describe("loaded constant-radius turns",()=>{
+  const long={...b("A",100,250),dx:2750,dy:730,weight:835};
+  const p=dock(long);
+  const f={...catalogTrial,axleRadius:880,axleOffset:395};
+  it("keeps partial and impossible axle measurements out of the model",()=>{
+    for(const k of turnFields){
+      expect(hasMachine({...f,[k]:undefined})).toBe(false);
+      expect(hasMachine({...f,[k]:NaN})).toBe(false);
+      expect(hasMachine({...f,[k]:-1})).toBe(false);
+    }
+    expect(hasMachine({...f,axleOffset:f.truckLength+1})).toBe(false);
+    expect(hasMachine({...sample,centerLimit:0})).toBe(false);
+    expect(hasMachine({...sample,centerLimit:500})).toBe(true);
+    expect(quarterTurn(p,long,sample,0,sample.forkLength)).toBeUndefined();
+  });
+  it("keeps the stated capacity independent of the centre limit and both turns",()=>{
+    const opts={...options,forklift:{...f,yardWidth:400,yardDepth:400}};
+    for(const phase of ["load","unload"] as const){
+      expect(forkReplay(p,["A"],phase,opts)[0].issues).toEqual(expect.arrayContaining(["short","capacity","center","sweep"]));
+      const forklift={...opts.forklift,centerLimit:long.dx/2,payload:long.weight,yardWidth:18000,yardDepth:20000};
+      expect(forkReplay(p,["A"],phase,{...opts,forklift})[0].issues).toEqual(["short"]);
+    }
+  });
+  it("checks the entire sweep including protruding forks, side-shift and the inside of an arc",()=>{
+    const turn=quarterTurn(p,long,f,140,2880)!;
+    for(const [i,route] of turn.candidates.entries()){
+      const first=turnPose(turn,i,0),last=turnPose(turn,i,1);
+      expect(first.x).toBe(route.pivotX);
+      expect(first.y).toBeCloseTo(turn.y);
+      expect(last.x).toBeCloseTo(route.pivotX+f.axleRadius);
+      expect(last.y).toBeCloseTo(route.pivotY);
+      let min=Infinity,max=-Infinity,width=0,ends=0;
+      for(let step=0;step<=1200;step++){
+        const t=turnPose(turn,i,step/1200);
+        for(const part of turn.parts)for(const u of [part.x,part.x+part.w])for(const v of [part.y,part.y+part.h]){
+          const x=t.x+u*Math.cos(t.angle)-v*Math.sin(t.angle);
+          const y=t.y+u*Math.sin(t.angle)+v*Math.cos(t.angle);
+          min=Math.min(min,x);max=Math.max(max,x);
+          width=Math.max(width,Math.abs(y));
+          if(step===0||step===1200)ends=Math.max(ends,x);
+        }
+      }
+      expect(min).toBeCloseTo(p.clearance,2);
+      expect(width+p.clearance).toBeCloseTo(route.width/2,2);
+      expect(max+p.clearance).toBeCloseTo(route.depth,2);
+      expect(max).toBeGreaterThan(ends+1);
+    }
+  });
+  it("distinguishes a single available approach from a blocked yard",()=>{
+    const turn=quarterTurn(p,long,f,0,f.forkLength)!;
+    const [small,big]=turn.candidates.map(r=>r.width).sort((x,y)=>x-y);
+    expect(big).toBeGreaterThan(small+1);
+    const forklift={...f,yardDepth:20000,yardWidth:small};
+    expect(forkReplay(p,["A"],"load",{...options,forklift})[0].issues).not.toContain("sweep");
+    expect(forkReplay(p,["A"],"load",{...options,forklift:{...forklift,yardWidth:small-.001}})[0].issues).toContain("sweep");
   });
 });

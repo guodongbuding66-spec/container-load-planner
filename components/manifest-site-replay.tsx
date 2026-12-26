@@ -9,6 +9,8 @@ import {handlingCopy} from "../lib/packing/handling-copy";
 import {jointCopy} from "../lib/packing/joint-load-copy";
 import {forkFrame,forkReplay,type SiteOptions,type ForkStep,type SitePhase} from "../lib/packing/manifest-site";
 import type {PackingResult} from "../lib/packing/types";
+import {quarterTurn} from "../lib/packing/manifest-site-turn";
+import {ManifestSiteTurn} from "./manifest-site-turn";
 import css from "./manifest-site.module.css";
 
 type Props={
@@ -30,6 +32,10 @@ export function ManifestSiteReplay(props:Props){
   const next=flags.find(r=>r.ordinal>active.ordinal)??flags[0];
   const {box,issues,blocking}=active;
   const before=plan.placements;
+  const f=machine.forklift;
+  const turn=quarterTurn(plan,box,f,active.shift,active.forkLength);
+  const forkDeficit=box.dx-active.forkLength;
+  const loadDeficit=box.weight-f.payload;
   const label=phase==="load"?t.load:t.unload;
   const describe=(r:ForkStep)=>(r.issues.length?"⚠ ":"")+r.ordinal+" · "+r.box.sku;
   return <>
@@ -53,10 +59,20 @@ export function ManifestSiteReplay(props:Props){
       <span>{h.headroom} <bdi dir="ltr">{showLength(active.head)} {lengthUnit}</bdi></span>
       <span>{s.apron} <bdi dir="ltr">{showLength(2*(machine.forklift.turnRadius+plan.clearance))} / {showLength(machine.forklift.apron)} {lengthUnit}</bdi></span>
     </div>
+    <div className={css.bar} data-testid="site-deficits">
+      <span className={issues.includes("center")?css.warning:undefined}>{s.centerEstimate} <bdi dir="ltr">
+        {showLength(box.dx/2)} / {f.centerLimit===undefined?"—":showLength(f.centerLimit)} {lengthUnit}
+      </bdi></span>
+      {!turn&&<span className={css.warning}>{s.loadedTurn} · —</span>}
+      {forkDeficit>1e-7&&<span className={css.warning}>{s.forkLength} <bdi dir="ltr">−{showLength(forkDeficit)} {lengthUnit}</bdi></span>}
+      {loadDeficit>1e-7&&<span className={css.warning}>{s.payload} <bdi dir="ltr">−{showWeight(loadDeficit)} {weightUnit}</bdi></span>}
+    </div>
     <p role="status" data-testid="site-status" className={issues.length?css.warning:css.hint}>
       {issues.length?issues.map(why=>s[why]).join(" · "):s.clearPath}
       {blocking.length>0&&<> · {t.load} {blocking.map(id=>before.findIndex(b=>b.id===id)+1).join(", ")}</>}
     </p>
+    {turn&&<ManifestSiteTurn key={phase+"/"+box.id} turn={turn} forklift={f} door={plan.container.doorWidth}
+      {...{showLength,lengthUnit,phase}}/>}
     <Motion key={phase+"/"+box.id} {...props} step={active} phase={phase}/>
   </>;
 }

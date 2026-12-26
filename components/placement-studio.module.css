@@ -145,3 +145,9 @@
 .field select{display:block;min-width:0;width:100%;border:1px solid var(--field);background:var(--panel);color:inherit;border-radius:5px;min-height:36px;padding-inline:6px}
 .notice:has([data-testid=studio-pair-cancel]){pointer-events:none}
 .notice [data-testid=studio-pair-cancel]{pointer-events:auto}
+
+.yaw{display:grid;gap:6px;border-block:1px solid var(--edge);padding-block:9px}
+.yaw .pair button{height:100%}
+.yaw .row button{padding-inline:5px}
+.yaw [data-testid=studio-yaw-apply]{background:var(--wash);border-color:var(--field);color:var(--key)}
+.studio .angleWarning{border-inline-start:3px solid #d68a14;padding-inline-start:7px;color:var(--deep)}
