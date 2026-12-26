@@ -28,6 +28,7 @@ import {
   buildClientSummaryEmail,
   compareFclVsLcl,
 } from "../lib/packing/trade-advisory";
+import {tradeDocCopy,localizedAirbagSpec} from "../lib/packing/trade-doc-copy";
 import { tr, useLanguage } from "./language";
 import { CenterOfGravityMap } from "./center-of-gravity-map";
 import { rebalancePackingPlan } from "../lib/packing/rebalance-plan";
@@ -223,14 +224,15 @@ export function TradeProWorkbench({
     [plan, products, emailLang, freightTotal, freightCurrency],
   );
   const downloadTradeBundle = async () => {
+    if (disabled || exportingBundle) return;
     setExportingBundle(true);
     try {
       const { createTradeDocBundleWorkbook } = await import("../lib/packing/packing-list-export");
-      const bytes = await createTradeDocBundleWorkbook(plan, products, { currency: freightCurrency, unitPrices: skuPrices });
+      const bytes = await createTradeDocBundleWorkbook(plan, products, { locale:language, unit:deliveryUnit, currency: freightCurrency, unitPrices: skuPrices });
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
       const a = document.createElement("a");
       a.href = url;
-      a.download = `CargoFit_CI_PL_Bundle_${plan.container.id}.xlsx`;
+      a.download = `CargoFit_${tradeDocCopy(language).file}_${plan.container.id}.xlsx`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -611,7 +613,7 @@ export function TradeProWorkbench({
               <div className="v1-kpi"><small>{tr("尾门预留净空", "Rear door void")}</small><strong>{dunnage.rearVoidMm} mm</strong></div>
             </div>
             <p className="helper-text">
-              {tr("侧向空隙约 {0} mm · 建议规格：{1}", "Lateral gap ~{0} mm · Spec: {1}", [dunnage.lateralGapMm, dunnage.airbagSpec])}
+              {tr("侧向空隙约 {0} mm · 建议规格：{1}", "Lateral gap ~{0} mm · Spec: {1}", [dunnage.lateralGapMm, localizedAirbagSpec(dunnage,language)])}
             </p>
             {reefer.isReefer && (
               <p className="helper-text">
@@ -726,7 +728,7 @@ export function TradeProWorkbench({
                 {copiedMail ? tr("已复制邮件", "Copied") : tr("复制邮件正文", "Copy Email")}
               </button>
               <select aria-label={tr("导出单位","Export unit")} value={deliveryUnit} onChange={(e) => setDeliveryUnit(e.target.value as "metric" | "imperial")} style={{ padding: "5px 8px", border: "1px solid var(--border-card)", borderRadius: 6, fontSize: 12, background: "var(--bg-surface)", color: "var(--text-primary)" }}><option value="metric">CBM + kg</option><option value="imperial">CFT + lb</option></select>
-              <button type="button" className="button primary small" disabled={exportingBundle} onClick={() => void downloadTradeBundle()}>
+              <button type="button" className="button primary small" disabled={disabled || exportingBundle} onClick={() => void downloadTradeBundle()}>
                 <FileSpreadsheet size={14} />
                 {tr("导出 CI + PL + 耗材三合一 Excel", "Export CI + PL + BOM Pack")}
               </button>

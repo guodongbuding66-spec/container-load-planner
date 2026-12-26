@@ -6497,7 +6497,7 @@ const labels: Readonly<Record<string, string>> = {
   "partitions; the list shows the largest 60.": "La liste montre les partitions les plus grandes 60.",
   "parts": "Parties",
   "passed": "réussis",
-  "pcs": "pcs",
+  "pcs": "pces",
   "peak load": "charge maximale",
   "peak top load": "Charge maximale supérieure",
   "placement records.": "Visualisation des enregistrements de barres.",

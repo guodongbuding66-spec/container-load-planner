@@ -1,3 +1,4 @@
+import {tradeDocCopy, localizedAirbagSpec} from "./trade-doc-copy";
 import {hasYaw,poseColumns,poseValues} from "./pose-export";
 import {physicalSize} from "./pose-frame";
 import {mixedGapDocument} from "./mixed-gap-document";
@@ -63,7 +64,7 @@ export function buildPackingListLines(plan: PackingResult, products: readonly Pr
         unitGross: box.weight,
         length: prod?.length ?? dx,
         width: prod?.width ?? dy,
-        height: prod?.height ?? box.dz,
+        height: prod?.height ?? dz,
         totalCbm: vol,
         customer: prod?.orderLine?.customer ?? "",
         destination: prod?.orderLine?.destination ?? "",
@@ -289,114 +290,150 @@ export async function createFreightSplitWorkbook(
 export async function createTradeDocBundleWorkbook(
   plan: PackingResult,
   products: readonly ProductInput[],
-  options: { invoiceNo?: string; containerNo?: string; sealNo?: string; currency?: string; unitPrices?: Record<string, number> } = {},
+  options: { locale?: UiLanguage; unit?: "metric"|"imperial"; invoiceNo?: string; containerNo?: string; sealNo?: string; currency?: string; unitPrices?: Record<string, number> } = {},
 ): Promise<Uint8Array> {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = "CargoFit";
   wb.created = new Date();
   const cur = options.currency || "USD";
-  const lines = buildPackingListLines(plan, products);
+  const locale = options.locale ?? "en";
+  const copy = tradeDocCopy(locale);
+  const vehicle = displayContainer(plan.container,locale);
+  const imperial = options.unit === "imperial";
+  const massFactor = imperial ? 1 / 0.45359237 : 1;
+  const volumeFactor = imperial ? 1 / 0.3048 ** 3 : 1;
+  const labels = exportLabels(locale);
+  const policy = evaluateReleasePolicy({result:plan, resultAudit:auditPackingResult(plan,products),
+    planReview:reviewPlan(plan,products),dirty:false,hasPendingDimensionChanges:false,importingOrder:false});
+  const stamp = mixedGapDocument(plan,policy,undefined,locale)?.stamp ?? policy.draftStamp;
+  const status = labels.release + " · " + draftStampLabel(stamp,locale);
+  wb.subject = status;
+  const lines = buildPackingListLines(plan, products).map(l => ({
+    ...l, productName:displayExample(l.productId,l.sku,l.productName,locale),
+  }));
   const prodById = new Map(products.map((pr) => [pr.id, pr]));
 
   // Sheet 1: Commercial Invoice (CI)
-  const ci = wb.addWorksheet("COMMERCIAL INVOICE");
+  const ci = wb.addWorksheet(options.locale ? copy.invoice.slice(0,31) : "COMMERCIAL INVOICE");
   ci.columns = [
-    { header: "SKU / 货号", key: "sku", width: 18 },
-    { header: "Description / 品名", key: "productName", width: 26 },
-    { header: "Qty (CTNS)", key: "cartons", width: 14 },
-    { header: `Unit Price (${cur})`, key: "unitPrice", width: 16 },
-    { header: `Amount (${cur})`, key: "amount", width: 18 },
+    { header: copy.sku, key: "sku", width: 18 },
+    { header: copy.description, key: "productName", width: 26 },
+    { header: copy.quantity, key: "cartons", width: 14 },
+    { header: `${copy.unitPrice} (${cur})`, key: "unitPrice", width: 16 },
+    { header: `${copy.amount} (${cur})`, key: "amount", width: 18 },
   ];
   ci.spliceRows(1, 0,
-    ["COMMERCIAL INVOICE / 商业发票"],
-    [`Invoice No.: ${options.invoiceNo || "____________"}`, "", `Container: ${plan.container.name}`, `Currency: ${cur}`],
-    [],
+    [copy.invoice],
+    [`${copy.invoiceNo} · ${options.invoiceNo || "____________"}`, "", `${copy.container} · ${vehicle}`, `${copy.currency} · ${cur}`],
+    [status],
   );
   ci.getRow(1).font = { bold: true, size: 15, color: { argb: "FF0F766E" } };
   ci.getRow(4).font = { bold: true };
   const ciStart = 5;
+  let invoiceTotal=0;
   lines.forEach((l, idx) => {
     const r = ciStart + idx;
     const prod = prodById.get(l.productId);
     const price = prod ? (options.unitPrices?.[prod.id] ?? 0) : 0;
+    invoiceTotal+=price*l.cartons;
     ci.addRow({
       sku: l.sku,
       productName: l.productName,
       cartons: l.cartons,
       unitPrice: price,
-      amount: { formula: `C${r}*D${r}` },
+      amount: { formula: `C${r}*D${r}`, result:price*l.cartons },
     });
   });
   if (lines.length > 0) {
     const ciEnd = ciStart + lines.length - 1;
     const tot = ci.addRow({
-      sku: "TOTAL / 合计",
-      cartons: { formula: `SUM(C${ciStart}:C${ciEnd})` },
-      amount: { formula: `SUM(E${ciStart}:E${ciEnd})` },
+      sku: copy.total,
+      cartons: { formula: `SUM(C${ciStart}:C${ciEnd})`, result:lines.reduce((n,l)=>n+l.cartons,0) },
+      amount: { formula: `SUM(E${ciStart}:E${ciEnd})`, result:invoiceTotal },
     });
     tot.font = { bold: true };
   }
 
   // Sheet 2: Packing List (PL)
-  const pl = wb.addWorksheet("PACKING LIST");
+  const pl = wb.addWorksheet(options.locale ? copy.packing.slice(0,31) : "PACKING LIST");
   pl.columns = [
-    { header: "Carton No. / 箱号", key: "cartonNoRange", width: 16 },
-    { header: "SKU / 货号", key: "sku", width: 18 },
-    { header: "Description / 品名", key: "productName", width: 24 },
-    { header: "Qty (CTNS)", key: "cartons", width: 14 },
-    { header: "Size (mm)", key: "dimensionsMm", width: 22 },
-    { header: "Total N.W. (kg)", key: "totalNetWeightKg", width: 16 },
-    { header: "Total G.W. (kg)", key: "totalGrossWeightKg", width: 16 },
-    { header: "Total CBM (m³)", key: "totalCbm", width: 15 },
+    { header: copy.cartonNo, key: "cartonNoRange", width: 16 },
+    { header: copy.sku, key: "sku", width: 18 },
+    { header: copy.description, key: "productName", width: 24 },
+    { header: copy.quantity, key: "cartons", width: 14 },
+    { header: copy.size, key: "dimensionsMm", width: 22 },
+    { header: unitLabel(copy.net, imperial), key: "totalNetWeightKg", width: 16 },
+    { header: unitLabel(copy.gross, imperial), key: "totalGrossWeightKg", width: 16 },
+    { header: unitLabel(copy.volume, imperial), key: "totalCbm", width: 15 },
   ];
   pl.spliceRows(1, 0,
-    ["COMMERCIAL PACKING LIST / 外贸装箱单"],
-    [`Container No.: ${options.containerNo || "____________"}`, "", `Seal No.: ${options.sealNo || "____________"}`, "", `Container Type: ${plan.container.name}`],
-    [],
+    [copy.packing],
+    [`${copy.containerNo} · ${options.containerNo || "____________"}`, "", `${copy.sealNo} · ${options.sealNo || "____________"}`, "", `${copy.containerType} · ${vehicle}`],
+    [status],
   );
   pl.getRow(1).font = { bold: true, size: 15, color: { argb: "FF0F766E" } };
   pl.getRow(4).font = { bold: true };
   const plStart = 5;
-  for (const l of lines) pl.addRow(l);
+  for (const l of lines) pl.addRow({...l, totalGrossWeightKg:l.totalGrossWeightKg*massFactor, totalCbm:l.totalCbm*volumeFactor});
   if (lines.length > 0) {
     const plEnd = plStart + lines.length - 1;
     const tot = pl.addRow({
-      cartonNoRange: "TOTAL / 合计",
+      cartonNoRange: copy.total,
       cartons: { formula: `SUM(D${plStart}:D${plEnd})`, result: lines.reduce((n,l)=>n+l.cartons,0) },
       totalNetWeightKg: null,
-      totalGrossWeightKg: { formula: `SUM(G${plStart}:G${plEnd})`, result: lines.reduce((n,l)=>n+l.totalGrossWeightKg,0) },
-      totalCbm: { formula: `SUM(H${plStart}:H${plEnd})`, result: lines.reduce((n,l)=>n+l.totalCbm,0) },
+      totalGrossWeightKg: { formula: `SUM(G${plStart}:G${plEnd})`, result: lines.reduce((n,l)=>n+l.totalGrossWeightKg,0)*massFactor },
+      totalCbm: { formula: `SUM(H${plStart}:H${plEnd})`, result: lines.reduce((n,l)=>n+l.totalCbm,0)*volumeFactor },
     });
     tot.font = { bold: true };
   }
 
   // Sheet 3: Loading & Dunnage Summary
-  const sm = wb.addWorksheet("LOADING & DUNNAGE");
+  const sm = wb.addWorksheet(options.locale ? copy.dunnage.slice(0,31) : "LOADING & DUNNAGE");
   const bom = estimateDunnageBom(plan, plan.container.rearDoorClearanceMm ?? 100);
   sm.columns = [
-    { header: "Item / 项目", key: "item", width: 32 },
-    { header: "Value / 数值", key: "val", width: 30 },
+    { header: copy.item, key: "item", width: 32 },
+    { header: copy.value, key: "val", width: 30 },
   ];
   sm.getRow(1).font = { bold: true };
   sm.addRows([
-    { item: "Container Type / 柜型", val: plan.container.name },
-    { item: "Loaded Cartons / 已装总箱数", val: plan.metrics.loadedCount },
-    { item: "Loaded Volume / 已装体积 (CBM)", val: Number((plan.metrics.loadedVolume / 1e9).toFixed(3)) },
-    { item: "Gross Weight / 总毛重 (kg)", val: Number(plan.metrics.grossWeight.toFixed(1)) },
-    { item: "Dunnage Airbags / 建议充气袋", val: `${bom.airbagsRecommended} pcs (${bom.airbagSpec})` },
-    { item: "Desiccant Poles / 建议干燥剂", val: `${bom.desiccantPoles} poles` },
-    { item: "Lashing Straps / 建议拉带", val: `${bom.lashingStraps} straps` },
-    { item: "Rear Door Void / 尾门预留净空", val: `${bom.rearVoidMm} mm` },
+    { item: copy.containerType, val: vehicle },
+    { item: copy.loaded, val: plan.metrics.loadedCount },
+    { item: unitLabel(copy.loadedVolume, imperial), val: plan.metrics.loadedVolume / 1e9 * volumeFactor },
+    { item: unitLabel(copy.gross, imperial), val: plan.metrics.grossWeight * massFactor },
+    { item: copy.airbags, val: bom.airbagsRecommended + " · " + localizedAirbagSpec(bom,locale) },
+    { item: copy.desiccants, val: bom.desiccantPoles },
+    { item: copy.straps, val: bom.lashingStraps },
+    { item: copy.rearVoid, val: `${bom.rearVoidMm} mm` },
   ]);
 
-  pl.addRow(["N.W. not recorded / 未录入净重，留空待实测"]);
-  appendShipmentMassSummary(wb, plan, lines);
+  pl.addRow([copy.netMissing]);
+  appendShipmentMassSummary(wb, plan, lines,locale,!!options.locale,imperial);
+  for (const sheet of [ci,pl]) {
+    sheet.mergeCells(1,1,1,sheet.columnCount);
+    sheet.mergeCells(3,1,3,sheet.columnCount);
+    sheet.getRow(3).font={bold:true,color:{argb:stamp==="FORMAL_VALIDATED"?"FF065F46":"FF991B1B"}};
+  }
+  pl.mergeCells(pl.rowCount,1,pl.rowCount,pl.columnCount);
+  for(const sheet of wb.worksheets){
+    sheet.views=[{rightToLeft:locale==="ar"}];
+    sheet.columns.forEach(c=>{ c.width=Math.max(20,c.width??20); });
+    sheet.eachRow(row=>{
+      row.alignment={vertical:"middle",wrapText:true};
+      let height=36;
+      row.eachCell(cell=>{if(typeof cell.value==="string")height=Math.max(height,Math.ceil(cell.value.length/16)*16);});
+      row.height=Math.min(height,400);
+    });
+  }
   const buffer = await wb.xlsx.writeBuffer();
   return new Uint8Array(buffer as ArrayBuffer);
 }
 
-function appendShipmentMassSummary(wb: import("exceljs").Workbook, plan: PackingResult, lines: PackingListLine[],locale?:UiLanguage,localizedSheetNames?:boolean): void {
+function unitLabel(text:string,imperial:boolean) {
+  return imperial ? text.replace(/kg/gi,"lb").replace(/m³|m3|CBM/gi,"ft³") : text;
+}
+
+function appendShipmentMassSummary(wb: import("exceljs").Workbook, plan: PackingResult, lines: PackingListLine[],locale?:UiLanguage,localizedSheetNames?:boolean,imperial=false): void {
   const l=locale?spreadsheetExportLabels(locale):undefined;
   const labels=locale?exportLabels(locale):undefined;
   const ws = wb.addWorksheet(localizedSheetNames && locale ? jointCopy(locale).mass.slice(0,31) : "SHIPMENT MASS");
@@ -413,5 +450,12 @@ function appendShipmentMassSummary(wb: import("exceljs").Workbook, plan: Packing
     {item:l?`${l.envelope} (m³)`:"Loaded envelope / 已装含包装包络 (CBM)",value:plan.metrics.loadedVolume/1e9},
     {item:l?.net??"Net weight / 净重",value:l?.netNote??"Not recorded; measure before issuing / 未录入，正式签发前实测"},
   ]);
+  if(imperial){
+    for (const index of [3,5,6,7,8]) {
+      const row=ws.getRow(index);
+      row.getCell(1).value=unitLabel(String(row.getCell(1).value),true);
+      row.getCell(2).value=Number(row.getCell(2).value)/(index===8?0.3048**3:0.45359237);
+    }
+  }
   ws.getRow(1).font={bold:true};
 }
