@@ -1,3 +1,5 @@
+import {inDeckFrame,physicalSize,yawFields} from "./pose-frame";
+import {studioLocalVectorToWorld} from "./studio-rotation";
 import {deckSupportHeight,palletQuarterTurns,rotateDeckRect} from "./deck-support";
 import {layerProductShape,palletLayerCopies,parsePalletLayerTemplates,type PalletLayerTemplate} from "./pallet-layer";
 import { MAX_VISIBLE_PLACEMENTS, pack, rebuildPlacementLayers, restorePackingSnapshot } from "./engine";
@@ -13,7 +15,7 @@ import type { PackingResult, PlacedBox, PlacedPallet, ProductInput } from "./typ
 export const MAX_CONSOLIDATION_PALLETS=6;
 export const MAX_CONSOLIDATION_CARTONS=240;
 export const MAX_ORDER_RELEASES=6;
-type PalletCartonPose=Pick<PlacedBox,"x"|"y"|"z"|"dx"|"dy"|"dz"|"orientation"|"orientationSigns">;
+type PalletCartonPose=Pick<PlacedBox,"x"|"y"|"z"|"dx"|"dy"|"dz"|"orientation"|"orientationSigns"|"yawDeg"|"unrotated">;
 export type PalletConsolidationMove={cartonId:string;targetId:string;pose:PalletCartonPose};
 export type PalletConsolidationStep={palletIds:string[];releaseId:string;moves:PalletConsolidationMove[]};
 export type PalletConsolidationEdit=PalletConsolidationStep&{type:"consolidate";sourceKey:string};
@@ -28,6 +30,7 @@ export type PalletEdit =
   | {type:"add";productId:string;position:Delta}
   | {type:"apply-layer";template:PalletLayerTemplate;position:Delta;turns:number;repeat:number;alternate180:boolean}
   | {type:"copy-layout";targetIds:string[]}
+  | {type:"arrange";positions:PlacedBox[];sourceKey:string}
   | {type:"repack";positions:PlacedBox[];sourceKey:string}
   | {type:"refill";additions:PlacedBox[];sourceKey:string}
   | PalletConsolidationEdit
@@ -38,16 +41,17 @@ let serial=0;
 function turn(box:PlacedBox,times:number){let b={...box};for(let i=0;i<times;i++)b={...b,dx:b.dy,dy:b.dx,...quarterTurnOrientation(b)};return b;}
 /** Local X/Y follow the original pallet length/width; local Z=0 is the cargo deck surface. */
 export function palletLocalBox(b:PlacedBox,p:PlacedPallet):PlacedBox {
-  const times=palletQuarterTurns(p),local={...b,x:b.x-p.x,y:b.y-p.y,z:b.z-p.z-p.dz},r=rotateDeckRect(local,p.dx,p.dy,(4-times)%4),oriented=turn(local,(4-times)%4);
+  const times=palletQuarterTurns(p),local=inDeckFrame(b,p,true),[dx,dy]=physicalSize(p),r=rotateDeckRect(local,dx,dy,(4-times)%4),oriented=turn(local,(4-times)%4);
   return {...oriented,x:r.x,y:r.y};
 }
 export function palletWorldBox(b:PlacedBox,p:PlacedPallet):PlacedBox {
-  const times=palletQuarterTurns(p),cross=p.orientation==="WLH",r=rotateDeckRect(b,cross?p.dy:p.dx,cross?p.dx:p.dy,times),oriented=turn(b,times);
-  return {...oriented,x:p.x+r.x,y:p.y+r.y,z:p.z+p.dz+b.z,palletIds:[p.id]};
+  const times=palletQuarterTurns(p),cross=p.orientation==="WLH",[dx,dy]=physicalSize(p),r=rotateDeckRect(b,cross?dy:dx,cross?dx:dy,times),oriented=turn(b,times);
+  return inDeckFrame({...oriented,x:r.x,y:r.y,palletIds:[p.id]},p,false);
 }
 /** Scene drags use world axes; editing inputs use the original pallet axes. */
 export function palletLocalDelta(delta:Delta,p:PlacedPallet):Delta{
-  let result={...delta};for(let n=0;n<palletQuarterTurns(p);n++)result={x:-result.y,y:result.x,z:result.z};return result;
+  const [x,y,z]=studioLocalVectorToWorld({yawDeg:-(p.yawDeg??0)},[delta.x,delta.y,delta.z]);
+  let result={x,y,z};for(let n=0;n<palletQuarterTurns(p);n++)result={x:-result.y,y:result.x,z:result.z};return result;
 }
 export type PalletRepackMeasures={cargoTopMm:number;unitHeightMm:number;lengthMm:number;widthMm:number;footprintMm2:number};
 export function palletContentMeasures(p:PlacedPallet,cargo:PlacedBox[]):PalletRepackMeasures{
@@ -57,8 +61,8 @@ export function palletContentMeasures(p:PlacedPallet,cargo:PlacedBox[]):PalletRe
 }
 export function betterPalletContent(a:PalletRepackMeasures,b:PalletRepackMeasures){return a.cargoTopMm<b.cargoTopMm-EPS||Math.abs(a.cargoTopMm-b.cargoTopMm)<EPS&&a.footprintMm2<b.footprintMm2-EPS;}
 export const palletContentsSourceKey=(plan:PackingResult,products:ProductInput[],id:string|null)=>JSON.stringify([id,plan.id,plan.createdAt,plan.workflow,plan.strategy,plan.palletization,plan.palletBuild,plan.container,plan.clearance,plan.loadingRules,plan.pallets,plan.placements,plan.deliveryIdentity,products]);
-export function palletCartonPose({x,y,z,dx,dy,dz,orientation,orientationSigns}:PalletCartonPose):PalletCartonPose {
-  return {x,y,z,dx,dy,dz,orientation,orientationSigns};
+export function palletCartonPose({x,y,z,dx,dy,dz,orientation,orientationSigns,yawDeg,unrotated}:PalletCartonPose):PalletCartonPose {
+  return {x,y,z,dx,dy,dz,orientation,orientationSigns,yawDeg,unrotated};
 }
 
 export function palletConsolidationUnits(plan:PackingResult){
@@ -171,10 +175,10 @@ function replicatePalletLayout(plan:PackingResult,sourceId:string,targetIds:stri
   for(const {pallet,info,groups} of targets){
     if(info.issue||!groups)throw Error(`${info.id} · ${PALLET_LAYOUT_ISSUE_TEXT[info.issue??"contents"].join(" / ")}`);
     for(const [i,group] of groups.entries())for(const [j,box] of group.boxes.entries()){
-      const {x,y,z,dx,dy,dz,orientation,orientationSigns}=pattern[i].boxes[j];
+      const {x,y,z,dx,dy,dz,orientation,orientationSigns,yawDeg,unrotated}=pattern[i].boxes[j];
       if([x-box.x,y-box.y,z-box.z,dx-box.dx,dy-box.dy,dz-box.dz].every(d=>Math.abs(d)<EPS)&&
-        orientation===box.orientation&&JSON.stringify(orientationSigns)===JSON.stringify(box.orientationSigns))continue;
-      replacements.set(box.id,palletWorldBox({...box,x,y,z,dx,dy,dz,orientation,orientationSigns},pallet));
+        yawDeg===box.yawDeg&&orientation===box.orientation&&JSON.stringify(orientationSigns)===JSON.stringify(box.orientationSigns))continue;
+      replacements.set(box.id,palletWorldBox({...box,x,y,z,dx,dy,dz,orientation,orientationSigns,yawDeg,unrotated},pallet));
     }
   }
   if(!replacements.size)throw Error("所选托盘的摆放已一致 / Selected pallets already use this layout");
@@ -194,9 +198,9 @@ export function capturePalletLayer(plan:PackingResult,products:ProductInput[],id
  const local=selected.map(b=>palletLocalBox(b,p)),bounds=selectionBounds(local)!,sources=[...new Set(local.map(b=>b.productId))].map(key=>products.find(p=>p.id===key)!);
  if(sources.some(p=>!p))throw Error("层型引用了缺失的订单行 / A layer references a missing order row");
  const config=specificationForPallet(plan.palletization,p).config,kits=new Map<string,number>();
- return parsePalletLayerTemplates([{version:1,id:`layer-${Date.now().toString(36)}-${++serial}`,name,revision,createdAt:new Date().toISOString(),sourcePallet:{length:config.length,width:config.width},products:sources.map(p=>({sourceProductId:p.id,sku:p.sku,length:p.length,width:p.width,height:p.height,setCode:normalizedSetCode(p),unitsPerSet:normalizedUnitsPerSet(p),shape:layerProductShape(p)})),items:local.map(b=>{const key=`${b.setCode}/${b.setNumber}`;if(b.setCode&&!kits.has(key))kits.set(key,kits.size+1);return {product:sources.findIndex(p=>p.id===b.productId),x:b.x-bounds.x,y:b.y-bounds.y,z:b.z-bounds.z,orientation:b.orientation,orientationSigns:b.orientationSigns,...(b.setCode?{kit:kits.get(key),item:b.setItemNumber}:{})};})}])[0];
+ return parsePalletLayerTemplates([{version:1,id:`layer-${Date.now().toString(36)}-${++serial}`,name,revision,createdAt:new Date().toISOString(),sourcePallet:{length:config.length,width:config.width},products:sources.map(p=>({sourceProductId:p.id,sku:p.sku,length:p.length,width:p.width,height:p.height,setCode:normalizedSetCode(p),unitsPerSet:normalizedUnitsPerSet(p),shape:layerProductShape(p)})),items:local.map(b=>{const key=`${b.setCode}/${b.setNumber}`;if(b.setCode&&!kits.has(key))kits.set(key,kits.size+1);return {product:sources.findIndex(p=>p.id===b.productId),x:b.x-bounds.x,y:b.y-bounds.y,z:b.z-bounds.z,orientation:b.orientation,orientationSigns:b.orientationSigns,...yawFields(b),...(b.setCode?{kit:kits.get(key),item:b.setItemNumber}:{})};})}])[0];
 }
-const identity=(b:PlacedBox)=>JSON.stringify([b.id,b.productId,b.sku,b.weight,b.x,b.y,b.z,b.dx,b.dy,b.dz,b.orientation,b.orientationSigns,b.setCode,b.setNumber,b.setItemNumber,b.palletIds,b.locked]);
+const identity=(b:PlacedBox)=>JSON.stringify([b.id,b.productId,b.sku,b.weight,b.x,b.y,b.z,b.dx,b.dy,b.dz,b.orientation,b.orientationSigns,b.yawDeg,b.unrotated,b.setCode,b.setNumber,b.setItemNumber,b.palletIds,b.locked]);
 function validPoint(p:Delta){if(![p.x,p.y,p.z].every(Number.isFinite))throw new Error("坐标必须是有效数字 / Coordinates must be finite");}
 
 /** One complete-plan transaction; neither the order nor the source snapshot is mutated. */
@@ -253,7 +257,8 @@ export function editPalletContents(plan:PackingResult,products:ProductInput[],id
     palletization={...palletization,
       ...(palletization.preparedCount===undefined?{}:{preparedCount:palletization.preparedCount-1}),
       ...(bySpec?{preparedBySpecification:{...bySpec,[specId]:bySpec[specId]-1}}:{})};
-  }else if(action.type==="repack"){
+  }else if(action.type==="arrange"||action.type==="repack"){
+    if(action.type==="arrange"&&(p.measuredEnvelope||plan.deliveryIdentity||plan.handlingTasks?.length))throw Error("locked");
     if(action.sourceKey!==palletContentsSourceKey(plan,products,id))throw Error("局部重排预览已失效，请重新搜索 / Local repack preview is stale; search again");
     const next=new Map(action.positions.map(b=>[b.id,b]));
     if(next.size!==onPallet.length||next.size!==action.positions.length||onPallet.some(b=>!next.has(b.id)))throw Error("局部重排必须保留当前托内全部箱体 / Local repacking must retain every current carton");
@@ -261,8 +266,9 @@ export function editPalletContents(plan:PackingResult,products:ProductInput[],id
     for(const b of onPallet)if(immutable(b)!==immutable(next.get(b.id)!))throw Error("局部重排不能改变箱体身份、套号或重量 / Local repacking cannot change carton identity, kits or weight");
     const fixed=palletRepackFixedIds(onPallet,products);
     for(const b of onPallet)if(fixed.has(b.id)&&identity(b)!==identity(next.get(b.id)!))throw Error("固定箱位、支撑链及同套组件必须保留 / Fixed cargo, supporters and complete kits must remain unchanged");
-    if(!betterPalletContent(palletContentMeasures(p,action.positions),palletContentMeasures(p,onPallet)))throw Error("未发现更优局部方案，原箱位保留 / No better local layout found; original positions retained");
-    placements=placements.map(b=>next.get(b.id)??b);
+    if(action.type==="repack"&&!betterPalletContent(palletContentMeasures(p,action.positions),palletContentMeasures(p,onPallet)))throw Error("未发现更优局部方案，原箱位保留 / No better local layout found; original positions retained");
+    // A hand arrangement can trade density for easier handling. Accept poses only.
+    placements=placements.map(b=>next.has(b.id)?{...b,...palletCartonPose(next.get(b.id)!)}:b);
   }else if(action.type==="remove"){
     placements=placements.filter(b=>!selectedIds.has(b.id));
   }else if(action.type==="move"||action.type==="rotate"){
@@ -313,7 +319,7 @@ export function editPalletContents(plan:PackingResult,products:ProductInput[],id
     if(action.type==="consolidate"&&identity(expected)!==identity(b))throw Error("联合重排未保留候选的箱体身份和坐标 / Consolidation changed carton identity or coordinates during validation");
     const source=sourceById.get(b.id);if(source&&source.palletIds?.some(id=>lockedIds.has(id))&&identity(source)!==identity(b))throw new Error("锁定托盘发生变化 / A locked pallet changed");
   }
-  if(action.type==="repack"){
+  if(action.type==="repack"||action.type==="arrange"){
     const resultById=new Map(result.placements.map(b=>[b.id,b])),state=(b:PlacedBox|undefined)=>b&&JSON.stringify(Object.entries(b).sort(([a],[c])=>a.localeCompare(c)));
     for(const old of plan.placements)if(!old.palletIds?.includes(id)&&state(old)!==state(resultById.get(old.id)))throw Error("局部重排不能改变其他整托 / Local repacking cannot change other pallets");
   }

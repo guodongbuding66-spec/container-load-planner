@@ -5,6 +5,7 @@ import { ADVANCED_SHAPES, cargoShapeOf, cylinderAxisOf, isRectilinearShape, type
 import type { OrientationCode, OrientationSigns } from "./types";
 import { defaultSolidModel, buildSolidModel, type ModelKind } from "./solid-model";
 import { cargoBodyParts, orientationAxes } from "./cargo-body";
+import type {Frame} from "./pose-frame";
 
 /** A unit envelope uses X=L, Y=H, Z=W. Geometry is rotated BEFORE envelope scaling. */
 export function cargoShapeGeometry(p: ShapeFields, orientation: OrientationCode = "LWH", reduced = false, signs?:OrientationSigns,collisionProxy=false) {
@@ -60,18 +61,33 @@ export function cargoShapeFootprint(p: ShapeFields, orientation: OrientationCode
 export type CargoProjectionView='top'|'side'|'door';
 const projectionCache=new WeakMap<object,Map<string,V2[][]>>();
 /** Project actual display faces; a hole stays empty only when no face projects over it. */
-export function cargoShapeProjections(p:ShapeFields,orientation:OrientationCode,view:CargoProjectionView,orientationSigns?:OrientationSigns):V2[][] {
-  const source=p.solidModel??p,key=orientation+'/'+orientationSigns?.join()+'/'+view,bucket=projectionCache.get(source)??new Map<string,V2[][]>(),old=bucket.get(key);if(old)return old;
+export function cargoShapeProjections(p:ShapeFields,orientation:OrientationCode,view:CargoProjectionView,orientationSigns?:OrientationSigns,pose?:Frame):V2[][] {
+  // For an elevation, rotation mixes length and width BEFORE projecting.
+  // Stretching the original elevation to the new bounds erases recesses.
+  const angled=view!=="top"&&pose?.yawDeg&&pose.unrotated?pose:undefined;
+  const suffix=angled?"/"+angled.yawDeg+"/"+angled.unrotated!.join("/"):"";
+  const source=p.solidModel??p,key=orientation+'/'+orientationSigns?.join()+'/'+view+suffix,bucket=projectionCache.get(source)??new Map<string,V2[][]>(),old=bucket.get(key);if(old)return old;
   const worldAxes=view==='top'?[0,1]:view==='side'?[0,2]:[1,2];let polys:V2[][]=[];
+  const rad=(angled?.yawDeg??0)*Math.PI/180,c=Math.cos(rad),s=Math.sin(rad);
+  const projectPoint=(v:number[]):V2=>{
+    if(!angled)return [v[worldAxes[0]],v[worldAxes[1]]];
+    const [dx,dy]=angled.unrotated!;
+    return [view==="side"?(c*v[0]*dx-s*v[1]*dy)/angled.dx:(s*v[0]*dx+c*v[1]*dy)/angled.dy,v[2]];
+  };
   if(p.solidModel){
-    const axes=orientationAxes(orientation,orientationSigns),project=(v:number[]):V2=>worldAxes.map(i=>{const a=axes[i];return (a.negative?1-v[a.original]:v[a.original])-.5;}) as V2;
+    const axes=orientationAxes(orientation,orientationSigns),project=(v:number[]):V2=>projectPoint(axes.map(a=>(a.negative?1-v[a.original]:v[a.original])-.5));
     for(const cell of buildSolidModel(p.solidModel).display)for(const face of cell.faces){const poly=convexHull2(face.map(i=>project(cell.vertices[i])));if(polygonArea(poly)>1e-8)polys.push(poly);}
   }else if(isRectilinearShape(p)||cargoShapeOf(p)==='box'){
     const positions=['x','y','z'] as const,sizes=['dx','dy','dz'] as const;
-    polys=cargoBodyParts({x:0,y:0,z:0,dx:1,dy:1,dz:1,orientation,orientationSigns},p).map(b=>{const [a,c]=worldAxes,x=b[positions[a]]-.5,y=b[positions[c]]-.5,w=b[sizes[a]],h=b[sizes[c]];return [[x,y],[x+w,y],[x+w,y+h],[x,y+h]];});
+    polys=cargoBodyParts({x:0,y:0,z:0,dx:1,dy:1,dz:1,orientation,orientationSigns},p).map(b=>{
+      if(angled)return convexHull2([b.x,b.x+b.dx].flatMap(x=>[b.y,b.y+b.dy].flatMap(y=>
+        [b.z,b.z+b.dz].map(z=>projectPoint([x-.5,y-.5,z-.5])))));
+      const [a,c]=worldAxes,x=b[positions[a]]-.5,y=b[positions[c]]-.5,w=b[sizes[a]],h=b[sizes[c]];
+      return [[x,y],[x+w,y],[x+w,y+h],[x,y+h]];
+    });
   }else{
-    const g=cargoShapeGeometry(p,orientation,false,orientationSigns),positions=g.getAttribute('position'),indices=g.getIndex(),n=indices?.count??positions.count,axes=view==='top'?[0,2]:view==='side'?[0,1]:[2,1];
-    for(let i=0;i+2<n;i+=3){const points=[0,1,2].map(j=>{const k=indices?indices.getX(i+j):i+j;return axes.map(a=>a===0?positions.getX(k):a===1?positions.getY(k):positions.getZ(k)) as V2;});const poly=convexHull2(points);if(polygonArea(poly)>1e-8)polys.push(poly);}
+    const g=cargoShapeGeometry(p,orientation,false,orientationSigns),positions=g.getAttribute('position'),indices=g.getIndex(),n=indices?.count??positions.count;
+    for(let i=0;i+2<n;i+=3){const points=[0,1,2].map(j=>{const k=indices?indices.getX(i+j):i+j;return projectPoint([positions.getX(k),positions.getZ(k),positions.getY(k)]);});const poly=convexHull2(points);if(polygonArea(poly)>1e-8)polys.push(poly);}
     g.dispose();
   }
   const unique=new Map<string,V2[]>();for(const poly of polys){const k=poly.map(v=>v.map(n=>n.toFixed(8)).join('/')).sort().join('|');if(!unique.has(k))unique.set(k,poly);}

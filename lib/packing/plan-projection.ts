@@ -2,6 +2,8 @@ import {palletLoadEnvelope} from "./unit-envelope";
 import {siteExclusionBoxes} from "./site-exclusions";
 import { cargoShapeProjections, type CargoProjectionView } from "./cargo-shape-geometry";
 import { placedPackagingParts } from "./packaging";
+import {beforeYaw,scenePart} from "./scene-pose";
+import {studioLocalPointToWorld} from "./studio-rotation";
 import type { OrientationCode, PackingResult, PlacedBox, PlacedPallet } from "./types";
 
 export function projectBox(box: PlacedBox, view: CargoProjectionView) {
@@ -13,7 +15,15 @@ export function projectBox(box: PlacedBox, view: CargoProjectionView) {
 /** Millimetre coordinates with an upward vertical axis in side/door views. */
 export function shapePolygons(box: PlacedBox, view: CargoProjectionView, details: PackingResult["cargoDetails"]) {
   const p = projectBox(box, view);
-  return cargoShapeProjections(box.supportOnly ? {} : details?.[box.productId] ?? {}, box.orientation as OrientationCode, view, box.orientationSigns)
+  const polygons=cargoShapeProjections(box.supportOnly ? {} : details?.[box.productId] ?? {}, box.orientation as OrientationCode, view, box.orientationSigns,box);
+  if(view==="top"&&box.yawDeg&&box.unrotated){
+    const [dx,dy]=box.unrotated;
+    return polygons.map(poly=>poly.map(([x,y])=>{
+      const [u,v]=studioLocalPointToWorld(box,[(x+.5)*dx,(y+.5)*dy,0]);
+      return [u,v] as [number,number];
+    }));
+  }
+  return polygons
     .map(poly => poly.map(([x, y]) => [p.x + (x + .5) * p.width, p.y + (y + .5) * p.height] as [number, number]));
 }
 
@@ -21,7 +31,7 @@ export type ProjectionBox = PlacedBox & { displayOpacity?: number };
 
 /** Visual packaging parts have zero mass here; accounting always uses the original pallet tare once. */
 export function projectionBoxes(pallets: PlacedPallet[], cargo: PlacedBox[]): ProjectionBox[] {
-  return [...pallets.filter(p=>p.measuredEnvelope).map((p):PlacedBox=>({...p,...palletLoadEnvelope(p,cargo.filter(b=>b.palletIds?.includes(p.id))),id:`measured-envelope/${p.id}`,productId:p.id,sku:p.name,name:p.name,color:"#b87522",orientation:"LWH",weight:0,layer:1,supportOnly:true,palletIds:[p.id]})),...pallets.flatMap(p => placedPackagingParts(p).map((b, i): ProjectionBox => ({ ...b,
+  return [...pallets.filter(p=>p.measuredEnvelope).map((p):PlacedBox=>({...p,...palletLoadEnvelope(p,cargo.filter(b=>b.palletIds?.includes(p.id))),id:`measured-envelope/${p.id}`,productId:p.id,sku:p.name,name:p.name,color:"#b87522",orientation:"LWH",weight:0,layer:1,supportOnly:true,palletIds:[p.id]})),...pallets.flatMap(p => placedPackagingParts(beforeYaw(p)).map((b, i): ProjectionBox => ({ ...scenePart(p,b),
     id: `${p.id}:part:${i}`, productId: p.id, sku: p.name, name: p.name, color: p.packaging?.color ?? "#b49b79",
     orientation: "LWH", weight: 0, layer: 1, supportOnly: true, palletIds: [p.id], displayOpacity: p.packaging?.opacity,
   }))), ...cargo];

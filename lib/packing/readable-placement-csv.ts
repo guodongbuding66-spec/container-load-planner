@@ -1,3 +1,4 @@
+import {poseColumns} from "./pose-export";
 import {operationsCopy} from "./operations-copy";
 import {detailHeaders} from "./placement-detail-headers";
 import {displayPallet,displayDemoField,displayExample} from "./display-examples";
@@ -81,6 +82,8 @@ export function buildReadablePlacementCsv(plan:PackingResult, locale:UiLanguage,
  const labels=display[locale];
  const [cargo,palletRecord,region]=[labels[21],labels[22],labels[23]];
  const [header,...rows]=parseCsvRecords(buildPlacementCsv(plan,stamp));
+ const angle=header.indexOf(poseColumns[0]);
+ const extra=angle<0?[]:poseColumns;
  const indices=fields.map(field=>header.indexOf(field));
  const scope=readablePlacementScope[locale];
  const localized=coordinateLabels(locale);
@@ -106,6 +109,6 @@ export function buildReadablePlacementCsv(plan:PackingResult, locale:UiLanguage,
   const value=select(row,i);
   const number=value.startsWith("'-")?value.slice(1):value;
   return numeric.has(i)&&decimal.test(number)?number:toCsvCell(value);
- }).join(","));
- return [localized.map(toCsvCell).join(","),...records].join("\r\n");
+ }).concat(extra.map((_,i)=>toCsvCell(row[angle+i]))).join(","));
+ return [[...localized,...extra].map(toCsvCell).join(","),...records].join("\r\n");
 }

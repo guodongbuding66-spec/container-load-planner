@@ -1,9 +1,11 @@
-import {orthogonalStudioItem} from "./studio-rotation";
+import {referenceBase} from "./studio-actions";
+import {orthogonalStudioItem,validStudioRotation} from "./studio-rotation";
 import {accessReviewLimit,auditAccess} from "./access";
 import {resolveKitQuantities} from "./automatic-quantities";
 import {accessoryMassTerms} from "./container-accessories";
 import {payloadExceeds} from "./payload-capacity";
-import {quarterTurnOrientation} from "./cargo-body";
+import {palletLocalBox} from "./pallet-edit";
+import {physicalSize,yawFields} from "./pose-frame";
 import {palletQuarterTurns} from "./deck-support";
 import {assertValidRequest,getOrientations,MAX_VISIBLE_PLACEMENTS,rebuildPlacementLayers,restorePackingSnapshot} from "./engine";
 import {arrangeFloorPallets} from "./floor-pallets";
@@ -86,7 +88,7 @@ export function studioItems(request:PackingRequest,source?:PackingResult):Studio
 }
 
 function unchanged(a:PlacedPallet|PlacedBox,b:PlacedPallet|PlacedBox){
-  return a.x===b.x&&a.y===b.y&&a.z===b.z&&a.dx===b.dx&&a.dy===b.dy&&a.dz===b.dz&&a.orientation===b.orientation;
+  return a.x===b.x&&a.y===b.y&&a.z===b.z&&a.dx===b.dx&&a.dy===b.dy&&a.dz===b.dz&&a.orientation===b.orientation&&a.yawDeg===b.yawDeg&&same(a.unrotated,b.unrotated);
 }
 
 // Reindex only complete groups. Staging the first group must not leave a
@@ -138,13 +140,14 @@ function packageStudio(request:PackingRequest,pallets:PlacedPallet[],boxes:Place
     const cargo=byDeck.get(p.id);
     if(!cargo?.length||p.z!==0)fail("pallet");
     if(payloadExceeds(cargo.map(b=>b.weight),p.maxLoad))fail("capacity");
-    const [length,width]=p.orientation==="LWH"?[p.dx,p.dy]:[p.dy,p.dx];
-    const key=[length,width,p.dz,p.weight,p.maxLoad].join("/");
+    const [w,h]=physicalSize(p);
+    const [length,width]=p.orientation==="LWH"?[w,h]:[h,w];
+    const key=[length,width,p.dz,p.weight,p.maxLoad,p.packaging?.baseProfile].join("/");
     let spec=recipes.get(key);
     if(!spec){
       if(recipes.size>=MAX_PACKAGING_SPECIFICATIONS)fail("limit");
       spec={id:recipes.size?"studio-"+(recipes.size+1):"primary",productIds:[],maxPallets:0,stackLayers:1,maxTopLoadKg:0,
-        config:{presetId:"studio",name:p.name,length,width,height:p.dz,weight:p.weight,maxLoad:p.maxLoad,
+        config:{presetId:"studio",name:p.name,length,width,height:p.dz,weight:p.weight,maxLoad:p.maxLoad,packaging:p.packaging,
           count:0,gap:0,layout:"auto",allowFloorCargo:false}};
       recipes.set(key,spec);
     }
@@ -175,8 +178,11 @@ function deck(item:Deck,old?:Deck):PlacedPallet{
   if(orientation!=="LWH"&&orientation!=="WLH"||quarterTurns!==undefined&&
     (![0,1,2,3].includes(quarterTurns)||quarterTurns%2!==Number(orientation==="WLH")))fail("pallet");
   if(!old){
-    if(!id.startsWith("studio-pallet-")||presetId!=="studio"||item.measuredEnvelope||item.packaging||item.enclosureHeight)fail("pallet");
-    return {id,presetId,name,x,y,z,dx,dy,dz,orientation,quarterTurns,weight,maxLoad};
+    if(!id.startsWith("studio-pallet-")||presetId!=="studio"||item.measuredEnvelope||item.enclosureHeight)fail("pallet");
+    const [w,h]=physicalSize(item);
+    const packaging=referenceBase(item.packaging?.baseProfile,orientation==="LWH"?w:h,orientation==="LWH"?h:w,dz);
+    if(!same(packaging,item.packaging))fail("pallet");
+    return {id,presetId,name,x,y,z,dx,dy,dz,orientation,quarterTurns,weight,maxLoad,packaging,...yawFields(item)};
   }
   if(presetId!==old.presetId||weight!==old.weight||maxLoad!==old.maxLoad||dz!==old.dz||
     !same(item.measuredEnvelope,old.measuredEnvelope)||!same(item.packaging,old.packaging)||
@@ -184,24 +190,23 @@ function deck(item:Deck,old?:Deck):PlacedPallet{
   if(old.locked&&(!unchanged(old,item)||old.quarterTurns!==quarterTurns))fail("locked");
   // Keep original fields (and their serialization order) for floor decks.
   const p:Partial<Deck>={...old,x,y,z,dx,dy,orientation,quarterTurns};
+  delete p.yawDeg;delete p.unrotated;Object.assign(p,yawFields(item));
   delete p.group;delete p.kind;delete p.staged;
   return p as PlacedPallet;
 }
 
 function verifyUnit(old:PlacedPallet,p:PlacedPallet,original:PlacedBox[],active:Map<string,PlacedBox>){
   const turns=(4+palletQuarterTurns(p)-palletQuarterTurns(old))%4;
-  if(!near(p.dx,turns%2?old.dy:old.dx)||!near(p.dy,turns%2?old.dx:old.dy))fail("pallet");
+  const [a,b0]=physicalSize(old),[dx,dy]=physicalSize(p);
+  if(!near(dx,turns%2?b0:a)||!near(dy,turns%2?a:b0))fail("pallet");
   for(const b of original){
     const next=active.get(b.id);
     if(!next||!same(b.palletIds,next.palletIds))fail("pallet");
-    let width=old.dx,depth=old.dy,local={...b,x:b.x-old.x,y:b.y-old.y};
-    for(let i=0;i<turns;i++){
-      local={...local,x:local.y,y:width-local.x-local.dx,dx:local.dy,dy:local.dx,...quarterTurnOrientation(local)};
-      [width,depth]=[depth,width];
-    }
-    if(!near(next.x-p.x,local.x)||!near(next.y-p.y,local.y)||!near(next.z-p.z,b.z-old.z)||
-      !near(next.dx,local.dx)||!near(next.dy,local.dy)||!near(next.dz,b.dz)||
-      next.orientation!==local.orientation||!same(next.orientationSigns,local.orientationSigns))fail("pallet");
+    const local=palletLocalBox(b,old),moved=palletLocalBox(next,p);
+    if(!near(moved.x,local.x)||!near(moved.y,local.y)||!near(moved.z,local.z)||
+      !near(moved.dx,local.dx)||!near(moved.dy,local.dy)||!near(moved.dz,b.dz)||
+      moved.yawDeg!==local.yawDeg||!same(moved.unrotated,local.unrotated)||
+      moved.orientation!==local.orientation||!same(moved.orientationSigns,local.orientationSigns))fail("pallet");
   }
 }
 
@@ -230,7 +235,7 @@ function assemble(request:PackingRequest,items:StudioItem[],source?:PackingResul
       const {id,productId,sku,name,color,weight,setCode,setNumber,setItemNumber,locked}=old;
       const {x,y,z,dx,dy,dz,orientation,orientationSigns,palletIds}=item;
       boxes.push({id,productId,sku,name,color,weight,setCode,setNumber,setItemNumber,locked,x,y,z,dx,dy,dz,
-        orientation,orientationSigns,palletIds,layer:1});
+        orientation,orientationSigns,palletIds,...yawFields(item),layer:1});
     }
   }
   if(!boxes.length)fail("empty");
@@ -273,5 +278,19 @@ function assemble(request:PackingRequest,items:StudioItem[],source?:PackingResul
 /** Rebuild all counts, weights and supports from the authoritative request.
  * Only stable error codes cross into the multilingual workbench. */
 export function studioPlan(request:PackingRequest,items:StudioItem[],source?:PackingResult):PackingResult{
-  return checked(()=>assemble(request,items.map(i=>i.staged?i:orthogonalStudioItem(i)),source));
+  return checked(()=>{
+    // Keep one coordinate convention across a whole rigid unit, including a
+    // carton that happens to land on a cardinal bearing during a group turn.
+    const oblique=new Set<string>();
+    for(const i of items){
+      if(i.staged)continue;
+      if(!validStudioRotation(i))fail("invalid");
+      if(i.yawDeg&&i.yawDeg%90){
+        if(i.kind==="pallet")oblique.add(i.id);
+        else i.palletIds?.forEach(id=>oblique.add(id));
+      }
+    }
+    return assemble(request,items.map(i=>i.staged||i.yawDeg&&i.yawDeg%90||
+      (i.kind==="pallet"?oblique.has(i.id):i.palletIds?.some(id=>oblique.has(id)))?i:orthogonalStudioItem(i)),source);
+  });
 }

@@ -5,7 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { cargoSurfaceLabelGeometry, createCargoLabelMaterial } from "../lib/packing/cargo-surface-labels";
 import { DEFAULT_PACKAGING } from "../lib/packing/packaging";
-import {crateVisualParts,frameSceneBasis,type VisualPackagingPart} from "../lib/packing/crate-frame-visual";
+import {frameSceneBasis} from "../lib/packing/crate-frame-visual";
 import { createPackagingFinish, createPackagingGeometry, type PackagingMaterial } from "../lib/packing/packaging-materials";
 import type { SceneSize } from "../lib/packing/camera-fit";
 import type { Point3 } from "../lib/packing/inspection";
@@ -14,7 +14,8 @@ import { createSceneLabelMaterial, LABEL_RENDER_ORDER, tryLayoutSceneLabel, scen
 import { markArtworkUrl, resolveMarkBoard, type MarkFace } from "../lib/packing/shipping-mark-artwork";
 import { MARK_ASPECT, markLines, type ShippingMark } from "../lib/packing/shipping-mark";
 import { cartonMarkPlacement, type MarkQuarterTurn } from "../lib/packing/carton-mark-placement";
-import { embeddedPalletGeometry } from "../lib/packing/embedded-pallet-geometry";
+import {sceneCargoGeometry,sceneCrateParts,sceneYaw,type SceneBoard} from "../lib/packing/scene-pose";
+import {physicalSize,type Frame} from "../lib/packing/pose-frame";
 import { packagingRenderBatches } from "../lib/packing/packaging-render-batches";
 import {paintKraftTile,paintTape,type CartonTapeBand} from "./carton-pbr";
 import {packagingWireframeGeometry} from "../lib/packing/packaging-wireframe";
@@ -163,7 +164,7 @@ export function boxFaceTexture(sku: string, color: string, width: number, height
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;return texture;
 }
 
-type StructurePart = VisualPackagingPart & { ownerId: string; color: string; timberPhase?: readonly [number,number] };
+type StructurePart = SceneBoard & { ownerId: string; color: string; timberPhase?: readonly [number,number] };
 /** Deterministic per-board variation, anchored to the part rather than world coordinates. */
 function partPhase(i:number) { return [(i*0.61803398875)%1,(i*0.41421356237)%1] as const; }
 type FinishProps = {
@@ -183,14 +184,16 @@ function PackagingInstances({ parts, scale, offset, onSelect, acceptPoint, geome
     const dummy = new THREE.Object3D();
     const phases=materials[0].map ? new Float32Array(parts.length*2) : undefined;
     const basisMatrix=new THREE.Matrix4(),u=new THREE.Vector3(),v=new THREE.Vector3(),n=new THREE.Vector3();
+    const up=new THREE.Vector3(0,1,0);
     parts.forEach((part, i) => {
-      const [dx,dz,dy]=part.visualSize??[part.dx,part.dz,part.dy];
+      const [dx,dz,dy]=part.visualSize??[part.unrotated?.[0]??part.dx,part.dz,part.unrotated?.[1]??part.dy];
       if(reduced)dummy.scale.set(dx*scale,dz*scale,dy*scale);
       else dummy.scale.setScalar(scale);
       if(part.visualAxes){
         const [a,b,c]=frameSceneBasis(part.visualAxes);
         dummy.setRotationFromMatrix(basisMatrix.makeBasis(u.fromArray(a),v.fromArray(b),n.fromArray(c)));
       }else dummy.rotation.set(0,0,0);
+      if(part.yawDeg)dummy.rotateOnWorldAxis(up,sceneYaw(part));
       dummy.position.set((part.x + part.dx / 2) * scale + offset.x, (part.z + part.dz / 2) * scale + offset.y, (part.y + part.dy / 2) * scale + offset.z);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
@@ -253,7 +256,7 @@ export function PalletStructures({ pallets,onSelect,...props }: PackagingViewPro
     for (const pallet of pallets) {
       const spec = pallet.packaging;
       const opacity=spec?.opacity??1;
-      crateVisualParts(pallet,!props.wireframe).forEach((part,i)=>{
+      sceneCrateParts(pallet,!props.wireframe).forEach((part,i)=>{
         if(part.detailKind==="fastener"&&pallets.length>12)return;
         const material=part.finish??spec?.material??DEFAULT_PACKAGING.material;
         const round=part.visualShape==="cylinder",key=JSON.stringify([material,opacity,round]);
@@ -274,7 +277,7 @@ export function PalletStructures({ pallets,onSelect,...props }: PackagingViewPro
 /** Prebuilt cargo uses the same textured wood renderer as actual pallet recipes,
  * but never registers these illustrative boards as solver supports or extra tare. */
 export function EmbeddedPalletStructures({entries,onSelect,...props}:PackagingViewProps & {entries:readonly {box:PlacedBox;baseHeight:number}[];onSelect:(box:PlacedBox,point?:Point3,add?:boolean)=>void}){
-  const parts=useMemo(()=>entries.flatMap(({box,baseHeight})=>embeddedPalletGeometry(box,baseHeight).parts.map((part,i)=>({...part,ownerId:box.id,color:DEFAULT_PACKAGING.color,timberPhase:partPhase(i)}))),[entries]);
+  const parts=useMemo(()=>entries.flatMap(({box,baseHeight})=>sceneCargoGeometry(box,baseHeight).parts.map((part,i)=>({...part,ownerId:box.id,color:DEFAULT_PACKAGING.color,timberPhase:partPhase(i)}))),[entries]);
   const byId=useMemo(()=>new Map(entries.map(({box})=>[box.id,box])),[entries]);
   if(!parts.length)return null;
   return <PackagingFinishGroup parts={parts} material="wood" opacity={1} {...props} onSelect={(id,point,add)=>{const box=byId.get(id);if(box)onSelect(box,point,add);}}/>;
@@ -322,6 +325,7 @@ export function CargoSurfaceLabels({sku,source,dimensions,count,instanceRef,mark
 }
 
 /** Selection is separate from measurements; the Dimensions switch never clears selection. */
-export function SelectionOutline({box,scale,offset}:{box:{x:number;y:number;z:number;dx:number;dy:number;dz:number};scale:number;offset:THREE.Vector3}) {
-  return <mesh name="selection-outline" position={[(box.x+box.dx/2)*scale+offset.x,(box.z+box.dz/2)*scale+offset.y,(box.y+box.dy/2)*scale+offset.z]} raycast={()=>{}}><boxGeometry args={[box.dx*scale,box.dz*scale,box.dy*scale]}/><meshBasicMaterial visible={false}/><Edges color="#da8c2e" depthTest={false} depthWrite={false} renderOrder={LABEL_RENDER_ORDER-1}/></mesh>;
+export function SelectionOutline({box,scale,offset}:{box:Frame;scale:number;offset:THREE.Vector3}) {
+  const [dx,dy,dz]=physicalSize(box);
+  return <mesh name="selection-outline" rotation={[0,sceneYaw(box),0]} position={[(box.x+box.dx/2)*scale+offset.x,(box.z+box.dz/2)*scale+offset.y,(box.y+box.dy/2)*scale+offset.z]} raycast={()=>{}}><boxGeometry args={[dx*scale,dz*scale,dy*scale]}/><meshBasicMaterial visible={false}/><Edges color="#da8c2e" depthTest={false} depthWrite={false} renderOrder={LABEL_RENDER_ORDER-1}/></mesh>;
 }

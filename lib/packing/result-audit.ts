@@ -1,3 +1,4 @@
+import {validStudioRotation} from "./studio-rotation";
 import { unratedStackBases } from "./unit-stacking";
 import {parseDeliveryIdentity,restoreDeliveryIdentity} from "./delivery-identity";
 import {planCrateStackReview} from "./crate-auto-stack";
@@ -85,12 +86,12 @@ export function auditPackingResult(plan: PackingResult, products?: readonly Prod
   let excluded:ReturnType<typeof siteExclusionBoxes>=[];try{excluded=siteExclusionBoxes(plan.container,plan.clearance);}catch{outside.push("site-exclusions");}
   for(const b of boxes){
     const finite=[b.x,b.y,b.z,b.dx,b.dy,b.dz,b.weight].every(Number.isFinite);
-    let valid=finite&&b.dx>0&&b.dy>0&&b.dz>0&&b.weight>=0&&b.x>=-EPS&&b.y>=-EPS&&b.z>=-EPS&&b.x+b.dx<=l+EPS&&b.y+b.dy<=w+EPS&&b.z+b.dz<=h+EPS&&ORIENTATION_CODES.some(code=>code===b.orientation)&&validOrientationSigns(b.orientation,b.orientationSigns);
-    if(products){const p=productMap.get(b.productId);valid=valid&&!!p&&(orientations.get(p!.id)??[]).some(o=>near(o.dx,b.dx)&&near(o.dy,b.dy)&&near(o.dz,b.dz)&&((!p!.allowedOrientations&&cargoShapeOf(p!)==="box")||o.label===b.orientation));}
+    let valid=finite&&validStudioRotation(b)&&b.dx>0&&b.dy>0&&b.dz>0&&b.weight>=0&&b.x>=-EPS&&b.y>=-EPS&&b.z>=-EPS&&b.x+b.dx<=l+EPS&&b.y+b.dy<=w+EPS&&b.z+b.dz<=h+EPS&&ORIENTATION_CODES.some(code=>code===b.orientation)&&validOrientationSigns(b.orientation,b.orientationSigns);
+    if(products){const p=productMap.get(b.productId);valid=valid&&!!p&&(orientations.get(p!.id)??[]).some(o=>near(o.dx,b.unrotated?.[0]??b.dx)&&near(o.dy,b.unrotated?.[1]??b.dy)&&near(o.dz,b.dz)&&((!p!.allowedOrientations&&cargoShapeOf(p!)==="box")||o.label===b.orientation));}
     if(valid&&excluded.some(z=>bodiesOverlap(b,z,productMap.get(b.productId)??plan.cargoDetails?.[b.productId],undefined)))valid=false;
     if(!valid)outside.push(b.id);
   }
-  for(const p of pallets)if(![p.x,p.y,p.z,p.dx,p.dy,p.dz,p.weight].every(Number.isFinite)||p.dx<=0||p.dy<=0||p.dz<=0||p.weight<0||p.x< -EPS||p.y< -EPS||p.z< -EPS||p.x+p.dx>l+EPS||p.y+p.dy>w+EPS||palletEnvelopeTop(p)>h+EPS)outside.push(p.id);
+  for(const p of pallets)if(!validStudioRotation(p)||![p.x,p.y,p.z,p.dx,p.dy,p.dz,p.weight].every(Number.isFinite)||p.dx<=0||p.dy<=0||p.dz<=0||p.weight<0||p.x< -EPS||p.y< -EPS||p.z< -EPS||p.x+p.dx>l+EPS||p.y+p.dy>w+EPS||palletEnvelopeTop(p)>h+EPS)outside.push(p.id);
   add("dimensions",outside.length?"fail":completeState,outside.length?"发现无效尺寸、朝向或越界坐标。":full?"已记录箱位的尺寸、朝向与有效边界一致。":"仅核对已保存的箱位，尚未保存完整坐标。",outside.length?"Invalid dimensions, orientations or out-of-bounds positions were found.":full?"Recorded dimensions, orientations and usable bounds agree.":"Only saved placements were checked; the coordinate set is incomplete.",outside);
 
   let quantities=Number.isInteger(totals.loadedCount)&&totals.loadedCount>=0&&(full||bounded)&&near(totals.loadedCount,plan.summaries.reduce((n,s)=>n+s.loaded,0))&&near(totals.requestedCount,plan.summaries.reduce((n,s)=>n+s.requested,0));

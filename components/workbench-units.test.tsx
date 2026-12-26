@@ -22,3 +22,12 @@ it('keeps converted min and max boundaries editable without rounding away the en
     expect(html).toMatch(new RegExp('aria-label="'+label+'"[^>]*value="'+exact+'"'));
   }
 });
+it('shows a clean zero at a rotated deck origin while retaining signed offsets',()=>{
+  function Coordinates(){
+    const d=useDisplayMeasures();
+    return <output>{d.dimensions(-0,-1e-11,-0.049,-0.05,-1,0.05)}</output>;
+  }
+  expect(renderToStaticMarkup(<Coordinates/>)).toContain('0 × 0 × 0 × -0.1 × -1 × 0.1 mm');
+  const inches=renderToStaticMarkup(<WorkbenchUnits.Provider value={{lengthUnit:'in',weightUnit:'kg'}}><Coordinates/></WorkbenchUnits.Provider>);
+  expect(inches).toContain('0 × 0 × -0.002 × -0.002 × -0.039 × 0.002 in');
+});

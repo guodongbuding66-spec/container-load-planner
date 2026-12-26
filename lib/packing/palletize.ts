@@ -33,7 +33,7 @@ export type PreparedUnit = { specificationId: string; id: string; cargo: PlacedB
 export function loadedPalletDirections(config: FloorPalletConfig, cargo: PlacedBox[], products: ReadonlyMap<string, ProductInput>) {
   const canTurn = cargo.every(b => {
     const p = products.get(b.productId)!;
-    return getOrientations(p, false).some(o => o.dx === b.dy && o.dy === b.dx && o.dz === b.dz &&
+    return getOrientations(p, false).some(o => o.dx === (b.unrotated?.[1]??b.dy) && o.dy === (b.unrotated?.[0]??b.dx) && o.dz === b.dz &&
       ((!p.allowedOrientations && cargoShapeOf(p) === "box") || o.label === `${b.orientation[1]}${b.orientation[0]}${b.orientation[2]}`));
   });
   const directions: ("LWH" | "WLH")[] = canTurn ? ["LWH", "WLH"] : ["LWH"];

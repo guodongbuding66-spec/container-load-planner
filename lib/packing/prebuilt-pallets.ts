@@ -1,3 +1,5 @@
+import {inDeckFrame,physicalSize} from "./pose-frame";
+import {surfaceClash} from "./studio-surface-collision";
 import {measuredDeckViolations} from "./measured-deck-contact";
 import {visibleCartonCount} from "./inspection";
 import {usableCargoLength} from "./site-exclusions";
@@ -78,7 +80,9 @@ export function validatePalletizedCargo(boxes: PlacedBox[], pallets: PlacedPalle
     if(!b.palletIds?.length){if(!((value.looseQuantities?.[b.productId]??0)>0))errors.push(`${b.sku}: loose cargo was not reserved / 未预留散装`);continue;}
     const p = b.palletIds?.length === 1 ? pallets.find(p => p.id === b.palletIds![0]) : undefined;
     const interior=packagingInterior(p?specifications.get(p.id)!.config:value.config);
-    if (!p || b.x < p.x + interior.inset - EPS || b.y < p.y + interior.inset - EPS || b.x + b.dx > p.x + p.dx - interior.inset + EPS || b.y + b.dy > p.y + p.dy - interior.inset + EPS || b.z < p.z + p.dz - EPS) errors.push(`${b.sku}: cargo must remain within one complete pallet`);
+    const local=p?inDeckFrame(b,p,true):b;
+    const [w,h]=p?physicalSize(p):[0,0];
+    if (!p || local.x < interior.inset - EPS || local.y < interior.inset - EPS || local.x + local.dx > w - interior.inset + EPS || local.y + local.dy > h - interior.inset + EPS || local.z < -EPS) errors.push(`${b.sku}: cargo must remain within one complete pallet`);
   }
   const envelopes: PlacedBox[] = [];
   for (const p of pallets) {
@@ -86,7 +90,9 @@ export function validatePalletizedCargo(boxes: PlacedBox[], pallets: PlacedPalle
     used.set(specification.id,(used.get(specification.id)??0)+1);
     if(used.get(specification.id)!>specification.maxPallets||value.preparedBySpecification&&used.get(specification.id)!>(value.preparedBySpecification[specification.id]??0))errors.push("Packaging availability exceeded");
     const expected = p.orientation === "LWH" ? [config.length, config.width] : [config.width, config.length];
-    if (Math.abs(p.dx - expected[0]) > EPS || Math.abs(p.dy - expected[1]) > EPS || Math.abs(p.dz - config.height) > EPS || p.weight !== completePackagingTare(config) || p.maxLoad !== config.maxLoad || !value.only && config.layout === "long" && p.orientation !== "LWH" || !value.only && config.layout === "cross" && p.orientation !== "WLH") errors.push("Prebuilt pallet specification mismatch");
+    const [dx,dy]=physicalSize(p);
+    if(p.yawDeg&&(p.measuredEnvelope||config.packaging?.deckSupports?.length||value.only||p.z>EPS||config.layout==="long"||config.layout==="cross"))errors.push("Invalid pallet rotation");
+    if (Math.abs(dx - expected[0]) > EPS || Math.abs(dy - expected[1]) > EPS || Math.abs(p.dz - config.height) > EPS || p.weight !== completePackagingTare(config) || p.maxLoad !== config.maxLoad || !value.only && config.layout === "long" && p.orientation !== "LWH" || !value.only && config.layout === "cross" && p.orientation !== "WLH") errors.push("Prebuilt pallet specification mismatch");
     if(JSON.stringify(p.packaging)!==JSON.stringify(config.packaging)||p.enclosureHeight!==(interior.crate?packagingHeight(config):undefined))errors.push("Packaging structure does not match its specification");
     const cargo = cargoByPallet.get(p.id)!;
     errors.push(...measuredDeckViolations(p,cargo,productMap));
@@ -102,7 +108,7 @@ export function validatePalletizedCargo(boxes: PlacedBox[], pallets: PlacedPalle
     if(kit&&cargo.some(box=>box.setCode!==kit.setCode||box.setNumber!==kit.setNumber)) errors.push("一套一托仅允许同一整套货物 / A one-kit pallet must contain exactly one complete kit");
     const envelope=palletLoadEnvelope(p,cargo);
     if(p.measuredEnvelope&&(envelope.x< -EPS||envelope.y< -EPS||envelope.x+envelope.dx>usableCargoLength(container,clearance)+EPS||envelope.y+envelope.dy>container.width-2*clearance+EPS||envelope.z+envelope.dz>container.height-clearance+EPS||container.loadingAccess!=="open"&&(envelope.dy>container.doorWidth-2*clearance+EPS||envelope.dz>container.doorHeight-clearance+EPS)))errors.push("Measured unit envelope exceeds container or door / 实测整托包络超过柜内或门洞限制");
-    envelopes.push({ ...p, ...envelope, weight: p.weight + cargo.reduce((n, b) => n + b.weight, 0), productId: p.id, sku: p.id, color: "#997947", layer: 1, orientation: p.orientation });
+    envelopes.push({ ...p, ...envelope, ...(p.yawDeg?{unrotated:[dx,dy,envelope.dz] as [number,number,number]}:{}), weight: p.weight + cargo.reduce((n, b) => n + b.weight, 0), productId: p.id, sku: p.id, color: "#997947", layer: 1, orientation: p.orientation });
   }
   if(value.selectionChoices){const groups=packagingPriorityGroups(products),groupKeys=groups.map(g=>packagingGroupKey(g[0]));
     for(const choice of value.selectionChoices){
@@ -130,16 +136,17 @@ export function validatePalletizedCargo(boxes: PlacedBox[], pallets: PlacedPalle
     layers.set(e.id, layer);
     const chain=bridge??(lower.length===1?[lower[0].id,...ancestors.get(lower[0].id)??[]]:[]);ancestors.set(e.id,chain);
     if(chain.some(id=>layer-(layers.get(id)??0)+1>stackLimit(id)))errors.push("A supporting packaging unit exceeds its stack-layer limit");
+    if(lower.some(p=>p.yawDeg))errors.push("Invalid pallet rotation");
     if(lower.length===1&&!isCrate(specifications.get(lower[0].id)!.config)){const cargo=cargoByPallet.get(lower[0].id)??[],area=cargo.reduce((n,b)=>n+bodyContactArea(e,b,undefined,productMap.get(b.productId)),0);if(area<e.dx*e.dy-EPS)errors.push("Loaded pallet requires a complete flat cargo top");}
-    for (const other of envelopes) if (other.id !== e.id && Math.min(e.x + e.dx, other.x + other.dx) - Math.max(e.x, other.x) > EPS && Math.min(e.y + e.dy, other.y + other.dy) - Math.max(e.y, other.y) > EPS && Math.min(e.z + e.dz, other.z + other.dz) - Math.max(e.z, other.z) > EPS) errors.push("Complete loaded-pallet envelopes overlap");
+    for (const other of envelopes) if (other.id !== e.id && (!(e.yawDeg||other.yawDeg)||surfaceClash(e,other)) && Math.min(e.x + e.dx, other.x + other.dx) - Math.max(e.x, other.x) > EPS && Math.min(e.y + e.dy, other.y + other.dy) - Math.max(e.y, other.y) > EPS && Math.min(e.z + e.dz, other.z + other.dz) - Math.max(e.z, other.z) > EPS) errors.push("Complete loaded-pallet envelopes overlap");
   }
   if(!value.only)for(let i=0;i<envelopes.length;i++)for(let j=i+1;j<envelopes.length;j++){
     const a=envelopes[i],b=envelopes[j],zOverlap=Math.min(a.z+a.dz,b.z+b.dz)-Math.max(a.z,b.z);
     const gap=Math.max(specifications.get(a.id)!.config.gap,specifications.get(b.id)!.config.gap);
     const xGap=Math.max(a.x-b.x-b.dx,b.x-a.x-a.dx),yGap=Math.max(a.y-b.y-b.dy,b.y-a.y-a.dy);
-    if(zOverlap>EPS&&Math.max(xGap,yGap)<gap-EPS)errors.push("Loaded pallets violate the protection gap");
+    if(zOverlap>EPS&&Math.max(xGap,yGap)<gap-EPS&&(!(a.yawDeg||b.yawDeg)||surfaceClash(a,b,{},{},gap)))errors.push("Loaded pallets violate the protection gap");
   }
-  for(const e of envelopes)for(const b of siteExclusionBoxes(container,clearance))if(Math.min(e.x+e.dx,b.x+b.dx)-Math.max(e.x,b.x)>EPS&&Math.min(e.y+e.dy,b.y+b.dy)-Math.max(e.y,b.y)>EPS&&Math.min(e.z+e.dz,b.z+b.dz)-Math.max(e.z,b.z)>EPS)errors.push(`Complete pallet intersects site region: ${b.name}`);
+  for(const e of envelopes)for(const b of siteExclusionBoxes(container,clearance))if((!e.yawDeg||surfaceClash(e,b))&&Math.min(e.x+e.dx,b.x+b.dx)-Math.max(e.x,b.x)>EPS&&Math.min(e.y+e.dy,b.y+b.dy)-Math.max(e.y,b.y)>EPS&&Math.min(e.z+e.dz,b.z+b.dz)-Math.max(e.z,b.z)>EPS)errors.push(`Complete pallet intersects site region: ${b.name}`);
   const loads = bearingLoads(envelopes);
   for (const e of envelopes) if (!isCrate(specifications.get(e.id)!.config) && (loads.get(e.id) ?? 0) > (specifications.get(e.id)!.config.unitStacking?.enabled?Math.min(declaredTopLoad(specifications.get(e.id)!.config),specifications.get(e.id)!.maxTopLoadKg>0?specifications.get(e.id)!.maxTopLoadKg:100000):specifications.get(e.id)!.maxTopLoadKg) + EPS) errors.push("Loaded pallet exceeds declared top-load limit");
   errors.push(...crateReview.errors);

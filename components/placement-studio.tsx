@@ -4,16 +4,24 @@ import {useEffect,useMemo,useRef,useState, type ReactNode} from "react";
 import {ArrowLeft, ArrowDownToLine, Box, Boxes, Check, ChevronLeft, ChevronRight, CircleAlert, Crosshair, FileUp, Focus, Grid3X3, Group, Magnet, Maximize, PackagePlus, Redo2, RotateCw, Save, ShieldCheck, Undo2, Ungroup, X} from "lucide-react";
 import {defaultSolidModel} from "../lib/packing/solid-model";
 import {cargoShapeOf,SHAPE_LABELS,withShapeSupport} from "../lib/packing/cargo-shape";
-import {tr,useLanguage} from "./language";
+import {localizedDownloadReplacer} from "../lib/packing/download-labels";
+import {decodeLocalizedWorkspace} from "../lib/packing/workspace-labels";
+import {getLanguageMeta} from "../lib/packing/translate-ui";
+import {catalogName,tr,useLanguage} from "./language";
 import {NumericInput} from "./numeric-input";
 import {WorkbenchMeasureInput,useDisplayMeasures} from "./workbench-units";
+import PalletDesk from "./pallet-desk";
+import {palletDeskCopy} from "../lib/packing/studio-pallet-copy";
+import {applyDeck,arrangePallet,deckRows,localCartons,spareCartons,uprightDeck,type Deck} from "../lib/packing/studio-pallet";
+import {activePalletBase,PALLET_BASE_LIBRARY} from "../lib/packing/pallet-base-library";
+import {palletSpecifications} from "../lib/packing/pallet-specifications";
 import StudioViewport from "./studio-viewport";
-import type {PackingRequest,PackingResult,ProductInput} from "../lib/packing/types";
+import type {PalletBuildOptions,PackingRequest,PackingResult,ProductInput} from "../lib/packing/types";
 import type {StudioItem as Item, StudioPoint as Point, StudioPreview} from "../lib/packing/studio-types";
 import {axes, bounds, landmarkDelta, makeArray, members, origin, planeNormal, point, restingDelta, rotate, rotateBy, snapDrag, translated, validPlacement, type Axis, type SnapKind, type SnapSettings} from "../lib/packing/studio-geometry";
-import {addDeck,batches,pageSize,placeInside,removeDeck,replaceItems,shelve} from "../lib/packing/studio-actions";
+import {addDeck,emptyDeck,batches,pageSize,placeInside,removeDeck,replaceItems,shelve} from "../lib/packing/studio-actions";
 import {siteExclusionBoxes,usableCargoLength} from "../lib/packing/site-exclusions";
-import {normalizedYaw,referenceYaw,snapYaw,validStudioRotation} from "../lib/packing/studio-rotation";
+import {normalizedYaw,referenceYaw,rotationDeck,snapYaw,validStudioRotation} from "../lib/packing/studio-rotation";
 import {studioItems,studioPlan} from "../lib/packing/studio-plan";
 import {studioCopy} from "../lib/packing/studio-copy";
 import {assertOrderReferences,importOrderRows,orderDelivery} from "../lib/packing/order-lines";
@@ -22,9 +30,9 @@ import {importSpreadsheet} from "../lib/packing/spreadsheet-client";
 import {cartonsForCalculation} from "../lib/packing/carton-expansion";
 import css from "./placement-studio.module.css";
 
-export type StudioState={request:PackingRequest;source?:PackingResult;nominal:ProductInput[];expansion:number;items:Item[]};
+export type StudioState={edited?:string[];request:PackingRequest;source?:PackingResult;nominal:ProductInput[];expansion:number;items:Item[]};
 type Props={
-  templates?:ReactNode;locked?:boolean;groups?:Record<string,string>;request:PackingRequest;source?:PackingResult;nominal:ProductInput[];expansion:number;sample:boolean;colors:string[];
+  catalog?:PalletBuildOptions;templates?:ReactNode;locked?:boolean;groups?:Record<string,string>;request:PackingRequest;source?:PackingResult;nominal:ProductInput[];expansion:number;sample:boolean;colors:string[];
   onClose:()=>void;onApply:(state:StudioState,plan:PackingResult)=>void;onTable:(state?:StudioState)=>void;
 };
 type Tab="work"|"snap"|"array"|"pallet";
@@ -43,7 +51,7 @@ function start(r:PackingRequest,nominal:ProductInput[],expansion:number,source?:
     {...r,mode:"mixed",workflow:"direct",palletBuild:undefined,preparedPalletLayout:undefined,singleCartonLimit:undefined};
   return {request,source,nominal,expansion,items:shelve(studioItems(request,source),space(request).x)};
 }
-function SKU(i:Item){return i.kind==="box"?i.sku:i.name;}
+function SKU(i:Item){return i.kind==="box"?i.sku:catalogName(i);}
 function id(){return crypto.randomUUID();}
 function loose(i:Item){return i.kind==="box"&&!i.palletIds?.length&&!i.locked;}
 function rejected(e:unknown){return e instanceof Error?e.message:"invalid";}
@@ -82,6 +90,9 @@ export default function PlacementStudio(props:Props){
   const [preview,setPreview]=useState<StudioPreview|null>(null);
   const [feature,setFeature]=useState<SnapKind>();
   const [dock,setDock]=useState<"inventory"|"settings"|null>(null);
+  const labels=palletDeskCopy(lang);
+  const [editing,setEditing]=useState<Deck>();
+  const [catalogId,setCatalogId]=useState("");
   const [deck,setDeck]=useState({length:1200,width:1000,height:144,tare:25,limit:1000});
   const [input,setInput]=useState({sku:"",length:600,width:400,height:300,weight:10,quantity:1});
   const [counts,setCounts]=useState({x:2,y:1,z:1}),[spacing,setSpacing]=useState(zero);
@@ -113,7 +124,7 @@ export default function PlacementStudio(props:Props){
     return [...placed,...staged.values()];
   },[displayed,selection,placed]);
   const first=selection[0];
-  const yaw=first?.yawDeg??0;
+  const yaw=(rotationDeck(selection)??first)?.yawDeg??0;
   const oblique=placed.find(i=>i.yawDeg&&i.yawDeg%90);
   const obliqueHint=oblique?SKU(oblique)+" · "+oblique.yawDeg+"° · "+t.oblique:undefined;
   const selectedBox=first&&first.kind==="box"?first:undefined;
@@ -244,8 +255,34 @@ export default function PlacementStudio(props:Props){
     const target=coordinateOf(box);
     change([...groups.values()].flatMap(row=>translated(row,{...origin,[axis]:target-coordinateOf(bounds(row))},first.staged)));
   });}
+  function chooseDeck(d:Deck){
+    select([d.id]);setQuery("");setMulti(false);
+    setSide(d.staged?"bay":"inside");setTab("pallet");
+    if(d.staged)setPage(Math.max(0,Math.floor(outside.findIndex(row=>row.includes(d))/pageSize)));
+    else setInsidePage(Math.floor(placed.indexOf(d)/pageSize));
+    setFocus(n=>n+1);
+  }
+  function editDeck(d:Deck){
+    if(incomplete())return;
+    try{
+      if(d.locked||d.measuredEnvelope||accessLocked)throw Error("locked");
+      deckRows(items,d);
+      setEditing(uprightDeck(d));setDock(null);
+    }catch(e){message(rejected(e)==="oblique"?t.oblique:t.locked,true);}
+  }
+  function createDeck(){
+    if(incomplete())return;
+    try{
+      const d=emptyDeck({...deck,profile:catalog.find(c=>c.id===catalogId)?.profile},"studio-pallet-"+id(),decks.length+1);
+      const next=shelve([...items,d],size.x);
+      commit({...doc,items:next},[d.id]);setSide("bay");setQuery("");setMulti(false);setDock(null);
+      setReplace(false);setReset(n=>n+1);
+      if(spareCartons(items).length)setEditing(next.find(i=>i.id===d.id) as Deck);
+      else if(!cargoCount){setSide("input");setDock("inventory");}
+    }catch{message(t.palletError,true);}
+  }
   function deckAdd(){act(()=>{
-    const newDeck=addDeck(selection,deck,"studio-pallet-"+id(),items.filter(i=>i.kind==="pallet").length+1);
+    const newDeck=addDeck(selection,{...deck,profile:catalog.find(c=>c.id===catalogId)?.profile},"studio-pallet-"+id(),items.filter(i=>i.kind==="pallet").length+1);
     const y=newDeck[0].y;
     change(!first.staged&&y<rules.doorInset?translated(newDeck,{...origin,y:rules.doorInset-y},false):newDeck);
     setTab("work");
@@ -270,7 +307,10 @@ export default function PlacementStudio(props:Props){
     if(!replace&&doc.source&&(doc.source.palletization||request.mode==="single"))throw Error("locked");
     const next=start(nextRequest,nominal,expansion,replace?undefined:doc.source);
     if(!replace)next.items=shelve(replaceItems(next.items,items),size.x);
-    commit(next,[]);setInput(v=>({...v,sku:""}));setReplace(false);setQuery("");setSide("bay");setPage(0);setReset(n=>n+1);
+    const empty=next.items.find((i):i is Deck=>i.kind==="pallet"&&i.staged&&!next.items.some(b=>b.kind==="box"&&b.palletIds?.includes(i.id)));
+    commit(next,empty?[empty.id]:[]);
+    if(empty){setTab("pallet");setDock(null);}
+    setInput(v=>({...v,sku:""}));setReplace(false);setQuery("");setSide("bay");setPage(0);setReset(n=>n+1);
   }
   function insert(rows:ProductInput[]){
     const apply=()=>{try{addRows(rows);}catch(e){message(rejected(e)==="locked"?t.locked:t.importError,true);}};
@@ -329,7 +369,6 @@ export default function PlacementStudio(props:Props){
     if(incomplete())return;
     try{
       if(!loaded){message(cargoCount?t.stageHint:t.empty,true);return;}
-      if(obliqueHint){message(obliqueHint,true);return;}
       if(!validPlacement(placed,[],rules)){message(t.invalid,true);return;}
       const plan=studioPlan(request,items,doc.source);
       if(!plan.validation.valid)throw Error("invalid");
@@ -337,15 +376,18 @@ export default function PlacementStudio(props:Props){
       else message(t.applied+(loaded<cargoCount?" · "+t.remain:""));
     }catch(e){message(reason(rejected(e)),true);}
   }
-  function serializeDraft(){
-    return JSON.stringify({container:props.request.container,source:doc.source?.id,nominal:doc.nominal,
-      expansion:doc.expansion,items,gap,increment,settings,clearance:props.request.clearance});
+  function draftDocument(){
+    return {container:props.request.container,source:doc.source?props.source?.id:undefined,edited:doc.edited,nominal:doc.nominal,
+      expansion:doc.expansion,items,gap,increment,settings,clearance:props.request.clearance};
+  }
+  function serializeDraft(download=false){
+    return JSON.stringify(draftDocument(),download?localizedDownloadReplacer(lang,true):undefined);
   }
   function exportDraft(){
     if(incomplete())return;
     try{
       const link=document.createElement("a");
-      const blob=new Blob([serializeDraft()],{type:"application/json"});
+      const blob=new Blob([serializeDraft(true)],{type:"application/json"});
       link.href=URL.createObjectURL(blob);
       link.download=t.title+"-"+new Date().toISOString().slice(0,10)+".json";
       try{link.click();}finally{window.setTimeout(()=>URL.revokeObjectURL(link.href),10000);}
@@ -367,7 +409,7 @@ export default function PlacementStudio(props:Props){
   }
   function restore(raw?:string){
     try{
-      const data=JSON.parse(raw??localStorage.getItem(draftKey)??"null");
+      const data=decodeLocalizedWorkspace(raw??localStorage.getItem(draftKey)??"null") as ReturnType<typeof draftDocument>;
       if(!data||JSON.stringify(data.container)!==JSON.stringify(props.request.container)||props.request.clearance!==data.clearance||
         (data.source&&data.source!==props.source?.id)||!Array.isArray(data.nominal)||!Array.isArray(data.items)||
         data.increment!==undefined&&(!Number.isFinite(data.increment)||data.increment<.001||data.increment>180)||
@@ -389,6 +431,7 @@ export default function PlacementStudio(props:Props){
           const product=byId.get(i.productId);
           if(!product||typeof i.sku!=="string"||typeof i.color!=="string"||typeof i.orientation!=="string"||
             !["LWH","LHW","WLH","WHL","HLW","HWL"].includes(i.orientation))throw Error();
+          if(raw&&row?.kind==="box")i.name=row.name;
           const local=i.unrotated??[i.dx,i.dy,i.dz];
           const dims=[product.length,product.width,product.height];
           if(i.yawDeg&&[...i.orientation].some((k,j)=>Math.abs(local[j]-dims["LWH".indexOf(k)])>1e-5))throw Error();
@@ -403,6 +446,18 @@ export default function PlacementStudio(props:Props){
         !Number.isFinite(cfg.radius)||cfg.radius<0)throw Error();
       setSettings(cfg);setGuard(true);setSnap(true);setIncrement(data.increment??15);
       next.items=data.items;
+      // Rebuild manual unit revisions from verified order identities, never trust a saved solution.
+      if(data.edited!==undefined){
+        if(!next.source?.palletization||!Array.isArray(data.edited)||data.edited.length>200)throw Error();
+        next.edited=[];
+        for(const id of data.edited){
+          const raw=next.items.find(v=>v.id===id);
+          if(!next.source||raw?.kind!=="pallet"||next.edited.includes(id))throw Error();
+          const deck=uprightDeck(raw);
+          next.source=arrangePallet(next.source,products,id,localCartons(deck,deckRows(next.items,deck),0),0);
+          next.edited.push(id);
+        }
+      }
       commit(next,[]);if(!raw)setSaved(next);setGap(data.gap);setPage(0);setQuery("");setSide(next.items.some(i=>!i.staged)?"inside":"bay");setReset(n=>n+1);
     }catch{message(t.failure,true);}
   }
@@ -443,7 +498,7 @@ export default function PlacementStudio(props:Props){
     </label>;
   }
   function number(label:string,value:number,onValueChange:(n:number)=>void,name:string){
-    return <label key={name} className={css.field}><span>{label}</span><NumericInput ariaLabel={label} min={1} max={20000} integer showError value={value} onValueChange={onValueChange}/></label>;
+    return <label key={name} className={css.field}><span>{label}</span><NumericInput numberLocale={getLanguageMeta(lang).htmlLang} ariaLabel={label} min={1} max={20000} integer showError value={value} onValueChange={onValueChange}/></label>;
   }
   function tool(key:string,label:string,action:()=>void,icon?:ReactNode,pressed?:boolean,disabled=false){
     return <button type="button" key={key} data-testid={"studio-"+key} title={label} aria-pressed={pressed} disabled={disabled||actionLock} onClick={action}>{icon}{label}</button>;
@@ -462,6 +517,29 @@ export default function PlacementStudio(props:Props){
   const pendingPosition=point(k=>box[k]+(preview?.delta[k]??0));
   const available=selection.length>0&&!protectedItems(selection);
   const selectedDeck=selection.find(i=>i.kind==="pallet");
+  const decks=items.filter((i):i is Deck=>i.kind==="pallet");
+  const canBuild=!accessLocked&&!doc.source?.palletization&&!request.floorPallets&&request.mode!=="single";
+  const catalog=[
+    ...(props.catalog?palletSpecifications(props.catalog).filter(s=>s.maxPallets>0&&(!s.config.packaging||s.config.packaging.enclosure==="none"&&!s.config.packaging.deckSupports?.length)).map(({config:c,id})=>({
+      id:"order-"+id,profile:activePalletBase(c.packaging?.baseProfile,c.length,c.width,c.height)?.id,title:catalogName(c),length:c.length,width:c.width,height:c.height,tare:c.weight,limit:c.maxLoad
+    })):[]),
+    ...PALLET_BASE_LIBRARY.map(p=>({id:p.id,profile:p.id,title:tr(...p.label),length:p.size[0],width:p.size[1],height:p.size[2],tare:p.tare??0,limit:1000}))
+  ];
+  const deckPicker=decks.length>0&&<label className={css.field}>{labels.choose}
+    <select data-testid="studio-deck-picker" value={selectedDeck?.id??""} onChange={e=>{
+      const d=decks.find(i=>i.id===e.target.value);if(d)chooseDeck(d);else select([]);
+    }}>
+      <option value="">{labels.choose} · {decks.length}</option>
+      {decks.map((p,i)=><option key={p.id} value={p.id}>{i+1} · {catalogName(p)} · {m.dimensions(p.dx,p.dy)} · {p.staged?t.bay:t.inside}</option>)}
+    </select>
+  </label>;
+  const selectedCargo=selectedDeck?items.filter(i=>i.kind==="box"&&i.palletIds?.includes(selectedDeck.id)):[];
+  const editSelected=selectedDeck&&<div className={css.deckSummary}>
+    <strong>{catalogName(selectedDeck)} · {selectedDeck.staged?t.bay:t.inside} · × {selectedCargo.length}</strong>
+    <bdi>{m.dimensions(selectedDeck.dx,selectedDeck.dy,selectedDeck.dz)} · {m.weight(selectedCargo.reduce((a,b)=>a+b.weight,0))} / {m.weight(selectedDeck.maxLoad)} {m.weightUnit}</bdi>
+    <button type="button" className={css.primary} data-testid="studio-edit-deck" disabled={!!(selectedDeck.locked||selectedDeck.measuredEnvelope||accessLocked)} onClick={()=>editDeck(selectedDeck)}>{labels.edit}</button>
+    {selectedDeck.staged&&tab==="pallet"&&<button type="button" data-testid="studio-place-deck" disabled={!available||!selectedCargo.length} onClick={place}>{t.put}</button>}
+  </div>;
   const titlePosition=first?SKU(first)+(selection.length>1?" · "+selection.length:""):t.choose;
   const features:SnapKind[]=["vertex","edge","mid","face","curve","hole","center","grid"];
   const toggleFeature=(k:SnapKind)=>{setSnap(true);editSettings({features:settings.features.includes(k)?settings.features.filter(f=>f!==k):[...settings.features,k]});};
@@ -489,6 +567,7 @@ export default function PlacementStudio(props:Props){
     </header>
     <div className={css.tools} data-testid="studio-tools">
       <div className={css.mobileTools}>{tool("inventory",t.inventory,()=>setDock("inventory"),<Boxes/>)}{tool("settings",t.work,()=>setDock("settings"),<Crosshair/>)}</div>
+      {selectedDeck&&tool("edit-pallet",labels.edit,()=>editDeck(selectedDeck),<PackagePlus/>,undefined,!!(accessLocked||selectedDeck.measuredEnvelope))}
       {tool("undo",t.undo,()=>travel(),<Undo2/>,undefined,!past.length)}
       {tool("redo",t.redo,()=>travel(true),<Redo2/>,undefined,!future.length)}
       <i/>
@@ -496,7 +575,7 @@ export default function PlacementStudio(props:Props){
       {tool("group",t.group,()=>group(true),<Group/>,undefined,!available||selection.length<2||!!selectedDeck)}
       {tool("ungroup",t.ungroup,()=>group(false),<Ungroup/>,undefined,!available||!first.group||!!selectedDeck)}
       {tool("rotate",t.rotate,()=>act(()=>change(rotate(selection,request.products))),<RotateCw/>,undefined,!available)}
-      {tool("pallet",t.pallet,()=>{setTab("pallet");setDock("settings");},<PackagePlus/>,tab==="pallet")}
+      {tool("pallet",labels.choose,()=>{setTab("pallet");setDock("settings");},<PackagePlus/>,tab==="pallet")}
       {tool("array",t.array,()=>{setTab("array");setDock("settings");},<Grid3X3/>,tab==="array")}
       <i/>
       {tool("magnet",t.snap,()=>{setCapture(undefined);setFeature(undefined);setSnap(v=>!v);},<Magnet/>,snap)}
@@ -510,6 +589,7 @@ export default function PlacementStudio(props:Props){
       <aside className={css.left}>
         <div className={css.panelHead}><strong>{t.inventory}</strong><button type="button" aria-label={t.close} onClick={()=>setDock(null)}><X/></button></div>
         <button className={css.accent} data-testid="studio-intake" type="button" onClick={()=>setSide(side==="input"?"bay":"input")}><FileUp/>{t.input}</button>
+        {deckPicker||canBuild&&<button type="button" data-testid="studio-choose-deck" onClick={()=>{setTab("pallet");setDock("settings");}}><PackagePlus/>{labels.choose}</button>}
         {side==="input"?<div className={css.form}>
           {pill(["append","replace"]as const,replace?"replace":"append",v=>setReplace(v==="replace"),v=>t[v],"import")}
           <input ref={upload} data-testid="studio-file" type="file" hidden accept=".csv,.xlsx" onChange={e=>{const file=e.target.files?.[0];if(file)void importFile(file);e.target.value="";}}/>
@@ -581,16 +661,17 @@ export default function PlacementStudio(props:Props){
         {first&&<div className={css.details}><bdi>{m.dimensions(box.dx,box.dy,box.dz)}</bdi><bdi>{m.weight(selection.reduce((n,i)=>n+i.weight,0))} {m.weightUnit}</bdi></div>}
         {pill(["work","snap","array","pallet"]as const,tab,setTab,v=>t[v],"tab")}
         <div className={css.form}>
+          {(tab==="work"||tab==="pallet")&&editSelected}
           {tab==="work"&&<>
             <button type="button" className={css.primary} data-testid="studio-put" disabled={!available} onClick={first?.staged?place:bringBack}>{!first||first.staged?t.put:t.return}</button>
             {positionForm}
             <section className={css.yaw} aria-label={t.yaw}>
               <div className={css.pair} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();act(()=>turnTo(degree??yaw));}}}>
                 <label className={css.field} data-testid="studio-yaw-angle"><span>{t.yaw} (°)</span>
-                  <NumericInput ariaLabel={t.yaw} value={degree??yaw} onValueChange={setDegree} min={-360} max={360} precision={9} showError disabled={!available}/>
+                  <NumericInput numberLocale={getLanguageMeta(lang).htmlLang} ariaLabel={t.yaw} value={degree??yaw} onValueChange={setDegree} min={-360} max={360} precision={9} showError disabled={!available}/>
                 </label>
                 <label className={css.field} data-testid="studio-yaw-step"><span>{t.yawStep} (°)</span>
-                  <NumericInput ariaLabel={t.yawStep} value={increment} onValueChange={setIncrement} min={.001} max={180} precision={3} showError/>
+                  <NumericInput numberLocale={getLanguageMeta(lang).htmlLang} ariaLabel={t.yawStep} value={increment} onValueChange={setIncrement} min={.001} max={180} precision={3} showError/>
                 </label>
               </div>
               <div className={css.row} dir="ltr">
@@ -653,16 +734,30 @@ export default function PlacementStudio(props:Props){
             <button type="button" className={css.primary} data-testid="studio-make-array" disabled={!available||!selectedBox||selection.some(i=>!loose(i)||i.staged)} onClick={array}>{t.copies}</button>
           </>}
           {tab==="pallet"&&<>
+            {!canBuild&&!selectedDeck&&decks.length>0&&<button type="button" className={css.accent} onClick={()=>chooseDeck(decks[0])}>{labels.choose} · {decks.length}</button>}
+            {canBuild&&<>
+            <label className={css.field}>{labels.base}
+              <select value={catalogId} data-testid="studio-deck-catalog" onChange={e=>{
+                const c=catalog.find(p=>p.id===e.target.value);setCatalogId(e.target.value);
+                if(c)setDeck({length:c.length,width:c.width,height:c.height,tare:c.tare,limit:c.limit});
+              }}>
+                <option value="">{labels.custom}</option>
+                {catalog.map(c=><option key={c.id} value={c.id}>{c.title} · {m.dimensions(c.length,c.width,c.height)}</option>)}
+              </select>
+            </label>
+            <div className={css.pair}>
+              {[[1200,1000],[1200,800],[1100,1100],[1140,1140]].map(([l,w])=>tool("deck-"+l+"-"+w,m.dimensions(l,w),()=>{setCatalogId("");setDeck({...deck,length:l,width:w});},undefined,deck.length===l&&deck.width===w))}
+            </div>
+            <div className={css.pair}>
+              {(["length","width","height","tare","limit"]as const).map(k=>measure(t[k],deck[k],n=>{if(k!=="limit"&&k!=="tare")setCatalogId("");setDeck(v=>({...v,[k]:n}));},k,k==="tare"?0:.001,k==="tare"||k==="limit"?"kg":"mm"))}
+            </div>
+            <small>{labels.verify}</small>
+            <button type="button" className={css.primary} data-testid="studio-new-pallet" onClick={createDeck} disabled={decks.length>=200}>{labels.create}</button>
             <small>{t.palletHint}</small>
-            <div className={css.pair}>
-              {[[1200,1000],[1200,800],[1100,1100],[1140,1140]].map(([l,w])=>tool("deck-"+l+"-"+w,m.dimensions(l,w),()=>setDeck({...deck,length:l,width:w}),undefined,deck.length===l&&deck.width===w))}
-            </div>
-            <div className={css.pair}>
-              {(["length","width","height","tare","limit"]as const).map(k=>measure(t[k],deck[k],n=>setDeck(v=>({...v,[k]:n})),k,k==="tare"?0:.001,k==="tare"||k==="limit"?"kg":"mm"))}
-            </div>
-            <button className={css.primary} type="button" data-testid="studio-add-pallet" disabled={!available||!selection.every(loose)||!!doc.source?.palletization||!!request.floorPallets||request.mode==="single"} onClick={deckAdd}>{t.pallet}</button>
+            <button className={css.accent} type="button" data-testid="studio-add-pallet" disabled={!available||!selection.every(loose)||!!doc.source?.palletization||!!request.floorPallets||request.mode==="single"} onClick={deckAdd}>{t.pallet}</button>
             {tool("unpack",t.unpack,unpack,undefined,undefined,!!doc.source?.palletization||selectedDeck?.presetId!=="studio")}
-            {(doc.source?.palletization||request.floorPallets)&&<small>{t.fixed}</small>}
+            </>}
+            {!canBuild&&<small>{decks.length?t.fixed:t.locked}</small>}
           </>}
         </div>
         <small className={css.foot}>{t.draft}</small>
@@ -673,5 +768,15 @@ export default function PlacementStudio(props:Props){
       <div className={css.row}><button type="button" onClick={()=>setConfirm(null)}>{t.cancel}</button>
         <button type="button" data-testid="studio-confirm" className={css.primary} onClick={()=>{setConfirm(null);confirm.go();}}>{t.confirmAction}</button></div>
     </dialog>}
+    {editing&&<PalletDesk deck={editing} boxes={deckRows(items,editing)} plan={doc.source} products={request.products}
+      stock={doc.source?.palletization?undefined:spareCartons(items)} initialGap={gap} headroom={size.z-editing.z-editing.dz}
+      onClose={()=>setEditing(undefined)} onApply={(rows,inset)=>{
+        const next=applyDeck(items,editing,rows,inset,rules,!!doc.source?.palletization);
+        const fixed=doc.source?.palletization;
+        const source=fixed?arrangePallet(doc.source!,request.products,editing.id,rows,inset):doc.source;
+        const edited=fixed?[...new Set([...(doc.edited??[]),editing.id])]:doc.edited;
+        commit({...doc,source,items:next,edited},[editing.id]);setEditing(undefined);
+        setTab("pallet");setSide(editing.staged?"bay":"inside");setDock(null);setFocus(n=>n+1);
+      }}/>}
   </dialog>;
 }

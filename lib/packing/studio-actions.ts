@@ -1,3 +1,7 @@
+import {activePalletBase} from "./pallet-base-library";
+import {withCatalogPallet} from "./packaging-presets";
+import {DEFAULT_PALLET_BUILD} from "./loading-workflow";
+import {parsePackaging} from "./packaging";
 import type { StudioItem as Item, StudioPoint as Point } from "./studio-types";
 import { bounds,point,translated,validPlacement,rack,origin,type StudioRules } from "./studio-geometry";
 
@@ -50,17 +54,29 @@ export function placeInside(selected:Item[],others:Item[],r:StudioRules){
   }
   throw Error("invalid");
 }
-export type DeckSpec={length:number;width:number;height:number;tare:number;limit:number};
+export type DeckSpec={length:number;width:number;height:number;tare:number;limit:number;profile?:string};
+export function referenceBase(profile:string|undefined,length:number,width:number,height:number){
+  if(!profile)return undefined;
+  const model=activePalletBase(profile,length,width,height);
+  if(!model)throw Error("pallet");
+  return parsePackaging(withCatalogPallet(DEFAULT_PALLET_BUILD.config,model).packaging);
+}
+export function emptyDeck(spec:DeckSpec,id:string,num:number):Extract<Item,{kind:"pallet"}>{
+  if(![spec.length,spec.width,spec.height,spec.limit].every(n=>Number.isFinite(n)&&n>0)||
+    !Number.isFinite(spec.tare)||spec.tare<0||num>200)throw Error("pallet");
+  return {kind:"pallet",id,group:"pallet:"+id,presetId:"studio",name:"P-"+num,dx:spec.length,dy:spec.width,dz:spec.height,
+    ...origin,packaging:referenceBase(spec.profile,spec.length,spec.width,spec.height),weight:spec.tare,maxLoad:spec.limit,orientation:"LWH",staged:true};
+}
 export function addDeck(selected:Item[],spec:DeckSpec,id:string,num:number){
   const b=bounds(selected);
   if(!selected.length||selected.some(i=>i.kind!=="box"||i.palletIds?.length||i.staged!==selected[0].staged||i.locked)
-      ||!Object.values(spec).every(v=>Number.isFinite(v)&&v>=0)||!spec.limit||!spec.height
+      ||!spec.limit||!spec.height
       ||b.dx>spec.length+1e-6||b.dy>spec.width+1e-6||selected.reduce((a,i)=>a+i.weight,0)>spec.limit+1e-6)
     throw Error("pallet");
-  const group="pallet:"+id;
-  const deck:Item={kind:"pallet",id,group,presetId:"studio",name:"P-"+num,dx:spec.length,dy:spec.width,dz:spec.height,
-    x:Math.max(0,b.x-(spec.length-b.dx)/2),y:selected[0].staged?b.y-(spec.width-b.dy)/2:Math.max(0,b.y-(spec.width-b.dy)/2),
-    z:0,weight:spec.tare,maxLoad:spec.limit,orientation:"LWH",staged:selected[0].staged};
+  const deck=emptyDeck(spec,id,num),group=deck.group;
+  deck.x=Math.max(0,b.x-(spec.length-b.dx)/2);
+  deck.y=selected[0].staged?b.y-(spec.width-b.dy)/2:Math.max(0,b.y-(spec.width-b.dy)/2);
+  deck.staged=selected[0].staged;
   const moved=translated(selected,{x:deck.x-b.x+(spec.length-b.dx)/2,y:deck.y-b.y+(spec.width-b.dy)/2,z:spec.height-b.z},deck.staged);
   return [deck,...moved.map(i=>({...i,group,palletIds:[id]}))];
 }

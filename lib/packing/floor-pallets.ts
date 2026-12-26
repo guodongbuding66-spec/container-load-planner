@@ -155,7 +155,7 @@ export function palletSupportBoxes(pallets: PlacedPallet[]): PlacedBox[] {
 }
 export function palletSupportProducts(pallets: PlacedPallet[]): ProductInput[] {
   // One product per physical support keeps different dimensions, payloads and weights independently verifiable.
-  return pallets.map(p => ({ id: p.id, sku: p.id, name: p.name, length: p.dx, width: p.dy, height: p.dz, weight: p.weight, quantity: 1, priority: 0, rotationPolicy: "fixed", stackable: true, maxStackLayers: 0, maxTopLoadKg: p.maxLoad-deckSupportMass(p), color: "#b68d5d" }));
+  return pallets.map(p => ({ id: p.id, sku: p.id, name: p.name, length: p.unrotated?.[0]??p.dx, width: p.unrotated?.[1]??p.dy, height: p.dz, weight: p.weight, quantity: 1, priority: 0, rotationPolicy: "fixed", stackable: true, maxStackLayers: 0, maxTopLoadKg: p.maxLoad-deckSupportMass(p), color: "#b68d5d" }));
 }
 export function palletAnchors(pallets: PlacedPallet[]): PlacedBox[] {
   return palletSupportBoxes(pallets).map(b => ({ ...b, productId: b.id }));

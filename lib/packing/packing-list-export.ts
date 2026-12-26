@@ -1,3 +1,5 @@
+import {hasYaw,poseColumns,poseValues} from "./pose-export";
+import {physicalSize} from "./pose-frame";
 import {mixedGapDocument} from "./mixed-gap-document";
 import type { PackingResult, ProductInput } from "./types";
 import { estimateDunnageBom } from "./trade-compliance";
@@ -47,7 +49,8 @@ export function buildPackingListLines(plan: PackingResult, products: readonly Pr
   for (const box of plan.placements) {
     const prod = prodMap.get(box.productId);
     const key = box.productId;
-    const vol = (box.dx * box.dy * box.dz) / 1e9;
+    const [dx,dy,dz]=physicalSize(box);
+    const vol = dx*dy*dz/1e9;
     const prev = grouped.get(key);
     if (prev) {
       prev.cartons += 1;
@@ -58,8 +61,8 @@ export function buildPackingListLines(plan: PackingResult, products: readonly Pr
         name: prod?.name || box.sku,
         cartons: 1,
         unitGross: box.weight,
-        length: prod?.length ?? box.dx,
-        width: prod?.width ?? box.dy,
+        length: prod?.length ?? dx,
+        width: prod?.width ?? dy,
         height: prod?.height ?? box.dz,
         totalCbm: vol,
         customer: prod?.orderLine?.customer ?? "",
@@ -190,6 +193,17 @@ export async function createPackingListWorkbook(
   ws.addRow([l?.volumeNote ?? "Carton CBM excludes transport packaging / 外箱体积不含托盘与围护包络"]);
   appendShipmentMassSummary(wb, plan, lines, meta.locale, meta.localizedSheetNames);
 
+  if(hasYaw(plan)){
+    const sheet=wb.addWorksheet("XYZ · Rz",{views:[{state:"frozen",ySplit:1}]});
+    const header=["#","ID","SKU","↳ ID","XYZ","X (mm)","Y (mm)","Z (mm)","ΔX (mm)","ΔY (mm)","ΔZ (mm)",...poseColumns];
+    sheet.addRow(header).font={bold:true};
+    sheet.columns.forEach((col,i)=>{col.width=i===0?7:i<4?26:19;});
+    for(const b of [...(plan.pallets??[]),...plan.placements]){
+      const cargo="productId" in b;
+      sheet.addRow([cargo?sheet.rowCount-(plan.pallets?.length??0):0,b.id,cargo?b.sku:"",cargo?b.palletIds?.join("/")??"":"",b.orientation,b.x,b.y,b.z,b.dx,b.dy,b.dz,...poseValues(b)]);
+    }
+    sheet.autoFilter={from:{row:1,column:1},to:{row:sheet.rowCount,column:header.length}};
+  }
   const buffer = await wb.xlsx.writeBuffer();
   return new Uint8Array(buffer as ArrayBuffer);
 }
