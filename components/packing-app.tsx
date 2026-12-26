@@ -81,7 +81,7 @@ import {prepareBarcodeEncoder} from "../lib/packing/code-generator";
 import { parseShippingMark } from "../lib/packing/shipping-mark";
 import {adoptOrderDelivery,inheritOrderDelivery,orderDelivery,copyOrderRows,importOrderRows,updateOrderQuantities,assertOrderReferences,parseOrderLine} from "../lib/packing/order-lines";
 import { shapeDetails, shapeCanSupport } from "../lib/packing/cargo-shape";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { CameraProjection, CameraView } from "../lib/packing/camera-fit";
 import {
@@ -236,6 +236,7 @@ const BearingRules = dynamic(() => import("./planning-upgrades").then(m => m.Bea
 const UnloadedReasons = dynamic(() => import("./planning-upgrades").then(m => m.UnloadedReasons), { ssr:false, loading: loadingPanel });
 const ManualPlan = dynamic(() => import("./planning-upgrades").then(m => m.ManualPlan), { ssr:false, loading: loadingPanel });
 const FieldGuide = dynamic(() => import("./planning-upgrades").then(m => m.FieldGuide), { ssr:false, loading: loadingPanel });
+const LoadMix = dynamic(() => import("./load-mix").then(m => m.LoadMix), {ssr:false, loading:loadingPanel});
 const FleetPlanner = dynamic(() => import("./planning-upgrades").then(m => m.FleetPlanner), { ssr:false, loading: loadingPanel });
 const PalletBuildSettings = dynamic(() => import("./pallet-build-settings").then(m => m.PalletBuildSettings), { ssr:false, loading: loadingPanel });
 const PalletManifest = dynamic(() => import("./pallet-manifest").then(m => m.PalletManifest), { ssr:false, loading: loadingPanel });
@@ -538,6 +539,7 @@ export function PackingApp() {
   const [studioOpen,setStudioOpen]=useState(false);
   const [studioGroups,setStudioGroups]=useState<{planId:string;groups:Record<string,string>}>();
   const [workflowStep, setWorkflowStepRaw] = useState<WorkflowStep>(1);
+  const [mixOpened,setMixOpened]=useState(false);
   const [maxReachedStep, setMaxReachedStep] = useState<WorkflowStep>(1);
   const setWorkflowStep = useCallback((next: WorkflowStep | ((prev: WorkflowStep) => WorkflowStep)) => {
     setWorkflowStepRaw((prev) => {
@@ -2527,11 +2529,15 @@ export function PackingApp() {
     setMode(next==="single-capacity"?"single":"mixed");
     markDirty();
   };
-  const maxUnlockedStep = Math.max(workflowStep, maxReachedStep, result ? 7 : 1) as WorkflowStep;
+  const mixEligible=mode==="mixed"&&(workflow==="direct"||workflow==="palletized");
+  const canMix=mixEligible&&!!result&&!dirty&&status!=="working"&&!resultAudit?.hasErrors&&!hasPendingDimensionChanges&&!invalidNumericFields.size;
+  const maxUnlockedStep = canMix ? 8 : Math.min(7,Math.max(workflowStep, maxReachedStep, result ? 7 : 1)) as WorkflowStep;
   const goToStep=(step:WorkflowStep,anchor?:string,focusDestination=false)=>{
     if (orderImportActive.current) return false;
     setToolsOpen(false);
     const maxAllowedStep = Math.max(maxUnlockedStep, simpleMode && workflowStep === 1 ? 3 : workflowStep + 1);
+    if(step===8&&!canMix)return false;
+    if(step===8)setMixOpened(true);
     if(step>maxAllowedStep){
       setMessage({source:"请按顺序完成当前步骤。",english:"Complete the steps in order."});
       return false;
@@ -3510,6 +3516,7 @@ export function PackingApp() {
         </section>}
         {workflowStep===7 && <section className="wizard-page" aria-label={tr("第七步：查看方案","Step 7: Results")}>
           <div className="wizard-page-heading"><div><h2>{tr(workflow === "pallet-only" ? "打托方案" : "装箱方案", workflow === "pallet-only" ? "Pallet plan" : "Loading plan")}</h2><p>{workflow==="pallet-only"?tr("独立托盘编组","Independent pallet layout"): <>{transportSpaceName(result?.container ?? container)} · {isPalletWorkflow?tr("先打托，再装柜","Palletize first, then load"):floorPallets?tt`使用托盘 ${showDims(floorPallets.length,floorPallets.width,floorPallets.height)}`:tr("直接装柜，无底层托盘")}</>}</p></div><div className="studio-actions">
+            {mixEligible&&<button type="button" className="button primary" data-testid="open-load-mix" disabled={!canMix} onClick={()=>goToStep(8)}>8 · {workflowStepLabel(8,workflow)} <ChevronRight size={16}/></button>}
             {result?.palletization&&<FreePalletButton key={result.id} only={workflow==="pallet-only"} plan={result} products={activeProducts}
               disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors||studioOpen} onAdopt={adoptDeckLayout}/>}
             {workflow!=="pallet-only"&&openStudio}<button className="button" onClick={()=>goToStep(3)}><ChevronLeft size={16}/>{tr("修改货物或布置","Edit cargo or layout")}</button></div></div>
@@ -4055,6 +4062,11 @@ export function PackingApp() {
 
         </section>}
 
+        {mixOpened&&workflowStep>=7&&canMix&&result&&<Activity mode={workflowStep===8?"visible":"hidden"}>
+          <LoadMix key={result.id} plan={result} request={{...fleetRequest,workflow,palletBuild:workflow==="palletized"?palletBuild:undefined,floorPallets:isPalletWorkflow?undefined:floorPallets}}
+            custom={customContainers} back={()=>goToStep(7)} />
+        </Activity>}
+        {workflowStep===8&&!canMix&&<button className="button primary" onClick={()=>goToStep(result?7:3)}>{tr("上一步","Back")}</button>}
         {workflowStep<7&&<div className="stage-action-bar">
           {workflowStep>1&&<button type="button" className="button ghost" onClick={()=>goToStep((simpleMode&&workflowStep===3?1:workflowStep-1) as WorkflowStep)}><ChevronLeft size={17}/>{tr("上一步","Back")}</button>}
           <span className="stage-context">{workflow==="pallet-only"?tr("只打托","Palletize only"):transportSpaceName(container)}

@@ -1,0 +1,346 @@
+import type {ContainerSpec,PackingRequest,PackingResult,ProductInput} from "./types";
+import type {FleetLoad} from "./fleet";
+import {reviewPlan,type ReviewCheck} from "./plan-review";
+import {fleetPool} from "./fleet-inventory";
+import {DEFAULT_PALLET_BUILD} from "./loading-workflow";
+import {looseReservationErrors} from "./loose-cargo";
+import {packLoadingWorkflow} from "./pack-loading";
+import {alignMixDoor} from "./mix-door";
+import {accessReviewLimit,auditAccess,type PathIssue} from "./access";
+import {EMPTY_ORDER_LINE,orderDelivery} from "./order-lines";
+import {availablePackingVolume} from "./site-exclusions";
+import {normalizedSetCode,normalizedUnitsPerSet} from "./set-utils";
+
+export type Scope="balance"|"fill"|"all";
+export type Handling="inherit"|"loose"|"pallet";
+export type MixLine={product:ProductInput; extra:boolean; required:boolean; group:string; handling:Handling; stop:number; loose:number};
+export type Vehicle={container:ContainerSpec; rate:number|null};
+export type MixInput={request:PackingRequest; scope:Scope; lines:MixLine[]; options:Vehicle[]; limit:number};
+export type MixLoad={plan:PackingResult; products:ProductInput[]; route:"ok"|"blocked"|"unknown"; routeReason?:PathIssue["reason"]|"limit"; failedChecks?:ReviewCheck["id"][]; moves:number; rate:number|null};
+export type MixPlan={loads:MixLoad[]; left:number[]; missing:number; added:number; utilization:number; freight:number|null; moves:number; issues:number; unknown:number; failures:number};
+export type MixReport={plans:MixPlan[]; attempts:number; limited:boolean; rejected:number};
+export type MixGoal="space"|"money"|"handling";
+export type MixError="invalid"|"kit"|"none"|"failed";
+
+export const boxVolume=(p:ProductInput)=>p.length*p.width*p.height;
+export function orderScope(request:PackingRequest,plan:PackingResult,scope:Scope){
+  const loaded=new Map<string,number>(),loose=new Map<string,number>();
+  for(const b of plan.placements){
+    loaded.set(b.productId,(loaded.get(b.productId)??0)+1);
+    if(!b.palletIds?.length)loose.set(b.productId,(loose.get(b.productId)??0)+1);
+  }
+  const lines:MixLine[]=request.products.map(product=>{
+    const n=loaded.get(product.id)??0;
+    const q=scope==="fill"?n:scope==="balance"?product.quantity-n:product.quantity;
+    const reserved=request.workflow==="palletized"?(request.palletBuild?.looseQuantities?.[product.id]??0):product.quantity;
+    const used=loose.get(product.id)??0;
+    return {product:{...product,autoQuantity:false,quantity:q},extra:false,required:true,group:"",handling:"inherit",
+      stop:product.orderLine?.stop??request.delivery?.[product.id]?.stop??0,
+      loose:request.workflow!=="palletized"?q:scope==="fill"?used:scope==="balance"?reserved-used:reserved};
+  });
+  return lines.filter(l=>l.product.quantity>0);
+}
+
+export function mixCompare(goal:MixGoal,a:MixPlan,b:MixPlan){
+  // Never buy a cheaper result by dropping required cartons or ignoring a blocked route.
+  // No stop data leaves *every* shipment unverified, whether it uses one
+  // vehicle or several. A count here would silently override a lower quote.
+  const gate=a.missing-b.missing||a.issues-b.issues||a.failures-b.failures||Number(a.unknown>0)-Number(b.unknown>0);
+  const cost=a.freight!==null&&b.freight!==null?a.freight-b.freight:Number(a.freight===null)-Number(b.freight===null);
+  const count=a.loads.length-b.loads.length, space=b.utilization-a.utilization;
+  const noAddition=Number(!a.added)-Number(!b.added);
+  return gate||(goal==="money"?cost||count||space:goal==="handling"?noAddition||a.moves-b.moves||count||space:count||space)
+    ||b.added-a.added||a.moves-b.moves;
+}
+
+function prepare(input:MixInput) {
+  const {request,lines,options,limit}=input;
+  if(input.scope==="fill"&&(options.length!==1||options[0].container.id!==request.container.id||lines.some(l=>!l.extra&&!l.required)))throw Error("invalid");
+  const ids=new Set(lines.map(l=>l.product.id));
+  if(request.mode!=="mixed"||!lines.length||ids.size!==lines.length||!options.length||new Set(options.map(v=>v.container.id)).size!==options.length||!Number.isInteger(limit)||limit<1||limit>40||
+    options.some(o=>o.rate!==null&&(!Number.isFinite(o.rate*limit)||o.rate<0))||
+    lines.some(l=>!l.product.id.trim()||!l.product.sku.trim()||!Number.isInteger(l.product.quantity)||l.product.quantity<1||l.product.quantity>1000000||
+    !Number.isInteger(l.stop)||l.stop<0||l.stop>999||[l.product.length,l.product.width,l.product.height,l.product.weight].some(n=>!Number.isFinite(n)||n<=0)))throw Error("invalid");
+  const groups=new Map<string,number[]>(),kits=new Map<string,number[]>();
+  const products=lines.map(({product:p,group,stop,required},i)=>{
+    const kit=normalizedSetCode(p);
+    for(const [map,key] of [[kits,kit],[groups,group.trim()]] as const){
+      if(!key)continue;
+      const members=map.get(key);
+      if(members)members.push(i);else map.set(key,[i]);
+    }
+    const original=p.orderLine??request.delivery?.[p.id];
+    return {...p,mustLoad:required,autoQuantity:false,orderLine:stop||original?{...EMPTY_ORDER_LINE,...original,stop}:undefined};
+  });
+  for(const kit of kits.values()){
+    const sets=kit.map(i=>products[i].quantity/normalizedUnitsPerSet(products[i]));
+    if(sets.some(n=>!Number.isInteger(n)||n!==sets[0])||kit.some(i=>lines[i].required!==lines[kit[0]].required||
+      lines[i].group.trim()!==lines[kit[0]].group.trim()))throw Error("kit");
+  }
+  const loose=Object.fromEntries(lines.map(l=>[l.product.id,l.handling==="pallet"?0:l.handling==="loose"?l.product.quantity:l.loose]));
+  if(Object.values(loose).some(q=>!Number.isSafeInteger(q)||q<0))throw Error("invalid");
+  if(looseReservationErrors(loose,products).length)throw Error("kit");
+  const needsPallet=products.some(p=>loose[p.id]<p.quantity);
+  // A direct floor support layout is not interchangeable with prepared units.
+  if(request.floorPallets&&needsPallet)throw Error("invalid");
+  const build=request.palletBuild??DEFAULT_PALLET_BUILD;
+  // Keep zero-demand source rows for package eligibility and accessory references.
+  const all=[...products,...request.products.filter(p=>!ids.has(p.id)).map(p=>({...p,autoQuantity:false,quantity:0,mustLoad:false}))];
+  const base:PackingRequest={...request,preparedPalletLayout:undefined,workflow:needsPallet?"palletized":"direct",
+    products:all,delivery:orderDelivery(all),palletBuild:needsPallet?{...build,looseQuantities:loose}:undefined};
+  return {base,groups:[...groups.values()],kits:[...kits.values()]};
+}
+
+function review(plan:PackingResult,products:ProductInput[],rate:number|null):MixLoad{
+  const moves=plan.palletization?(plan.pallets?.length??0)+plan.placements.filter(p=>!p.palletIds?.length).length:plan.placements.length;
+  const audit=moves<=accessReviewLimit(plan)?auditAccess(plan):null;
+  // Match reviewPlan: running out of maneuver-search budget is inconclusive.
+  const blocker=audit?.issues.find(i=>i.reason!=="unassigned"&&i.reason!=="search");
+  const routeReason=!audit?"limit":blocker?.reason??audit.issues[0]?.reason;
+  return {plan,products,rate,moves,routeReason,route:blocker?"blocked":routeReason?"unknown":"ok"};
+}
+
+// Add the quoted decimal amounts as integers on a shared scale, including
+// scientific notation. A floating-point residue must not win a freight tie.
+function totalFreight(loads:MixLoad[]):number|null{
+  const terms:{digits:string;power:number}[]=[];
+  for(const {rate} of loads){
+    if(rate===null)return null;
+    const [mantissa,exponent]=rate.toExponential().split("e");
+    const digits=mantissa.replace(".","");
+    terms.push({digits,power:Number(exponent)+1-digits.length});
+  }
+  const scale=Math.min(0,...terms.map(t=>t.power));
+  const sum=terms.reduce((n,t)=>n+BigInt(t.digits+"0".repeat(t.power-scale)),BigInt(0));
+  return Number(sum.toString()+"e"+scale);
+}
+
+function summarize(lines:MixLine[],loads:MixLoad[]):MixPlan{
+  const counts=new Map<string,number>();
+  let volume=0,capacity=0,moves=0,issues=0,unknown=0;
+  for(const {plan,route,moves:n} of loads){
+    for(const b of plan.placements)counts.set(b.productId,(counts.get(b.productId)??0)+1);
+    // Keep packaging out of the objective: adding pallets must not improve the cargo score.
+    volume+=plan.summaries.reduce((s,b)=>s+b.loadedVolume,0);
+    capacity+=plan.metrics.effectiveVolume;
+    moves+=n;issues+=Number(route==="blocked");unknown+=Number(route==="unknown");
+  }
+  let missing=0,added=0;
+  const left=lines.map(({product:p,required})=>{
+    const used=counts.get(p.id)??0;
+    if(required)missing+=p.quantity-used;else added+=used;
+    return p.quantity-used;
+  });
+  return {loads,left,missing,added,moves,issues,unknown,freight:totalFreight(loads),failures:0,utilization:capacity?volume/capacity:0};
+}
+
+export function compareMix(input:MixInput,progress?:(done:number)=>void):MixReport{
+  const {base,groups,kits}=prepare(input);
+  const {options,lines,scope}=input;
+  const limit=scope==="fill"?1:input.limit;
+  const required=lines.map(l=>l.required);
+  const obligations=new Set(lines.filter(l=>l.required).map(l=>l.product.id));
+  const candidates=lines.flatMap((l,i)=>l.required||l.group.trim()||normalizedSetCode(l.product)?[]:[i]);
+  const solids=lines.every(l=>!l.product.solidModel&&(!l.product.cargoShape||l.product.cargoShape==="box")&&!l.product.nestingDeltaHeightMm);
+  const optional=lines.some(l=>!l.required);
+  // auditAccess keeps unassigned goods until after all known stops. Try
+  // stowing those goods deepest, without inventing a stop or verifying it.
+  const stops=[...new Set(lines.map(l=>l.stop))].sort((a,b)=>(a||Infinity)-(b||Infinity));
+  const hasStops=stops.length>1;
+  const stopPriority=new Map(stops.map((stop,i)=>[stop,Math.round(100*(i+1)/stops.length)]));
+  const plans:MixPlan[]=[],seen=new Set<string>();
+  let attempts=0,rejected=0,limited=false;
+  const budget=Math.max(48,options.length*limit+12);
+  const started=Date.now();
+  function exhausted(){
+    return limited ||= attempts>=budget||Date.now()-started>45000;
+  }
+  function remember(loads:MixLoad[]){
+    if(!loads.length)return;
+    const plan=summarize(lines,loads);
+    const key=JSON.stringify(loads.map(l=>[l.plan.container.id,l.route,l.plan.placements.map(b=>[b.productId,b.x,b.y,b.z,b.dx,b.dy,b.dz])]));
+    if(seen.has(key))return;
+    seen.add(key);
+    // An order-line obligation can be satisfied by a later load. Keep missing counts
+    // visible across the fleet without declaring complete lines short on every truck.
+    plan.loads=loads.map(l=>{
+      const products=l.products.map((p,i)=>p.mustLoad&&plan.left[i]===0?{...p,mustLoad:false}:p);
+      const checks=reviewPlan(l.plan,products);
+      plan.failures+=checks.failed;
+      return {...l,products,failedChecks:checks.checks.filter(c=>c.state==="fail").map(c=>c.id)};
+    });
+    plans.push(plan);
+  }
+  // Same-group rows are indivisible, unlike a kit that can ship several complete sets.
+  function tryOne(pool:PackingRequest,option:Vehicle,kind:string,include:(i:number)=>boolean,cap?:number[],fragmented?:Set<number>):MixLoad|undefined{
+    if(exhausted())return;
+    const offer=pool.products.map((p,i)=>{
+      const route=kind==="route"&&i<lines.length;
+      const priority=route?stopPriority.get(lines[i].stop)!:kind==="reverse"?100-p.priority:p.priority;
+      return {...p,quantity:i<lines.length&&include(i)?Math.min(p.quantity,cap?.[i]??p.quantity):0,priority};
+    });
+    if(!offer.some(p=>p.quantity>0))return;
+    const build=pool.palletBuild;
+    const quotas=Object.fromEntries(offer.map(p=>[p.id,Math.min(p.quantity,build?.looseQuantities?.[p.id]??0)]));
+    const work:PackingRequest={...pool,container:option.container,products:offer,
+      palletBuild:build?{...build,looseQuantities:quotas}:undefined};
+    attempts++;progress?.(attempts);
+    try{
+      const plan=alignMixDoor(work,packLoadingWorkflow(work),()=>{
+        if(exhausted())return false;
+        attempts++;progress?.(attempts);return true;
+      });
+      if(!plan.validation.valid||!plan.placements.length){rejected++;return;}
+      const used=new Map<string,number>();
+      for(const b of plan.placements)used.set(b.productId,(used.get(b.productId)??0)+1);
+      const broken=groups.filter(g=>g.some(i=>used.has(offer[i].id))&&g.some(i=>(used.get(offer[i].id)??0)!==lines[i].product.quantity));
+      if(broken.length){
+        for(const group of broken)for(const i of group)fragmented?.add(i);
+        rejected++;return;
+      }
+      const load=review(plan,offer,option.rate);
+      // Selection and physical order are separate. A first-stop mandatory
+      // carton may need to enter *after* a later-stop optional carton. Replay
+      // only the selected quantities, preserving the actual loose allocation.
+      if(hasStops&&load.route==="blocked"&&kind!=="replay"&&!exhausted()){
+        const selected=offer.map((p,i)=>({...p,quantity:used.get(p.id)??0,mustLoad:true,
+          priority:i<lines.length?stopPriority.get(lines[i].stop)!:p.priority}));
+        const loose:Record<string,number>={};
+        for(const b of plan.placements)if(!b.palletIds?.length)loose[b.productId]=(loose[b.productId]??0)+1;
+        const retry=tryOne({...work,products:selected,palletBuild:build?{...build,looseQuantities:loose}:undefined},option,"replay",()=>true);
+        if(retry&&retry.route!=="blocked"&&retry.plan.placements.length===plan.placements.length){
+          return {...retry,products:retry.products.map((p,i)=>({...p,mustLoad:offer[i].mustLoad}))};
+        }
+      }
+      return load;
+    }catch{rejected++;return;}
+  }
+  const groupOf=new Map(groups.flatMap(g=>g.map(i=>[i,g] as const)));
+  const unitOf=new Map([...kits,...groups].flatMap(g=>g.map(i=>[i,g] as const)));
+  const core=[...required];
+  for(const g of groups)if(g.some(i=>required[i]))for(const i of g)core[i]=true;
+  function run(vehicles:Vehicle[],kind:string,only?:number,prefix:MixLoad[]=[]){
+    const loads:MixLoad[]=[...prefix];
+    for(let index=loads.length;index<limit&&!exhausted();index++){
+      const committed:FleetLoad[]=loads.map(l=>({plan:l.plan,cost:l.rate??0}));
+      const pool=fleetPool(base,committed).request;
+      if(index&&!pool.products.some((p,i)=>p.quantity&&required[i]))break;
+      const proposals:MixLoad[]=[];
+      for(const v of vehicles){
+        const accepts=(i:number)=>core[i]||kind!=="base"&&(only===undefined||i===only||unitOf.has(i)&&unitOf.get(i)===unitOf.get(only));
+        const add=(l?:MixLoad)=>{
+          if(!l||required.some(Boolean)&&!l.plan.placements.some(b=>obligations.has(b.productId)))return false;
+          proposals.push(l);return true;
+        };
+        // A single fragmented group must not throw away all the other
+        // intact groups, or force a dedicated truck with empty space.
+        const fragmented=new Set<number>();
+        let found=false;
+        do{
+          const before=fragmented.size;
+          found=add(tryOne(pool,v,kind,i=>accepts(i)&&!fragmented.has(i),undefined,fragmented));
+          if(before===fragmented.size)break;
+        }while(!exhausted());
+        if(!found&&groups.length){
+          for(const g of groups){
+            if(!g.some(i=>accepts(i)&&pool.products[i].quantity>0)||exhausted())continue;
+            if(add(tryOne(pool,v,kind,i=>g.includes(i))))break;
+          }
+          add(tryOne(pool,v,kind,i=>accepts(i)&&!groupOf.has(i)));
+        }
+      }
+      if(!proposals.length)break;
+      const scored=proposals.map(l=>({l,p:summarize(lines,[...loads,l])}));
+      scored.sort((a,b)=>mixCompare(kind==="cost"?"money":"space",a.p,b.p));
+      const selected=scored[0].l;
+      // Debit only the chosen coordinates, never a rejected trial's inventory.
+      fleetPool(base,[...committed,{plan:selected.plan,cost:selected.rate??0}]);
+      loads.push(selected);
+    }
+    if(loads.length>prefix.length&&!(scope==="fill"&&summarize(lines,loads).missing))remember(loads);
+    return loads;
+  }
+  const uniform=options.map(v=>run([v],"normal"));
+  if(options.length>1&&limit>1){
+    run(options,"normal");
+    if(options.every(o=>o.rate!==null)){
+      run(options,"cost");
+      // Retain the prefixes of verified homogeneous fleets and reprice
+      // their last load with smaller vehicles. Greedy maximum counts at
+      // the first step otherwise rule out e.g. a cheaper 3 + 2 combination.
+      for(const loads of uniform){
+        if(loads.length<2||exhausted())continue;
+        // An incomplete low-cost fleet can instead finish by upgrading
+        // just its final vehicle, e.g. 2 + 2 + 3 instead of 3 + 3 + 2.
+        const incomplete=summarize(lines,loads).missing>0;
+        const alternatives=options.filter(o=>o.container.id!==loads[0].plan.container.id&&(incomplete||o.rate!<loads[0].rate!));
+        if(alternatives.length)run(alternatives,"cost",undefined,loads.slice(0,-1));
+      }
+    }
+  }
+  if(optional&&required.some(Boolean))for(const v of options)run([v],"base");
+  if(hasStops)for(const v of options)run([v],"route");
+  if(new Set(lines.map(l=>l.product.priority)).size>1)for(const v of options)run([v],"reverse");
+  // Probe non-greedy mixtures. The arithmetic bound only sets trial quantities.
+  // No space or weight estimate is accepted without generating actual placements.
+  if(candidates.length>1&&solids&&!exhausted()){
+    for(const [index,v] of options.entries()){
+      if(exhausted())break;
+      // A large order may leave a usable strip only in its last vehicle.
+      // Freeze earlier loads and respect their packaging and cargo debits.
+      const prefix=uniform[index].slice(0,-1);
+      const committed=prefix.map(l=>({plan:l.plan,cost:l.rate??0}));
+      const pool=fleetPool(base,committed).request;
+      const head=lines.map((_,i)=>core[i]?pool.products[i].quantity:0);
+      const residual=(metric:(p:ProductInput)=>number,stock:number)=>head.reduce((n,q,i)=>n-q*metric(lines[i].product),stock);
+      const free=residual(boxVolume,availablePackingVolume(v.container,base.clearance));
+      const kg=residual(p=>p.weight,v.container.maxWeight);
+      if(free<=0||kg<=0)continue;
+      const active=candidates.filter(i=>{
+        const p=pool.products[i];
+        return p.quantity>0&&boxVolume(p)<=free&&p.weight<=kg;
+      });
+      if(active.length<2)continue;
+      const bounds=active.map(i=>{
+        const p=pool.products[i];
+        return Math.floor(Math.min(p.quantity,free/boxVolume(p),kg/p.weight));
+      });
+      const probes:number[][]=[];
+      // Fair shares allow combinations that a single longest edge or priority sort misses.
+      for(const f of [1,.5,1.5]){
+        const cap=[...head];
+        active.forEach((i,j)=>cap[i]=Math.min(bounds[j],Math.max(1,Math.floor(f*bounds[j]/active.length))));
+        probes.push(cap);
+      }
+      for(let k=1;k<=6;k++)for(let j=0;j<Math.min(4,active.length);j++){
+        const cap=[...head],pivot=active[j];
+        cap[pivot]=bounds[j]<=7?Math.min(k,bounds[j]):Math.floor(k*bounds[j]/7);
+        const p=pool.products[pivot];
+        for(const i of active)if(i!==pivot){
+          const b=pool.products[i];
+          cap[i]=Math.min(b.quantity,Math.floor((free-cap[pivot]*boxVolume(p))/boxVolume(b)),Math.floor((kg-cap[pivot]*p.weight)/b.weight));
+        }
+        probes.push(cap);
+      }
+      const tested=new Set<string>();
+      for(const cap of probes){
+        if(exhausted())break;
+        if(tested.has(cap.join())||cap.some(n=>n<0)||active.filter(i=>cap[i]>0).length<2)continue;
+        tested.add(cap.join());
+        const load=tryOne(pool,v,"normal",()=>true,cap);
+        if(load&&!summarize(lines,[...prefix,load]).missing){
+          fleetPool(base,[...committed,{plan:load.plan,cost:load.rate??0}]);
+          remember([...prefix,load]);
+        }
+        if(tested.size>=12)break;
+      }
+    }
+  }
+  if(optional)for(let i=0;i<lines.length&&!exhausted();i++){
+    if(!core[i]&&(!unitOf.has(i)||unitOf.get(i)![0]===i)){
+      for(const v of options)run([v],"solo",i);
+    }
+  }
+  if(!plans.length)throw Error("none");
+  return {plans,attempts,limited,rejected};
+}

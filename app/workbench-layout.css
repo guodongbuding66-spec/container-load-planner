@@ -995,3 +995,10 @@ html:is(:lang(ru),:lang(it),:lang(pl),:lang(nl)) .cargo-workbench .cargo-entry-g
 .cargo-workbench .button.studio-entry { color:var(--text-primary);border:1px solid #168578; background:color-mix(in srgb,#14b8a6 12%,transparent);font-weight:650; }
 .cargo-workbench .button.studio-entry:hover { color:#fff; background:#086b64; }
 .cargo-workbench .button.studio-entry svg { flex-shrink:0; }
+
+@media (min-width: 1101px) {
+  .cargo-workbench .wizard-steps.wizard-steps-mix {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+  .cargo-workbench .wizard-steps-mix button strong { overflow-wrap: anywhere; }
+}
