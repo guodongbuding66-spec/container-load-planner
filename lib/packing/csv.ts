@@ -402,9 +402,10 @@ export function parseProductsCsv(text: string, colors: readonly string[], now = 
 }
 
 /** Separate material / installation list. Boolean callers retain the original headers and kind/phase codes. */
-export function buildContainerAccessoryCsv(plan:PackingResult,languageOrEnglish:UiLanguage|boolean=false,products?:readonly ProductInput[]){
+export function buildContainerAccessoryCsv(plan:PackingResult,languageOrEnglish:UiLanguage|boolean=false,products?:readonly ProductInput[],fixed=false){
  const language=typeof languageOrEnglish==="string"?languageOrEnglish:languageOrEnglish?"en":"zh";
- const localized=typeof languageOrEnglish==="string";
+ // Fixed files keep the original kind and phase codes, never the wrong locale.
+ const localized=!fixed&&typeof languageOrEnglish==="string";
  const t=(zh:string,english:string)=>accessoryCsvText(language,zh,english);
  const size=(zh:string,code:string)=>language==="zh"||language==="en"?code:t(zh,code);
  const header=[t("方案ID","Plan ID"),t("算法版本","Engine"),"ID",t("名称","Name"),t("用途","Purpose"),t("材料","Material"),t("数量","Quantity"),t("单件计划kg","Planned unit kg"),t("合计计划kg","Planned row kg"),"X(mm)","Y(mm)","Z(mm)",size("长度 (mm)","L(mm)"),size("宽度 (mm)","W(mm)"),size("高度 (mm)","H(mm)"),t("安装阶段","Phase"),t("前置附件","Prior accessories"),t("关联货物ID","Related product IDs"),t("最早装箱步骤后","Earliest after carton step"),t("未全部装入货物","Cargo not fully loaded"),t("来源","Source"),t("版本","Revision"),t("备注","Notes"),t("核验范围","Scope"),t("支承声明JSON","Support declaration JSON"),t("上方累计kg","Cumulative upper kg"),t("支承静载状态","Support static load state")];

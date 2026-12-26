@@ -11,14 +11,24 @@ export type AuditIssueCode =
   | "oversized_for_container"
   | "total_weight_over_payload";
 
-export interface OrderAuditIssue {
+// Keep user-entered SKU and kit codes out of localization keys. Legacy
+// programmatic consumers still receive both fully interpolated messages.
+type AuditMessage = {
+  template: readonly [zh:string, en:string, values:readonly (string | number)[]];
+  messageZh: string;
+  messageEn: string;
+};
+function auditMessage(zh:string, en:string, ...values:(string | number)[]):AuditMessage {
+  const render = (template:string) => template.replace(/\{(\d+)\}/g, (_, slot) => String(values[Number(slot)]));
+  return {template:[zh, en, values], messageZh:render(zh), messageEn:render(en)};
+}
+
+export interface OrderAuditIssue extends AuditMessage {
   id: string;
   code: AuditIssueCode;
   severity: AuditSeverity;
   sku?: string;
   productId?: string;
-  messageZh: string;
-  messageEn: string;
   fixable?: boolean;
 }
 
@@ -64,8 +74,7 @@ export function auditOrderInputs(
         code: "duplicate_sku",
         severity: "warn",
         sku,
-        messageZh: `检测到重复 SKU「${sku}」共 ${count} 行，请确认是否为不同客户批次或误重复导入。`,
-        messageEn: `Duplicate SKU "${sku}" appears ${count} times; verify if intentional.`,
+        ...auditMessage("检测到重复 SKU「{0}」共 {1} 行，请确认是否为不同客户批次或误重复导入。", "Duplicate SKU \"{0}\" appears {1} times; verify if intentional.", sku, count),
       });
     }
   }
@@ -85,8 +94,7 @@ export function auditOrderInputs(
         severity: "warn",
         sku: p.sku,
         productId: p.id,
-        messageZh: `${p.sku} 最大边仅 ${maxD} mm，而同单存在 ≥500 mm 货物，疑似混淆了 cm / inch 与 mm。`,
-        messageEn: `${p.sku} max edge is ${maxD} mm while other rows are ≥500 mm; check for cm/in vs mm mix-up.`,
+        ...auditMessage("{0} 最大边仅 {1} mm，而同单存在 ≥500 mm 货物，疑似混淆了 cm / inch 与 mm。", "{0} max edge is {1} mm while other rows are \u2265500 mm; check for cm/in vs mm mix-up.", p.sku, maxD),
       });
     } else if (maxD > 15000) {
       issues.push({
@@ -95,8 +103,7 @@ export function auditOrderInputs(
         severity: "error",
         sku: p.sku,
         productId: p.id,
-        messageZh: `${p.sku} 最大边达 ${maxD} mm（超 15 米），疑似多输了一位 0。`,
-        messageEn: `${p.sku} max edge is ${maxD} mm (>15m); check for extra digit.`,
+        ...auditMessage("{0} 最大边达 {1} mm（超 15 米），疑似多输了一位 0。", "{0} max edge is {1} mm (>15m); check for extra digit.", p.sku, maxD),
       });
     }
 
@@ -108,8 +115,7 @@ export function auditOrderInputs(
         severity: "warn",
         sku: p.sku,
         productId: p.id,
-        messageZh: `${p.sku} 外箱宽（${p.width}）大于长（${p.length}），建议核对长宽顺序。`,
-        messageEn: `${p.sku} width (${p.width}) exceeds length (${p.length}); verify L/W order.`,
+        ...auditMessage("{0} 外箱宽（{1}）大于长（{2}），建议核对长宽顺序。", "{0} width ({1}) exceeds length ({2}); verify L/W order.", p.sku, p.width, p.length),
       });
     }
 
@@ -124,8 +130,7 @@ export function auditOrderInputs(
           severity: "warn",
           sku: p.sku,
           productId: p.id,
-          messageZh: `${p.sku} 体积密度仅 ${density.toFixed(1)} kg/m³（偏轻），请核对单箱毛重是否误填为单件净重或漏零。`,
-          messageEn: `${p.sku} density is very low (${density.toFixed(1)} kg/m³); check gross weight.`,
+          ...auditMessage("{0} 体积密度仅 {1} kg/m³（偏轻），请核对单箱毛重是否误填为单件净重或漏零。", "{0} density is very low ({1} kg/m\u00b3); check gross weight.", p.sku, density.toFixed(1)),
         });
       } else if (density > 4500) {
         issues.push({
@@ -134,8 +139,7 @@ export function auditOrderInputs(
           severity: "warn",
           sku: p.sku,
           productId: p.id,
-          messageZh: `${p.sku} 体积密度达 ${Math.round(density)} kg/m³（异常偏重），请核对是否将克(g)误填为千克(kg)。`,
-          messageEn: `${p.sku} density is unusually high (${Math.round(density)} kg/m³); check g vs kg.`,
+          ...auditMessage("{0} 体积密度达 {1} kg/m³（异常偏重），请核对是否将克(g)误填为千克(kg)。", "{0} density is unusually high ({1} kg/m\u00b3); check g vs kg.", p.sku, Math.round(density)),
         });
       }
     }
@@ -151,8 +155,7 @@ export function auditOrderInputs(
           severity: "error",
           sku: p.sku,
           productId: p.id,
-          messageZh: `${p.sku}（${p.length}×${p.width}×${p.height} mm）超出当前柜体可用净空（${usableL}×${usableW}×${usableH} mm），将无法装入。`,
-          messageEn: `${p.sku} exceeds usable container dimensions (${usableL}×${usableW}×${usableH} mm).`,
+          ...auditMessage("{0}（{1}×{2}×{3} mm）超出当前柜体可用净空（{4}×{5}×{6} mm），将无法装入。", "{0} exceeds usable container dimensions ({4}\u00d7{5}\u00d7{6} mm).", p.sku, p.length, p.width, p.height, usableL, usableW, usableH),
         });
       }
     }
@@ -175,8 +178,7 @@ export function auditOrderInputs(
         severity: "warn",
         sku: code,
         fixable: true,
-        messageZh: `套装「${code}」各成员箱数与套内比例不完全匹配（当前最多配齐 ${minComplete} 完整套），存在无法成套尾箱。`,
-        messageEn: `Kit "${code}" member quantities do not form equal whole sets (max ${minComplete} complete sets).`,
+        ...auditMessage("套装「{0}」各成员箱数与套内比例不完全匹配（当前最多配齐 {1} 完整套），存在无法成套尾箱。", "Kit \"{0}\" member quantities do not form equal whole sets (max {1} complete sets).", code, minComplete),
       });
     }
   }
@@ -188,8 +190,7 @@ export function auditOrderInputs(
       id: "payload-over",
       code: "total_weight_over_payload",
       severity: "warn",
-      messageZh: `订单总毛重 ${Math.round(totalOrderWeight).toLocaleString()} kg 超过单柜最大净载重（${container.maxWeight.toLocaleString()} kg）约 ${excessKg.toLocaleString()} kg，计算时将触发限重截断或需分柜。`,
-      messageEn: `Total order weight (${Math.round(totalOrderWeight).toLocaleString()} kg) exceeds container payload by ${excessKg.toLocaleString()} kg.`,
+      ...auditMessage("订单总毛重 {0} kg 超过单柜最大净载重（{1} kg）约 {2} kg，计算时将触发限重截断或需分柜。", "Total order weight ({0} kg) exceeds container payload by {2} kg.", Math.round(totalOrderWeight).toLocaleString(), container.maxWeight.toLocaleString(), excessKg.toLocaleString()),
     });
   }
 
@@ -348,6 +349,7 @@ export interface OrderAutoFixResult {
   fixCount: number;
   changesZh: string[];
   changesEn: string[];
+  changes: AuditMessage[];
 }
 
 /**
@@ -360,8 +362,7 @@ export interface OrderAutoFixResult {
 export function autoFixOrderInputs(products: readonly ProductInput[], confirmedCentimeterProductIds: readonly string[] = []): OrderAutoFixResult {
   const confirmedCm = new Set(confirmedCentimeterProductIds);
   const hasLargeMmItem = products.some((p) => Math.max(p.length, p.width, p.height) >= 500);
-  const changesZh: string[] = [];
-  const changesEn: string[] = [];
+  const changes: AuditMessage[] = [];
   const fixedProducts = products.map((p) => {
     let next = { ...p };
     const maxD = Math.max(next.length, next.width, next.height);
@@ -373,22 +374,21 @@ export function autoFixOrderInputs(products: readonly ProductInput[], confirmedC
         width: Math.round(next.width * 10),
         height: Math.round(next.height * 10),
       };
-      changesZh.push(`${p.sku}：已逐行确认原始单位为 cm，按 ×10 转为 ${next.length}×${next.width}×${next.height} mm`);
-      changesEn.push(`${p.sku}: converted confirmed cm input ×10 to ${next.length}×${next.width}×${next.height} mm`);
+      changes.push(auditMessage("{0}：已逐行确认原始单位为 cm，按 ×10 转为 {1}×{2}×{3} mm", "{0}: converted confirmed cm input \u00d710 to {1}\u00d7{2}\u00d7{3} mm", p.sku, next.length, next.width, next.height));
     }
     if (simpleBox && next.length > 0 && next.width > 0 && next.width > next.length * 1.05 && next.rotationPolicy !== "fixed") {
       const oldL = next.length;
       const oldW = next.width;
       next = { ...next, length: oldW, width: oldL };
-      changesZh.push(`${p.sku}：已互换长宽顺序（${oldL}×${oldW} → ${next.length}×${next.width} mm）`);
-      changesEn.push(`${p.sku}: swapped L/W order (${oldL}×${oldW} → ${next.length}×${next.width} mm)`);
+      changes.push(auditMessage("{0}：已互换长宽顺序（{1}×{2} → {3}×{4} mm）", "{0}: swapped L/W order ({1}\u00d7{2} \u2192 {3}\u00d7{4} mm)", p.sku, oldL, oldW, next.length, next.width));
     }
     return next;
   });
   return {
     fixedProducts,
-    fixCount: changesZh.length,
-    changesZh,
-    changesEn,
+    fixCount: changes.length,
+    changes,
+    changesZh: changes.map(c => c.messageZh),
+    changesEn: changes.map(c => c.messageEn),
   };
 }

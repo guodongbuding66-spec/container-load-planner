@@ -68,3 +68,15 @@ it("checks actual localized headings and no false safety certification",()=>{
  expect(ar[2][4]).toBe("حيز محجوز للتركيب");
  expect(ar[1][23]).toContain("غير متحقق منها");
 });
+
+it.each(SUPPORTED_LANGUAGES.map(({code})=>code))("keeps the protocol enums but localizes the fixed accessory download for %s",code=>{
+ const readable=parse(buildContainerAccessoryCsv(plan,code,[product]));
+ const fixed=parse(buildContainerAccessoryCsv(plan,code,[product],true));
+ expect(fixed[0]).toEqual(readable[0]);
+ expect(fixed.length).toBe(en.length);
+ for(let i=1;i<fixed.length;i++){
+  expect(fixed[i]).toEqual(readable[i].map((text,j)=>j===4||j===15?en[i][j]:text));
+ }
+ if(code==="zh"||code==="en")expect(fixed).toEqual(code==="zh"?zh:en);
+ else expect(fixed[0]).not.toEqual(zh[0]);
+});

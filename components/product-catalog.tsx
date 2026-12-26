@@ -1,13 +1,14 @@
 "use client";
 import {LocalFilePicker} from "./local-file-picker";
 import {useWorkbenchUnits} from "./workbench-units";
-import {tr, tt, useLanguage} from "./language";
+import {tr, tt, useLanguage, SUPPORTED_LANGUAGES, type UiLanguage} from "./language";
 import { ToolSummary } from "./workflow-tools";
 import { useMemo, useState } from "react";
 import { MAX_CATALOG_BYTES, catalogStore, importCatalog, calibrationReport, fieldCalibrationSignature, packagingSignature, type PackagingRecord, type FieldRecord } from "../lib/packing/catalog";
 import type { PreparedPalletLayout } from "../lib/packing/prepared-pallet-layout";
 import type { PackingResult,ProductInput } from "../lib/packing/types";
-import { customerReport } from "../lib/packing/field-report";
+import { prepareUiLanguage } from "../lib/packing/ui-supplement";
+import { translateUi } from "../lib/packing/translate-ui";
 function download(name:string,s:string,type="application/json"){const u=URL.createObjectURL(new Blob([s],{type})),a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000);}
 export function ProductCatalog({products,plan,preparedLayout,disabled,onProducts}:{products:ProductInput[];plan:PackingResult|null;preparedLayout?:PreparedPalletLayout;disabled:boolean;onProducts:(p:ProductInput[])=>void}){
   useLanguage();
@@ -47,8 +48,25 @@ export function ProductCatalog({products,plan,preparedLayout,disabled,onProducts
     ))}</article>)}</section><button className="button" onClick={()=>download(tr("包装与实装档案.json"),JSON.stringify({format:"cargo-fit-catalog",version:1,entries,records},null,2))}>{tr("导出完整档案含照片")}</button><label>{tr("导入档案（追加，不覆盖现有版本）")}<LocalFilePicker type="file" accept=".json" disabled={disabled} onChange={async e=>{const f=e.target.files?.[0];if(!f)return;try{if(f.size>MAX_CATALOG_BYTES)throw Error(tr("档案文件超过 50 MB"));await importCatalog(await f.text());await refresh();setMessage(tr("档案已完整导入，现有数据未覆盖。"));}catch(e){setMessage(String(e));}e.target.value="";}}/></label><p role="status">{message}</p></div></details>;
 }
 export function CustomerReportPanel({plan,products,disabled=false}:{plan:PackingResult;products:ProductInput[];disabled?:boolean}){
-  useLanguage();
-  const units=useWorkbenchUnits();
-  const [language,setLanguage]=useState<"zh"|"en">("zh"),[customer,setCustomer]=useState(""),[order,setOrder]=useState(""),[currency,setCurrency]=useState("USD"),[freight,setFreight]=useState("");
-  return <details className="upgrade-panel"><ToolSummary kind="report" title={tr("客户中英文报告")} description={tr("填写客户与报价信息，生成可打印的装柜报告。")}/><div className="upgrade-body"><div className="tool-form-grid"><label>{tr("语言")}<select value={language} onChange={e=>setLanguage(e.target.value as "zh"|"en")}><option value="zh">{tr("中文")}</option><option value="en">English</option></select></label><label>{tr("客户")}<input value={customer} maxLength={150} onChange={e=>setCustomer(e.target.value)}/></label><label>{tr("订单号")}<input value={order} maxLength={100} onChange={e=>setOrder(e.target.value)}/></label><label>{tr("币种")}<input value={currency} maxLength={8} onChange={e=>setCurrency(e.target.value)}/></label><label>{tr("本柜运费（可留空）")}<input inputMode="decimal" value={freight} onChange={e=>setFreight(e.target.value)}/></label></div><button className="button primary" disabled={disabled||freight!==""&&(!Number.isFinite(Number(freight))||Number(freight)<0)} onClick={()=>{if(disabled)return;download(language==="zh"?tr("客户装柜报告.html"):"Container-Loading-Report.html",customerReport(plan,products,{language,customer,order,currency,units,freight:freight.trim()?Number(freight):null}),"text/html;charset=utf-8");}}>{tr("下载客户报告／打印 PDF")}</button></div></details>;
+  const ui=useLanguage(),units=useWorkbenchUnits();
+  const [choice,setChoice]=useState<{ui:UiLanguage;value:UiLanguage}>();
+  const language=choice?.ui===ui?choice.value:ui;
+  const [busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
+  const [customer,setCustomer]=useState(""),[order,setOrder]=useState(""),[currency,setCurrency]=useState("USD"),[freight,setFreight]=useState("");
+  async function exportReport(){
+    if(disabled||busy)return;
+    setBusy(true);
+    setFailed(false);
+    try{
+      const [{customerReport}]=await Promise.all([import("../lib/packing/field-report"),prepareUiLanguage(language)]);
+      const title=translateUi("客户装柜报告",language,"Container Loading Report");
+      const report=customerReport(plan,products,{language,customer,order,currency,units,freight:freight.trim()?Number(freight):null});
+      download(title+".html",report,"text/html;charset=utf-8");
+    }catch{
+      setFailed(true);
+    }finally{
+      setBusy(false);
+    }
+  }
+  return <details className="upgrade-panel"><ToolSummary kind="report" title={tr("客户装柜报告","Container Loading Report")} description={tr("填写客户与报价信息，生成可打印的装柜报告。")}/><div className="upgrade-body"><div className="tool-form-grid"><label>{tr("语言")}<select value={language} disabled={busy} onChange={e=>setChoice({ui,value:e.target.value as UiLanguage})}>{SUPPORTED_LANGUAGES.map(option=><option lang={option.htmlLang} key={option.code} value={option.code}>{option.label}</option>)}</select></label><label>{tr("客户")}<input value={customer} maxLength={150} onChange={e=>setCustomer(e.target.value)}/></label><label>{tr("订单号")}<input value={order} maxLength={100} onChange={e=>setOrder(e.target.value)}/></label><label>{tr("币种")}<input value={currency} maxLength={8} onChange={e=>setCurrency(e.target.value)}/></label><label>{tr("本柜运费（可留空）")}<input inputMode="decimal" value={freight} onChange={e=>setFreight(e.target.value)}/></label></div><button className="button primary" aria-busy={busy} disabled={disabled||busy||freight!==""&&(!Number.isFinite(Number(freight))||Number(freight)<0)} onClick={exportReport}>{tr("下载客户报告／打印 PDF")}</button>{failed&&<p role="alert">{tr("导出失败，请重试","Export Failed; Please Retry")}</p>}</div></details>;
 }

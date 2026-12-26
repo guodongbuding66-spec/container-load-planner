@@ -1,0 +1,33 @@
+export const workbenchStartupCopy = {
+  zh: ["正在打开 CargoFit 工作台…", "重新加载"],
+  "zh-TW": ["正在開啟 CargoFit 工作台…", "重新載入"],
+  en: ["Opening the CargoFit workbench…", "Reload"],
+  de: ["CargoFit-Arbeitsbereich wird geöffnet…", "Neu laden"],
+  fr: ["Ouverture de l’espace de travail CargoFit…", "Recharger"],
+  es: ["Abriendo el área de trabajo de CargoFit…", "Volver a cargar"],
+  pt: ["Abrindo o espaço de trabalho do CargoFit…", "Recarregar"],
+  ja: ["CargoFitの作業画面を開いています…", "再読み込み"],
+  ko: ["CargoFit 작업 공간을 여는 중…", "새로고침"],
+  ar: ["جارٍ فتح مساحة عمل CargoFit…", "إعادة التحميل"],
+  ru: ["Открывается рабочая область CargoFit…", "Перезагрузить"],
+  it: ["Apertura dell’area di lavoro CargoFit…", "Ricarica"],
+  pl: ["Otwieranie obszaru roboczego CargoFit…", "Wczytaj ponownie"],
+  nl: ["CargoFit-werkruimte wordt geopend…", "Opnieuw laden"],
+};
+
+export const startupRecovery = {
+  zh: ["在本页重试", "刷新整个页面", "刷新后需要重新选择文件。确定刷新页面吗？"],
+  "zh-TW": ["在本頁重試", "重新載入整個頁面", "重新載入後須重新選取檔案。確定重新載入頁面嗎？"],
+  en: ["Retry here", "Reload the page", "You will need to select the file again. Reload the page?"],
+  de: ["Hier erneut versuchen", "Seite neu laden", "Sie müssen die Datei erneut auswählen. Seite neu laden?"],
+  fr: ["Réessayer ici", "Recharger la page", "Vous devrez sélectionner à nouveau le fichier. Recharger la page ?"],
+  es: ["Reintentar aquí", "Recargar la página", "Tendrás que volver a seleccionar el archivo. ¿Recargar la página?"],
+  pt: ["Tentar novamente aqui", "Recarregar a página", "Será necessário selecionar o arquivo novamente. Recarregar a página?"],
+  ja: ["このページで再試行", "ページを再読み込み", "ファイルを選び直す必要があります。ページを再読み込みしますか？"],
+  ko: ["여기에서 다시 시도", "페이지 새로고침", "파일을 다시 선택해야 합니다. 페이지를 새로고침할까요?"],
+  ar: ["إعادة المحاولة هنا", "إعادة تحميل الصفحة", "ستحتاج إلى اختيار الملف من جديد. هل تريد إعادة تحميل الصفحة؟"],
+  ru: ["Повторить здесь", "Обновить страницу", "Потребуется заново выбрать файл. Обновить страницу?"],
+  it: ["Riprova qui", "Ricarica la pagina", "Dovrai selezionare di nuovo il file. Ricaricare la pagina?"],
+  pl: ["Spróbuj ponownie tutaj", "Odśwież stronę", "Plik trzeba będzie wybrać ponownie. Odświeżyć stronę?"],
+  nl: ["Hier opnieuw proberen", "Pagina vernieuwen", "U moet het bestand opnieuw selecteren. Pagina vernieuwen?"],
+} satisfies Record<keyof typeof workbenchStartupCopy, [string, string, string]>;

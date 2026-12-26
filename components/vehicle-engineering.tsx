@@ -1,5 +1,6 @@
 "use client";
 
+import { downloadName } from "../lib/packing/download-name";
 import {useMemo,useState} from "react";
 import {MAX_FLOOR_ZONES,parseVehicleEngineering,reviewVehicleEngineering} from "../lib/packing/vehicle-engineering";
 import type {ContainerSpec,PackingResult} from "../lib/packing/types";
@@ -64,7 +65,7 @@ export function VehicleLimitsForm({container,onChange}:{container:ContainerSpec;
 function downloadReview(plan:PackingResult,review:NonNullable<ReturnType<typeof reviewVehicleEngineering>>){
  const contents=JSON.stringify({format:"cargo-fit-vehicle-engineering",version:1,engineVersion:plan.engineVersion,planId:plan.id,containerId:plan.container.id,review},null,2);
  const url=URL.createObjectURL(new Blob([contents],{type:"application/json"})),a=document.createElement("a");
- a.href=url;a.download="vehicle-engineering-review.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ a.href=url;a.download=downloadName(tr("地板载荷与配重复核","Floor load and balance review"),"json");a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
 export function VehicleEngineeringReview({plan}:{plan:PackingResult}){

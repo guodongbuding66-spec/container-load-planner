@@ -1,16 +1,13 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {qualityCases,BENCHMARK_VERSION,type QualityReport} from "../lib/packing/quality-benchmarks";
-import {
-  buildPublicBenchmarkSuite,
-  runPublicBenchmarkSuite,
-  type BenchmarkRunRow,
-  type BenchmarkSuiteSummary,
-} from "../lib/packing/public-benchmarks";
+import type { BenchmarkRunRow, BenchmarkSuiteSummary } from "../lib/packing/public-benchmarks";
+import {BENCHMARK_LABELS, benchmarkTitle, localizedBenchmarkSummary} from "../lib/packing/benchmark-labels";
+import {BENCHMARK_TOP_COPY} from "./benchmark-top-copy";
 import {ENGINE_VERSION} from "../lib/packing/engine";
 import {QualityHistory} from "./quality-history";
 import {ToolSummary} from "./workflow-tools";
-import {tr,trText,useLanguage} from "./language";
+import {getAppLanguage,tr,trText,useLanguage} from "./language";
 
 export function PalletSearchNote({value}:{value?:import("../lib/packing/pallet-search").PalletSearchSummary}){
  useLanguage();if(value?.selected!=="practical-lower-bound")return null;
@@ -55,7 +52,12 @@ function downloadJsonFile(data: unknown, filename: string) {
 }
 
 export function QualityBenchmarks(){
+ // Keep the subscription and resolve every label from the same locale as tr().
+ // The initial server and hydration locale remains the app default.
  useLanguage();
+ const language=getAppLanguage();
+ const labels=BENCHMARK_LABELS[language];
+ const top=BENCHMARK_TOP_COPY[language];
  const [environment,setEnvironment]=useState("");
  const [report,setReport]=useState<QualityReport|null>(null);
  const [running,setRunning]=useState(false);
@@ -70,57 +72,54 @@ export function QualityBenchmarks(){
  const [pubProgress, setPubProgress] = useState<{ done: number; total: number }>({ done: 0, total: 12 });
  const [pubSummary, setPubSummary] = useState<BenchmarkSuiteSummary | null>(null);
  const [pubShowJson, setPubShowJson] = useState(false);
- const pubCancelRef = useRef(false);
- const pubTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+ const pubWorker=useRef<Worker|null>(null);
+ const [pubFailed, setPubFailed] = useState(false);
 
  const stop=()=>{worker.current?.terminate();worker.current=null;if(timer.current)clearTimeout(timer.current);timer.current=null;setRunning(false);};
  const stopPublic=()=>{
-  pubCancelRef.current = true;
-  if (pubTimerRef.current) {
-   clearTimeout(pubTimerRef.current);
-   pubTimerRef.current = null;
-  }
+  pubWorker.current?.terminate();
+  pubWorker.current=null;
   setPubRunning(false);
  };
  useEffect(()=>()=>{
   worker.current?.terminate();
   if(timer.current)clearTimeout(timer.current);
-  pubCancelRef.current = true;
-  if(pubTimerRef.current)clearTimeout(pubTimerRef.current);
+  pubWorker.current?.terminate();
+  pubWorker.current=null;
  },[]);
 
  const run=()=>{stop();setReport(null);setMessage("");try{const w=new Worker(new URL("../lib/packing/quality-benchmarks.worker.ts",import.meta.url),{type:"module"});worker.current=w;setRunning(true);w.onmessage=e=>{if(worker.current!==w)return;setReport(e.data.report);if(e.data.done){stop();setMessage(e.data.error?String(e.data.error):"固定案例运行完成。");}};w.onerror=()=>{if(worker.current!==w)return;stop();setMessage("线程异常，保留已完成案例。");};timer.current=setTimeout(()=>{stop();setMessage("达到 120 秒时限，保留部分结果。");},120000);w.postMessage({environment});}catch{stop();setMessage("无法启动基准线程，请使用支持 Worker 的浏览器。");}};
 
  const runPublic=()=>{
-  stopPublic();
-  pubCancelRef.current = false;
-  const cases = buildPublicBenchmarkSuite(0); // 7 BR1-BR7 + 5 extreme stress cases = 12 cases
-  setPubRunning(true);
-  setPubProgress({ done: 0, total: cases.length });
+  if(pubWorker.current)return;
+  setPubFailed(false);
+  setPubProgress({ done: 0, total: 12 });
   setPubSummary(null);
-  const collected: BenchmarkRunRow[] = [];
-  let idx = 0;
-
-  const step = () => {
-   if (pubCancelRef.current) {
-    setPubRunning(false);
-    return;
-   }
-   if (idx >= cases.length) {
-    setPubSummary(summarizePublicRows(collected));
-    setPubRunning(false);
-    return;
-   }
-   const single = runPublicBenchmarkSuite([cases[idx]], pubStrategy);
-   if (single.rows[0]) {
-    collected.push(single.rows[0]);
-   }
-   idx += 1;
-   setPubProgress({ done: idx, total: cases.length });
-   setPubSummary(summarizePublicRows([...collected]));
-   pubTimerRef.current = setTimeout(step, 0);
-  };
-  pubTimerRef.current = setTimeout(step, 0);
+  try {
+   const w = new Worker(new URL("../lib/packing/public-benchmark.worker.ts", import.meta.url), {type:"module"});
+   pubWorker.current=w;
+   setPubRunning(true);
+   const collected: BenchmarkRunRow[] = [];
+   const fail=()=>{
+    if(pubWorker.current!==w)return;
+    stopPublic();
+    setPubFailed(true);
+   };
+   w.onmessage=(e: MessageEvent<{row:BenchmarkRunRow; total:number}|null>)=>{
+    if(pubWorker.current!==w)return;
+    if(!e.data?.row || !Number.isInteger(e.data.total) || e.data.total < 1){fail();return;}
+    collected.push(e.data.row);
+    setPubProgress({done: collected.length, total: e.data.total});
+    setPubSummary(summarizePublicRows([...collected]));
+    if(collected.length===e.data.total)stopPublic();
+   };
+   w.onerror=fail;
+   w.onmessageerror=fail;
+   w.postMessage({suite:"fixed", strategy:pubStrategy});
+  } catch {
+   stopPublic();
+   setPubFailed(true);
+  }
  };
 
  const brOnlyRows = pubSummary?.rows.filter((r) => r.suite === "BR-weak" || r.suite === "BR-strong") ?? [];
@@ -128,12 +127,18 @@ export function QualityBenchmarks(){
   ? Number((brOnlyRows.reduce((s, r) => s + r.volumeUtilPct, 0) / brOnlyRows.length).toFixed(2))
   : null;
 
+ const displayReport=pubSummary && {
+  engineVersion: ENGINE_VERSION, suite: top.edgeTitle, strategy: pubSummary.rows[0]?.strategy ?? pubStrategy,
+  brMeanVolumeUtilPct: brMeanUtil, complete: pubSummary.totalRuns === pubProgress.total,
+  summary: localizedBenchmarkSummary(pubSummary, language),
+ };
+
  return <details className="upgrade-panel">
-  <ToolSummary kind="bearing" title={tr("固定业务基准与算法质量","Fixed business benchmarks and solver quality")} description={tr("独立运行固定案例与 BR1–BR7 公开学术基准，记录装载率、耗时和零信任三维校验结果。","Run fixed cases and BR1–BR7 public academic benchmarks with utilization, latency, and zero-trust 3D oracle checks.")}/>
+  <ToolSummary kind="bearing" title={tr("固定业务基准与算法质量","Fixed business benchmarks and solver quality")} description={top.intro}/>
   <div className="upgrade-body">
-   <section className="public-benchmark-box" aria-label={tr("公开学术基准看板","Public academic benchmark dashboard")}>
-    <h4>{tr("公开学术基准与极端压力校验（BR1–BR7 + 5 组极端案例）","Public Academic Benchmarks & Extreme Stress Oracle (BR1–BR7 + 5 Extreme)")}</h4>
-    <p>{tr("采用 Bischoff–Ratcliff (1995) 标准 20 英尺柜内径（5870×2330×2200 mm）与 5 组极端边界案例，在当前浏览器实时求解并执行独立三维碰撞、越界、悬空、承重与数量守恒校验。","Runs Bischoff–Ratcliff (1995) ISO 20ft container instances (5870×2330×2200 mm) plus 5 extreme stress cases live in your browser with independent 3D collision, OOB, floating, weight, and conservation checks.")}</p>
+   <section className="public-benchmark-box" aria-label={top.edgeTitle}>
+    <h4>{top.edgeTitle}</h4>
+    <p>BR1–BR7 · 5870 × 2330 × 2200 mm · {labels.extreme} × 5</p>
     <div className="upgrade-actions">
      <label className="public-benchmark-strategy">
       <span>{tr("测试策略","Strategy")}</span>
@@ -143,51 +148,53 @@ export function QualityBenchmarks(){
       </select>
      </label>
      <button type="button" className="button primary" disabled={pubRunning} onClick={runPublic}>
-      {pubRunning ? tr(`正在运行 ${pubProgress.done}/${pubProgress.total}…`, `Running ${pubProgress.done}/${pubProgress.total}…`) : tr("一键运行 BR1–BR7 公开基准","Run BR1–BR7 Public Benchmarks")}
+      {pubRunning ? `${top.running} ${pubProgress.done}/${pubProgress.total}` : labels.run}
      </button>
      {pubRunning && <button type="button" className="button" onClick={stopPublic}>{tr("停止计算","Stop calculation")}</button>}
-     <button type="button" className="button" disabled={!pubSummary} onClick={()=>pubSummary && downloadJsonFile({ engineVersion: ENGINE_VERSION, suite: "BR1-BR7 + Extreme (12)", strategy: pubStrategy, generatedAt: new Date().toISOString(), brMeanVolumeUtilPct: brMeanUtil, summary: pubSummary }, `cargofit-br-benchmark-v${ENGINE_VERSION}.json`)}>
+     <button type="button" className="button" disabled={!pubSummary} onClick={()=>displayReport && downloadJsonFile({ ...displayReport, generatedAt: new Date().toISOString() }, `cargofit-br-benchmark-v${ENGINE_VERSION}.json`)}>
       {tr("导出基准报告 JSON","Export Benchmark JSON")}
      </button>
      <button type="button" className="button" disabled={!pubSummary} onClick={()=>setPubShowJson(v=>!v)}>
       {pubShowJson ? tr("收起 JSON","Hide JSON") : tr("查看 JSON","Inspect JSON")}
      </button>
     </div>
+    {pubFailed && <p role="alert">{top.failure}</p>}
     {pubSummary && (
      <>
+      {!pubRunning && !displayReport?.complete && <p role="status">{tr("部分结果","Partial results")} · {pubProgress.done} / {pubProgress.total}</p>}
       <div className="public-benchmark-kpis">
-       <div><span>{tr("零信任校验通过","Oracle Pass")}</span><strong>{pubSummary.passedRuns} / {pubSummary.totalRuns}</strong></div>
+       <div><span>{top.passed}</span><strong>{pubSummary.passedRuns} / {pubSummary.totalRuns}</strong></div>
        <div><span>{tr("BR1–BR7 平均装载率","BR1–BR7 Mean Util")}</span><strong>{brMeanUtil !== null ? `${brMeanUtil}%` : "—"}</strong></div>
        <div><span>{tr("P50 / P95 / P99 耗时","P50 / P95 / P99")}</span><strong>{pubSummary.p50Ms} / {pubSummary.p95Ms} / {pubSummary.p99Ms} ms</strong></div>
-       <div><span>{tr("碰撞 / 越界 / 悬空","Collisions / OOB / Float")}</span><strong>{pubSummary.totalCollisions} / {pubSummary.totalOob} / {pubSummary.totalFloating}</strong></div>
+       <div><span>{top.defects}</span><strong>{pubSummary.totalCollisions} / {pubSummary.totalOob} / {pubSummary.totalFloating}</strong></div>
       </div>
       <div className="upgrade-table-wrap">
        <table>
         <thead>
          <tr>
-          <th>{tr("基准编号与名称","Case")}</th>
-          <th>{tr("分类","Suite")}</th>
-          <th>{tr("已装 / 需求","Loaded / Req")}</th>
-          <th>{tr("体积利用率","Volume Util")}</th>
+          <th>{labels.caseName}</th>
+          <th>{labels.category}</th>
+          <th>{labels.loaded}</th>
+          <th>{labels.volume}</th>
           <th>ms</th>
-          <th>{tr("零信任 3D 校验","3D Oracle")}</th>
+          <th>{labels.check}</th>
          </tr>
         </thead>
         <tbody>
          {pubSummary.rows.map((row) => (
           <tr key={row.id}>
-           <td>{row.title}</td>
-           <td>{row.suite}</td>
+           <td>{benchmarkTitle(row, language)}</td>
+           <td>{labels[row.suite]}</td>
            <td>{row.loadedCount} / {row.requestedCount}</td>
            <td>{row.volumeUtilPct.toFixed(2)}%</td>
            <td>{row.elapsedMs.toFixed(1)}</td>
-           <td>{row.oracle.passed && row.engineValid && row.auditErrors === 0 ? tr("通过 (0 违规)","PASS (0 violations)") : tr(`异常 (碰${row.oracle.collisions}/界${row.oracle.oobCount}/悬${row.oracle.floatingCount})`,`FAIL (${row.oracle.collisions}/${row.oracle.oobCount}/${row.oracle.floatingCount})`)}</td>
+           <td>{row.oracle.passed && row.engineValid && row.auditErrors === 0 ? labels.passed : labels.failed} · <bdi dir="ltr">{row.oracle.collisions}/{row.oracle.oobCount}/{row.oracle.floatingCount}</bdi></td>
           </tr>
          ))}
         </tbody>
        </table>
       </div>
-      {pubShowJson && <textarea readOnly aria-label={tr("公开基准 JSON 报告","Public benchmark JSON report")} value={JSON.stringify({ engineVersion: ENGINE_VERSION, strategy: pubStrategy, brMeanVolumeUtilPct: brMeanUtil, summary: pubSummary }, null, 2)} />}
+      {pubShowJson && <textarea readOnly aria-label={tr("公开基准 JSON 报告","Public benchmark JSON report")} value={JSON.stringify(displayReport, null, 2)} />}
      </>
     )}
    </section>

@@ -1,4 +1,5 @@
 "use client";
+import { scenePointerEvents } from "./scene-pointer-events";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
@@ -6,7 +7,7 @@ import * as THREE from "three";
 import { useWizardCanvasActivity } from "./wizard-canvas-activity";
 import type { ContainerSpec } from "../lib/packing/types";
 import { snapSiteRegionAxis, type SiteExclusion } from "../lib/packing/site-exclusions";
-import {displayContainer} from "../lib/packing/display-examples";
+import {displayContainer,displayZone} from "../lib/packing/display-examples";
 import { tr, useLanguage } from "./language";
 import { useDisplayMeasures } from "./workbench-units";
 import { SceneDimensions } from "./scene-dimensions";
@@ -554,10 +555,10 @@ export function SiteExclusion3DViewport({
       </div>
 
       {selected && <div className="site-exclusion-selection-label">
-        <strong>{selected.name}</strong> · {units.dimensions(selected.dx,selected.dy,selected.dz)}
+        <strong>{displayZone(selected,displayLocale)}</strong> · {units.dimensions(selected.dx,selected.dy,selected.dz)}
         <div>XYZ ({units.length(selected.x)} / {units.length(selected.y)} / {units.length(selected.z)}) {units.lengthUnit}</div>
       </div>}
-      <Canvas
+      <Canvas events={scenePointerEvents}
         orthographic
         camera={{
           position: [L / 2 + camDist * .62, H * .4 + camDist * .54, W / 2 + camDist],

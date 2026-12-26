@@ -168,6 +168,18 @@ export const TRANSPORT_PRESETS: ContainerSpec[] = [
   ] as const).map(([id, name, l, w]) => spec(`pallet-${id}`, name, "pallet", l, w, 1600, 3000, "open", 25)),
 ];
 
+/** Return only canonical preset labels. A custom zone may have the same
+ * caption as a preset and must not be translated based on text alone. */
+export function presetZoneName(id: string): string | undefined {
+  const contour = /^uld-contour-([lr])([0-5])$/.exec(id);
+  if (contour) return (contour[1] === "l" ? "左" : "右") + "切角预留 " + (Number(contour[2]) + 1);
+  for (const preset of TRANSPORT_PRESETS) {
+    const zone = preset.exclusions?.find(z => z.id === id);
+    if (zone) return zone.name;
+  }
+  return undefined;
+}
+
 // Draft dimensions may temporarily put an existing zone outside the space.
 // Leave the estimate unavailable while the editor reports the validation error.
 export function previewCapacity(space:ContainerSpec) {

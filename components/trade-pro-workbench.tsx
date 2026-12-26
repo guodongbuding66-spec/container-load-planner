@@ -1,4 +1,5 @@
 "use client";
+import { downloadName } from "../lib/packing/download-name";
 import { useMemo, useState } from "react";
 import { Copy, Check, FileSpreadsheet } from "lucide-react";
 import { WorkbenchTabs } from "./workbench-tabs";
@@ -30,6 +31,8 @@ import {
 } from "../lib/packing/trade-advisory";
 import {tradeDocCopy,localizedAirbagSpec} from "../lib/packing/trade-doc-copy";
 import { tr, useLanguage } from "./language";
+import {tradeDocumentCopy} from "../lib/packing/trade-document-copy";
+import {ShippingOriginField} from "./shipping-origin-field";
 import { CenterOfGravityMap } from "./center-of-gravity-map";
 import { rebalancePackingPlan } from "../lib/packing/rebalance-plan";
 import { UnitInput } from "./ui/unit-input";
@@ -111,9 +114,11 @@ export function TradeProWorkbench({
   const [vgmSealNo, setVgmSealNo] = useState("");
   const [vgmTareKg, setVgmTareKg] = useState(0);
   const [vgmShipper, setVgmShipper] = useState("");
-  const [markConsignee, setMarkConsignee] = useState("BUYER IMPORT LLC");
-  const [markDest, setMarkDest] = useState("LOS ANGELES, USA");
-  const [markPo, setMarkPo] = useState("PO-2026-001");
+  const [markConsignee, setMarkConsignee] = useState("");
+  const [markOrigin, setMarkOrigin] = useState("");
+  const sheet=tradeDocumentCopy(language);
+  const [markDest, setMarkDest] = useState("");
+  const [markPo, setMarkPo] = useState("");
   const [truckingFee, setTruckingFee] = useState(450);
   const [portCustomsFee, setPortCustomsFee] = useState(380);
   const [insuranceFee, setInsuranceFee] = useState(120);
@@ -261,7 +266,7 @@ export function TradeProWorkbench({
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
       const a = document.createElement("a");
       a.href = url;
-      a.download = `CargoFit_Freight_Split_${plan.container.id}.xlsx`;
+      a.download = downloadName(tr("运费分摊","Freight split"),"xlsx",plan.container.id);
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -803,8 +808,8 @@ export function TradeProWorkbench({
                   {tr("空箱皮重必须大于 0 kg（请按集装箱 CSC 铭牌实填），否则不可导出 VGM。", "Container tare weight must be > 0 kg (per CSC plate) before exporting VGM.")}
                 </p>
               )}
-              <div className="trade-document-actions"><button type="button" className="button primary small" disabled={exportingSheet || !vgmTareValid || !Number.isFinite(vgmTareKg) || vgmTareKg <= 0} onClick={() => void downloadSheet(buildVgmDeclarationHtml(plan, {containerNo:vgmContainerNo,sealNo:vgmSealNo,bookingNo:vgmBookingNo,shipper:vgmShipper,tareWeightKg:vgmTareKg,method:"Method 2"}),`VGM_${vgmContainerNo.trim()||"DRAFT"}.pdf`)}>{tr("下载 VGM 申报单 PDF", "Download VGM PDF")}</button>
-              <button type="button" className="button small" disabled={!vgmTareValid || vgmTareKg<=0} onClick={() => openHtmlSheet(buildVgmDeclarationHtml(plan,{containerNo:vgmContainerNo,sealNo:vgmSealNo,bookingNo:vgmBookingNo,shipper:vgmShipper,tareWeightKg:vgmTareKg,method:"Method 2"}),"VGM_preview.html")}>{tr("打印预览", "Print preview")}</button></div>
+              <div className="trade-document-actions"><button type="button" className="button primary small" disabled={exportingSheet || !vgmTareValid || !Number.isFinite(vgmTareKg) || vgmTareKg <= 0} onClick={() => void downloadSheet(buildVgmDeclarationHtml(plan, {containerNo:vgmContainerNo,sealNo:vgmSealNo,bookingNo:vgmBookingNo,shipper:vgmShipper,tareWeightKg:vgmTareKg,method:"Method 2",language}),downloadName("VGM","pdf",vgmContainerNo.trim()||sheet.draft))}>{tr("下载 VGM 申报单 PDF", "Download VGM PDF")}</button>
+              <button type="button" className="button small" disabled={!vgmTareValid || vgmTareKg<=0} onClick={() => openHtmlSheet(buildVgmDeclarationHtml(plan,{containerNo:vgmContainerNo,sealNo:vgmSealNo,bookingNo:vgmBookingNo,shipper:vgmShipper,tareWeightKg:vgmTareKg,method:"Method 2",language}),"VGM_preview.html")}>{tr("打印预览", "Print preview")}</button></div>
             </div>
 
             <div className="trade-form-card">
@@ -813,8 +818,9 @@ export function TradeProWorkbench({
                 <label>{tr("收货人 / 唛头", "Consignee")}<input value={markConsignee} onChange={(e) => setMarkConsignee(e.target.value)} /></label>
                 <label>{tr("目的港", "Destination")}<input value={markDest} onChange={(e) => setMarkDest(e.target.value)} /></label>
                 <label>{tr("订单号 PO", "PO No.")}<input value={markPo} onChange={(e) => setMarkPo(e.target.value)} /></label>
+                <ShippingOriginField label={sheet.origin} value={markOrigin} onChange={setMarkOrigin}/>
               </div>
-              <div className="trade-document-actions"><button type="button" className="button primary small" disabled={exportingSheet} onClick={() => void downloadSheet(buildShippingMarksHtml(plan,products,{consignee:markConsignee,destination:markDest,poNo:markPo,origin:"MADE IN CHINA"}),`Shipping_Marks_${markPo}.pdf`)}>{tr("下载批量箱唛 PDF", "Download shipping marks PDF")}</button><button type="button" className="button small" onClick={() => openHtmlSheet(buildShippingMarksHtml(plan,products,{consignee:markConsignee,destination:markDest,poNo:markPo,origin:"MADE IN CHINA"}),"Shipping_Marks_preview.html")}>{tr("打印预览", "Print preview")}</button></div>
+              <div className="trade-document-actions"><button type="button" className="button primary small" disabled={exportingSheet} onClick={() => void downloadSheet(buildShippingMarksHtml(plan,products,{consignee:markConsignee,destination:markDest,poNo:markPo,origin:markOrigin,language}),downloadName(sheet.marks,"pdf",markPo.trim()||sheet.draft))}>{tr("下载批量箱唛 PDF", "Download shipping marks PDF")}</button><button type="button" className="button small" onClick={() => openHtmlSheet(buildShippingMarksHtml(plan,products,{consignee:markConsignee,destination:markDest,poNo:markPo,origin:markOrigin,language}),"Shipping_Marks_preview.html")}>{tr("打印预览", "Print preview")}</button></div>
             </div>
           </div>
         </div>

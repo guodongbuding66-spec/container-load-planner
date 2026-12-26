@@ -10,8 +10,8 @@ import type {PackingResult} from "../lib/packing/types";
 import {useLanguage} from "./language";
 import css from "./load-review.module.css";
 
-import dynamic from "next/dynamic";
-export const FleetWorkbench=dynamic(()=>import("./fleet-workbench").then(m=>m.FleetWorkbench),{ssr:false,loading:()=> <div role="status" className="scene-loading">…</div>});
+import { deferredPanel } from "./deferred-panel";
+export const FleetWorkbench=deferredPanel(()=>import("./fleet-workbench").then(m=>m.FleetWorkbench),{loading:()=> <div role="status" className="scene-loading">…</div>});
 export function ContainerPicker({selected,labels,change,testId}:{selected:number;labels:string[];change:(i:number)=>void;testId:string}){
   const lang=useLanguage(),r=loadReviewCopy(lang),t=manifestCopy(lang);
   return <div className={css.picker} data-testid={testId+"-picker"}>

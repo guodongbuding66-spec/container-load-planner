@@ -44,6 +44,8 @@ export interface ParsedCrewCsvSummary {
 }
 
 export interface PlanSnapshotEntry {
+  containerId?: string;
+  autoIndex?: number;
   id: string;
   savedAt: string;
   label: string;
@@ -60,6 +62,24 @@ export interface PlanSnapshotEntry {
 export const FIELD_CALIBRATION_STORAGE_KEY = "cargofit-field-calibration-v1";
 export const PLAN_SNAPSHOTS_STORAGE_KEY = "cargofit-plan-snapshots-v1";
 
+/** A recorded zero is meaningful. A missing count must never become a zero. */
+export function fieldReading(cartons:string, weight:string) {
+  const count=Number(cartons), mass=weight.trim()?Number(weight):null;
+  if(!/^\d+$/.test(cartons.trim())||!Number.isSafeInteger(count)||
+      (mass!==null&&(!Number.isFinite(mass)||mass<=0)))return;
+  return {actualCartons:count,actualWeighedKg:mass};
+}
+
+export function validFieldReading(row:FieldFeedbackRecord) {
+  return !!row && typeof row.id==="string" && Number.isFinite(Date.parse(row.recordedAt)) &&
+    Number.isSafeInteger(row.plannedCartons) && row.plannedCartons>0 &&
+    Number.isSafeInteger(row.actualCartons) && row.actualCartons>=0 &&
+    (row.actualWeighedKg===null || Number.isFinite(row.actualWeighedKg)&&row.actualWeighedKg>0) &&
+    Number.isFinite(row.plannedWeightKg) && row.plannedWeightKg>=0 &&
+    (row.category===undefined||typeof row.category==="string") &&
+    (row.packagingVersion===undefined||typeof row.packagingVersion==="string");
+}
+
 /** Parses CSV exported by /crew (buildCrewAuditCsv) into aggregated actuals. */
 export function parseCrewAuditCsv(csvText: string): ParsedCrewCsvSummary {
   const lines = parseCsvRecords(csvText.replace(/^\uFEFF/, ""));
@@ -67,22 +87,30 @@ export function parseCrewAuditCsv(csvText: string): ParsedCrewCsvSummary {
   let plannedCartons = 0;
   let actualCartons = 0;
   let discrepancyCount = 0;
+  const skus=new Set<string>();
+  if(lines[0]?.[3]!=="SKU" || lines.length<2)throw Error("crew-header");
+  const [,container,seal]=lines[1];
 
   for (let i = 1; i < lines.length; i++) {
     const cols = lines[i];
     const recType = crewRecordKind(cols[0]);
-    if (!recType) continue;
+    if(!recType||cols[1]!==container||cols[2]!==seal)throw Error("crew-container");
     if (!containerNo && cols[1] && cols[1] !== "TBD") containerNo = cols[1];
     if (recType === "scan") {
-      const p = Number.parseInt(cols[4] ?? "0", 10);
-      const a = Number.parseInt(cols[5] ?? "0", 10);
-      if (Number.isFinite(p) && p > 0) plannedCartons += p;
-      if (Number.isFinite(a) && a >= 0) actualCartons += a;
+      const sku=cols[3]?.trim();
+      const p=fieldReading(cols[4]??"", "")?.actualCartons;
+      const a=fieldReading(cols[5]??"", "")?.actualCartons;
+      if(!sku||skus.has(sku)||!p||a===undefined||
+         !Number.isSafeInteger(plannedCartons+p)||!Number.isSafeInteger(actualCartons+a))throw Error("crew-count");
+      skus.add(sku);
+      plannedCartons+=p;
+      actualCartons+=a;
     } else if (recType === "exception") {
       discrepancyCount += 1;
     }
   }
 
+  if(!plannedCartons)throw Error("crew-empty");
   return { containerNo, plannedCartons, actualCartons, discrepancyCount };
 }
 
@@ -161,6 +189,7 @@ export function buildPlanSnapshot(plan: PackingResult, label?: string): PlanSnap
     savedAt: new Date().toISOString(),
     label: label?.trim() || `${plan.container.name} · ${plan.strategy === "practical" ? "现场" : "高密度"}`,
     containerName: plan.container.name,
+    containerId: plan.container.id,
     strategy: plan.strategy,
     loadedCount: plan.metrics.loadedCount,
     volumeUtilPct: Number((plan.metrics.volumeUtilization * 100).toFixed(2)),
@@ -243,12 +272,12 @@ function buildGroupProfiles(
 
 /**
  * Scientifically Isolated Factory Calibration & Holdout Backtest Engine (Pillar 5 / D23).
- * - Filters extreme IQR outliers so data entry typos never corrupt calibration parameters.
- * - Splits clean samples deterministically into 70% Calibration Set and 30% Independent Holdout Validation Set.
- * - Never validates accuracy on training/calibration samples.
+ * Order by recorded date, since the field history displays newest first.
+ * The older 70% alone determine the outlier fences and scale factor.
+ * Keep even unexpected results in the newer validation set.
  */
 export function analyzeFactoryCalibrationV2(records: readonly FieldFeedbackRecord[]): FactoryCalibrationV2Report {
-  const valid = records.filter((r) => r.plannedCartons > 0 && r.actualCartons >= 0);
+  const valid = records.filter(validFieldReading).sort((a,b)=>Date.parse(a.recordedAt)-Date.parse(b.recordedAt));
   if (valid.length < 4) {
     return {
       totalRawSamples: valid.length,
@@ -270,9 +299,10 @@ export function analyzeFactoryCalibrationV2(records: readonly FieldFeedbackRecor
     };
   }
 
-  // Step 1: IQR outlier detection on fill ratio (actual / planned)
-  const ratiosAll = valid.map((r) => r.actualCartons / r.plannedCartons);
-  const sortedRatios = [...ratiosAll].sort((a, b) => a - b);
+  const splitIdx = Math.max(2, Math.min(valid.length - 1, Math.floor(valid.length * 0.7)));
+  const train = valid.slice(0, splitIdx);
+  const valSet = valid.slice(splitIdx);
+  const sortedRatios = train.map((r) => r.actualCartons / r.plannedCartons).sort((a, b) => a - b);
   const q1 = quantile(sortedRatios, 0.25);
   const q3 = quantile(sortedRatios, 0.75);
   const iqr = Math.max(0.02, q3 - q1);
@@ -281,7 +311,7 @@ export function analyzeFactoryCalibrationV2(records: readonly FieldFeedbackRecor
 
   const outlierIds: string[] = [];
   const clean: FieldFeedbackRecord[] = [];
-  for (const r of valid) {
+  for (const r of train) {
     const ratio = r.actualCartons / r.plannedCartons;
     if (ratio < lowFence || ratio > highFence) {
       outlierIds.push(r.id);
@@ -289,12 +319,9 @@ export function analyzeFactoryCalibrationV2(records: readonly FieldFeedbackRecor
       clean.push(r);
     }
   }
-  const effective = clean.length >= 4 ? clean : valid;
-
-  // Step 2: Deterministic chronological/index 70% calibration / 30% independent holdout split
-  const splitIdx = Math.max(2, Math.min(effective.length - 1, Math.floor(effective.length * 0.7)));
-  const calSet = effective.slice(0, splitIdx);
-  const valSet = effective.slice(splitIdx);
+  const calSet = clean.length>=2 ? clean : train;
+  if(calSet===train)outlierIds.length=0;
+  const effective = [...calSet,...valSet];
 
   const calRatios = calSet.map((r) => r.actualCartons / r.plannedCartons);
   const meanCal = calRatios.reduce((s, v) => s + v, 0) / calRatios.length;

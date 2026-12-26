@@ -1,6 +1,6 @@
 import {hasTilt,hasPose,poseLabel} from "./rotation-math";
 import { operationsCopy } from "./operations-copy";
-import {displayPallet,displayContainer,displayDemoField} from "./display-examples";
+import {displayPallet,displayContainer,displayDemoField,displayZone} from "./display-examples";
 import {mixedGapDocument} from "./mixed-gap-document";
 import { reportMeasures, type ReportUnitSelection } from "./report-units";
 import type { UiLanguage } from "./ui-locales";
@@ -53,7 +53,44 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
   const stampReason = mixed ? mixed.reason : reason === reasonEn && language !== "en" ? undefined : reason;
   const stampFill = resolvedStamp === "FORMAL_VALIDATED" ? "#ecfdf5" : resolvedStamp === "DRAFT_REVIEW_FAILED" ? "#fef2f2" : "#fffbeb";
   const stampColor = resolvedStamp === "FORMAL_VALIDATED" ? "#065f46" : resolvedStamp === "DRAFT_REVIEW_FAILED" ? "#991b1b" : "#92400e";
-  const start = (title: string) => { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, width, height); text(`CargoFit · ${labels.guide}`, 100, 95, 26, true, "#2c8390"); ctx.fillStyle = stampFill; ctx.fillRect(1180, 52, 520, 56); ctx.strokeStyle = stampColor; ctx.strokeRect(1180, 52, 520, 56); text(ellipsis(stampLabel,470), 1205, 89, 24, true, stampColor); text(title, 100, 164, 46, true); text(ellipsis(`${result.dimensionScenario?`${result.dimensionScenario.kind==="measured"?operationsCopy(language).measured:result.dimensionScenario.kind==="nominal"?t("标称方案","Nominal plan"):t("保守方案","Conservative plan")} ${result.dimensionScenario.id} · `:""}${displayContainer(result.container,language)} · ${result.engineVersion} · ${new Date(result.createdAt).toLocaleDateString(locale)}`,1600), 100, 216, 25); ctx.strokeStyle = "#d9e7ea"; ctx.beginPath(); ctx.moveTo(100, 247); ctx.lineTo(1700, 247); ctx.stroke(); if (resolvedStamp !== "FORMAL_VALIDATED") { ctx.fillStyle = stampFill; ctx.fillRect(100, 252, 1600, 34); text(ellipsis(`${labels.warning}${stampReason ? ` · ${stampReason}` : ""}`, 1570), 114, 276, 20, true, stampColor); } };
+  const start = (title: string) => {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    text(`CargoFit · ${labels.guide}`, 100, 95, 26, true, "#2c8390");
+    ctx.fillStyle = stampFill;
+    ctx.fillRect(1180, 52, 520, 56);
+    ctx.strokeStyle = stampColor;
+    ctx.strokeRect(1180, 52, 520, 56);
+    text(ellipsis(stampLabel,470), 1205, 89, 24, true, stampColor);
+    text(title, 100, 164, 46, true);
+    const scenario = result.dimensionScenario;
+    const kind = scenario?.kind==="measured" ? operationsCopy(language).measured :
+      scenario?.kind==="nominal" ? t("标称方案","Nominal plan") : t("保守方案","Conservative plan");
+    const prefix = scenario ? `${kind} ${scenario.id} · ` : "";
+    const date = new Date(result.createdAt).toLocaleDateString(locale);
+    ctx.font = "400 25px 'Noto Sans SC','Microsoft YaHei',Arial,sans-serif";
+    text(ellipsis(`${prefix}${displayContainer(result.container,language)} · ${result.engineVersion} · ${date}`,1600),100,216,25);
+    ctx.strokeStyle = "#d9e7ea";
+    ctx.beginPath();
+    ctx.moveTo(100, 247);
+    ctx.lineTo(1700, 247);
+    ctx.stroke();
+    if (resolvedStamp === "FORMAL_VALIDATED") return;
+    ctx.fillStyle = stampFill;
+    ctx.fillRect(100, 252, 1600, 34);
+    // Keep the whole warning on every page. A long localized explanation
+    // may be elided, but must never crowd out the draft restriction.
+    ctx.font = "700 20px 'Noto Sans SC','Microsoft YaHei',Arial,sans-serif";
+    const rtl = language === "ar";
+    const warningWidth = ctx.measureText(labels.warning).width;
+    text(labels.warning, rtl ? 1684 - warningWidth : 114, 276, 20, true, stampColor);
+    const remainingWidth = 1570 - warningWidth - 20;
+    if (stampReason && remainingWidth >= 60) {
+      const detail = ellipsis(stampReason,remainingWidth);
+      const x = rtl ? 1684 - warningWidth - 20 - ctx.measureText(detail).width : 114 + warningWidth + 20;
+      text(detail, x, 276, 20, true, stampColor);
+    }
+  };
   const finish = async () => { text(`${copy.page} ${pages.length + 1} · X/Y/Z: ${u.lengthUnit} · ${u.weightUnit} · ${stampLabel}`, 100, height - 60, 24); const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error("PDF 图像生成失败。")), "image/jpeg", 0.95)); pages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width, height }); };
   start(labels.title);
   const m = result.metrics; const remaining = Math.max(0, m.effectiveVolume - m.loadedVolume) / 1e9;
@@ -154,7 +191,7 @@ export async function downloadPdfGuide(result: PackingResult, language: UiLangua
     start(t("柜内障碍与禁占区","Obstacles and keep-clear regions"));
     text(hasAccessorySupports(result.container)?t("绿色实心支承件以实际顶面承托；其他区域不承托；附件重量单列。","Green solid supports contact at the real top; other regions do not support. Accessory mass is separate."):u.label(t("坐标 mm 从实际柜内柜头、左壁、地板起算；区域不承托、不计货物；附件计划重量单列。","Physical inner nose/left/floor coordinates in mm; regions provide no support or cargo; accessory planned mass is separate.")),100,310,25);
     text(`${t("有效区域占用","Excluded usable volume")}: ${(siteExcludedVolume(result.container,result.clearance)/1e9).toFixed(4)} m³`,100,365,27,true);
-    result.container.exclusions.forEach((z,i)=>{const y=450+i*100;text(ellipsis(`${z.id} · ${z.name}`,520),100,y,25,true);text(`${u.lengths([z.x,z.y,z.z])}`,660,y,25);text(`${u.lengths([z.dx,z.dy,z.dz]," × ")}`,1100,y,25);text(z.accessory?.support?t("支承","Support"):z.kind==="obstacle"?t("障碍","Obstacle"):t("预留","Reservation"),1500,y,24);});
+    result.container.exclusions.forEach((z,i)=>{const y=450+i*100;text(ellipsis(`${z.id} · ${displayZone(z,language)}`,520),100,y,25,true);text(`${u.lengths([z.x,z.y,z.z])}`,660,y,25);text(`${u.lengths([z.dx,z.dy,z.dz]," × ")}`,1100,y,25);text(z.accessory?.support?t("支承","Support"):z.kind==="obstacle"?t("障碍","Obstacle"):t("预留","Reservation"),1500,y,24);});
     text(t("重叠容积只扣一次。设备、门槛通过与运输固定强度未核验。","Overlap is deducted once. Equipment, threshold traversal and securing strength remain unverified."),100,2260,25);
     await finish();
   }

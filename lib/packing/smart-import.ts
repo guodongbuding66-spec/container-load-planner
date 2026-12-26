@@ -59,8 +59,11 @@ const HEADER_RULES: Array<{ key: FieldKey; pattern: RegExp }> = [
 ];
 
 export function parseCombinedDimensions(raw: string): { l: number; w: number; h: number; unit?: LengthUnit } | null {
-  const m = raw.trim().match(
-    /^([+-]?\d+(?:\.\d+)?)\s*(mm|cm|m|in|"|″)?\s*[*x×X\/,]\s*([+-]?\d+(?:\.\d+)?)\s*(mm|cm|m|in|"|″)?\s*[*x×X\/,]\s*([+-]?\d+(?:\.\d+)?)\s*(mm|cm|m|in|"|″)?$/i,
+  // Two explicit axis separators leave decimal commas unambiguous.
+  // In comma-only strings the commas continue to delimit the axes.
+  const normalized = (raw.match(/[*x×X\/]/g) ?? []).length === 2 ? raw.replaceAll(",", ".") : raw;
+  const m = normalized.trim().match(
+    /^([+-]?\d+(?:\.\d+)?)\s*(mm|cm|m|in|ft|"|″)?\s*[*x×X\/,]\s*([+-]?\d+(?:\.\d+)?)\s*(mm|cm|m|in|ft|"|″)?\s*[*x×X\/,]\s*([+-]?\d+(?:\.\d+)?)\s*(mm|cm|m|in|ft|"|″)?$/i,
   );
   if (!m) return null;
   const [l,w,h] = [m[1],m[3],m[5]].map(Number);
@@ -83,10 +86,11 @@ function detectUnitFromHeaders(headers: string[]): { length: LengthUnit; weight:
   return { length, weight };
 }
 
-function splitLine(line: string, delimiter: string): string[] {
-  if (delimiter === "\t") return line.split("\t").map((c) => c.trim());
+function splitLine(line: string, delimiter: string, preserve = false): string[] {
+  if (delimiter === "\t") return line.split("\t").map((c) => preserve ? c : c.trim());
   const result: string[] = [];
   let cur = "";
+  let start = 0;
   let inQuotes = false;
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
@@ -98,14 +102,29 @@ function splitLine(line: string, delimiter: string): string[] {
         inQuotes = !inQuotes;
       }
     } else if (ch === delimiter && !inQuotes) {
-      result.push(cur.trim());
+      result.push(preserve ? line.slice(start, i) : cur.trim());
+      start = i + 1;
       cur = "";
     } else {
       cur += ch;
     }
   }
-  result.push(cur.trim());
+  result.push(preserve ? line.slice(start) : cur.trim());
   return result;
+}
+
+function mapSmartColumns(firstCells: string[]) {
+  const colMap: Partial<Record<FieldKey, number>> = {};
+  firstCells.forEach((cell, idx) => {
+    const clean = cell.replace(/^["']|["']$/g, "").trim();
+    for (const rule of HEADER_RULES) {
+      if (rule.pattern.test(clean) && colMap[rule.key] === undefined) {
+        colMap[rule.key] = idx;
+        break;
+      }
+    }
+  });
+  return colMap;
 }
 
 function parseNumber(val: string | undefined): number {
@@ -183,20 +202,8 @@ export function parseSmartCargoText(
   const firstCells = records[0] ?? [];
 
 
-  const colMap: Partial<Record<FieldKey, number>> = {};
-  let matchedCount = 0;
-  firstCells.forEach((cell, idx) => {
-    const clean = cell.replace(/^["']|["']$/g, "").trim();
-    for (const rule of HEADER_RULES) {
-      if (rule.pattern.test(clean) && colMap[rule.key] === undefined) {
-        colMap[rule.key] = idx;
-        matchedCount++;
-        break;
-      }
-    }
-  });
-
-  const headerMatched = matchedCount >= 2;
+  const colMap = mapSmartColumns(firstCells);
+  const headerMatched = Object.keys(colMap).length >= 2;
   const headerUnits = headerMatched ? detectUnitFromHeaders(firstCells) : { length: "mm" as LengthUnit, weight: "kg" as WeightUnit };
   const lengthUnit = overrideLengthUnit ?? headerUnits.length;
   const weightUnit = overrideWeightUnit ?? headerUnits.weight;
@@ -204,6 +211,7 @@ export function parseSmartCargoText(
   const dataRecords = headerMatched ? records.slice(1) : records;
   const rows: SmartImportRow[] = [];
   const rawDimSamples: number[] = [];
+  let explicitDimensions = headerMatched && firstCells.some(cell => /\b(?:mm|cm|in|inch|inches|m)\b/i.test(cell));
 
   dataRecords.forEach((cells, idx) => {
     const errors: string[] = [];
@@ -228,6 +236,7 @@ export function parseSmartCargoText(
       if (colMap.dims !== undefined && cells[colMap.dims]) {
         const parsed = parseCombinedDimensions(cells[colMap.dims]);
         if (parsed) {
+          if (parsed.unit) explicitDimensions = true;
           l = parsed.l;
           w = parsed.w;
           h = parsed.h;
@@ -257,6 +266,7 @@ export function parseSmartCargoText(
       name = sku;
       const combined = cells[1] ? parseCombinedDimensions(cells[1]) : null;
       if (combined) {
+        if (combined.unit) explicitDimensions = true;
         l = combined.l;
         w = combined.w;
         h = combined.h;
@@ -300,7 +310,7 @@ export function parseSmartCargoText(
   });
 
   let unitHint: "possible_cm" | "possible_in" | undefined;
-  if (!overrideLengthUnit && lengthUnit === "mm" && rawDimSamples.length >= 3) {
+  if (!overrideLengthUnit && !explicitDimensions && lengthUnit === "mm" && rawDimSamples.length >= 3) {
     const maxDim = Math.max(...rawDimSamples);
     if (maxDim <= 180 && maxDim >= 10) unitHint = "possible_cm";
   }
@@ -315,6 +325,55 @@ export function parseSmartCargoText(
     validCount,
     errorCount: rows.length - validCount,
   };
+}
+
+/** Offer a user-triggered correction only when a previously rejected row
+ * becomes valid. Keep identifiers, descriptions, stops and valid rows verbatim. */
+export function suggestSmartCargoCorrection(
+  text: string, parsed: SmartImportResult, length?: LengthUnit, weight?: WeightUnit,
+): string | undefined {
+  if (!parsed.errorCount || !text.includes("-") || new TextEncoder().encode(text).byteLength > MAX_CSV_BYTES) return;
+  const lines = text.split(/(\r\n|\r|\n)/);
+  const records = lines.flatMap((line, index) => line.trim() ? [index] : []);
+  // Quoted multiline records and free-form customer messages require manual review.
+  if (!records.length || records.length !== parsed.rows.length + Number(parsed.headerMatched)) return;
+  const first = lines[records[0]].trim();
+  const sep = first.includes("\t") ? "\t" : first.includes("|") ? "|" : ",";
+  const mapped = parsed.headerMatched ? mapSmartColumns(splitLine(first, sep)) : undefined;
+  const candidate = lines.slice();
+  const changed: number[] = [];
+  for (const [i, row] of parsed.rows.entries()) {
+    if (!row.errors.length) continue;
+    const index = records[row.rowIndex - 1];
+    if (index === undefined) continue;
+    const cells = splitLine(lines[index], sep, true);
+    if (!mapped && cells[0]?.trim().replace(/^"|"$/g, "") !== row.sku) continue;
+    const columns: Partial<Record<FieldKey, number>> | undefined = mapped ??
+      (cells.length === 4 ? {dims:1,weight:2,quantity:3} :
+       cells.length === 6 ? {length:1,width:2,height:3,weight:4,quantity:5} : undefined);
+    if (!columns) continue;
+    for (const key of ["dims","length","width","height","weight","quantity"] as const) {
+      const col = columns[key];
+      if (col === undefined || !cells[col]) continue;
+      const sign = key === "dims" ? /(^\s*(?:"\s*)?|[*x×X/,]\s*)-(?=\d)/g : /^(\s*(?:"\s*)?)-(?=\d)/;
+      cells[col] = cells[col].replace(sign, "$1");
+    }
+    candidate[index] = cells.join(sep);
+    if (candidate[index] !== lines[index]) changed.push(i);
+  }
+  if (!changed.length) return;
+  const preview = parseSmartCargoText(candidate.join(""), length, weight);
+  if (preview.rows.length !== parsed.rows.length || preview.headerMatched !== parsed.headerMatched) return;
+  let repaired = 0;
+  for (const i of changed) {
+    const before = parsed.rows[i], after = preview.rows[i];
+    if (after.errors.length || before.sku !== after.sku || before.name !== after.name ||
+        before.customer !== after.customer || before.destination !== after.destination || before.unloadStop !== after.unloadStop) continue;
+    const index = records[before.rowIndex - 1];
+    lines[index] = candidate[index];
+    repaired++;
+  }
+  return repaired ? lines.join("") : undefined;
 }
 
 export function smartRowsToProducts(rows: readonly SmartImportRow[], startColorIndex = 0): ProductInput[] {

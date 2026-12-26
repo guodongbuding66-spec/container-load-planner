@@ -531,6 +531,8 @@
   grid-column:1/-1; font-size:12px; font-weight:400; color:var(--text-secondary);
 }
 .transport-gap-review ol button > b { font-size:14px; color:var(--text-primary); }
+/* Keep each section or travel measurement in one measurable box. */
+.transport-gap-review ol button > small b { display:inline-block; }
 .transport-gap-review .gap-position { display:flex; flex-wrap:wrap; gap:2px 10px; }
 .transport-gap-review b,.transport-gap-review .gap-position span { white-space:nowrap; }
 .transport-gap-review ol button[aria-pressed=true] { background:var(--teal-soft);color:var(--brand-primary); }

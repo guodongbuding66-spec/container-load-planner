@@ -1,3 +1,4 @@
+import { SpatialIndex } from "./spatial-index";
 import {hasTilt,hasPose,poseKey} from "./rotation-math";
 import {validStudioRotation} from "./studio-rotation";
 import {yawFields} from "./pose-frame";
@@ -475,52 +476,6 @@ function isInside(point: Point, box: Pick<PlacedBox,"x"|"y"|"z"|"dx"|"dy"|"dz">)
   );
 }
 
-class SpatialIndex {
-  private readonly cells = new Map<string, number[]>();
-  private readonly cellSize: number;
-
-  private readonly margin:number;
-  private readonly bounds:EffectiveContainer;
-  constructor(container: EffectiveContainer,margin=0) {
-    this.margin=margin;this.bounds=container;
-    this.cellSize = Math.max(160, Math.min(container.width, container.height, container.length) / 9);
-  }
-
-  private keys(box: Pick<PlacedBox, "x" | "y" | "z" | "dx" | "dy" | "dz">) {
-    const x0 = Math.floor(box.x / this.cellSize);
-    const y0 = Math.floor(box.y / this.cellSize);
-    const z0 = Math.floor(box.z / this.cellSize);
-    const x1 = Math.floor(Math.max(box.x, box.x + box.dx - EPS) / this.cellSize);
-    const y1 = Math.floor(Math.max(box.y, box.y + box.dy - EPS) / this.cellSize);
-    const z1 = Math.floor(Math.max(box.z, box.z + box.dz - EPS) / this.cellSize);
-    const result: string[] = [];
-    for (let x = x0; x <= x1; x += 1) {
-      for (let y = y0; y <= y1; y += 1) {
-        for (let z = z0; z <= z1; z += 1) result.push(`${x}|${y}|${z}`);
-      }
-    }
-    return result;
-  }
-
-  add(box: PlacedBox, index: number) {
-    for (const key of this.keys(box)) {
-      const list = this.cells.get(key) ?? [];
-      list.push(index);
-      this.cells.set(key, list);
-    }
-  }
-
-  query(box: Pick<PlacedBox, "x" | "y" | "z" | "dx" | "dy" | "dz">) {
-    const result = new Set<number>();
-    const margin=this.margin,x=Math.max(0,box.x-margin),y=Math.max(0,box.y-margin),z=Math.max(0,box.z-margin);
-    const expanded={x,y,z,dx:Math.min(this.bounds.length,box.x+box.dx+margin)-x,dy:Math.min(this.bounds.width,box.y+box.dy+margin)-y,dz:Math.min(this.bounds.height,box.z+box.dz+margin)-z};
-    for (const key of this.keys(expanded)) {
-      for (const index of this.cells.get(key) ?? []) result.add(index);
-    }
-    return result;
-  }
-}
-
 function supportAreaDetails(
   candidate: PlacedBox,
   topLevels: Map<number, PlacedBox[]>,
@@ -911,6 +866,30 @@ function assignSetTrace(placements: PlacedBox[], products: ProductInput[]) {
     });
     itemOffset += units;
   }
+}
+
+/** Build identities for a fresh full-quantity carton trial only. Coordinates
+ * are placeholders until the caller lays out and validates every carton. */
+export function requestedUprightCartons(products:ProductInput[],limit:number):PlacedBox[]|undefined {
+  let count=0;
+  for(const product of products){
+    if(product.autoQuantity||!Number.isSafeInteger(product.quantity)||product.quantity<0)return;
+    count+=product.quantity;
+    if(count>limit)return;
+  }
+  const boxes:PlacedBox[]=[];
+  for(const product of products){
+    if(!product.quantity)continue;
+    const face=getPracticalOrientations(product).find(o=>o.label==="LWH");
+    if(!face)return;
+    for(let i=0;i<product.quantity;i++)boxes.push(makePlacement(product,boxes.length,{x:0,y:0,z:0},face));
+  }
+  for(const group of collectSetGroups(products).values()){
+    const n=group[0].quantity/unitsPerSet(group[0]);
+    if(!Number.isSafeInteger(n)||group.some(p=>p.quantity!==n*unitsPerSet(p)))return;
+    assignSetTrace(boxes,group);
+  }
+  return boxes;
 }
 
 /**
@@ -1906,7 +1885,7 @@ function packMixedWithStrategy(request: PackingRequest, container: EffectiveCont
     nextSetNumbers.set(batch.setCode, next + 1);
   }
   const placements: PlacedBox[] = anchors.map(b=>({...b}));
-  let spatial = new SpatialIndex(container,Math.max(0,...request.products.map(p=>p.protectionGap??0)));
+  let spatial = new SpatialIndex(container,Math.max(0,...request.products.map(p=>p.protectionGap??0)), EPS);
   let topLevels = new Map<number, PlacedBox[]>();
   const fixed=accessorySupportGeometry(request.container,request.clearance);
   const buildSupports=request.palletBuildStage?[...fixed.boxes,...anchors.filter(b=>b.supportOnly)]:[];
@@ -1967,7 +1946,7 @@ function packMixedWithStrategy(request: PackingRequest, container: EffectiveCont
   const volumeLimit = availablePackingVolume(request.container,request.clearance) * practicalTarget(request);
 
   const rebuildIndexes = () => {
-    spatial = new SpatialIndex(container,Math.max(0,...request.products.map(p=>p.protectionGap??0)));
+    spatial = new SpatialIndex(container,Math.max(0,...request.products.map(p=>p.protectionGap??0)), EPS);
     topLevels = new Map<number, PlacedBox[]>();
     fixed.boxes.forEach(b=>indexSupport(topLevels,b,productMap));
     placements.forEach((box, index) => {
@@ -2046,15 +2025,11 @@ function packMixedWithStrategy(request: PackingRequest, container: EffectiveCont
         const compactness = candidate.x + candidate.dx + candidate.y + candidate.dy + candidate.z + candidate.dz;
         const score = topPenalty + sidePenalty + compactness;
         if (best && score >= best.score) continue;
-        let collides = false;
-        for (const index of spatial.query(candidate)) {
+        const collides = spatial.firstMatch(candidate, index => {
           const other = placements[index];
           const otherProd = productMap.get(other.productId);
-          if (bodiesOverlap(candidate, other, product, otherProd) && !isPermittedNestedPair(candidate, other, product, otherProd)) {
-            collides = true;
-            break;
-          }
-        }
+          return bodiesOverlap(candidate, other, product, otherProd) && !isPermittedNestedPair(candidate, other, product, otherProd);
+        }) >= 0;
         if (collides||exclusions.some(b=>bodiesOverlap(candidate,b,product,undefined))) continue;
         const nestedParent = findDirectNestedParent(candidate, placements, product);
         if (strategy === "practical" && totalVolume > EPS) {
@@ -2398,7 +2373,11 @@ function packMixed(request: PackingRequest, container: EffectiveContainer, ancho
           const gaps=addCartonRearHeightProfile(scanTransportGaps(ordered,request.container,request.clearance),ordered);
           if(!gaps.complete||hasBlockingWallVoid(gaps)||hasBlockingInternalCargoGap(gaps))return;
           return ordered;
-        });
+        }, request.comparisonTrial && request.loadingRules?.search !== "deep"
+          // An optional refinement on an already full load must leave room
+          // for the other vehicles. The full search remains available for
+          // explicit deep searches and all standalone workbench solves.
+          ? { limit: 36000, deadlineMs: 4000 } : undefined);
         if(refined)best=refined;
       }
     }
@@ -2592,7 +2571,7 @@ export function validatePacking(
   products=[...products,...fixed.products];
   const obstacles=[...exclusions,...fixed.boxes.filter(b=>b.id.startsWith(DECK_SUPPORT_PREFIX))];
   const errors: string[] = [];
-  const spatial = new SpatialIndex(effective,Math.max(0,...products.map(p=>p.protectionGap??0)));
+  const spatial = new SpatialIndex(effective,Math.max(0,...products.map(p=>p.protectionGap??0)), EPS);
   const topLevels = new Map<number, PlacedBox[]>();
   const productMap = new Map(products.map(p=>withShapeSupport({...p,...parseShapeFields(p as unknown as Record<string,unknown>)})).map((product) => [product.id, product]));
   fixed.boxes.forEach(b=>indexSupport(topLevels,b,productMap));
@@ -2628,14 +2607,12 @@ export function validatePacking(
       return { valid: false, errors };
     }
     for(const zone of obstacles)if(bodiesOverlap(box,zone,product,undefined))errors.push(`${box.sku}: 柜内障碍或禁占区 / Site exclusion: ${zone.name}`);
-    for (const otherIndex of spatial.query(box)) {
+    const hit = spatial.firstMatch(box, otherIndex => {
       const other = placements[otherIndex];
       const otherProd = productMap.get(other.productId);
-      if (bodiesOverlap(box, other, product, otherProd) && !isPermittedNestedPair(box, other, product, otherProd)) {
-        errors.push(`${box.sku} 的箱体 ${index + 1} 与箱体 ${otherIndex + 1} 重叠。`);
-        break;
-      }
-    }
+      return bodiesOverlap(box, other, product, otherProd) && !isPermittedNestedPair(box, other, product, otherProd);
+    });
+    if (hit >= 0) errors.push(`${box.sku} 的箱体 ${index + 1} 与箱体 ${hit + 1} 重叠。`);
     if (!isPallet && floorConfig && !floorConfig.allowFloorCargo && box.z <= EPS) errors.push(`${box.sku} 必须装在底层托盘上。`);
     if (product) {
       if (box.sku !== product.sku) errors.push(`${box.sku || `箱体 ${index + 1}`} 的 SKU 与产品资料 ${product.sku} 不一致。`);
@@ -3436,7 +3413,7 @@ export function diagnoseUnloadedPosition(result:PackingResult,products:ProductIn
   products = applyTypeSupport(products, result.loadingRules);
   const p=products.find(p=>p.id===productId);if(!p)return {detail:"缺少箱规",candidate:null};
   const effective=effectiveContainer(result.container,result.clearance),orientations=orientationsForStrategy(p,effective,result.strategy);
-  const spatial=new SpatialIndex(effective,Math.max(0,...products.map(p=>p.protectionGap??0))),tops=new Map<number,PlacedBox[]>(),rules=new Map(products.map(p=>[p.id,p]));
+  const spatial=new SpatialIndex(effective,Math.max(0,...products.map(p=>p.protectionGap??0)), EPS),tops=new Map<number,PlacedBox[]>(),rules=new Map(products.map(p=>[p.id,p]));
   const fixed=fixedPlanSupportGeometry(result.container,result.clearance,result.pallets);
   fixed.products.forEach(p=>rules.set(p.id,p));fixed.boxes.forEach(b=>indexSupport(tops,b,rules));
   const obstacles=[...siteExclusionBoxes(result.container,result.clearance),...palletDeckSupportGeometry(result.pallets??[]).boxes];
@@ -3448,7 +3425,7 @@ export function diagnoseUnloadedPosition(result:PackingResult,products:ProductIn
   for(let i=0;i<unique.length;i+=stride)for(const o of orientations){
     const b=makePlacement(p,0,unique[i],o);
     if(b.x+b.dx>effective.length+EPS||b.y+b.dy>effective.width+EPS||b.z+b.dz>effective.height+EPS)continue;
-    if([...spatial.query(b)].some(j=>bodiesOverlap(b,allBoxes[j],p,rules.get(allBoxes[j].productId))))continue;
+    if (spatial.firstMatch(b, j => bodiesOverlap(b, allBoxes[j], p, rules.get(allBoxes[j].productId))) >= 0) continue;
     if(obstacles.some(o=>overlaps(b,o)))continue;
     geometry++;first??=b;
     const support=supportDetails(b,tops,rules);

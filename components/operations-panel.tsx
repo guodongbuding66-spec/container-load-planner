@@ -1,4 +1,5 @@
 "use client";
+import { downloadName } from "../lib/packing/download-name";
 import { useEffect, useRef, useState } from "react";
 import { deliveryIdentityState } from "../lib/packing/delivery-identity";
 import { orderedAccessories, ACCESSORY_TYPE_TEXT } from "../lib/packing/container-accessories";
@@ -6,12 +7,12 @@ import { appendOperation, emptyOperationRecords, MAX_OPERATION_BYTES, mergeOpera
 import type { PackingResult } from "../lib/packing/types";
 import { FieldReadiness } from "./field-readiness";
 import { ToolSummary } from "./workflow-tools";
-import { tr, useLanguage } from "./language";
+import { getAppLanguage, tr, useLanguage } from "./language";
+import { fieldCsvCopy, operationLabels as labels, operationActions as actions } from "../lib/packing/field-csv-copy";
 
 type Message=[string,string];
 type Props={plan:PackingResult;disabled:boolean;getRecords?:(key:string)=>OperationRecords|undefined;onRecords?:(key:string,records:OperationRecords)=>void};
-const labels:Record<OperationState["status"],Message>={pending:["未核对","Pending"],confirmed:["已人工确认","Manually confirmed"],exception:["存在异常","Exception"],reopened:["已撤回，待重查","Reopened"],conflict:["并行记录冲突","Concurrent conflict"],stale:["前置已变，需复核","Prerequisite changed; review needed"]};
-const actions:Record<OperationEvent["action"],Message>={confirm:["确认","Confirm"],exception:["异常","Exception"],reopen:["撤回重查","Reopen"]};
+
 const errorMessage=(e:unknown):Message=>e instanceof OperationError?[e.zh,e.en]:["操作失败，当前记录未被替换。请检查文件和必填资料。","Operation failed; current records were retained. Check the file and required evidence."];
 function download(name:string,data:string,type="application/json"){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}
 export function OperationsPanel(props:Props){
@@ -22,7 +23,8 @@ export function OperationsPanel(props:Props){
   </div></details>;
 }
 export function OperationsWorkspace({plan,disabled,getRecords,onRecords}:Props){
-  const lang=useLanguage(),key=operationKey(plan),input=useRef<HTMLInputElement>(null);
+  useLanguage();
+  const lang=getAppLanguage(),key=operationKey(plan),input=useRef<HTMLInputElement>(null);
   const [initial]=useState(()=>{
     let raw:string|null=null;let memory:OperationRecords|undefined;
     try{memory=getRecords?.(key);if(memory)return {records:parseOperationRecords(plan,JSON.stringify(memory)),raw:null,blocked:false,message:["",""] as Message};}catch(e){return {records:emptyOperationRecords(plan),raw:memory?JSON.stringify(memory):null,blocked:true,message:errorMessage(e)};}
@@ -38,6 +40,7 @@ export function OperationsWorkspace({plan,disabled,getRecords,onRecords}:Props){
     setMessage(saved?["记录已保存到本机；并行记录已合并，请检查冲突并保存独立备份。","Records saved locally; concurrent records were merged. Review conflicts and save a separate backup."]:["本机存储无法安全写入，记录仍保留本页。请立即下载或复制完整作业备份；切勿覆盖损坏的原记录。","Local storage could not be written safely; records remain on this page. Download or copy a complete operation backup now; preserve damaged originals."]);
   }
   function record(action:OperationEvent["action"]){try{commit(appendOperation(plan,records,selected,action,operator,note,{resolve}));setNote("");}catch(e){setMessage(errorMessage(e));}}
+  const copy=fieldCsvCopy(lang);
   const status=(s:OperationState)=>tr(...labels[s.status]);
   return <section className="operations-workspace" aria-label={tr("当前版本作业核对","Operation checks for this revision")}>
     <p><strong>{tr("交付版本","Delivery revision")} {plan.deliveryIdentity!.revision}</strong> · {plan.deliveryIdentity!.revisionId}</p>
@@ -47,19 +50,19 @@ export function OperationsWorkspace({plan,disabled,getRecords,onRecords}:Props){
       <p>{tr("清单只引用方案中已计入的尺寸、重量和依赖，不重复增加材料。拆除顺序按安装依赖反向列出，是否需要临时支承、何时可拆须由现场依据确认。","The checklist references dimensions, mass and dependencies already in the plan, without adding materials twice. Removal reverses installation dependencies; site instructions must establish temporary support and when removal is permitted.")}</p>
     </section>
     <label>{tr("核对阶段","Check phase")}<select value={phase} onChange={e=>{const value=e.target.value as typeof phase;setPhase(value);setSelected(value==="loading"?"load:inspect":"unload:arrival");setResolve(false);setNote("");}}><option value="loading">{tr("装货与封柜","Loading and closure")}</option><option value="unloading">{tr("到货与卸货","Arrival and unloading")}</option></select></label>
-    <ul className="operations-task-list">{items.filter(s=>s.task.phase===phase).map(s=><li key={s.task.id} data-status={s.status}><span>{tr(...s.task.label)}</span><strong>{status(s)}</strong></li>)}</ul>
+    <ul className="operations-task-list">{items.filter(s=>s.task.phase===phase).map(s=><li key={s.task.id} data-status={s.status}><span>{copy.task(s.task)}</span><strong>{status(s)}</strong></li>)}</ul>
     <fieldset className="operations-fields" disabled={unavailable}><legend>{tr("人工核对登记","Manual check entry")}</legend>
-      <label>{tr("核对项目","Check item")}<select value={selected} onChange={e=>{setSelected(e.target.value);setResolve(false);setNote("");}}>{items.filter(s=>s.task.phase===phase).map(s=><option key={s.task.id} value={s.task.id}>{tr(...s.task.label)}</option>)}</select></label>
+      <label>{tr("核对项目","Check item")}<select value={selected} onChange={e=>{setSelected(e.target.value);setResolve(false);setNote("");}}>{items.filter(s=>s.task.phase===phase).map(s=><option key={s.task.id} value={s.task.id}>{copy.task(s.task)}</option>)}</select></label>
       <p>{tr("当前状态","Current status")}: <strong>{status(active)}</strong></p>
-      <div><strong>{tr("前置检查","Prerequisite checks")}</strong>{dependencies.length?<ul>{dependencies.map(s=><li key={s.task.id}>{tr(...s.task.label)} · {status(s)}</li>)}</ul>:<p>{tr("无前置项；仍需填写实查说明。","No prerequisite; actual check evidence is still required.")}</p>}</div>
+      <div><strong>{tr("前置检查","Prerequisite checks")}</strong>{dependencies.length?<ul>{dependencies.map(s=><li key={s.task.id}>{copy.task(s.task)} · {status(s)}</li>)}</ul>:<p>{tr("无前置项；仍需填写实查说明。","No prerequisite; actual check evidence is still required.")}</p>}</div>
       {!ready&&<p role="alert">{tr("前置项尚未全部确认，可登记异常或撤回，暂不能确认此项。","Prerequisites are not all confirmed. Record an exception or reopen; confirmation is currently blocked.")}</p>}
       <label>{tr("核对人（必填）","Inspector (required)")}<input maxLength={100} value={operator} onChange={e=>setOperator(e.target.value)}/></label>
       <label>{tr("实查说明／来源／封号（必填）","Check evidence / source / seal reference (required)")}<textarea maxLength={1000} value={note} onChange={e=>setNote(e.target.value)}/></label>
       {conflict&&<label className="operations-resolve"><input type="checkbox" checked={resolve} onChange={e=>setResolve(e.target.checked)}/>{tr("我已查看此项全部并行记录，明确复核并合并这些分支。","I reviewed all concurrent records for this task and explicitly resolve these branches.")}</label>}
       <div className="upgrade-actions"><button className="button" disabled={!ready||!operator.trim()||!note.trim()||conflict&&!resolve} onClick={()=>record("confirm")}>{tr("登记确认","Record confirmation")}</button><button className="button" disabled={!operator.trim()||!note.trim()||conflict&&!resolve} onClick={()=>record("exception")}>{tr("登记异常","Record exception")}</button><button className="button" disabled={!operator.trim()||!note.trim()||conflict&&!resolve} onClick={()=>record("reopen")}>{tr("撤回并要求重查","Reopen for review")}</button></div>
     </fieldset>
-    <section data-flat-group="" className="operations-history"><h4>{tr("完整核对历史（含异常、撤回与并行分支）","Full check history (including exceptions, reopens and concurrent branches)")} ({records.events.length})</h4>{records.events.length?<ol>{records.events.map(e=><li key={e.id}><strong>{tr(...audit.get(e.taskId)!.task.label)} · {tr(...actions[e.action])}</strong><p>{e.operator} · <time dateTime={e.at}>{new Date(e.at).toLocaleString(lang)}</time></p><p>{e.note}</p><small>{tr("事件编号","Event ID")}: {e.id} · {tr("承接事件","Parent events")}: {e.parents.join(", ")||"—"}</small></li>)}</ol>:<p>{tr("尚无人工核对记录。","No manual checks recorded.")}</p>}</section>
-    <div className="upgrade-actions"><button className="button" disabled={blocked||busy} onClick={()=>{download(`CargoFit_operations_v${records.context.revision}.json`,JSON.stringify(records,null,2));setMessage(["已发起下载，请确认文件保存成功。","Download started; confirm the file was saved."]);}}>{tr("下载完整作业备份","Download complete operation backup")}</button><button className="button" disabled={blocked||busy} onClick={()=>setShowBackup(v=>!v)}>{tr("显示完整作业备份文本","Show complete operation backup text")}</button><button className="button" disabled={blocked||busy||!records.events.length} onClick={()=>download("CargoFit_operations.csv","\ufeff"+operationCsv(plan,records),"text/csv;charset=utf-8")}>{tr("导出作业 CSV","Export operation CSV")}</button><button className="button" disabled={unavailable} onClick={()=>input.current?.click()}>{tr("导入并合并作业备份","Import and merge operation backup")}</button></div>
+    <section data-flat-group="" className="operations-history"><h4>{tr("完整核对历史（含异常、撤回与并行分支）","Full check history (including exceptions, reopens and concurrent branches)")} ({records.events.length})</h4>{records.events.length?<ol>{records.events.map(e=><li key={e.id}><strong>{copy.task(audit.get(e.taskId)!.task)} · {tr(...actions[e.action])}</strong><p>{e.operator} · <time dateTime={e.at}>{new Date(e.at).toLocaleString(lang)}</time></p><p>{e.note}</p><small>{tr("事件编号","Event ID")}: {e.id} · {tr("承接事件","Parent events")}: {e.parents.join(", ")||"—"}</small></li>)}</ol>:<p>{tr("尚无人工核对记录。","No manual checks recorded.")}</p>}</section>
+    <div className="upgrade-actions"><button className="button" disabled={blocked||busy} onClick={()=>{download(downloadName(tr("防潮、唛头与作业核对","Moisture, marks and operation checks"),"json","v"+records.context.revision),JSON.stringify(records,null,2));setMessage(["已发起下载，请确认文件保存成功。","Download started; confirm the file was saved."]);}}>{tr("下载完整作业备份","Download complete operation backup")}</button><button className="button" disabled={blocked||busy} onClick={()=>setShowBackup(v=>!v)}>{tr("显示完整作业备份文本","Show complete operation backup text")}</button><button className="button" disabled={blocked||busy||!records.events.length} onClick={()=>download(tr("导出作业 CSV","Export operation CSV")+".csv","\ufeff"+operationCsv(plan,records,copy),"text/csv;charset=utf-8")}>{tr("导出作业 CSV","Export operation CSV")}</button><button className="button" disabled={unavailable} onClick={()=>input.current?.click()}>{tr("导入并合并作业备份","Import and merge operation backup")}</button></div>
     <input ref={input} type="file" accept=".json,application/json" hidden onChange={async e=>{const file=e.target.files?.[0];e.currentTarget.value="";if(!file)return;setBusy(true);try{if(file.size>MAX_OPERATION_BYTES)throw new OperationError("作业备份超过 2 MB","Operation backup exceeds 2 MB");commit(mergeOperationRecords(plan,records,parseOperationRecords(plan,await file.text())));}catch(e){setMessage(errorMessage(e));}finally{setBusy(false);}}}/>
     {showBackup&&!blocked&&<label>{tr("完整作业备份 JSON","Complete operation backup JSON")}<textarea className="operations-backup" readOnly value={JSON.stringify(records,null,2)}/></label>}
     {blocked&&initial.raw!==null&&<button className="button" onClick={()=>download("CargoFit_unreadable_operations.txt",initial.raw!,"text/plain")}>{tr("下载无法读取的原始作业记录","Download unreadable original operation records")}</button>}

@@ -1,3 +1,4 @@
+import type {FieldCsvCopy} from "./field-csv-copy";
 import { deliveryIdentityState } from "./delivery-identity";
 import { containerAccessoryWeight } from "./container-accessories";
 import { toCsvCell } from "./csv";
@@ -59,7 +60,7 @@ export function reconcileMeasurement(plan:PackingResult,m:WeightMeasurement){
   const planned=plannedWeightBreakdown(plan),payloadKg=m.readingKg-(m.tareKg??0),differenceKg=payloadKg-planned.payloadKg;
   return {payloadKg,differenceKg,differencePercent:planned.payloadKg>0?differenceKg/planned.payloadKg*100:null,overPayloadKg:Math.max(0,payloadKg-plan.container.maxWeight),planned};
 }
-export function weighingCsv(plan:PackingResult,records:WeighingRecords){
+export function weighingCsv(plan:PackingResult,records:WeighingRecords,copy?:FieldCsvCopy){
   const r=parseWeighingRecords(plan,JSON.stringify(records)),p=plannedWeightBreakdown(plan);
-  return [["planId","revision","revisionId","measurementId","method","scope","measuredAt","recordedAt","source","reference","readingKg","tareKg","tareSource","measuredPayloadKg","plannedCargoKg","plannedPackagingKg","plannedAccessoriesKg","plannedPayloadKg","differenceKg","differencePercent","overPayloadKg","note"],...r.measurements.map(m=>{const v=reconcileMeasurement(plan,m);return [r.context.planId,r.context.revision,r.context.revisionId,m.id,m.method,m.scope,m.measuredAt,m.recordedAt,m.source,m.reference,m.readingKg,m.tareKg,m.tareSource,v.payloadKg,p.cargoKg,p.packagingKg,p.accessoriesKg,p.payloadKg,v.differenceKg,v.differencePercent,v.overPayloadKg,m.note];})].map(row=>row.map(toCsvCell).join(",")).join("\r\n");
+  return [copy?.weighing??["planId","revision","revisionId","measurementId","method","scope","measuredAt","recordedAt","source","reference","readingKg","tareKg","tareSource","measuredPayloadKg","plannedCargoKg","plannedPackagingKg","plannedAccessoriesKg","plannedPayloadKg","differenceKg","differencePercent","overPayloadKg","note"],...r.measurements.map(m=>{const v=reconcileMeasurement(plan,m);return [r.context.planId,r.context.revision,r.context.revisionId,m.id,copy?.method[m.method]??m.method,copy?.complete??m.scope,m.measuredAt,m.recordedAt,m.source,m.reference,m.readingKg,m.tareKg,m.tareSource,v.payloadKg,p.cargoKg,p.packagingKg,p.accessoriesKg,p.payloadKg,v.differenceKg,v.differencePercent,v.overPayloadKg,m.note];})].map(row=>row.map(toCsvCell).join(",")).join("\r\n");
 }

@@ -24,7 +24,7 @@ export function LoadingShortfall({plan, products, onDetails, onGuide}: {
     totalLimit !== undefined && tr("已达到总备托上限 {0} 托", "Total preparation limit reached ({0} pallets)", [number(totalLimit)]),
     !!usedStock && tr("{0} · 已用完 {1} 托备货数量", "{0} · all {1} units of packaging allocated", [catalogName(usedStock.config), number(usedStock.maxPallets)]),
     !!floorOnly && tr("{0} · 当前整托规则仅允许底置", "{0} · current rules keep loaded units at floor level", [catalogName(floorOnly.config)]),
-    !!ceiling && tr("{0} · 托内净高 {1} mm，{2} 只够一层纸箱", "{0} · {1} mm allows one layer of {2}", [tr(ceiling.name), number(ceiling.current), ceiling.sku]),
+    !!ceiling && tr("{0} · 托内净高 {1} mm，{2} 只够一层纸箱", "{0} · {1} mm allows one layer of {2}", [catalogName(ceiling), number(ceiling.current), ceiling.sku]),
     !!weightBlocked && tr("{0} 单箱 {1} kg，剩余载重 {2} kg", "{0} weighs {1} kg per carton with {2} kg of payload remaining", [weightBlocked.sku, number(weightBlocked.weight), number(report.remainingKg)]),
     !!fitBlocked && `${fitBlocked.sku} · ${trText(fitBlocked.reason)}`,
     report.limitedSearch && tr("已达到打托搜索数量上限", "The pallet preparation search reached its quantity limit"),
