@@ -122,6 +122,12 @@ export function LoadMix({request,plan,custom,back}:Props){
   const [entry,setEntry]=useState<"one"|"many"|null>(null);
   const [entryError,setEntryError]=useState<string|null>(null);
   const [limit,setLimit]=useState(10);
+  const layout=request.loadingRules?.layout;
+  const alternate=!!layout&&layout!=="auto";
+  const [compareAuto,setCompareAuto]=useState(alternate);
+  const autoName=tr("自动布局");
+  const originalName=layout==="deep-first"?tr("纵深优先"):layout==="layers"?tr("逐层填充"):
+    layout==="compact-stacks"?tr("紧凑堆叠","Compact stacks"):autoName;
   const [currency,setCurrency]=useState(language.startsWith("zh")?"CNY":"USD");
   const [vehicles,setVehicles]=useState(()=>[...new Map([request.container,...CONTAINER_PRESETS,...custom,request.container].map(v=>[v.id,v])).values()].map(c=>({container:c,enabled:c.id===request.container.id||CONTAINER_PRESETS.some(v=>v.id===c.id),price:""})));
   const [report,setReport]=useState<MixReport>();
@@ -191,7 +197,7 @@ export function LoadMix({request,plan,custom,back}:Props){
     try{
       // The first load is only debited when planning its balance. Never change the live order.
       const base=scope==="balance"&&request.workflow==="palletized"?fleetPool(request,[{plan,cost:0}]).request:request;
-      const data:MixInput={request:base,options,scope,lines:rows.map(r=>({...r,group:r.group.trim()})),limit:scope==="fill"?1:limit};
+      const data:MixInput={request:base,options,scope,compareAuto:alternate&&compareAuto,lines:rows.map(r=>({...r,group:r.group.trim()})),limit:scope==="fill"?1:limit};
       const w=new Worker(new URL("../lib/packing/consolidation.worker.ts",import.meta.url),{type:"module"});
       worker.current=w;setAttempts(0);setRunning(true);setGoal("space");
       w.onmessage=({data}:{data:{result?:MixReport;error?:MixError;attempts?:number}})=>{
@@ -238,7 +244,7 @@ export function LoadMix({request,plan,custom,back}:Props){
     if(!best)return;
     const table=[[t.preview,t.fleet,"SKU",t.same,t.stop,t.pack,t.loaded+" / "+t.left,t.rate,t.unitRate,t.route,t.line,t.required+" / "+t.extra,t.shareCount,t.review+" · "+t.checkFailed,t.scope]];
     table.push([t.total,groupLabel(best.loads),"","","","",String(best.loads.reduce((n,l)=>n+l.plan.metrics.loadedCount,0)),String(best.freight??""),currency,
-      best.issues?t.blocked:best.unknown?t.unknown:t.ok,"","","",String(best.failures),t[scope]+" · "+t.draft]);
+      best.issues?t.blocked:best.unknown?t.unknown:t.ok,"","","",String(best.failures),t[scope]+" · "+(best.autoLayout?autoName:originalName)+" · "+t.draft]);
     best.loads.forEach((l,k)=>{
       const byId=new Map<string,[number,number]>();
       for(const b of l.plan.placements){
@@ -275,11 +281,11 @@ export function LoadMix({request,plan,custom,back}:Props){
       {(["balance","fill","all"] as const).map((k,i)=><button type="button" key={k} data-testid={"mix-"+k} disabled={k==="balance"&&!missing||k==="fill"&&!plan.metrics.loadedCount} aria-pressed={scope===k} onClick={()=>{clear();setScope(k);}}>
         <strong>{t[k]}</strong><span>{[t.separate,t.repack,t.reset][i]}</span></button>)}
     </div>
-    <MixDraftTools request={request} plan={plan} state={{scope,edits,extras,vehicles,limit,currency}} lang={language} disabled={running}
+    <MixDraftTools request={request} plan={plan} state={{scope,edits,extras,vehicles,limit,currency,compareAuto:alternate&&compareAuto}} lang={language} disabled={running}
       onRestore={value=>{
         clear();setEntry(null);setEntryError(null);setItem(newItem());setPaste("");
         setEdits(value.edits);setExtras(value.extras);setVehicles(value.vehicles);
-        setLimit(value.limit);setCurrency(value.currency);setScope(value.scope);
+        setLimit(value.limit);setCompareAuto(value.compareAuto??false);setCurrency(value.currency);setScope(value.scope);
       }}/>
     <div ref={control} className={css.controls}>
       <SectionCard title={<span className={css.heading}><span>{t.optional} · {rows.length} SKU</span>
@@ -315,6 +321,11 @@ export function LoadMix({request,plan,custom,back}:Props){
           <label>{t.limit}<input type="number" required min={1} max={40} step={1} disabled={scope==="fill"} value={scope==="fill"?1:limit||""} onChange={e=>{clear();setLimit(Number(e.target.value));}}/></label>
           <label>{t.unitRate}<select value={currency} onChange={e=>{clear();setCurrency(e.target.value);setVehicles(prev=>prev.map(v=>({...v,price:""})));}}>{mixCurrencies.map(n=><option key={n}>{n}</option>)}</select></label>
         </div>
+        {alternate&&<label className={css.check}>
+          <input type="checkbox" data-testid="mix-compare-auto" checked={compareAuto}
+            onChange={e=>{clear();setCompareAuto(e.target.checked);}}/>
+          <span>{tr("对比装载布局","Compare loading layouts")} · {originalName} + {autoName}</span>
+        </label>}
         <div className={css.vehicles}>{vehicles.map((v,i)=>{
           if(scope==="fill"&&v.container.id!==request.container.id)return null;
           const enabled=scope==="fill"||v.enabled;
@@ -345,7 +356,7 @@ export function LoadMix({request,plan,custom,back}:Props){
       <p>{t.method} {report.limited&&<StatusBadge tone="warning">{t.budget}</StatusBadge>}</p>
       <div className={css.compare} role="group" aria-label={t.explore}>
         {ranked.map((p,i)=><button type="button" key={i} aria-pressed={choice===i} onClick={()=>{setChoice(i);setIndex(0);}}>
-          <strong>#{i+1} · {groupLabel(p.loads)}</strong>
+          <strong>#{i+1} · {groupLabel(p.loads)}{alternate&&" · "+(p.autoLayout?autoName:originalName)}</strong>
           <span className={css.score}><span>{t.share} <b>{pct(p.utilization)}</b></span><bdi>{quote(p.freight)}</bdi></span>
           <span className={css.track}><i style={{width:pctBar(p.utilization)}}/></span>
           <span>{t.added} {p.added} · {t.moves} {p.moves}</span>

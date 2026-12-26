@@ -26,6 +26,13 @@ describe("mix draft",()=>{
     expect(restored.vehicles[1].container).toBe(container);
     expect(restored.vehicles[1].price).toBe("1234.40");
   });
+  it("preserves both layout choices and accepts drafts created before layout comparison",async()=>{
+    expect((await read(await save())).compareAuto).toBeUndefined();
+    for(const compareAuto of [false,true]){
+      const text=await saveMixDraft(request,plan,{...state,compareAuto});
+      expect((await read(text)).compareAuto).toBe(compareAuto);
+    }
+  });
   it("rejects same names on a different order, packaging split, loaded quantity or changed vehicle",async()=>{
     const text=await save();
     await expect(restoreMixDraft(text,{...request,clearance:5},plan,state.vehicles)).rejects.toThrow(DifferentMixSource);
@@ -36,7 +43,7 @@ describe("mix draft",()=>{
   it("rejects invalid edits even if the order key matches",async()=>{
     const text=await save(),data=JSON.parse(text);
     for(const change of [
-      {scope:"new"},{schema:"other"},{limit:1.2},{currency:"UNKNOWN"},{edits:{"unknown-id":{stop:0}}},
+      {scope:"new"},{compareAuto:"false"},{schema:"other"},{limit:1.2},{currency:"UNKNOWN"},{edits:{"unknown-id":{stop:0}}},
       {edits:{base:{stop:1000}}},{edits:{base:{width:1}}},{edits:{base:{required:"false"}}},
       {extras:[...data.extras,...data.extras]},{extras:[{...data.extras[0],quantity:0}]},
       {extras:[{...data.extras[0],rotationPolicy:"any"}]},{extras:[{...data.extras[0],solidModel:{}}]},

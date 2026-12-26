@@ -15,9 +15,9 @@ export type Scope="balance"|"fill"|"all";
 export type Handling="inherit"|"loose"|"pallet";
 export type MixLine={product:ProductInput; extra:boolean; required:boolean; group:string; handling:Handling; stop:number; loose:number};
 export type Vehicle={container:ContainerSpec; rate:number|null};
-export type MixInput={request:PackingRequest; scope:Scope; lines:MixLine[]; options:Vehicle[]; limit:number};
+export type MixInput={compareAuto?:boolean; request:PackingRequest; scope:Scope; lines:MixLine[]; options:Vehicle[]; limit:number};
 export type MixLoad={plan:PackingResult; products:ProductInput[]; route:"ok"|"blocked"|"unknown"; routeReason?:PathIssue["reason"]|"limit"; failedChecks?:ReviewCheck["id"][]; moves:number; rate:number|null};
-export type MixPlan={loads:MixLoad[]; left:number[]; missing:number; added:number; utilization:number; freight:number|null; moves:number; issues:number; unknown:number; failures:number};
+export type MixPlan={autoLayout?:boolean; loads:MixLoad[]; left:number[]; missing:number; added:number; utilization:number; freight:number|null; moves:number; issues:number; unknown:number; failures:number};
 export type MixReport={plans:MixPlan[]; attempts:number; limited:boolean; rejected:number};
 export type MixGoal="space"|"money"|"handling";
 export type MixError="invalid"|"kit"|"none"|"failed";
@@ -155,7 +155,7 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
   function exhausted(){
     return limited ||= attempts>=budget||Date.now()-started>45000;
   }
-  function remember(loads:MixLoad[]){
+  function remember(loads:MixLoad[],autoLayout=false){
     if(!loads.length)return;
     const plan=summarize(lines,loads);
     const key=JSON.stringify(loads.map(l=>[l.plan.container.id,l.route,l.plan.placements.map(b=>[b.productId,b.x,b.y,b.z,b.dx,b.dy,b.dz])]));
@@ -169,6 +169,7 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
       plan.failures+=checks.failed;
       return {...l,products,failedChecks:checks.checks.filter(c=>c.state==="fail").map(c=>c.id)};
     });
+    if(autoLayout)plan.autoLayout=true;
     plans.push(plan);
   }
   // Same-group rows are indivisible, unlike a kit that can ship several complete sets.
@@ -223,7 +224,9 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
     const loads:MixLoad[]=[...prefix];
     for(let index=loads.length;index<limit&&!exhausted();index++){
       const committed:FleetLoad[]=loads.map(l=>({plan:l.plan,cost:l.rate??0}));
-      const pool=fleetPool(base,committed).request;
+      const debited=fleetPool(base,committed).request;
+      const pool:PackingRequest=kind==="auto-layout"&&debited.loadingRules
+        ?{...debited,loadingRules:{...debited.loadingRules,layout:"auto"}}:debited;
       if(index&&!pool.products.some((p,i)=>p.quantity&&required[i]))break;
       const proposals:MixLoad[]=[];
       for(const v of vehicles){
@@ -257,10 +260,16 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
       fleetPool(base,[...committed,{plan:selected.plan,cost:selected.rate??0}]);
       loads.push(selected);
     }
-    if(loads.length>prefix.length&&!(scope==="fill"&&summarize(lines,loads).missing))remember(loads);
+    if(loads.length>prefix.length&&!(scope==="fill"&&summarize(lines,loads).missing))remember(loads,kind==="auto-layout");
     return loads;
   }
   const uniform=options.map(v=>run([v],"normal"));
+  // Keep the requested layout as a candidate. Compare whole fleets, not
+  // independent first loads: a few leftover cartons can cost another vehicle.
+  if(input.compareAuto&&base.loadingRules&&base.loadingRules.layout!=="auto"){
+    for(const v of options)run([v],"auto-layout");
+    if(options.length>1&&limit>1)run(options,"auto-layout");
+  }
   if(options.length>1&&limit>1){
     run(options,"normal");
     if(options.every(o=>o.rate!==null)){

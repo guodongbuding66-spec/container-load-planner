@@ -210,4 +210,19 @@ describe("step eight",()=>{
   expect(best.missing).toBe(0);
   expect(best.freight).toBe(305);
  });
+ it("compares the original and automatic layouts without mutating the selected rules",()=>{
+  const lines=[row("a"),row("b"),row("c",2)];
+  [[1500,1500,500],[500,1000,500],[2000,500,1000]].forEach(([length,width,height],i)=>{
+    Object.assign(lines[i].product,{length,width,height,rotationPolicy:"upright",maxStackLayers:0,stackable:true});
+  });
+  const q=input(...lines);
+  q.request.container=q.options[0].container={...small,length:3000,width:2000,doorWidth:2000};
+  q.request.strategy="practical";
+  q.request.loadingRules={layout:"deep-first",search:"smart",cargoOrder:"auto"};
+  const original=structuredClone(q);
+  const plans=compareMix({...q,compareAuto:true}).plans.sort((a,b)=>mixCompare("space",a,b));
+  expect(plans.map(p=>[!!p.autoLayout,p.loads.length,p.missing])).toEqual([[true,1,0],[false,2,0]]);
+  expect(compareMix(q).plans.map(p=>p.loads.length)).toEqual([2]);
+  expect(q).toEqual(original);
+ });
 });
