@@ -4669,7 +4669,7 @@ const labels: Readonly<Record<string, string>> = {
   "Reference gain: {0} {1}": "المكاسب المرجعية: {0} {1}",
   "Reference pallet library": "دليل المنصات المرجعية",
   "Reference specification. Confirm equipment ratings, measured clearance and the actual door opening.": "المواصفات المرجعية. تأكيد تصنيفات المعدات، والمسافة المقيسة وفتح الباب الفعلي.",
-  "Reference standard or site SOP is required.": "يلزم معيار مرجعي أو إجراءات تشغيل موحدة للموقع.",
+  "Reference standard or site SOP is required.": "أدخل المعيار المعتمد أو إجراءات العمل المتبعة في الموقع.",
   "Reference tare": "الوزن الفارغ المرجعي",
   "Reference upper tare": "الحد المرجعي الأعلى للوزن الفارغ",
   "Reference wall": "الجدار المرجعي",

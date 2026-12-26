@@ -4632,7 +4632,7 @@ const labels: Readonly<Record<string, string>> = {
   "Reference gain: {0} {1}": "Gain de référence: {0} {1}",
   "Reference pallet library": "Catalogue de palettes de référence",
   "Reference specification. Confirm equipment ratings, measured clearance and the actual door opening.": "Spécification de référence. Confirmez les caractéristiques de l'équipement, le jeu mesuré et l'ouverture réelle de la porte.",
-  "Reference standard or site SOP is required.": "La norme de référence ou le SOP du site est requis.",
+  "Reference standard or site SOP is required.": "Indiquez la norme de référence ou la procédure appliquée sur place.",
   "Reference tare": "Tare de référence",
   "Reference upper tare": "Tare maximale de référence",
   "Reference wall": "Mur de référence",

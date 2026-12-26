@@ -4669,7 +4669,7 @@ const labels: Readonly<Record<string, string>> = {
   "Reference gain: {0} {1}": "Базовый прирост: {0} {1}",
   "Reference pallet library": "Каталог образцов поддонов",
   "Reference specification. Confirm equipment ratings, measured clearance and the actual door opening.": "Эталонная спецификация. Подтвердите номинальные значения оборудования, измеренный зазор и фактическое открывание двери.",
-  "Reference standard or site SOP is required.": "Требуется справочный стандарт или СПР на объекте.",
+  "Reference standard or site SOP is required.": "Укажите применяемый стандарт или рабочую инструкцию на месте погрузки.",
   "Reference tare": "Справочная масса тары",
   "Reference upper tare": "Справочный предел массы тары",
   "Reference wall": "Исходная стена",

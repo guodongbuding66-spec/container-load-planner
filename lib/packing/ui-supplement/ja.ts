@@ -4632,7 +4632,7 @@ const labels: Readonly<Record<string, string>> = {
   "Reference gain: {0} {1}": "基準利得: {0} {1}",
   "Reference pallet library": "実物パレットの参照一覧",
   "Reference specification. Confirm equipment ratings, measured clearance and the actual door opening.": "参考仕様。 装置の定格値，測定した隙間，実際のドア開閉を確認する。",
-  "Reference standard or site SOP is required.": "参照標準またはサイトＳＯＰが必要である。",
+  "Reference standard or site SOP is required.": "適用規格または現場の作業手順を入力してください。",
   "Reference tare": "参考自重",
   "Reference upper tare": "自重の参考上限",
   "Reference wall": "基準壁",

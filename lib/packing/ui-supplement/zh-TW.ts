@@ -4669,7 +4669,7 @@ const labels: Readonly<Record<string, string>> = {
   "Reference gain: {0} {1}": "理論多 {0} {1}",
   "Reference pallet library": "實體棧板參考庫",
   "Reference specification. Confirm equipment ratings, measured clearance and the actual door opening.": "參考規格；請按裝置銘牌、實測淨空和現場門洞核對後使用。",
-  "Reference standard or site SOP is required.": "請填寫依據標準或作業規範（如 CTU Code / 企業裝櫃規範）。",
+  "Reference standard or site SOP is required.": "請填寫現場採用的標準或作業程序。",
   "Reference tare": "參考自重",
   "Reference upper tare": "參考自重上限",
   "Reference wall": "參考櫃壁",

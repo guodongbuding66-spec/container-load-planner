@@ -4632,7 +4632,7 @@ const labels: Readonly<Record<string, string>> = {
   "Reference gain: {0} {1}": "기준 게인: {0} {1}",
   "Reference pallet library": "실물 팔레트 참고 목록",
   "Reference specification. Confirm equipment ratings, measured clearance and the actual door opening.": "참조 사양. 장비 정격, 측정된 간격 및 실제 도어 개방을 확인합니다.",
-  "Reference standard or site SOP is required.": "참조 표준 또는 사이트 SOP가 필요합니다.",
+  "Reference standard or site SOP is required.": "적용 기준이나 현장 작업 절차를 입력하세요.",
   "Reference tare": "참고 자체 중량",
   "Reference upper tare": "참고 자체 중량 상한",
   "Reference wall": "참조 벽",
