@@ -1,3 +1,5 @@
+import {validStudioRotation} from "./studio-rotation";
+import {yawFields} from "./pose-frame";
 import {validOrientationSigns} from "./cargo-body";
 import {MAX_VISIBLE_PLACEMENTS} from "./engine";
 import {palletCargoCeiling} from "./floor-pallets";
@@ -5,7 +7,7 @@ import {looseReservationErrors} from "./loose-cargo";
 import {packagingInterior} from "./packaging";
 import type {PackingRequest, PackingResult, PalletBuildOptions, PlacedBox} from "./types";
 
-type PreparedCarton = Pick<PlacedBox,"productId"|"x"|"y"|"z"|"dx"|"dy"|"dz"|"weight"|"layer"|"orientation"|"orientationSigns"|"setCode"|"setNumber"|"setItemNumber">;
+type PreparedCarton = Pick<PlacedBox,"productId"|"x"|"y"|"z"|"dx"|"dy"|"dz"|"weight"|"layer"|"orientation"|"orientationSigns"|"yawDeg"|"unrotated"|"setCode"|"setNumber"|"setItemNumber">;
 export type PreparedPalletLayout = {version:1; units:{specificationId:string; cartons:PreparedCarton[]}[]};
 
 export function parsePreparedPalletLayout(value:unknown):PreparedPalletLayout|undefined {
@@ -22,12 +24,12 @@ export function parsePreparedPalletLayout(value:unknown):PreparedPalletLayout|un
         [box.x,box.y,box.z].some(n=>!Number.isFinite(n)||n<-.0001||n>200000)||
         [box.dx,box.dy,box.dz].some(n=>!Number.isFinite(n)||n<=0||n>100000)||
         !Number.isFinite(box.weight)||box.weight<0||!Number.isSafeInteger(box.layer)||box.layer<1||box.layer>MAX_VISIBLE_PLACEMENTS||
-        !["LWH","LHW","WLH","WHL","HLW","HWL"].includes(box.orientation)||!validOrientationSigns(box.orientation,box.orientationSigns))throw invalid();
+        !["LWH","LHW","WLH","WHL","HLW","HWL"].includes(box.orientation)||!validStudioRotation(box)||!validOrientationSigns(box.orientation,box.orientationSigns))throw invalid();
       const {productId,x,y,z,dx,dy,dz,weight,layer,orientation,orientationSigns,setCode,setNumber,setItemNumber}=box;
       const kit=setCode!==undefined||setNumber!==undefined||setItemNumber!==undefined;
       if(kit&&(typeof setCode!=="string"||!setCode.trim()||setCode.length>80||
         !Number.isSafeInteger(setNumber)||setNumber!<1||!Number.isSafeInteger(setItemNumber)||setItemNumber!<1))throw invalid();
-      return {productId,x,y,z,dx,dy,dz,weight,layer,orientation,...(orientationSigns?{orientationSigns}:{}),
+      return {productId,x,y,z,dx,dy,dz,weight,layer,orientation,...yawFields(box),...(orientationSigns?{orientationSigns}:{}),
         ...(kit?{setCode,setNumber,setItemNumber}:{})};
     });
     return {specificationId:unit.specificationId,cartons};
@@ -52,7 +54,7 @@ export function capturePreparedPalletLayout(plan:PackingResult):PreparedPalletLa
     return {specificationId:p.specificationId??"primary",cartons:cargo.get(p.id)!.map(b=>({
       productId:b.productId,x:b.x-p.x,y:b.y-p.y,z:b.z-p.dz,
       dx:b.dx,dy:b.dy,dz:b.dz,weight:b.weight,layer:b.layer,orientation:b.orientation,
-      orientationSigns:b.orientationSigns,setCode:b.setCode,setNumber:b.setNumber,setItemNumber:b.setItemNumber,
+      orientationSigns:b.orientationSigns,...yawFields(b),setCode:b.setCode,setNumber:b.setNumber,setItemNumber:b.setItemNumber,
     }))};
   });
   return parsePreparedPalletLayout({version:1,units})!;

@@ -66,7 +66,8 @@ import { SceneInspector } from "./scene-inspector";
 import { SceneWorkbench } from "./scene-workbench";
 import { SceneMeasurement } from "./scene-measurement";
 import { SectionGeometry } from "./section-geometry";
-import { embeddedPalletGeometry } from "../lib/packing/embedded-pallet-geometry";
+import {sceneCargoGeometry,sceneYaw} from "../lib/packing/scene-pose";
+import {physicalSize} from "../lib/packing/pose-frame";
 import { cartonTextureEdge } from "../lib/packing/scene-texture-budget";
 import { buildPalletPlaybackSteps, playbackSlider } from "../lib/packing/progress";
 
@@ -122,7 +123,7 @@ type InstanceBatch = Omit<InstanceGroup,"boxes"|"sources">;
 /** Keep complete-plan capacity independent of the clipped or playing subset.
  * A heat override with the same RGB still uses its distinct material. */
 export function cargoRenderBatchKey(box:PlacedBox,heatColor?:string,handlingPalletIds?:ReadonlySet<string>){
-  const key=JSON.stringify([box.dx,box.dy,box.dz,box.productId,box.sku,box.orientation,box.orientationSigns??null,
+  const key=JSON.stringify([...physicalSize(box),box.productId,box.sku,box.orientation,box.orientationSigns??null,
     heatColor??box.color,heatColor!==undefined]);
   return handlingPalletIds?.has(box.id) ? "handling:"+key : key;
 }
@@ -130,7 +131,7 @@ export function cargoRenderBatchKey(box:PlacedBox,heatColor?:string,handlingPall
 // A manifest records an overall envelope. Keep the illustrative base inside
 // its original height axis, without inventing carton rows or solver supports.
 function handlingBaseHeight(box:PlacedBox,measured?:number){
-  const height=[box.dx,box.dy,box.dz][box.orientation.indexOf("H")];
+  const height=physicalSize(box)[box.orientation.indexOf("H")];
   if(!Number.isFinite(height)||height<=0)return 0;
   return measured && measured>0 && measured<height ? measured : Math.min(144,height/6);
 }
@@ -167,9 +168,11 @@ export function updateCargoInstances(mesh:THREE.InstancedMesh,label:THREE.Instan
   let boxChanged=false,labelChanged=false;
   sources.forEach((source,index)=>{
     if(slots[index]!==source){
-      const box=embeddedPalletGeometry(source,height,false).body;
+      const box=height?sceneCargoGeometry(source,height,false).body:source;
+      const [dx,dy,dz]=physicalSize(box);
       transform.position.set((box.x+box.dx/2)*scale+offset.x,(box.z+box.dz/2)*scale+offset.y,(box.y+box.dy/2)*scale+offset.z);
-      transform.scale.set(box.dx*scale,box.dz*scale,box.dy*scale);
+      transform.rotation.set(0,sceneYaw(box),0);
+      transform.scale.set(dx*scale,dz*scale,dy*scale);
       transform.updateMatrix();mesh.setMatrixAt(index,transform.matrix);slots[index]=source;boxChanged=true;
       if(label){label.setMatrixAt(index,transform.matrix);labelChanged=true;}
     }else if(label&&needsLabels){
@@ -193,7 +196,7 @@ function InstancedBoxes({ group, scale, offset, reducedRendering, labels, onSele
   const kraft=useKraftMaps(high&&shape==="box"&&!group.solidModel&&!collisionProxy&&!group.heatTint&&(group.cargoType===undefined||group.cargoType==="carton"||group.cargoType==="pallet"));
   const geometry=useMemo(()=>cargoShapeGeometry({cargoType:group.cargoType,cargoShape:group.cargoShape,shapeAxis:group.shapeAxis,shapeTopRatio:group.shapeTopRatio,shapeWallRatio:group.shapeWallRatio,shapeWallHeightRatio:group.shapeWallHeightRatio,shapeStepLengthRatio:group.shapeStepLengthRatio,shapeStepHeightRatio:group.shapeStepHeightRatio,solidModel:group.solidModel},group.orientation as OrientationCode,reducedRendering,group.orientationSigns,collisionProxy),[collisionProxy,group.solidModel,group.cargoType,group.cargoShape,group.shapeAxis,group.shapeTopRatio,group.shapeWallRatio,group.shapeWallHeightRatio,group.shapeStepLengthRatio,group.shapeStepHeightRatio,group.orientation,group.orientationSigns,reducedRendering]);
   useEffect(()=>()=>geometry.dispose(),[geometry]);
-  const {dx:bodyL,dy:bodyW,dz:bodyH}=embeddedPalletGeometry(first,group.cargoType==="pallet"?group.baseHeight:0,false).body;
+  const [bodyL,bodyW,bodyH]=physicalSize(sceneCargoGeometry(first,group.cargoType==="pallet"?group.baseHeight:0,false).body);
   const bodyDimensions=useMemo<[number,number,number]>(()=>[bodyL,bodyH,bodyW],[bodyL,bodyH,bodyW]);
   const shippingMark=labels?group.shippingMark:undefined;
   const artwork=shippingMark?.artwork;
@@ -298,6 +301,15 @@ export function ContainerModel({ result, handlingPalletIds, visibleProducts, vis
     const isMoving=draggedIds.has(selected.id)||(selected.supportOnly&&draggedPalletIds?.has(selected.id));
     return isMoving?{...env,x:env.x+dragDelta.x,y:env.y+dragDelta.y,z:env.z+dragDelta.z}:env;
   },[result,selected,basePalletCargo,dragDelta,draggedIds,draggedPalletIds]);
+  const outline=useMemo(()=>{
+    if(!selectedEnvelope)return;
+    const clipped=sectionBox(selectedEnvelope,result,section);
+    if(!clipped||!selected?.yawDeg||!selected.unrotated)return clipped;
+    // The GPU clipping plane already cuts the edges. A clipped AABB would
+    // incorrectly move the pivot, and a pallet outline includes its cargo.
+    const [dx,dy]=selected.unrotated;
+    return {...selectedEnvelope,yawDeg:selected.yawDeg,unrotated:[dx,dy,selectedEnvelope.dz] as Point3};
+  },[selectedEnvelope,selected,result,section]);
   const dimensionTarget=useMemo(()=>isolatedBounds(result,section,cartons,pallets,palletCargo)??selectedEnvelope,[result,section,cartons,pallets,selectedEnvelope,palletCargo]);
   const measurement=sceneMeasurement(result.container,result.clearance,dimensionTarget);
   const containerMeasurement=!isolated&&dimensionTarget?sceneMeasurement(result.container,result.clearance):undefined;
@@ -408,7 +420,7 @@ export function ContainerModel({ result, handlingPalletIds, visibleProducts, vis
         <InstancedBoxes key={group.productId} group={group} textureEdge={textureEdge} collisionProxy={appearance.collisionProxy} scale={scale} offset={offset} reducedRendering={reducedRendering} labels={labels} acceptPoint={point=>pointInSection(point,result,section)} onSelect={onSelect} />
       ))}
       {editor?.enabled&&editor.selected.filter(b=>b.id!==selected?.id&&cartons.some(box=>box.id===b.id)).map(b=><SelectionOutline key={b.id} box={sourceById.get(b.id)??b} scale={scale} offset={offset}/>)}
-      {selectedEnvelope && sectionBox(selectedEnvelope,result,section) && <SelectionOutline box={sectionBox(selectedEnvelope,result,section)!} scale={scale} offset={offset}/>}
+      {outline && <SelectionOutline box={outline} scale={scale} offset={offset}/>}
       </SectionGeometry>
       {!isolated&&siteExclusionBoxes(result.container,result.clearance).filter(b=>!uldProfile(result.container)||!b.siteExclusionRegionId?.startsWith(ULD_PREFIX)).flatMap(b=>{const clipped=sectionBox(b,result,section);return clipped?[<ExclusionSurfaceLabel key={b.id} text={b.name} width={clipped.dx*scale} depth={clipped.dy*scale} position={[(clipped.x+clipped.dx/2)*scale+offset.x,(clipped.z+clipped.dz)*scale+offset.y,(clipped.y+clipped.dy/2)*scale+offset.z]}/>]:[];})}
       {appearance.dimensions&&(!isolated||dimensionTarget)&&<SceneDimensions {...measurement} container={containerMeasurement} unit={appearance.dimensionUnit} fontSize={appearance.dimensionFontSize} style={appearance.dimensionStyle} rulerStep={appearance.dimensionRulerStep} precision={appearance.dimensionPrecision} lineColor={appearance.dimensionLineColor} textColor={appearance.dimensionTextColor}/>}

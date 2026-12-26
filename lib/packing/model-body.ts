@@ -1,8 +1,9 @@
+import {studioLocalPointToWorld} from "./studio-rotation";
 import { buildSolidModel, type SignedFace, type SolidModel } from './solid-model';
 import { polygonRegion,unionRegion,triangulatedRegion,differenceRegion,regionBounds,regionAreaBounds,regionWitnessHull,type Region } from './planar-region';
 import { add, sub, mul, convexOverlap, convexHull2, polygonArea, ccw, unionPolygons, subtractPolygon, type SolidCell, type V2, type V3 } from './solid-math';
 import type { ProductInput, PlacedBox, OrientationCode, OrientationSigns } from './types';
-export type ModelBody=Pick<PlacedBox,'x'|'y'|'z'|'dx'|'dy'|'dz'> & {orientation?:string;orientationSigns?:OrientationSigns};
+export type ModelBody=Pick<PlacedBox,'x'|'y'|'z'|'dx'|'dy'|'dz'|'yawDeg'|'unrotated'> & {orientation?:string;orientationSigns?:OrientationSigns};
 export type PolygonSurface={x:number;y:number;dx:number;dy:number;polygon:V2[];region?:Region;areaLower?:number;areaUpper?:number};
 type Shape=Pick<ProductInput,'solidModel'|'protectionGap'> & {weight?:number};
 const EPS=.0001;
@@ -79,7 +80,12 @@ export function modelMassCenter(b:ModelBody,p:Shape){
  if(p.weight&&p.solidModel.parts.some(a=>a.weight!==undefined)){
   const known=p.solidModel.parts.reduce((n,a)=>n+(a.weight??0),0),unknown=p.solidModel.parts.reduce((n,a,i)=>n+(a.weight===undefined?built.partCenters[i].volume:0),0),remaining=Math.max(0,p.weight-known);let mass=0,sum:V3=[0,0,0];
   p.solidModel.parts.forEach((a,i)=>{const w=a.weight??remaining*built.partCenters[i].volume/(unknown||1);mass+=w;sum=add(sum,mul(built.partCenters[i].center,w));});if(mass)center=mul(sum,1/mass);
- }return mapPoint(b,center);
+ }
+ if(b.yawDeg&&b.unrotated){
+  const [dx,dy,dz]=b.unrotated;
+  return studioLocalPointToWorld(b,mapPoint({...b,x:0,y:0,z:0,dx,dy,dz},center));
+ }
+ return mapPoint(b,center);
 }
 export function modelRestError(b:ModelBody,p:Shape):string|null{
  if(!p.solidModel)return null;

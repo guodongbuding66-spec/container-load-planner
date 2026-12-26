@@ -59,6 +59,9 @@ export type FloorPalletConfig = {
   maxCargoHeight?: number;
 };
 export type PlacedPallet = {
+  /** Positive rotation about the physical centre in degrees. x,y,dx,dy describe the world AABB. */
+  yawDeg?:number;
+  unrotated?:[number,number,number];
   /** Adopted conservative loading envelope; physical base and cargo geometry stay unchanged. */
   measuredEnvelope?: import("./unit-envelope").MeasuredUnitEnvelope;
   /** Full horizontal rotation for asymmetric attached packaging; legacy omission uses orientation. */
@@ -220,6 +223,9 @@ export type ReverseCountResult = {
 };
 
 export type PlacedBox = {
+  /** Positive rotation about the physical centre in degrees. x,y,dx,dy describe the world AABB. */
+  yawDeg?:number;
+  unrotated?:[number,number,number];
   /** Signed world X/Y/Z axes preserve all four horizontal turns of asymmetric bodies. */
   orientationSigns?: OrientationSigns;
   /** Internal support envelope; never used for a customer carton. */

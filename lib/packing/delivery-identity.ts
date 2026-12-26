@@ -40,8 +40,8 @@ export function parseDeliveryIdentity(value:unknown):DeliveryIdentity|undefined 
   return {schema:1,planId,revision:rev,revisionId,...(previousRevisionId?{previousRevisionId}:{}),issuedAt:v.issuedAt,signature:digest(v.signature),...(forkedFrom?{forkedFrom}:{}),units,withdrawn};
 }
 function unitFingerprint(plan:PackingResult,b:PlacedBox|PlacedPallet,kind:DeliveryUnit["kind"]) {
-  if(kind==="carton"){const c=b as PlacedBox,{orderLine,...details}=plan.cargoDetails?.[c.productId]??{};return checksum([c.productId,c.sku,c.weight,[c.dx,c.dy,c.dz].sort((a,b)=>a-b),c.setCode??"",c.setNumber??null,c.setItemNumber??null,details,orderLine?.batch??""]);}
-  const p=b as PlacedPallet;return checksum([p.specificationId??"primary",p.presetId,[p.dx,p.dy].sort((a,b)=>a-b),p.dz,p.weight,p.maxLoad,p.packaging??null,p.enclosureHeight??null]);
+  if(kind==="carton"){const c=b as PlacedBox,{orderLine,...details}=plan.cargoDetails?.[c.productId]??{};return checksum([c.productId,c.sku,c.weight,[...c.unrotated??[c.dx,c.dy,c.dz]].sort((a,b)=>a-b),c.setCode??"",c.setNumber??null,c.setItemNumber??null,details,orderLine?.batch??""]);}
+  const p=b as PlacedPallet;return checksum([p.specificationId??"primary",p.presetId,[p.unrotated?.[0]??p.dx,p.unrotated?.[1]??p.dy].sort((a,b)=>a-b),p.dz,p.weight,p.maxLoad,p.packaging??null,p.enclosureHeight??null]);
 }
 export function deliveryEntities(plan:PackingResult) {
   return [...plan.placements.map(b=>({kind:"carton" as const,localId:b.id,sourceId:b.productId,label:b.sku,fingerprint:unitFingerprint(plan,b,"carton")})),...(plan.pallets??[]).map(p=>({kind:"pallet" as const,localId:p.id,sourceId:p.specificationId??p.presetId,label:p.name,fingerprint:unitFingerprint(plan,p,"pallet")}))];

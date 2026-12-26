@@ -79,8 +79,8 @@ describe("horizontal rotation in the placement studio",()=>{
     const copies=makeArray([rotated,...items.slice(1)],[rotated],{x:2,y:1,z:1},{x:20,y:0,z:0},rules,()=>"id");
     expect(copies[0].yawDeg).toBe(45);expect(copies[0].unrotated).toEqual([400,100,200]);
   });
-  it("materializes only cardinal angles at the audited planner boundary",()=>{
-    expect(()=>studioPlan(request,[rotated,...items.slice(1)])).toThrow();
+  it("retains oblique angles and canonicalizes cardinal angles at the audited planner boundary",()=>{
+    expect(studioPlan(request,[rotated,...items.slice(1)]).placements[0]).toMatchObject({yawDeg:45,unrotated:[400,100,200]});
     for(const angle of [90,180,270]){
       const [turned]=rotateStudioBy([a],angle);
       const plan=studioPlan(request,[turned,...items.slice(1)]);

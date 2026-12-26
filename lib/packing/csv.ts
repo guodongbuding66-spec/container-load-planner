@@ -1,3 +1,4 @@
+import {hasYaw,poseColumns,poseValues} from "./pose-export";
 import {type ReportLanguage, reportLabel, reportValue} from "./trial-csv-language";
 import {palletLoadEnvelope} from "./unit-envelope";
 import {deliveryIdentityState,deliveryUnitBindings} from "./delivery-identity";
@@ -56,6 +57,13 @@ function placementWithOrderCsv(result:PackingResult):string{
 }
 export function buildPlacementCsv(result:PackingResult,releaseStamp?:import("./release-policy").DraftStamp):string{
  let text=placementWithOrderCsv(result);
+ if(hasYaw(result)){
+  const decks=new Map(result.pallets?.map(p=>[p.id,p]));
+  text=parseCsvRecords(text).map((row,i)=>{
+    const b=row[15]==="cargo"?result.placements[Number(row[0])-1]:row[15]==="pallet"?decks.get(row[1]):undefined;
+    return [...row,...(i?poseValues(b):poseColumns)].map(toCsvCell).join(",");
+  }).join("\r\n");
+ }
  const identity=result.deliveryIdentity;
  if(identity){
   const units=new Map(deliveryUnitBindings(result).map(u=>[`${u.kind}/${u.localId}`,u.unitId??""])),state=deliveryIdentityState(result);

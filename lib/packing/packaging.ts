@@ -1,3 +1,4 @@
+import {studioLocalPointToWorld} from "./studio-rotation";
 import {activePalletBase,drawPalletBase,palletBaseModel} from "./pallet-base-library";
 import {parseDeckSupports,deckSupportMass,palletQuarterTurns,rotateDeckRect} from "./deck-support";
 import type { FloorPalletConfig, PlacedPallet } from "./types";
@@ -156,7 +157,8 @@ export function packagingReservedVolume(p: PlacedPallet) {
   const t=p.packaging?.enclosure!=="none"&&p.enclosureHeight?p.packaging?.wallThickness??0:0;
   const innerHeight=p.enclosureHeight ? p.enclosureHeight-p.dz-packagingLidThickness(p.packaging) : 0;
   const added=p.packaging?.deckSupports?.reduce((n,s)=>n+s.dx*s.dy*s.dz,0)??0;
-  return added+p.dx*p.dy*p.dz+(t? p.dx*p.dy*(p.enclosureHeight!-p.dz)-(p.dx-2*t)*(p.dy-2*t)*innerHeight:0);
+  const [dx,dy]=p.unrotated??[p.dx,p.dy];
+  return added+dx*dy*p.dz+(t? dx*dy*(p.enclosureHeight!-p.dz)-(dx-2*t)*(dy-2*t)*innerHeight:0);
 }
 export type PackagingPart={x:number;y:number;z:number;dx:number;dy:number;dz:number;kind:"board"|"block"|"wall"|"lid"|"support";finish?:PackagingSpec["material"];visualShape?:"cylinder";bearingRole?:"foot"|"deck"|"post"|"cap";corner?:"L0W0"|"L0W1"|"L1W0"|"L1W1"};
 /** Both renderers use this bounded recipe; fork openings and wall margins remain reserved. */
@@ -247,6 +249,10 @@ export function packagingReservations(p:PlacedPallet) {
 }
 /** A uniform-material estimate from the physical recipe; total tare is never duplicated. */
 export function packagingMassCenter(p:PlacedPallet):[number,number,number] {
+  if(p.yawDeg&&p.unrotated){
+    const [dx,dy,dz]=p.unrotated;
+    return studioLocalPointToWorld(p,packagingMassCenter({...p,x:0,y:0,z:0,dx,dy,dz,yawDeg:undefined,unrotated:undefined}));
+  }
   if(!p.packaging)return [p.x+p.dx/2,p.y+p.dy/2,p.z+p.dz/2];
   let volume=0,x=0,y=0,z=0;
   for(const b of placedPackagingParts(p).filter(b=>b.kind!=="support")){const v=b.dx*b.dy*b.dz;volume+=v;x+=(b.x+b.dx/2)*v;y+=(b.y+b.dy/2)*v;z+=(b.z+b.dz/2)*v;}

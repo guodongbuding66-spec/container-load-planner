@@ -12,6 +12,7 @@ import { SpaceModelPreview } from "./space-model-preview";
 import type { PalletRecipePreview } from "../lib/packing/pallet-recipe";
 import { FeatureDialog } from "./feature-dialog";
 import { PalletManifest } from "./pallet-manifest";
+import {FreePalletButton} from "./free-pallet-button";
 import { PalletUnitPreviewScene, PalletUnitViewer } from "./pallet-unit-viewer";
 import { PalletOrderConsolidationButton } from "./pallet-order-consolidation";
 import {catalogName, tr, trText, useLanguage } from "./language";
@@ -139,6 +140,7 @@ export function PalletBuildPreview({request,value,specId,disabled,active=true,re
           </select>
         </label>
         <div className="packaging-preview-actions">
+          {!automatic && onPreparedLayoutChange && <FreePalletButton id={sample.id} plan={plan} products={stagedProducts} disabled={!fresh} onAdopt={adopt}/>}
           {!automatic && onPreparedLayoutChange && <button className="button small" disabled={!fresh} type="button" onClick={()=>setEditingId(sample.id)}><Pencil size={14}/>{tr("编辑托内摆放","Edit pallet layout")}</button>}
           <button type="button" className="button ghost small" disabled={!fresh} onClick={()=>setShowManifest(true)}><Rows3 size={14}/>{tr("查看打托清单","View pallet manifest")}</button>
           {!automatic && onPreparedLayoutChange && (!plan.palletization?.oneKitPerPallet||plan.placements.some(box=>!box.setCode)) && <PalletOrderConsolidationButton plan={plan} products={stagedProducts} disabled={!fresh} preparation onAdopt={adopt}/>}

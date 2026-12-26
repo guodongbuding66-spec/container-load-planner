@@ -1,6 +1,7 @@
 import {rotateStudioBy,validStudioRotation,type RotationBody} from "./studio-rotation";
 import {nearestSurface, surfaceClash, studioSurface} from "./studio-surface";
-import {cargoShapeOf,type ShapeFields} from "./cargo-shape";
+import {nearestBoxContact,type FaceContact} from "./studio-face-snap";
+import {cargoShapeOf,cylinderAxisOf,type ShapeFields} from "./cargo-shape";
 import type {StudioItem as Item, StudioPoint as Point, StudioView} from "./studio-types";
 import type {PlacedBox,ProductInput} from "./types";
 import {quarterTurnOrientation} from "./cargo-body";
@@ -15,7 +16,9 @@ export type SnapSettings={view:StudioView;mode:"2D"|"2.5D"|"3D";radius:number;gr
 export const origin={x:0,y:0,z:0};
 const extent={x:"dx",y:"dy",z:"dz"} as const;
 const tol=1e-6;
-const clean=(n:number)=>Math.round(n*1e6)/1e6;
+// Keep rounding finer than the 1e-8 solid intersection tolerance. Rounding
+// different corners of a rotated group to micromillimetres faked penetration.
+const clean=(n:number)=>Math.round(n*1e9)/1e9;
 export const point=(f:(axis:Axis)=>number):Point=>({x:clean(f("x")),y:clean(f("y")),z:clean(f("z"))});
 const end=(b:Solid,k:Axis)=>b[k]+b[extent[k]];
 export function bounds(items:Solid[]):Solid{
@@ -46,11 +49,13 @@ function blocked(a:Solid,b:Solid,r:StudioRules){
   return surfaceClash(a,b,pa,pb,r.gap);
 }
 export function validPlacement(changed:Item[],others:Item[],r:StudioRules){
+  if(!Number.isFinite(r.gap)||r.gap<0||axes.some(k=>!Number.isFinite(r.size[k])||r.size[k]<=0))return false;
   const installed=changed.filter(i=>!i.staged);
   for(let i=0;i<installed.length;i++){
     const b=installed[i];
+    const shape=itemShape(b,r);
     if(!validStudioRotation(b)||axes.some(k=>!Number.isFinite(b[k])||b[k]<-tol||end(b,k)>r.size[k]+tol) ||
-      r.obstacles.some(o=>b.yawDeg?surfaceClash(o,b,undefined,itemShape(b,r),0):clashes(o,b,0))||
+      r.obstacles.some(o=>b.yawDeg||shape?surfaceClash(o,b,undefined,shape,0):clashes(o,b,0))||
       others.some(o=>!o.staged&&blocked(b,o,r)))return false;
     for(let j=0;j<i;j++)if(blocked(installed[j],b,r))return false;
   }
@@ -88,15 +93,15 @@ export function restingDelta(items:Item[],others:Item[],r:StudioRules){
     const top=end(b,"z");
     if(i.z-top>=drop||i.x>=end(b,"x")+r.gap-tol||end(i,"x")<=b.x-r.gap+tol||
       i.y>=end(b,"y")+r.gap-tol||end(i,"y")<=b.y-r.gap+tol)continue;
-    const fixed=itemShape(b,r);
-    if(fixed||i.yawDeg||b.yawDeg){
+    const fixed=itemShape(b,r),shape=itemShape(i,r);
+    if(fixed||shape||i.yawDeg||b.yawDeg){
       // Sweep the full occupied height, not just the final pose. Only a vertical
       // cylinder or tube has the same round section throughout this sweep.
-      const shape=itemShape(i,r);
       const part=shape?.solidModel?.parts;
-      const vertical=shape&&["tube","cylinder"].includes(cargoShapeOf(shape))&&i.orientation.endsWith("H")&&
-        (part?part.length===1&&part[0].axis==="H"&&part[0].orientation==="LWH"&&!part[0].tiltDegrees:
-          (shape.shapeAxis??"H")==="H"&&shape.cargoType!=="roll");
+      const vertical=shape&&(part?
+        part.length===1&&["tube","cylinder"].includes(part[0].kind)&&!part[0].tiltDegrees?.some(Boolean)&&
+          part[0].orientation.indexOf(part[0].axis)==="LWH".indexOf(i.orientation[2]):
+        cargoShapeOf(shape)==="cylinder"&&i.orientation[2]===cylinderAxisOf(shape));
       const sweep:Solid={...i,z:i.z-drop,dz:i.dz+drop};
       if(i.unrotated)sweep.unrotated=[i.unrotated[0],i.unrotated[1],sweep.dz];
       if(!surfaceClash(sweep,b,vertical?shape:undefined,fixed,r.gap))continue;
@@ -146,12 +151,19 @@ export function snapDrag(selected:Item[],others:Item[],requested:Point,hit:Point
   const candidates:Solid[]=[wall,...r.obstacles,...others.filter(b=>!b.staged)];
   const workPlane=source[normal];
   const compatible=(p:Point)=>s.mode!=="2D"||Math.abs(p[normal]-workPlane)<tol;
-  const near=(b:Solid)=>plane.every(k=>b[k]<=end(moved,k)+radius+r.gap&&end(b,k)>=moved[k]-radius-r.gap);
+  const plain=(p?:ShapeFields)=>!p||!p.solidModel&&cargoShapeOf(p)==="box";
+  const cuboids=features.has("face")?selected.filter(i=>plain(itemShape(i,r))).map(i=>shift(i,raw)):[];
+  const turning=cuboids.some(i=>i.yawDeg);
+  let maxGap=r.gap;
+  for(const i of selected)maxGap=Math.max(maxGap,itemShape(i,r)?.protectionGap??0);
+  const near=(b:Solid,m=moved,gap=maxGap)=>plane.every(k=>b[k]<=end(m,k)+radius+gap&&end(b,k)>=m[k]-radius-gap);
   const surfaceQuery={mode:s.mode,normal,features:s.features,radius,plane:workPlane};
+  const withoutFaces={...surfaceQuery,features:s.features.filter(k=>k!=="face")};
   const anchorItem=selected.find(i=>(i.yawDeg||itemShape(i,r))&&axes.every(k=>hit[k]>=i[k]-tol&&hit[k]<=end(i,k)+tol));
   const selectedPoint=anchorItem&&(!s.base||s.base==="nearest")?
     nearestSurface(anchorItem,itemShape(anchorItem,r),hit,{...surfaceQuery,mode:"3D"}):undefined;
-  const anchor=selectedPoint?.target??point(k=>s.base==="min"?source[k]:s.base==="center"?(source[k]+end(source,k))/2:s.base==="max"?end(source,k):Math.abs(hit[k]-source[k])<Math.abs(hit[k]-end(source,k))?source[k]:end(source,k));
+  const anchor=selectedPoint?.target??(anchorItem&&(!s.base||s.base==="nearest")?hit:
+    point(k=>s.base==="min"?source[k]:s.base==="center"?(source[k]+end(source,k))/2:s.base==="max"?end(source,k):Math.abs(hit[k]-source[k])<Math.abs(hit[k]-end(source,k))?source[k]:end(source,k)));
   const hand=point(k=>anchor[k]+raw[k]);
   let best:{cost:number;target:Point;kind:SnapKind}|undefined;
   const offer=(p:Point,kind:SnapKind)=>{
@@ -162,6 +174,7 @@ export function snapDrag(selected:Item[],others:Item[],requested:Point,hit:Point
   const delta={...raw};
   const scores={x:Infinity,y:Infinity,z:Infinity};
   let kind:SnapKind|undefined;
+  let contact:FaceContact|undefined;
   const nudge=(axis:Axis,adjust:number,type:SnapKind)=>{
     if(enabled(axis)&&Math.abs(adjust)<=radius+tol&&Math.abs(adjust)<scores[axis]-tol){
       scores[axis]=Math.abs(adjust);
@@ -169,21 +182,32 @@ export function snapDrag(selected:Item[],others:Item[],requested:Point,hit:Point
     }
   };
   for(const b of candidates){
-    if(!near(b))continue;
     const shape=itemShape(b,r);
+    const reach=Math.max(maxGap,shape?.protectionGap??0);
+    if(!near(b,moved,reach))continue;
+    const faces=features.has("face")&&(s.mode!=="2D"||b[normal]-tol<=workPlane&&end(b,normal)+tol>=workPlane);
+    const oriented=faces&&b!==wall&&plain(shape)&&cuboids.length>0&&(turning||!!b.yawDeg);
+    if(oriented){
+      for(const a of cuboids){
+        const gap=Math.max(r.gap,itemShape(a,r)?.protectionGap??0,shape?.protectionGap??0);
+        if(!near(b,a,gap))continue;
+        const q=nearestBoxContact(a,b,gap,radius,enabled,s.mode==="2.5D"&&normal==="z");
+        if(q&&(!contact||q.cost<contact.cost-tol))contact=q;
+      }
+    }
     if((shape||b.yawDeg)&&studioSurface(b,shape)){
       // A shaped target has no selectable phantom corners or faces across its holes.
-      const q=nearestSurface(b,shape,hand,surfaceQuery);
+      const q=nearestSurface(b,shape,hand,oriented?withoutFaces:surfaceQuery);
       if(q)offer(q.target,q.kind);
       continue;
     }
-    if(features.has("face")&&(s.mode!=="2D"||b[normal]-tol<=workPlane&&end(b,normal)+tol>=workPlane)){
+    if(faces&&!oriented){
       for(const axis of axes){
         if(!enabled(axis))continue;
         if(b!==wall&&axes.some(k=>k!==axis&&(s.mode==="3D"||k!==normal)&&
           (end(moved,k)<b[k]-radius-r.gap||moved[k]>end(b,k)+radius+r.gap)))continue;
         if(b!==wall){
-          const gap=axis==="z"?0:r.gap;
+          const gap=axis==="z"?0:reach;
           nudge(axis,end(b,axis)+gap-moved[axis],"face");
           nudge(axis,b[axis]-gap-end(moved,axis),"face");
         }
@@ -207,6 +231,13 @@ export function snapDrag(selected:Item[],others:Item[],requested:Point,hit:Point
         if(features.has("edge"))offer({...vertex,[k]:Math.min(end(b,k),Math.max(b[k],hand[k]))},"edge");
       }
     }
+  }
+  // An oblique correction is one inseparable vector. Snapping either
+  // component independently to a vertex or grid would lose the clearance.
+  if(contact&&(!best||contact.cost<best.cost-tol||maxGap>0&&best.kind!=="hole"&&best.kind!=="curve")){
+    const correction=contact.adjust,witness=contact.point;
+    const delta=point(k=>raw[k]+correction[k]);
+    return {delta,kind:"face" as const,anchor:point(k=>witness[k]-delta[k]),target:witness};
   }
   if(best){
     const winner=best;

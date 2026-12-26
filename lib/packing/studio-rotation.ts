@@ -28,8 +28,9 @@ export function studioWorldPointToLocal(item:RotationBody,[x,y,z]:V3):V3{
 
 export function normalizedYaw(degrees:number){
   if(!Number.isFinite(degrees))throw Error("invalid");
-  const angle=Math.round((degrees%360)*1e9)/1e9;
-  return angle<0?Math.round((angle+360)*1e9)/1e9:angle===0?0:angle;
+  // Round before the final wrap: 359.9999999999° is a full turn.
+  const cycle=360e9,ticks=Math.round((degrees%360)*1e9);
+  return ((ticks+cycle)%cycle)/1e9;
 }
 export function snapYaw(angle:number,step:number){
   if(!Number.isFinite(step)||step<.001||step>180)throw Error("invalid");
@@ -44,6 +45,7 @@ function envelope([w,h,dz]:V3,angle:number){
   return {dx:w*Math.abs(c)+h*Math.abs(s),dy:w*Math.abs(s)+h*Math.abs(c),dz};
 }
 export function validStudioRotation(b:RotationBody){
+  if(![b.dx,b.dy,b.dz].every(d=>Number.isFinite(d)&&d>0))return false;
   if(b.yawDeg===undefined)return b.unrotated===undefined;
   if(!Number.isFinite(b.yawDeg)||b.yawDeg<=0||b.yawDeg>=360||
     !Array.isArray(b.unrotated)||b.unrotated.length!==3||b.unrotated.some(d=>!Number.isFinite(d)||d<=0))return false;
@@ -56,13 +58,18 @@ export function validStudioRotation(b:RotationBody){
 export function rotateStudioBy(items:StudioItem[],degrees:number):StudioItem[]{
   if(!items.length||!Number.isFinite(degrees)||items.some(i=>!validStudioRotation(i)||i.staged!==items[0].staged))throw Error("invalid");
   if(items.some(i=>i.locked))throw Error("locked");
-  const {c,s}=turn(normalizedYaw(degrees));
+  const angle=normalizedYaw(degrees);
+  const {c,s}=turn(angle);
+  // For a loaded pallet the deck is the rotation fixture. Adding one more
+  // carton on one side must not displace the centre of the pallet itself.
+  const decks=items.filter(i=>i.kind==="pallet");
+  const pivots=decks.length===1&&items.every(i=>i===decks[0]||i.kind==="box"&&i.palletIds?.includes(decks[0].id))?decks:items;
   let px=0,py=0;
-  for(const i of items){px+=i.x+i.dx/2;py+=i.y+i.dy/2;}
-  px/=items.length;py/=items.length;
+  for(const i of pivots){px+=i.x+i.dx/2;py+=i.y+i.dy/2;}
+  px/=pivots.length;py/=pivots.length;
   return items.map(i=>{
     const x=i.x+i.dx/2-px,y=i.y+i.dy/2-py;
-    const yawDeg=normalizedYaw((i.yawDeg??0)+degrees);
+    const yawDeg=normalizedYaw((i.yawDeg??0)+angle);
     const unrotated:V3=i.unrotated??[i.dx,i.dy,i.dz];
     const size=envelope(unrotated,yawDeg);
     const next={...i,...size,x:px+x*c-y*s-size.dx/2,y:py+x*s+y*c-size.dy/2};
