@@ -47,6 +47,11 @@ describe("formal rotated plan",()=>{
     expect(()=>studioPlan(two,[a,{...offset(110),id:second.id,z:200}])).toThrow();
     expect(studioPlan(two,[a,{...a,id:second.id,z:200}]).placements[1].layer).toBe(2);
   });
+  it("keeps three manually rotated upright cartons in the same packing orientation",()=>{
+    const many={...request,strategy:"practical" as const,products:[{...product,quantity:3}]};
+    const rows=studioItems(many).map((i,j)=>rotateBy([{...i,staged:false,x:300+800*j,y:600,z:0}],[15,37.125,69][j],many.products)[0]);
+    expect(studioPlan(many,rows).placements.map(b=>b.yawDeg).sort((a,b)=>a!-b!)).toEqual([15,37.125,69]);
+  });
   it.each(SUPPORTED_LANGUAGES.map(m=>m.code))("restores the signed pose in %s and includes centre and original size in both coordinate exports",language=>{
     const file=serializeWorkspaceBackup(inputs,plan.engineVersion,plan,undefined,localizedDownloadReplacer(language,true));
     const after=restoreWorkspacePlans(file,parseWorkspaceBackup(file))!;

@@ -2659,7 +2659,9 @@ export function validatePacking(
         errors.push(`${box.sku} 的箱体 ${index + 1} 无法按当前方向通过门洞。`);
       }
       const orientations = orientationsByProduct.get(box.productId) ?? new Set<string>();
-      orientations.add(`${box.dx}:${box.dy}:${box.dz}`);
+      // Count packaging orientations (which face is up), not trigonometric
+      // footprint variants. Explicit yaw is authorized separately per SKU.
+      orientations.add(`${box.unrotated?.[0]??box.dx}:${box.unrotated?.[1]??box.dy}:${box.dz}`);
       orientationsByProduct.set(box.productId, orientations);
     }
     const nestedParent = !isPallet && nestedDeltaHeight(product) > 0 ? findDirectNestedParent(box, placements.slice(0, index), product) : undefined;

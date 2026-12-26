@@ -33,10 +33,10 @@ test('production scene uses full source dimensions and GPU clipping, not resized
  // One full-plan example sizes the materials; each actual visible source row
  // is resolved by ID and feeds the physical-body transform, not the cut box.
  assert.match(src,/const first=group\.example/);
- assert.match(src,/embeddedPalletGeometry\(first,group\.cargoType==="pallet"\?group\.baseHeight:0,false\)\.body/);
+ assert.match(src,/physicalSize\(sceneCargoGeometry\(first,group\.cargoType==="pallet"\?group\.baseHeight:0,false\)\.body/);
  assert.match(src,/for\(const box of cartons\)\{\s*const source=sourceById\.get\(box\.id\)/);
  assert.match(src,/updateCargoInstances\(mesh,labelRef\.current,group\.sources,scale,offset/);
- assert.match(src,/sources\.forEach\(\(source,index\)=>\{[\s\S]*?embeddedPalletGeometry\(source,height,false\)\.body[\s\S]*?transform\.scale\.set\(box\.dx\*scale,box\.dz\*scale,box\.dy\*scale\)/);
+ assert.match(src,/sources\.forEach\(\(source,index\)=>\{[\s\S]*?sceneCargoGeometry\(source,height,false\)\.body[\s\S]*?const \[dx,dy,dz\]=physicalSize\(box\);[\s\S]*?transform\.rotation\.set\(0,sceneYaw\(box\),0\);[\s\S]*?transform\.scale\.set\(dx\*scale,dz\*scale,dy\*scale\)/);
  assert.match(src,/const dims=bodyDimensions/);
  assert.doesNotMatch(src,/\$\{box\.dx\}:\$\{box\.dy\}:\$\{box\.dz\}/);
  assert.match(src,/<SectionGeometry/);
@@ -50,5 +50,5 @@ test('shared base renderer uses stable size components, scoped pick and real own
  // Registration now takes place inside the per-part callback, after pushing
  // a real part, so empty recipes still cannot allocate empty render groups.
  const palletRenderer=src.slice(src.indexOf('export function PalletStructures'),src.indexOf('export function EmbeddedPalletStructures'));
- assert.match(palletRenderer,/crateVisualParts\(pallet,!props\.wireframe\)\.forEach\(\(part,i\)=>\{[\s\S]*?group\.parts\.push\(\{\.\.\.part,ownerId:pallet\.id,[^\n]*\}\);\s*map\.set\(key,group\);\s*\}\);/);
+ assert.match(palletRenderer,/sceneCrateParts\(pallet,!props\.wireframe\)\.forEach\(\(part,i\)=>\{[\s\S]*?group\.parts\.push\(\{\.\.\.part,ownerId:pallet\.id,[^\n]*\}\);\s*map\.set\(key,group\);\s*\}\);/);
 });

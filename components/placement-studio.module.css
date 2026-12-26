@@ -177,3 +177,13 @@
 .desk .notice [data-testid=desk-capture-cancel]{pointer-events:auto;flex:none}
 .desk .status bdi{overflow-wrap:anywhere}
 .desk .yaw,.desk .deskSnap,.desk .right>.pair,.desk .right>.row{flex:none}
+.desk .triplet{grid-template-columns:minmax(0,1fr);gap:5px;flex:none}
+.desk .triplet .field{display:grid;grid-template-columns:1.2rem minmax(0,1fr);align-items:center}
+@media(max-width:960px){
+  .desk .right,.desk .left{scroll-padding-block-start:56px}
+  .desk .panelHead{
+    position:sticky;inset-block-start:-12px;z-index:3;flex:none;
+    margin-block-start:-12px;padding-block:9px 7px;background:var(--panel);border-bottom:1px solid var(--edge)
+  }
+  .desk .panelHead button{flex:none}
+}
