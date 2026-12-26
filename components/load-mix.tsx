@@ -1,0 +1,400 @@
+"use client";
+import {useEffect,useMemo,useRef,useState} from "react";
+import {ArrowLeft,Boxes,Plus,Play,Trash2} from "lucide-react";
+import {getLanguageMeta} from "../lib/packing/translate-ui";
+import {mixLabel} from "../lib/packing/mix-label";
+import {isLengthUnit,isWeightUnit,type LengthUnit,type WeightUnit} from "../lib/packing/units";
+import {REVIEW_TITLES} from "../lib/packing/plan-review";
+import {mixWords} from "../lib/packing/mix-copy";
+import {CONTAINER_PRESETS} from "../lib/packing/presets";
+import {DEFAULT_PALLET_BUILD} from "../lib/packing/loading-workflow";
+import {fleetPool} from "../lib/packing/fleet-inventory";
+import {availablePackingVolume} from "../lib/packing/site-exclusions";
+import {parseCsvRecords,MAX_CSV_BYTES,MAX_CSV_ROWS} from "../lib/packing/csv";
+import {orderColumnKey,ORDER_COLUMNS} from "../lib/packing/order-sheet-language";
+import {parseCombinedDimensions,parseSmartCargoText,smartRowsToProducts} from "../lib/packing/smart-import";
+import {boxVolume,mixCompare,orderScope,type Scope,type MixLine,type MixGoal,type MixInput,type MixReport,type MixLoad,type MixError} from "../lib/packing/consolidation";
+import type {ContainerSpec,PackingRequest,PackingResult,ProductInput} from "../lib/packing/types";
+import {tr,useLanguage} from "./language";
+import {useDisplayMeasures,WorkbenchMeasureInput} from "./workbench-units";
+import {SectionCard} from "./ui/section-card";
+import {StatusBadge} from "./ui/status-badge";
+import {ExcelDataGrid,type GridColumn} from "./ui/excel-data-grid";
+import {transportSpaceName} from "./transport-picker";
+import {OrderReview} from "./order-review";
+import {MixBulk} from "./mix-bulk";
+import MixDraftTools from "./mix-draft-tools";
+import {mixCurrencies} from "../lib/packing/mix-draft";
+import css from "./load-mix.module.css";
+
+type Props={request:PackingRequest;plan:PackingResult;custom:ContainerSpec[];back:()=>void};
+type Edit=Partial<Pick<MixLine,"group"|"required"|"handling"|"stop">>;
+type Row=MixLine&{id:string;search:string;line:number};
+const pctBar=(ratio:number)=>Math.min(100,Math.max(0,100*ratio))+"%";
+const cbm=(n:number)=>n/1e9;
+const volume=(lines:MixLine[])=>lines.reduce((n,l)=>n+boxVolume(l.product)*l.product.quantity,0);
+const noop=()=>{};
+function newItem():ProductInput{
+  return {id:"",sku:"",name:"",length:0,width:0,height:0,weight:0,quantity:1,priority:50,rotationPolicy:"upright",stackable:true,maxStackLayers:0,color:"#d97706"};
+}
+
+// Explicit table units override the display defaults. Never coerce a mixed-unit
+// table to the last detected unit or silently discard a user-specified stop.
+function parsePool(text:string,length:LengthUnit,weight:WeightUnit,stopLabel:string,qtyLabel:string){
+  if(new TextEncoder().encode(text).length>MAX_CSV_BYTES)throw Error("limit");
+  const raw=text.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n");
+  const first=raw.split("\n").find(l=>l.trim())??"";
+  const sep=first.includes("\t")?"\t":first.includes("|")?"|":first.includes(";")?";":",";
+  const records=sep===","?parseCsvRecords(raw):raw.split("\n").filter(l=>l.trim()).map(l=>l.split(sep));
+  if(!records.length||records.length>MAX_CSV_ROWS+1||records.some(row=>row.some(v=>/[\n\t]/.test(v))))throw Error("rows");
+  const lengths=new Set<LengthUnit>(),weights=new Set<WeightUnit>();
+  const remember=(unit:string,kind:string)=>{
+    const key=unit.toLowerCase().trim().replace(/^inch(es)?$|^["″]$/,"in").replace(/^(lb|kg)s$/,"$1");
+    if(kind==="weight"&&isWeightUnit(key))weights.add(key);
+    else if(kind==="length"&&isLengthUnit(key))lengths.add(key);
+    else throw Error("units");
+  };
+  const header=records[0].map(h=>h.trim().replace(/^"|"$/g,"").replace(/（/g,"(").replace(/）/g,")"));
+  const labels=header.map(h=>{
+    if(h===stopLabel||h==="卸货站次")return "stop";
+    if(h===qtyLabel)return "qty";
+    const key=orderColumnKey(h.replace(/\s*\([^)]+\)$/,"")).toLowerCase();
+    if(/^(stop|unload(\s*stop|\s*order)?|卸货顺序|卸货站点|顺序)$/.test(key))return "stop";
+    if(/^(qty|quantity|ctns?|cartons?|pcs|boxes|箱数|数量|需求箱数|件数)$/.test(key))return "qty";
+    if(/^(l|len(gth)?|长|外箱长)$/.test(key))return "length";
+    if(/^(w|wid(th)?|宽|外箱宽)$/.test(key))return "width";
+    if(/^(h|hei(ght)?|高|外箱高)$/.test(key))return "height";
+    if(/^(g\.?w\.?|gross(\s*weight)?|wt|weight|毛重|单箱毛重|重量)$/.test(key))return "weight";
+    if(/^(size|dim(ension)?s?|l\s*[*x×]\s*w\s*[*x×]\s*h|外箱尺寸|箱规|尺寸|规格)$/.test(key))return "dims";
+    return key;
+  });
+  const hasHeader=labels.filter(k=>["length","width","height","weight","qty","dims","stop"].includes(k)).length>=2;
+  if(hasHeader){
+    if(new Set(labels).size!==labels.length)throw Error("duplicate");
+    labels.forEach((key,i)=>{
+      const unit=header[i].match(/\(([^)]+)\)$/)?.[1];
+      if(unit&&["length","width","height","dims","weight"].includes(key))remember(unit,key==="weight"?"weight":"length");
+    });
+  }
+  const unsupported=new Set(ORDER_COLUMNS.map(k=>k.toLowerCase()).filter(k=>
+    !["length","width","height","weight","lengthunit","weightunit","sku","name","customer","destination","unloadstop","quantity"].includes(k)));
+  // CSV keeps an empty first cell intact and preserves quoted commas in SKUs.
+  const asCsv=(row:string[])=>row.map(v=>'"'+v.replaceAll('"','""')+'"').join(",");
+  const normalized=records.map((row,i)=>{
+    if(hasHeader&&!i)return asCsv(labels);
+    const combined=!hasHeader&&parseCombinedDimensions(row[1]??"");
+    const columns=hasHeader?labels:combined?["sku","dims","weight","qty"]:["sku","length","width","height","weight","qty"];
+    if(!hasHeader&&row.length!==columns.length)throw Error("#"+(i+1));
+    return asCsv(row.map((cell,k)=>{
+      const key=columns[k],v=cell.trim();
+      if(hasHeader&&v&&unsupported.has(key))throw Error("advanced");
+      if(key==="stop"&&v&&!/^\d{1,3}$/.test(v)||key==="qty"&&!/^\d+\s*(ctns?|pcs)?$/i.test(v))throw Error("#"+(i+1));
+      if(key==="lengthunit"||key==="weightunit"){if(v)remember(v,key==="lengthunit"?"length":"weight");return v;}
+      if(key==="dims"){
+        const dims=parseCombinedDimensions(v);
+        if(!dims)throw Error("#"+(i+1));
+        if(dims.unit)remember(dims.unit,"length");
+      }
+      if(!["length","width","height","weight"].includes(key))return v;
+      const number=v.match(/^(\d+(?:[.,]\d+)?|[.,]\d+)\s*([a-z]+|["″])?$/i);
+      if(!number)throw Error("#"+(i+1));
+      if(number[2])remember(number[2],key==="weight"?"weight":"length");
+      return number[1].replace(",",".");
+    }));
+  });
+  if(lengths.size>1||weights.size>1)throw Error("units");
+  return parseSmartCargoText(normalized.join("\n"),[...lengths][0]??length,[...weights][0]??weight);
+}
+
+export function LoadMix({request,plan,custom,back}:Props){
+  const language=useLanguage(),t=mixWords(language),u=useDisplayMeasures();
+  const locale=getLanguageMeta(language).htmlLang;
+  const fmt=(n:number,digits=2)=>n.toLocaleString(locale,{maximumFractionDigits:digits});
+  const m3=(n:number)=>fmt(cbm(n),4)+" m³";
+  const pct=(r:number)=>Number.isFinite(r)?r.toLocaleString(locale,{style:"percent",maximumFractionDigits:1}):"—";
+  const balance=orderScope(request,plan,"balance");
+  const missing=balance.reduce((n,l)=>n+l.product.quantity,0);
+  const [scope,setScope]=useState<Scope>(missing?"balance":"fill");
+  const [edits,setEdits]=useState<Record<string,Edit>>({});
+  const [extras,setExtras]=useState<ProductInput[]>([]);
+  const [item,setItem]=useState(newItem);
+  const [paste,setPaste]=useState("");
+  const [entry,setEntry]=useState<"one"|"many"|null>(null);
+  const [entryError,setEntryError]=useState<string|null>(null);
+  const [limit,setLimit]=useState(10);
+  const layout=request.loadingRules?.layout;
+  const alternate=!!layout&&layout!=="auto";
+  const [compareAuto,setCompareAuto]=useState(alternate);
+  const autoName=tr("自动布局");
+  const originalName=layout==="deep-first"?tr("纵深优先"):layout==="layers"?tr("逐层填充"):
+    layout==="compact-stacks"?tr("紧凑堆叠","Compact stacks"):autoName;
+  const [currency,setCurrency]=useState(language.startsWith("zh")?"CNY":"USD");
+  const [vehicles,setVehicles]=useState(()=>[...new Map([request.container,...CONTAINER_PRESETS,...custom,request.container].map(v=>[v.id,v])).values()].map(c=>({container:c,enabled:c.id===request.container.id||CONTAINER_PRESETS.some(v=>v.id===c.id),price:""})));
+  const [report,setReport]=useState<MixReport>();
+  const [goal,setGoal]=useState<MixGoal>("space");
+  const [choice,setChoice]=useState(0),[index,setIndex]=useState(0);
+  const [running,setRunning]=useState(false),[attempts,setAttempts]=useState(0);
+  const [error,setError]=useState<MixError>();
+  const worker=useRef<Worker|null>(null);
+  const control=useRef<HTMLDivElement>(null),output=useRef<HTMLDivElement>(null);
+  const next=useRef(0);
+  useEffect(()=>()=>{worker.current?.terminate();worker.current=null;setRunning(false);},[]);
+  function clear(){
+    worker.current?.terminate();worker.current=null;
+    setRunning(false);setReport(undefined);setError(undefined);setChoice(0);setIndex(0);
+  }
+  function patch(l:MixLine,edit:Edit){
+    clear();
+    setEdits(prev=>({...prev,[l.product.id]:{...prev[l.product.id],...edit}}));
+  }
+  const rows:Row[]=[...orderScope(request,plan,scope),...extras.map((product):MixLine=>({product,extra:true,required:false,stop:product.orderLine?.stop??0,handling:"loose",loose:product.quantity,group:""}))]
+    .map((l,i)=>({...l,...edits[l.product.id],id:l.product.id,line:i+1,search:[l.product.sku,l.product.name,l.product.setCode,l.product.orderLine?.customer].join(" "),
+    required:scope==="fill"&&!l.extra?true:edits[l.product.id]?.required??l.required}));
+  const options=vehicles.filter(v=>scope==="fill"?v.container.id===request.container.id:v.enabled)
+    .map(v=>({container:v.container,rate:v.price.trim()===""?null:Number(v.price)}));
+  const priced=options.length>0&&options.every(v=>v.rate!==null);
+  const invalidRow=rows.find(r=>!Number.isInteger(r.stop)||r.stop<0||r.stop>999||
+    !Number.isInteger(r.product.quantity)||r.product.quantity<1||r.product.quantity>1e6);
+  const ranked=useMemo(()=>report?.plans.slice().sort((a,b)=>mixCompare(goal,a,b))??[],[report,goal]);
+  const best=ranked[choice],load=best?.loads[index];
+  const badge=(n:number)=>n>0?"warning":"neutral";
+  const groupLabel=(loads:MixReport["plans"][number]["loads"])=>{
+    const counts=new Map<string,number>();
+    for(const {plan} of loads){
+      const key=plan.container.id.toUpperCase();
+      counts.set(key,(counts.get(key)??0)+1);
+    }
+    return [...counts].map(([key,n])=>key+" × "+n).join(" + ");
+  };
+  const quote=(v:number|null)=>v==null?"—":fmt(v)+" "+currency;
+  function addProducts(list:ProductInput[]){
+    if(control.current?.querySelector("."+css.editor+" [aria-invalid=true]")){setEntryError("");return;}
+    if(!list.length||list.length+extras.length>10000||list.some(p=>!p.sku.trim()||p.sku.length>256||p.name.length>512||!Number.isInteger(p.quantity)||p.quantity<1||p.quantity>1e6||p.autoQuantity||[p.length,p.width,p.height,p.weight].some(v=>!Number.isFinite(v)||v<=0||v>1e9))){
+      setEntryError("");return;
+    }
+    const used=new Set([...request.products,...extras].map(p=>p.id));
+    const added=list.map(p=>{
+      let id:string;
+      do {id="mix-"+(++next.current);}while(used.has(id));
+      return {...p,id,name:p.name||p.sku,sku:p.sku.trim(),mustLoad:false};
+    });
+    clear();setExtras(old=>[...old,...added]);setEntry(null);setEntryError(null);setItem(newItem());setPaste("");
+  }
+  function bulk(){
+    try{
+      const parsed=parsePool(paste,u.lengthUnit,u.weightUnit,t.stop,t.demand);
+      if(parsed.errorCount){setEntryError(" · "+parsed.rows.filter(r=>r.errors.length).slice(0,12).map(r=>"#"+r.rowIndex).join(", "));return;}
+      addProducts(smartRowsToProducts(parsed.rows,extras.length));
+    }catch(e){
+      const code=e instanceof Error?e.message:"";
+      setEntryError(code==="advanced"?code:/^#\d+$/.test(code)?" · "+code:"");
+    }
+  }
+  function start(){
+    clear();
+    const invalidField=control.current?.querySelector<HTMLElement>("input:invalid,[aria-invalid=true]");
+    if(!options.length||!rows.length||invalidRow||invalidField){setError("invalid");invalidField?.focus();return;}
+    try{
+      // The first load is only debited when planning its balance. Never change the live order.
+      const base=scope==="balance"&&request.workflow==="palletized"?fleetPool(request,[{plan,cost:0}]).request:request;
+      const data:MixInput={request:base,options,scope,compareAuto:alternate&&compareAuto,lines:rows.map(r=>({...r,group:r.group.trim()})),limit:scope==="fill"?1:limit};
+      const w=new Worker(new URL("../lib/packing/consolidation.worker.ts",import.meta.url),{type:"module"});
+      worker.current=w;setAttempts(0);setRunning(true);setGoal("space");
+      w.onmessage=({data}:{data:{result?:MixReport;error?:MixError;attempts?:number}})=>{
+        if(worker.current!==w)return;
+        if(data.attempts){setAttempts(data.attempts);return;}
+        w.terminate();worker.current=null;setRunning(false);
+        if(data.result){
+          setReport(data.result);
+          requestAnimationFrame(()=>output.current?.scrollIntoView({block:"start"}));
+        }else setError(data.error??"failed");
+      };
+      w.onerror=()=>{if(worker.current===w){clear();setError("failed");}};
+      w.postMessage(data);
+    }catch{clear();setError("invalid");}
+  }
+  const needsPallet=rows.some(l=>l.handling==="pallet"||l.handling==="inherit"&&l.loose<l.product.quantity);
+  const deck=request.palletBuild??DEFAULT_PALLET_BUILD;
+  const palletStock=Math.max(0,deck.maxPallets-(scope==="balance"&&request.workflow==="palletized"?(plan.pallets?.length??0):0));
+  const columns:GridColumn<Row>[]=[
+    {id:"sku",header:"SKU",value:r=>r.product.sku,render:r=><><span className={css.line}>#{r.line}</span> <bdi>{r.product.sku}</bdi><small>{r.extra?t.added:t.source} {r.product.setCode} {r.product.orderLine?.customer}</small></>},
+    {id:"dims",header:"L × W × H",value:r=>u.dimensions(r.product.length,r.product.width,r.product.height)},
+    {id:"mass",header:u.weightUnit,value:r=>u.weight(r.product.weight)},
+    {id:"q",header:t.demand,value:r=>r.product.quantity,numeric:true,render:r=>r.extra?<input aria-label={t.demand+" "+r.product.sku} type="number" required min={1} step={1} max={1000000} value={r.product.quantity||""} onChange={e=>{clear();const quantity=Number(e.target.value);setExtras(old=>old.map(p=>p.id===r.id?{...p,quantity}:p));}}/>:r.product.quantity},
+    {id:"cbm",header:"m³",numeric:true,value:r=>Number(cbm(boxVolume(r.product)*r.product.quantity).toFixed(6))},
+    {id:"must",header:t.required,value:r=>r.required?t.required:t.extra,render:r=><label className={css.check}><input type="checkbox" aria-label={t.required+" "+r.product.sku} checked={r.required} disabled={!r.extra&&scope==="fill"} onChange={e=>patch(r,{required:e.target.checked})}/>{r.required?t.required:t.extra}</label>},
+    {id:"group",header:t.same,value:r=>r.group,render:r=><input aria-label={t.same+" "+r.product.sku} value={r.group} maxLength={48} placeholder="A / B / …" onChange={e=>patch(r,{group:e.target.value})}/>},
+    {id:"pack",header:t.pack,value:r=>t[r.handling],render:r=><select aria-label={t.pack+" "+r.product.sku} value={r.handling} onChange={e=>patch(r,{handling:e.target.value as MixLine["handling"]})}>
+      {!r.extra&&<option value="inherit">{t.inherit} · {r.loose===0?t.pallet:r.loose===r.product.quantity?t.loose:t.loose+" "+r.loose}</option>}
+      <option value="loose">{t.loose}</option><option value="pallet" disabled={!!request.floorPallets}>{t.pallet}</option></select>},
+    {id:"stop",header:t.stop,value:r=>r.stop,render:r=><input aria-label={t.stop+" "+r.product.sku} type="number" required min={0} max={999} step={1} value={r.stop<0?"":r.stop} onChange={e=>patch(r,{stop:e.target.value===""?-1:Number(e.target.value)})}/>},
+    {id:"remove",header:t.remove,value:()=>"",render:r=>r.extra?<button type="button" className="button small" aria-label={t.remove+" "+r.product.sku} onClick={()=>{clear();setExtras(old=>old.filter(v=>v.id!==r.id));setEdits(prev=>{const clean={...prev};delete clean[r.id];return clean;});}}><Trash2 size={15}/></button>:null}
+  ];
+  const remaining=Math.max(0,plan.metrics.effectiveVolume-plan.metrics.loadedVolume);
+  const amount=volume(rows.filter(r=>r.required));
+  const panel=(n:"one"|"many")=>{setEntry(entry===n?null:n);setEntryError(null);};
+  const pathSummary=(l:MixLoad)=>{
+    const reason=l.routeReason;
+    if(!reason||reason==="blocked")return t[l.route];
+    return t[l.route]+" · "+t[reason==="limit"?"limitPath":reason];
+  };
+  const failedSummary=(l:MixLoad)=>l.failedChecks?.map(id=>tr(...REVIEW_TITLES[id])).join(" · ")??"";
+  const loadedById=useMemo(()=>new Map(load?.plan.summaries.map(s=>[s.productId,s.loaded])),[load]);
+  function exportAll(){
+    if(!best)return;
+    const table=[[t.preview,t.fleet,"SKU",t.same,t.stop,t.pack,t.loaded+" / "+t.left,t.rate,t.unitRate,t.route,t.line,t.required+" / "+t.extra,t.shareCount,t.review+" · "+t.checkFailed,t.scope]];
+    table.push([t.total,groupLabel(best.loads),"","","","",String(best.loads.reduce((n,l)=>n+l.plan.metrics.loadedCount,0)),String(best.freight??""),currency,
+      best.issues?t.blocked:best.unknown?t.unknown:t.ok,"","","",String(best.failures),t[scope]+" · "+(best.autoLayout?autoName:originalName)+" · "+t.draft]);
+    best.loads.forEach((l,k)=>{
+      const byId=new Map<string,[number,number]>();
+      for(const b of l.plan.placements){
+        const qty=byId.get(b.productId)??[0,0];
+        qty[l.plan.palletization&&b.palletIds?.length?1:0]++;byId.set(b.productId,qty);
+      }
+      const vehicle=transportSpaceName(l.plan.container),route=pathSummary(l),fail=failedSummary(l);
+      for(const r of rows)byId.get(r.id)?.forEach((count,kind)=>{
+        if(count)table.push([String(k+1),vehicle,r.product.sku,r.group.trim(),String(r.stop),kind?t.pallet:t.loose,String(count),"","",route,
+          String(r.line),r.required?t.required:t.extra,pct(count/l.plan.metrics.loadedCount),fail,t[scope]]);
+      });
+      table.push([String(k+1),t.total,"","","","",String(l.plan.metrics.loadedCount),String(l.rate??""),currency,route,"","","",fail,t[scope]]);
+    });
+    best.left.forEach((n,i)=>{
+      const r=rows[i];
+      if(n)table.push([t.left,"",r.product.sku,r.group.trim(),String(r.stop),t[r.handling],String(n),"","","",String(r.line),r.required?t.required:t.extra,"","",t[scope]]);
+    });
+    const csv=table.map(row=>row.map(v=>'"'+(/^[\s]*[=+@-]/.test(v)?"'":"")+v.replaceAll('"','""')+'"').join(",")).join("\r\n");
+    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}));
+    a.download="CargoFit-"+mixLabel[language]+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  }
+
+  return <section className={"wizard-page "+css.page} aria-label={mixLabel[language]} data-testid="load-mix">
+    <div className={css.heading}><div><h2>8 · {mixLabel[language]}</h2><p>{transportSpaceName(plan.container)} · {t.draft}</p></div>
+      <button type="button" className="button" onClick={back}><ArrowLeft size={15}/>7 · {tr("查看方案","Results")}</button>
+    </div>
+    <div className={css.kpis}>
+      <div data-alert={!!missing}><span>{t.balanceQty}</span><b>{fmt(missing)} · {m3(volume(balance))}</b>{!!missing&&<small>{u.weight(balance.reduce((n,l)=>n+l.product.weight*l.product.quantity,0))} {u.weightUnit}</small>}</div>
+      <div><span>{t.loaded}</span><b>{fmt(plan.metrics.loadedCount)} · {pct(plan.metrics.volumeUtilization)}</b></div>
+      <div><span>{t.free}</span><b>{m3(remaining)}</b></div>
+      <div><span>{t.payload}</span><b>{u.weight(plan.container.maxWeight-plan.metrics.grossWeight)} {u.weightUnit}</b></div>
+    </div>
+    <div className={css.scope} role="group" aria-label={t.scope}>
+      {(["balance","fill","all"] as const).map((k,i)=><button type="button" key={k} data-testid={"mix-"+k} disabled={k==="balance"&&!missing||k==="fill"&&!plan.metrics.loadedCount} aria-pressed={scope===k} onClick={()=>{clear();setScope(k);}}>
+        <strong>{t[k]}</strong><span>{[t.separate,t.repack,t.reset][i]}</span></button>)}
+    </div>
+    <MixDraftTools request={request} plan={plan} state={{scope,edits,extras,vehicles,limit,currency,compareAuto:alternate&&compareAuto}} lang={language} disabled={running}
+      onRestore={value=>{
+        clear();setEntry(null);setEntryError(null);setItem(newItem());setPaste("");
+        setEdits(value.edits);setExtras(value.extras);setVehicles(value.vehicles);
+        setLimit(value.limit);setCompareAuto(value.compareAuto??false);setCurrency(value.currency);setScope(value.scope);
+      }}/>
+    <div ref={control} className={css.controls}>
+      <SectionCard title={<span className={css.heading}><span>{t.optional} · {rows.length} SKU</span>
+        <span className={css.actions}><button type="button" className="button" data-testid="mix-paste" onClick={()=>panel("many")}>{t.paste}</button>
+          <button type="button" data-testid="mix-add" className="button primary" onClick={()=>panel("one")}><Plus size={15}/>{t.add}</button></span></span>}>
+        <p>{t.instructions}</p>
+        <MixBulk key={scope+"-"+rows.length} lang={language} rows={rows} floor={!!request.floorPallets} disabled={running} onApply={(ids,handling)=>{
+          clear();
+          setEdits(prev=>{
+            const next={...prev};
+            for(const id of ids)next[id]={...prev[id],handling};
+            return next;
+          });
+        }}/>
+        {entry&&<div className={css.editor}>
+          {entry==="one"?<>
+            <label>SKU<input value={item.sku} maxLength={100} onChange={e=>setItem({...item,sku:e.target.value})}/></label>
+            {(["length","width","height","weight"] as const).map((k,i)=><label key={k}>{["L","W","H",tr("毛重","Gross weight")][i]}
+              <WorkbenchMeasureInput unit={k==="weight"?"kg":"mm"} min={0} ariaLabel={"SKU "+["L","W","H",u.weightUnit][i]} value={item[k]} onValueChange={n=>setItem({...item,[k]:n})}/></label>)}
+            <label>{t.demand}<input type="number" min={1} max={1000000} step={1} required value={item.quantity||""} onChange={e=>setItem({...item,quantity:Number(e.target.value)})}/></label>
+          </>:<label className={css.paste}>{t.paste} · SKU / L / W / H ({u.lengthUnit}) / {u.weightUnit} / {t.demand}
+              <textarea rows={3} value={paste} onChange={e=>setPaste(e.target.value)} placeholder={"A-01\t60\t40\t35\t12\t20\nB-02\t30\t20\t15\t5\t40"}/><small>{t.units}</small></label>}
+          <button type="button" data-testid="mix-insert" className="button primary" onClick={()=>entry==="one"?addProducts([item]):bulk()}>{t.import}</button>
+          <button type="button" className="button" onClick={()=>setEntry(null)}>{tr("取消","Cancel")}</button>
+          {entryError!==null&&<span role="alert">{entryError==="advanced"?t.advanced:t.invalid+entryError}</span>}
+        </div>}
+        <ExcelDataGrid key={scope+"-"+extras.length} label={mixLabel[language]} searchPlaceholder="SKU" rows={rows} columns={columns.map(c=>({...c,render:(r:Row)=><><span aria-hidden className={css.mobileLabel}>{c.header}</span>{c.render?c.render(r):c.value(r)}</>}))}
+          exportDisabled={!!invalidRow} exportColumns={[{id:"line",header:t.line,value:r=>r.line},...columns.filter(c=>c.id!=="remove")]} tableClassName={css.table} pageSize={8}/>
+        {needsPallet&&<p><Boxes size={15}/> {t.pallet} · {deck.config.name} · {u.dimensions(deck.config.length,deck.config.width,deck.config.height)} · {t.max} {palletStock}</p>}
+      </SectionCard>
+      <SectionCard title={t.fleet}>
+        <div className={css.actions}>
+          <label>{t.limit}<input type="number" required min={1} max={40} step={1} disabled={scope==="fill"} value={scope==="fill"?1:limit||""} onChange={e=>{clear();setLimit(Number(e.target.value));}}/></label>
+          <label>{t.unitRate}<select value={currency} onChange={e=>{clear();setCurrency(e.target.value);setVehicles(prev=>prev.map(v=>({...v,price:""})));}}>{mixCurrencies.map(n=><option key={n}>{n}</option>)}</select></label>
+        </div>
+        {alternate&&<label className={css.check}>
+          <input type="checkbox" data-testid="mix-compare-auto" checked={compareAuto}
+            onChange={e=>{clear();setCompareAuto(e.target.checked);}}/>
+          <span>{tr("对比装载布局","Compare loading layouts")} · {originalName} + {autoName}</span>
+        </label>}
+        <div className={css.vehicles}>{vehicles.map((v,i)=>{
+          if(scope==="fill"&&v.container.id!==request.container.id)return null;
+          const enabled=scope==="fill"||v.enabled;
+          const capacity=availablePackingVolume(v.container,request.clearance);
+          const update=(next:Partial<typeof v>)=>{clear();setVehicles(prev=>prev.map((r,j)=>j===i?{...r,...next}:r));};
+          return <div key={v.container.id} data-on={enabled}>
+            <label className={css.check}><input type="checkbox" checked={enabled} disabled={scope==="fill"} onChange={e=>update({enabled:e.target.checked})}/>{transportSpaceName(v.container)}</label>
+            <small>{m3(capacity)} · {t.required} {pct(amount/capacity)}</small>
+            <input aria-label={t.rate+" "+transportSpaceName(v.container)} type="number" min={0} step="any" disabled={!enabled} value={v.price} placeholder={currency+" —"} onChange={e=>update({price:e.target.value})}/>
+          </div>;
+        })}</div>
+        <p>{t.rates} {t.clearRate}</p>
+      </SectionCard>
+    </div>
+    <div className={css.run}>
+      <span>{t.required} <b>{m3(amount)}</b> · {t.extra} {m3(volume(rows)-amount)}</span>
+      {error&&<strong role="alert">{!options.length?t.select:t[error]} {invalidRow&&<bdi>#{invalidRow.line} · {invalidRow.product.sku}</bdi>}</strong>}
+      {running?<><span role="status">{t.loading} · {attempts}</span><button className="button" type="button" onClick={clear}>{t.cancel}</button></>:
+        <button type="button" data-testid="mix-run" className="button primary" disabled={!!entry||!rows.length} onClick={start}><Play size={15}/>{t.start}</button>}
+    </div>
+    {report&&best&&load&&<div ref={output} className={css.output} data-testid="mix-results">
+      <div className={css.heading}><h3>{t.explore} · {t.trying} {report.attempts}</h3>
+        <div className={css.actions}>
+          {(["space","money","handling"] as const).map(k=><button key={k} aria-pressed={goal===k} type="button" disabled={!priced&&k==="money"} className={"button "+(k===goal?"primary":"")} onClick={()=>{setGoal(k);setChoice(0);setIndex(0);}}>{t[k]}</button>)}
+          <button type="button" data-testid="mix-export" className="button" onClick={exportAll}>{mixLabel[language]} · CSV</button>
+        </div>
+      </div>
+      <p>{t.method} {report.limited&&<StatusBadge tone="warning">{t.budget}</StatusBadge>}</p>
+      <div className={css.compare} role="group" aria-label={t.explore}>
+        {ranked.map((p,i)=><button type="button" key={i} aria-pressed={choice===i} onClick={()=>{setChoice(i);setIndex(0);}}>
+          <strong>#{i+1} · {groupLabel(p.loads)}{alternate&&" · "+(p.autoLayout?autoName:originalName)}</strong>
+          <span className={css.score}><span>{t.share} <b>{pct(p.utilization)}</b></span><bdi>{quote(p.freight)}</bdi></span>
+          <span className={css.track}><i style={{width:pctBar(p.utilization)}}/></span>
+          <span>{t.added} {p.added} · {t.moves} {p.moves}</span>
+          <span><StatusBadge tone={badge(p.missing)}>{t.missing} {p.missing}</StatusBadge> <StatusBadge tone={p.issues?"danger":"neutral"}>{p.issues?t.blocked:p.unknown?t.unknown:t.ok}</StatusBadge></span>
+          {!!p.failures&&<span><StatusBadge tone="danger">{t.review} · {t.checkFailed} {p.failures}</StatusBadge></span>}
+        </button>)}
+      </div>
+      <div className={css.heading}><h3>{t.preview} · {index+1} / {best.loads.length}</h3>
+        <div className={css.actions}>
+          <button className="button" type="button" aria-label={t.preview+" −"} disabled={!index} onClick={()=>setIndex(index-1)}>−</button>
+          <select aria-label={t.preview} value={index} onChange={e=>setIndex(Number(e.target.value))}>
+            {best.loads.map((l,i)=><option value={i} key={i}>#{i+1} · {transportSpaceName(l.plan.container)} · {pct(l.plan.metrics.volumeUtilization)}{l.failedChecks?.length?" · "+t.checkFailed:l.route!=="ok"?" · "+t[l.route]:""}</option>)}
+          </select>
+          <button className="button" type="button" aria-label={t.preview+" +"} disabled={index+1===best.loads.length} onClick={()=>setIndex(index+1)}>+</button>
+        </div>
+      </div>
+      <div className={css.kpis}>
+        <div><span>{t.loaded}</span><b>{load.plan.metrics.loadedCount} · {u.weight(load.plan.metrics.grossWeight)} {u.weightUnit}</b></div>
+        <div><span>{t.used} / {t.free}</span><b>{m3(load.plan.metrics.loadedVolume)} / {m3(Math.max(0,load.plan.metrics.effectiveVolume-load.plan.metrics.loadedVolume))}</b></div>
+        <div><span>{t.rate}</span><b>{quote(load.rate)}</b></div>
+        <div data-alert={load.route!=="ok"}><span>{t.route}</span><b>{t[load.route]}</b>{load.routeReason&&load.routeReason!=="blocked"&&<small>{t[load.routeReason==="limit"?"limitPath":load.routeReason]}</small>}</div>
+      </div>
+      {!!load.failedChecks?.length&&<div className={css.risk} role="status">
+        <StatusBadge tone="danger">{t.review} · {t.checkFailed}</StatusBadge> {failedSummary(load)}
+      </div>}
+      <div className={css.allocations} data-testid="mix-breakdown">
+        {rows.map((r,i)=>{
+          const n=loadedById.get(r.id)??0;
+          return <div key={r.id} data-loaded={!!n}>
+            <span><span className={css.line}>#{r.line}</span> <bdi>{r.product.sku}</bdi> · {r.required?t.required:t.extra} · {t.stop} {r.stop||"—"}</span>
+            <strong>#{index+1} × {n} · {t.total} {r.product.quantity-best.left[i]} / {r.product.quantity}</strong>
+            {!!n&&<><span>{t.shareCount} <strong>{pct(n/load.plan.metrics.loadedCount)}</strong></span>
+              <span className={css.track}><i style={{width:pctBar(n/load.plan.metrics.loadedCount)}}/></span></>}
+            {best.left[i]>0&&<span data-alert={r.required}>{t.left} {best.left[i]} · {m3(best.left[i]*boxVolume(r.product))}</span>}</div>;
+        })}
+      </div>
+      <OrderReview key={goal+"-"+choice+"-"+index} plan={load.plan} products={load.products} index={index}
+        onDraft={noop} locked canExport exportFleet={exportAll} optimize={()=>control.current?.scrollIntoView({block:"start"})} onApply={()=>false}/>
+    </div>}
+  </section>;
+}

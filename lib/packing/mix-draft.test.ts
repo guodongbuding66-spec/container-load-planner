@@ -1,0 +1,62 @@
+import {describe,expect,it} from "vitest";
+import {CONTAINER_PRESETS,SAMPLE_PRODUCTS} from "./presets";
+import {parseSmartCargoText,smartRowsToProducts} from "./smart-import";
+import {packLoadingWorkflow} from "./pack-loading";
+import type {PackingRequest} from "./types";
+import {draftWords} from "./mix-draft-copy";
+import {SUPPORTED_LANGUAGES} from "./ui-registry";
+import {DifferentMixSource,restoreMixDraft,saveMixDraft,type MixDraftState} from "./mix-draft";
+
+const container=CONTAINER_PRESETS[0];
+const request:PackingRequest={mode:"mixed",container,workflow:"direct",clearance:0,products:[{...SAMPLE_PRODUCTS[0],id:"base",quantity:2}]};
+const plan=packLoadingWorkflow(request);
+const [extra]=smartRowsToProducts(parseSmartCargoText("TEST-A\t1200\t800\t950\t52\t4","mm","kg").rows);
+const state:MixDraftState={
+  scope:"fill",extras:[{...extra,id:"mix-1",mustLoad:false}],edits:{"mix-1":{handling:"pallet",required:true,stop:1,group:"X"},base:{stop:2}},
+  vehicles:[{container,enabled:true,price:"1234.40"},{container:CONTAINER_PRESETS[1],enabled:false,price:""}],limit:5,currency:"EUR",
+};
+const save=()=>saveMixDraft(request,plan,state);
+const read=(s:string)=>restoreMixDraft(s,request,plan,state.vehicles);
+describe("mix draft",()=>{
+  it("keeps quantities, grouped extras and quotes but no source rows, placement or verdict",async()=>{
+    const text=await save();
+    expect(text).not.toMatch(/placements|loadedCount|products|metrics|palletBuild|audit/);
+    expect(await read(text)).toEqual(state);
+    const restored=await restoreMixDraft(text,request,{...plan,id:"other"},state.vehicles.slice().reverse());
+    expect(restored.vehicles[1].container).toBe(container);
+    expect(restored.vehicles[1].price).toBe("1234.40");
+  });
+  it("preserves both layout choices and accepts drafts created before layout comparison",async()=>{
+    expect((await read(await save())).compareAuto).toBeUndefined();
+    for(const compareAuto of [false,true]){
+      const text=await saveMixDraft(request,plan,{...state,compareAuto});
+      expect((await read(text)).compareAuto).toBe(compareAuto);
+    }
+  });
+  it("rejects same names on a different order, packaging split, loaded quantity or changed vehicle",async()=>{
+    const text=await save();
+    await expect(restoreMixDraft(text,{...request,clearance:5},plan,state.vehicles)).rejects.toThrow(DifferentMixSource);
+    await expect(restoreMixDraft(text,request,{...plan,placements:plan.placements.slice(1)},state.vehicles)).rejects.toThrow(DifferentMixSource);
+    await expect(restoreMixDraft(text,request,{...plan,placements:plan.placements.map(b=>({...b,palletIds:["p"]}))},state.vehicles)).rejects.toThrow(DifferentMixSource);
+    await expect(restoreMixDraft(text,request,plan,state.vehicles.map(v=>({...v,container:{...v.container,maxWeight:2}})))).rejects.toThrow(DifferentMixSource);
+  });
+  it("rejects invalid edits even if the order key matches",async()=>{
+    const text=await save(),data=JSON.parse(text);
+    for(const change of [
+      {scope:"new"},{compareAuto:"false"},{schema:"other"},{limit:1.2},{currency:"UNKNOWN"},{edits:{"unknown-id":{stop:0}}},
+      {edits:{base:{stop:1000}}},{edits:{base:{width:1}}},{edits:{base:{required:"false"}}},
+      {extras:[...data.extras,...data.extras]},{extras:[{...data.extras[0],quantity:0}]},
+      {extras:[{...data.extras[0],rotationPolicy:"any"}]},{extras:[{...data.extras[0],solidModel:{}}]},
+      {vehicles:[data.vehicles[0],data.vehicles[0]]},{vehicles:[{...data.vehicles[0],price:"-10"},data.vehicles[1]]},
+      {placements:[]},{plan:{id:"fake"}},
+    ])await expect(read(JSON.stringify({...data,...change}))).rejects.toThrow();
+    expect(await read(text)).toEqual(state);
+  });
+  it("has localized trial controls and validation messages",()=>{
+    expect(Object.keys(draftWords).sort()).toEqual(SUPPORTED_LANGUAGES.map(v=>v.code).sort());
+    for(const labels of Object.values(draftWords)){
+      expect(labels).toHaveLength(7);
+      expect(labels.every(v=>!!v.trim())).toBe(true);
+    }
+  });
+});

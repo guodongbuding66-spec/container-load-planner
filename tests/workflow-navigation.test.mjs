@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {EXPERT_STEPS,SIMPLE_STEPS,isSimpleStep,navigationMode,modeSwitchTarget,stepAvailability} from '../lib/packing/workflow-navigation.ts';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
-test('expert keeps seven workflow steps; simple uses three original IDs',()=>{assert.deepEqual(EXPERT_STEPS,[1,2,3,4,5,6,7]);assert.deepEqual(SIMPLE_STEPS,[1,3,7])});
+test('expert includes optional consolidation after results; simple uses three original IDs',()=>{assert.deepEqual(EXPERT_STEPS,[1,2,3,4,5,6,7,8]);assert.deepEqual(SIMPLE_STEPS,[1,3,7])});
 test('simple mode is never shown if current step is hidden',()=>{for(const s of EXPERT_STEPS)assert.equal(navigationMode(true,s),[1,3,7].includes(s));});
 test('expert mode never hides a step',()=>{for(const s of EXPERT_STEPS)assert.equal(navigationMode(false,s),false)});
 test('switching to simple while on a shared step preserves it',()=>{for(const s of SIMPLE_STEPS)assert.equal(modeSwitchTarget(false,s),s)});

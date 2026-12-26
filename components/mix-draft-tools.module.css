@@ -1,0 +1,11 @@
+.tools {display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;font-size:13px}
+.tools input[hidden] {display:none}
+.tools button {white-space:normal;overflow-wrap:anywhere}
+.confirm {width:min(410px,92vw);border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:20px;box-shadow:0 12px 48px #0f172a30}
+.confirm::backdrop {background:#0f172a78}
+.confirm .tools {justify-content:flex-end;margin-block-start:16px}
+
+.batch {display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;margin-block:8px}
+.batch>select {width:auto;max-width:100%}
+.batch>button[aria-pressed=true] {color:var(--teal);border-color:var(--teal);background:var(--teal-soft)}
+.batch>.tools {width:100%;padding:8px 12px;border-inline-start:3px solid var(--teal);background:var(--teal-soft)}

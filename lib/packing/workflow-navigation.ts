@@ -1,6 +1,6 @@
 /** Navigation policy only: no solver or draft mutation. */
-export type WorkflowStep = 1 | 2 | 3 | 4 | 5 | 6 | 7;
-export const EXPERT_STEPS = [1,2,3,4,5,6,7] as const;
+export type WorkflowStep = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export const EXPERT_STEPS = [1,2,3,4,5,6,7,8] as const;
 export const SIMPLE_STEPS = [1,3,7] as const;
 export function isSimpleStep(step: WorkflowStep): boolean {
   return SIMPLE_STEPS.some(id=>id===step);

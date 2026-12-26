@@ -4,7 +4,8 @@ import { useId, useRef, useState } from "react";
 import type { LoadingWorkflow } from "../lib/packing/types";
 import { ChevronDown } from "lucide-react";
 import { EXPERT_STEPS, SIMPLE_STEPS, navigationMode, stepAvailability, type WorkflowStep } from "../lib/packing/workflow-navigation";
-import { tr, tt, useLanguage } from "./language";
+import {mixLabel} from "../lib/packing/mix-label";
+import { tr, tt, useLanguage, getAppLanguage } from "./language";
 
 export type { WorkflowStep } from "../lib/packing/workflow-navigation";
 
@@ -19,7 +20,7 @@ export const workflowStepLabel = (id: WorkflowStep, workflow: LoadingWorkflow) =
               1: tr("选柜型", "Container"), 2: tr("选包装", "Packaging"),
               3: tr("录入货物", "Cargo"), 4: tr("布置预览", "Layout"),
               5: tr("装载规则", "Rules"), 6: tr("核对计算", "Review"),
-              7: tr("查看方案", "Results"),
+              7: tr("查看方案", "Results"), 8: mixLabel[getAppLanguage()],
             } satisfies Record<WorkflowStep, string>)[id];
 
 export function WorkflowSteps({
@@ -44,7 +45,9 @@ export function WorkflowSteps({
   const drawerId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const effectiveSimple = navigationMode(simpleMode, current);
-  const visibleSteps = effectiveSimple ? SIMPLE_STEPS : EXPERT_STEPS;
+  const canMix = workflow === "direct" || workflow === "palletized";
+  const visibleSteps = effectiveSimple ? SIMPLE_STEPS : canMix ? EXPERT_STEPS : EXPERT_STEPS.slice(0,7);
+  const fullLabel = (value:string) => canMix ? value.replace("7","8").replace("٧","٨") : value;
   const totalCount = visibleSteps.length;
   const activeIdx = Math.max(0, visibleSteps.findIndex(id => id === current));
   const activeStep = visibleSteps[activeIdx] ?? visibleSteps[0];
@@ -54,9 +57,9 @@ export function WorkflowSteps({
   const modeToggle = () => onToggleSimpleMode && (
     <button type="button" className={`mode-switch-pill${effectiveSimple ? " is-simple" : ""}`}
       aria-pressed={effectiveSimple} onClick={() => {setMobileOpen(false);onToggleSimpleMode();}}
-      aria-label={effectiveSimple ? tr("切换回完整 7 步专家模式", "Switch to full 7-step Expert Mode") : tr("切换至极简 3 步新手模式", "Switch to 3-step Simple Mode")}
-      title={effectiveSimple ? tr("切换回完整 7 步专家模式", "Switch to full 7-step Expert Mode") : tr("切换至极简 3 步新手模式", "Switch to 3-step Simple Mode")}>
-      {effectiveSimple ? tr("7 步专家模式", "Expert Mode") : tr("极简 3 步新手模式", "3-step Simple Mode")}
+      aria-label={effectiveSimple ? fullLabel(tr("切换回完整 7 步专家模式", "Switch to full 7-step Expert Mode")) : tr("切换至极简 3 步新手模式", "Switch to 3-step Simple Mode")}
+      title={effectiveSimple ? fullLabel(tr("切换回完整 7 步专家模式", "Switch to full 7-step Expert Mode")) : tr("切换至极简 3 步新手模式", "Switch to 3-step Simple Mode")}>
+      {effectiveSimple ? fullLabel(tr("7 步专家模式", "Expert Mode")) : tr("极简 3 步新手模式", "3-step Simple Mode")}
     </button>
   );
 
@@ -109,7 +112,7 @@ export function WorkflowSteps({
       </div>
 
       <div className="wizard-steps-row">
-        <nav className={`wizard-steps${effectiveSimple ? " wizard-steps-simple" : ""}`} aria-label={tr("装柜计算步骤", "Loading workflow")}>
+        <nav className={`wizard-steps${effectiveSimple ? " wizard-steps-simple" : canMix ? " wizard-steps-mix" : ""}`} aria-label={tr("装柜计算步骤", "Loading workflow")}>
           {visibleSteps.map((id, idx) => (
             <button
               type="button"
