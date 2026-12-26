@@ -138,6 +138,8 @@ try{
    await page.getByRole('button',{name:/一键示例出 3D 图|1-Click Demo 3D Plan/}).click({timeout:15000});
    await page.getByRole('dialog',{name:/载入示例|Load the example/}).getByRole('button',{name:/^(载入示例|Load example)$/}).click();
    await page.locator('main[data-workflow-step="7"]').waitFor({state:'visible',timeout:120000});
+   // Step 7 becomes visible while the worker is still solving.
+   await page.locator('[data-testid="open-load-mix"]:enabled').waitFor({state:"visible",timeout:120000});
    assert.ok(await page.getByTestId("open-load-mix").isEnabled(),"A calculated mixed demo must unlock consolidation");
    const region=page.locator('.scene-view-toolbar').first();await region.waitFor({state:'visible',timeout:120000});
    if(graphics==='webgl2'){
