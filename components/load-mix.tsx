@@ -236,7 +236,7 @@ export function LoadMix({request,plan,custom,back}:Props){
   const loadedById=useMemo(()=>new Map(load?.plan.summaries.map(s=>[s.productId,s.loaded])),[load]);
   function exportAll(){
     if(!best)return;
-    const table=[[t.preview,t.fleet,"SKU",t.same,t.stop,t.pack,t.demand,t.rate,t.unitRate,t.route,t.line,t.required,t.shareCount,t.review+" · "+t.checkFailed,t.scope]];
+    const table=[[t.preview,t.fleet,"SKU",t.same,t.stop,t.pack,t.loaded+" / "+t.left,t.rate,t.unitRate,t.route,t.line,t.required+" / "+t.extra,t.shareCount,t.review+" · "+t.checkFailed,t.scope]];
     table.push([t.total,groupLabel(best.loads),"","","","",String(best.loads.reduce((n,l)=>n+l.plan.metrics.loadedCount,0)),String(best.freight??""),currency,
       best.issues?t.blocked:best.unknown?t.unknown:t.ok,"","","",String(best.failures),t[scope]+" · "+t.draft]);
     best.loads.forEach((l,k)=>{
