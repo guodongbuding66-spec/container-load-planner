@@ -36,7 +36,7 @@ test('production scene uses full source dimensions and GPU clipping, not resized
  assert.match(src,/physicalSize\(sceneCargoGeometry\(first,group\.cargoType==="pallet"\?group\.baseHeight:0,false\)\.body/);
  assert.match(src,/for\(const box of cartons\)\{\s*const source=sourceById\.get\(box\.id\)/);
  assert.match(src,/updateCargoInstances\(mesh,labelRef\.current,group\.sources,scale,offset/);
- assert.match(src,/sources\.forEach\(\(source,index\)=>\{[\s\S]*?sceneCargoGeometry\(source,height,false\)\.body[\s\S]*?const \[dx,dy,dz\]=physicalSize\(box\);[\s\S]*?transform\.rotation\.set\(0,sceneYaw\(box\),0\);[\s\S]*?transform\.scale\.set\(dx\*scale,dz\*scale,dy\*scale\)/);
+ assert.match(src,/sources\.forEach\(\(source,index\)=>\{[\s\S]*?sceneCargoGeometry\(source,height,false\)\.body[\s\S]*?const \[dx,dy,dz\]=physicalSize\(box\);[\s\S]*?transform\.rotation\.set\(\.\.\.sceneRotation\(box\)\);[\s\S]*?transform\.scale\.set\(dx\*scale,dz\*scale,dy\*scale\)/);
  assert.match(src,/const dims=bodyDimensions/);
  assert.doesNotMatch(src,/\$\{box\.dx\}:\$\{box\.dy\}:\$\{box\.dz\}/);
  assert.match(src,/<SectionGeometry/);
