@@ -7,7 +7,12 @@ import {formatEditableNumber} from "../lib/packing/numeric-draft";
 import {fromKilograms,fromMillimeters,toKilograms,toMillimeters,lengthUnitPrecision,weightUnitPrecision,type LengthUnit,type WeightUnit} from "../lib/packing/units";
 export const WorkbenchUnits=createContext<{lengthUnit:LengthUnit;weightUnit:WeightUnit}|null>(null);
 export const useWorkbenchUnits=()=>useContext(WorkbenchUnits);
-function fmt(n:number,p:number,locale:string) {return n.toLocaleString(locale,{useGrouping:false,maximumFractionDigits:p});}
+function fmt(n:number,p:number,locale:string) {
+  // A world-to-deck round trip can leave a tiny negative residue at the origin.
+  // Suppress the sign only when this display precision would round to zero.
+  const shown=Math.abs(n)<0.5/10**p?0:n;
+  return shown.toLocaleString(locale,{useGrouping:false,maximumFractionDigits:p});
+}
 export function useDisplayMeasures() {
   const {lengthUnit="mm",weightUnit="kg"}=useWorkbenchUnits()??{};
   const locale=getLanguageMeta(useLanguage()).htmlLang;
