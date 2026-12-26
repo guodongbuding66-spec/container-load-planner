@@ -4,7 +4,7 @@ import {assertValidRequest,getPracticalOrientations,recommendedPracticalTarget,r
 import {availablePackingVolume} from "./site-exclusions";
 import {orderDelivery} from "./order-lines";
 import {mixScreen,type MixScreen} from "./mix-screen";
-import {continuousWalls,type Stock} from "./mix-walls";
+import {continuousWalls,sharedDeckWalls,type Stock} from "./mix-walls";
 import {reviewPlan,type PlanReview} from "./plan-review";
 import {hasBlockingInternalCargoGap,hasBlockingWallVoid,scanTransportGaps,addCartonRearHeightProfile,TRANSPORT_GAP_REVIEW_MM,TRANSPORT_WALL_VOID_REVIEW_MM} from "./transport-gaps";
 import type {PackingRequest,PackingResult,PlacedBox} from "./types";
@@ -135,7 +135,9 @@ function solveWalls(request:PackingRequest,cartons:PlacedBox[],allow:()=>boolean
   const before=plan?reviewPlan(plan,request.products):undefined;
   if(plan&&before&&!before.failed){
     const door=mixScreen(plan,before).door;
-    if(door&&Math.min(door.left,door.right)>=goal&&door.rear>=reserve+30)return plan;
+    if(door&&Math.min(door.left,door.right)>=goal&&door.rear>=reserve+30){
+      return door.head<reserve+30?relieveHead(request,stock,plan,allow):plan;
+    }
   }
   const rank=createShoulderRanker(),indices=new Map(stock.map((p,i)=>[p.id,i]));
   const frame={left:-reserve,right:c.width-reserve,head:-reserve,door:c.length-reserve};
@@ -173,7 +175,8 @@ function solveWalls(request:PackingRequest,cartons:PlacedBox[],allow:()=>boolean
          after.checks.some(check=>check.state!=="pass"&&before?.checks.some(
            prev=>prev.id===check.id&&prev.state==="pass")))continue;
       if(result.metrics.centerOfGravity.balanced){
-        const chosen=spreadEdgeColumns(request,result,after,screen,allow);
+        const spread=spreadEdgeColumns(request,result,after,screen,allow);
+        const chosen=screen.door.head<reserve+30?relieveHead(request,stock,spread,allow):spread;
         if(!allow())return plan;
         return plan?{...chosen,warnings:plan.warnings}:chosen;
       }
@@ -237,4 +240,45 @@ function spreadEdgeColumns(request:PackingRequest,base:PackingResult,verified:Pl
     }
   }
   return best;
+}
+
+// If a residual end carton consumes the head allowance, try sharing a
+// supported level instead. Never trade headroom, access, or a passed
+// review for an apparent improvement at the end wall.
+function relieveHead(request:PackingRequest,stock:Stock[],base:PackingResult,allow:()=>boolean){
+  if(!allow())return base;
+  const before=reviewPlan(base,request.products);
+  const {gaps,door}=mixScreen(base,before);
+  if(before.failed||!gaps?.walls||!door)return base;
+  const room=trialRoom(request);
+  let tested=0;
+  for(const placements of sharedDeckWalls(stock,room,allow)){
+    if(!allow()||++tested>8)break;
+    if(placements.length!==base.placements.length)continue;
+    try{
+      const restored=restorePackingSnapshot(request,{
+        workflow:"direct",strategy:base.strategy,accessConfig:base.accessConfig,delivery:base.delivery,placements,
+      });
+      if(!restored.validation.valid||restored.placements.length!==placements.length||!auditAccess(restored).valid)continue;
+      const checks=reviewPlan(restored,request.products);
+      if(checks.failed)continue;
+      const candidate=spreadEdgeColumns(request,restored,checks,mixScreen(restored,checks),allow);
+      if(!allow())return base;
+      const review=candidate===restored?checks:reviewPlan(candidate,request.products);
+      if(review.failed||before.checks.some(old=>old.state==="pass"&&
+        !review.checks.some(c=>c.id===old.id&&c.state==="pass")))continue;
+      const {door:next,gaps:after}=mixScreen(candidate,review);
+      const centre=candidate.metrics.centerOfGravity;
+      if(!next||!after?.walls||!centre.balanced||
+         Math.abs(centre.longitudinalRatio-.5)>Math.abs(base.metrics.centerOfGravity.longitudinalRatio-.5)||
+         next.head<room.reserve+30||next.head<=door.head||next.rear<door.rear||
+         next.left<door.left||next.right<door.right||next.top<door.top||
+         after.single>gaps.single||after.cumulative>gaps.cumulative||
+         after.walls.sideMm>gaps.walls.sideMm||gapMargin(after)<gapMargin(gaps))continue;
+      return {...candidate,warnings:base.warnings};
+    }catch{
+      // A failed trial cannot replace the original validated arrangement.
+    }
+  }
+  return base;
 }

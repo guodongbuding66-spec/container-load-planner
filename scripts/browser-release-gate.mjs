@@ -54,6 +54,8 @@ try{
     await page.locator('[data-testid="apply-opt-candidate-to-app"]').waitFor({state:'visible'});
     await capture('tool-packaging-optimizer');
    }
+   const topbarMenu=page.locator('.mobile-topbar-toggle');
+   const commandTrigger=page.getByRole('button',{name:/打开命令搜索|Open command palette/});
    for(const route of ['/','/landing','/crew','/benchmarks','/app']){
     const res=await page.goto(release.url+route,{waitUntil:'domcontentloaded',timeout:30000});
     assert.ok(res?.ok(),`${route}: HTTP ${res?.status()}`);
@@ -88,13 +90,21 @@ try{
       assert.ok(outward>0,'The free edge should swing outside the container');
      }
     }
+    // The upload gate can already have the requested document language.
+    // Capture the workbench only after its actual controls have mounted.
+    if(route==='/app')await (width<768?topbarMenu:commandTrigger).waitFor({state:'visible'});
     await capture(route.slice(1)||'home');
    }
    // Actual React command palette (not the isolated native-dialog fixture).
-   const topbarMenu=page.locator('.mobile-topbar-toggle');
-   if(await topbarMenu.isVisible())await topbarMenu.click();
-   const commandTrigger=page.getByRole('button',{name:/打开命令搜索|Open command palette/});
-   await commandTrigger.focus();await page.keyboard.press('Control+k');
+   if(width<768){
+    assert.equal(await topbarMenu.getAttribute('aria-expanded'),'false');
+    await topbarMenu.click();
+    await commandTrigger.waitFor({state:'visible'});
+    assert.equal(await topbarMenu.getAttribute('aria-expanded'),'true');
+   }
+   await commandTrigger.focus();
+   assert.ok(await commandTrigger.evaluate(el=>document.activeElement===el));
+   await page.keyboard.press('Control+k');
    const commandDialog=page.locator('dialog.command-palette-dialog[open]');
    await commandDialog.waitFor({state:'visible'});
    const commandInput=commandDialog.getByRole('combobox');
@@ -111,7 +121,11 @@ try{
    assert.ok(await commandTrigger.evaluate(el=>document.activeElement===el));
    await page.keyboard.press('Control+k');await commandDialog.waitFor({state:'visible'});assert.equal(await commandInput.inputValue(),'');
    await page.keyboard.press('Escape');await commandDialog.waitFor({state:'hidden'});
-   if(await topbarMenu.isVisible())await topbarMenu.click();
+   if(width<768){
+    await topbarMenu.click();
+    await commandTrigger.waitFor({state:'hidden'});
+    assert.equal(await topbarMenu.getAttribute('aria-expanded'),'false');
+   }
    const workflowNav=page.locator('#workflow-navigation');
    const switchSimple=workflowNav.getByRole('button',{name:/切换至极简 3 步新手模式|Switch to 3-step Simple Mode/});
    await switchSimple.click({timeout:15000});
@@ -217,14 +231,28 @@ try{
    // the gap toggle itself, independent of the order of the two controls.
    const highlightGap=gaps.getByRole('list').getByRole('button').first();
    assert.equal(await highlightGap.getAttribute('aria-pressed'),'false','Gap starts unselected');
-   const splitValues=await gaps.locator('ol button b, ol .gap-position span').evaluateAll(nodes=>
-    nodes.filter(el=>{
-      const range=document.createRange();
-      range.selectNodeContents(el);
-      const rows=new Set([...range.getClientRects()].map(rect=>Math.round(rect.top)));
-      return rows.size>1 || el.scrollWidth>el.clientWidth+1;
-    }).map(el=>el.textContent));
-   assert.deepEqual(splitValues,[],'Gap distances, sections and axis values must stay readable');
+   await page.evaluate(()=>document.fonts.ready);
+   const gapButtons=gaps.locator('ol button');
+   assert.ok(await gapButtons.count()>0,'The gap list must contain measurements');
+   const unreadable=await gapButtons.evaluateAll(buttons=>buttons.flatMap(button=>{
+    const values=[...button.querySelectorAll('b, .gap-position span')];
+    if(!button.querySelector(':scope > b') || !button.querySelector('small > b') ||
+       button.querySelectorAll('.gap-position span').length!==3)return ['Missing distance, cross section or coordinates'];
+    return values.filter(el=>{
+     const range=document.createRange();
+     range.selectNodeContents(el);
+     const rects=[...range.getClientRects()];
+     const rows=new Set(rects.map(rect=>Math.round(rect.top)));
+     const boxes=[el,el.parentElement,button].map(node=>node.getBoundingClientRect());
+     // A font change can split one visual line into multiple text fragments.
+     // Check every fragment against its own box, its label and the button.
+     return !el.textContent.trim() || !el.clientWidth || rows.size!==1 ||
+      el.scrollWidth>el.clientWidth+1 || el.scrollHeight>el.clientHeight+1 ||
+      rects.some(r=>!r.width || !r.height || boxes.some(box=>
+       r.left<box.left-1 || r.right>box.right+1 || r.top<box.top-1 || r.bottom>box.bottom+1));
+    }).map(el=>el.textContent);
+   }));
+   assert.deepEqual(unreadable,[],'Gap distances, sections and axis values must stay readable');
    await highlightGap.click();
    assert.equal(await highlightGap.getAttribute('aria-pressed'),'true','Gap highlight enabled');
    if(graphics==='forced-fallback')await page.locator('.fallback-analysis-overlay rect').first().waitFor({state:'visible'});

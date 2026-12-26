@@ -1,5 +1,6 @@
 import {describe,it,expect} from "vitest";
 import {compareMix,mixCompare,type MixInput} from "./consolidation";
+import {bearingLoads} from "./bearing";
 import {auditAccess} from "./access";
 import {restorePackingSnapshot} from "./engine";
 import {mixScreen} from "./mix-screen";
@@ -218,4 +219,61 @@ describe("selectable automatic pickup sizes",()=>{
     }
     expect(JSON.stringify(input)).toBe(before);
   },30000);
+});
+
+describe("reclaim end clearance without increasing the peak",()=>{
+  for(const [a,b] of [[7,16],[10,30],[10,50],[18,50]]){
+    it("keeps two low transverse remainders together on full support "+a+" / "+b,()=>{
+      const request=order([49,49,49,48,48,a,b]);
+      const original=JSON.stringify(request);
+      const candidate=completeMixOffer(request,()=>true);
+      expect(candidate).toBeDefined();
+      expect(JSON.stringify(request)).toBe(original);
+      const result=restorePackingSnapshot(request,candidate!);
+      const review=reviewPlan(result,request.products);
+      const {door,gaps}=mixScreen(result,review);
+      expect(result.validation.valid).toBe(true);
+      expect(auditAccess(result).valid).toBe(true);
+      expect(review.failed).toBe(0);
+      expect(review.checks.filter(c=>c.state==="unverified").map(c=>c.id)).toEqual(["bearing","path","securing"]);
+      expect(result.metrics.centerOfGravity.longitudinalRatio).toBeGreaterThan(.44);
+      expect(result.metrics.centerOfGravity.longitudinalRatio).toBeLessThan(.56);
+      expect(door!.head).toBeGreaterThanOrEqual(200);
+      expect(door!.rear).toBeGreaterThanOrEqual(200);
+      expect(Math.min(door!.left,door!.right)).toBeGreaterThanOrEqual(50);
+      expect(door!.top).toBeGreaterThanOrEqual(197);
+      expect(gaps!.single).toBeLessThanOrEqual(50);
+      expect(gaps!.cumulative).toBeLessThanOrEqual(100);
+      expect(gaps!.walls!.sideMm).toBeLessThanOrEqual(280);
+      expect(gaps!.walls!.endMm).toBeLessThanOrEqual(280);
+      expect(new Set(result.placements.map(x=>x.id)).size).toBe(243+a+b);
+      for(const product of request.products){
+        const boxes=result.placements.filter(b=>b.productId===product.id);
+        expect(boxes).toHaveLength(product.quantity!);
+        if(product.setCode)expect(new Set(boxes.map(b=>b.setNumber)).size).toBe(product.quantity);
+      }
+      expect(improveMixLoad(request,result)).toBe(result);
+    },15000);
+  }
+
+  it("retains a compliant original when the platform would exceed a supplied top load",()=>{
+    const request=order([49,49,49,48,48,7,16]);
+    const platform=request.products[4];
+    const projected=(r:PackingResult)=>{
+      const loads=bearingLoads(r.placements,request.products);
+      return Math.max(...r.placements.filter(b=>b.productId===platform.id).map(b=>loads.get(b.id)??0));
+    };
+    const trial=completeMixOffer(request,()=>true)!;
+    expect(projected(trial)).toBeGreaterThan(350);
+    platform.maxTopLoadKg=350;
+    const constrained=completeMixOffer(request,()=>true)!;
+    expect(constrained).toBeDefined();
+    expect(projected(constrained)).toBeLessThanOrEqual(350);
+    expect(reviewPlan(constrained,request.products).failed).toBe(0);
+    expect(improveMixLoad(request,constrained)).toBe(constrained);
+    expect(trace(constrained)).toEqual(trace(trial));
+    platform.maxStackLayers=12;
+    expect(completeMixOffer(request,()=>true)).toBeUndefined();
+    expect(improveMixLoad(request,constrained)).toBe(constrained);
+  },15000);
 });

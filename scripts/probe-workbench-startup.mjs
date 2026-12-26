@@ -116,7 +116,19 @@ try {
         const restart = gate.locator("a");
         await restart.waitFor({timeout: 5000});
         assert.equal(languages.length, 2, "One automatic retry after an actual dictionary error");
-        assert.equal(await restart.innerText(), "Recharger");
+        assert.equal(await restart.innerText(), "Réessayer ici");
+        const refresh = page.getByTestId("startup-refresh");
+        assert.ok(await refresh.isVisible());
+        assert.equal(await refresh.innerText(), "Recharger la page");
+        await page.evaluate(() => { window.documentBeforeRetry = document; });
+        const confirmation = page.waitForEvent("dialog", {timeout: 5000}).then(async dialog => {
+          const type = dialog.type();
+          await dialog.dismiss();
+          return type;
+        });
+        await refresh.click();
+        assert.equal(await confirmation, "confirm");
+        assert.equal(await gate.evaluate(el => el.intakeFile?.name), "probe.xlsx");
         assert.ok(await picker.isVisible());
         assert.ok(!await page.getByTestId("quick-manifest").isVisible());
         assert.equal(await page.evaluate(() => window.filePosts), 0);
@@ -132,6 +144,9 @@ try {
       unblock();
     }
     await page.locator("dialog[open]").filter({hasText: "probe.xlsx"}).waitFor({timeout: 8000});
+    if (block === "dictionary-error") {
+      assert.ok(await page.evaluate(() => document === window.documentBeforeRetry), "Retry the dictionary in place");
+    }
     assert.equal(await gate.evaluate(el => !!el.intakeFile || el.hasAttribute("data-pending")), false);
     await page.waitForLoadState("load");
     await page.waitForFunction(() => window.filePosts > 0);

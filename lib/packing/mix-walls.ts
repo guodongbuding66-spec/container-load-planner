@@ -199,7 +199,7 @@ function fillers(p:Stock,n:number,mix:Stock[],room:Room,byBase=false,shoulder=fa
 type Surplus = {p:Stock; count:number};
 type Courses = {pair?: Bridge; items:Stock[]; base?:Surplus; cap?:Surplus; tier?:Wall};
 const lanesFor = (p:Stock,room:Room)=>fit(room.width,p.width);
-function* remainders(short:Stock[],room:Room,more:Budget,deep=false):Generator<Courses>{
+function* remainders(short:Stock[],room:Room,more:Budget,deep=false,paired=false):Generator<Courses>{
   if(short.length===3){
     for(const p of short){
       const items=short.filter(s=>s!==p);
@@ -245,7 +245,7 @@ function* remainders(short:Stock[],room:Room,more:Budget,deep=false):Generator<C
     for(let layers=max;layers>=0;layers--){
       if(!more())return;
       const n=across.boxes.length-repeats*layers, m=side.boxes.length-layers;
-      if(n<pitch||(n%pitch&&(!deep||m>0))||n*across.height+m*side.height>pitch*room.height)continue;
+      if(n<pitch||(n%pitch&&(!deep||m>0&&(!paired||across.width!==side.width)))||n*across.height+m*side.height>pitch*room.height)continue;
       yield {items,base:{p:across,count:n},cap:m?{p:side,count:m}:undefined,
         pair:layers?{across,side,repeats,layers,width}:undefined};
     }
@@ -552,12 +552,14 @@ function continuous(walls:Wall[],room:Room) {
   return true;
 }
 
-function expand(walls:Wall[],room:Room,length:number) {
+function expand(walls:Wall[],room:Room,length:number,centre=false) {
   const placements:PlacedBox[]=[],cursor=new Map<Stock,number>();
   // Leave space at both longitudinal ends. Never centre a short load so
   // far back that an unrestrained head-wall opening is introduced.
   const usable=room.length-length;
-  const head=Math.min(50,usable/2,usable-30);
+  const reserve=room.reserve??10;
+  const limit=centre?Math.max(0,TRANSPORT_WALL_VOID_REVIEW_MM-reserve-20):50;
+  const head=Math.min(limit,usable/2,usable-30);
   let start=head;
   for(const w of walls){
     for(const {p,y,z,levels,layer,across,copies,offset=0} of w.columns){
@@ -578,7 +580,6 @@ function expand(walls:Wall[],room:Room,length:number) {
     weight+=b.weight;
     moment+=b.weight*(b.x+b.dx/2);
   }
-  const reserve=room.reserve??10;
   if(weight>0&&moment<.4*room.length*weight){
      const shift=Math.min(usable-30-head,TRANSPORT_WALL_VOID_REVIEW_MM-reserve-20-head,
        Math.ceil(.42*room.length-moment/weight));
@@ -673,5 +674,88 @@ export function* continuousWalls(stock:Stock[],room:Room,allow:()=>boolean):Gene
       }
     }
     if(cancelled)return;
+  }
+}
+
+// Look for a common level surface for isolated end cartons. The wider
+// carton faces the preceding row. Its neighbour must have support under
+// its entire footprint, including the offset occupied by the first carton.
+function capTogether(base:Wall,tails:Wall[],room:Room) {
+  const caps:Column[]=[];
+  let offset=0;
+  for(const t of tails){
+    if(t.columns.length!==1||t.columns[0].levels!==1)return;
+    const p=t.columns[0].p;
+    const support=levelDepth(base,p.length);
+    if(base.peak+p.height>room.height||offset+p.width>support.depth)return;
+    caps.push({...cross(p,1,1,base.peak,support.layer),offset});
+    offset+=p.width;
+  }
+  return wall([...base.columns,...caps]);
+}
+
+// Reserve a shorter lane for an odd carton and keep the other lanes level.
+// This is an alternative to distributing boxes solely by minimum height.
+function* pairedCourses(short:Stock[],room:Room,more:Budget):Generator<Wall[]> {
+  const span=minSpan(room);
+  const choices=Array.from(remainders(short,room,more,true,true)).reverse();
+  for(const {items,base,cap,pair,tier} of choices){
+    if(!more())return;
+    if(!pair||tier||!base)continue;
+    const {across,side,width}=pair;
+    if(base.p!==across||side.width!==across.width||cap&&cap.p!==side)continue;
+    const lanes=lanesFor(across,room);
+    const total=base.count+(cap?.count??0);
+    for(const p of items){
+      const q=items.find(item=>item!==p)!;
+      const a=lanesFor(p,room),b=lanesFor(q,room);
+      if(a<2||a>8||b<2||b>8||a*p.width<span||b*q.width<span||
+         p.length>side.length||a*p.width>width||q.width>side.width||q.length>side.length||
+         p.boxes.length%a||q.boxes.length%b!==1)continue;
+      const layers=p.boxes.length/a,other=fit(q.boxes.length,b);
+      const n=Math.ceil(layers/fit(room.height,p.height)),m=Math.ceil(other/fit(room.height,q.height));
+      if(!n||!m||n>8||m>8||layers%n||other%m||pair.layers%n)continue;
+      const bridge=bridgeWall(pair,p,a,pair.layers/n,layers/n);
+      if(bridge.peak>room.height)continue;
+      const regular=wall(face(q,b,other/m));
+      const high=Math.ceil(total/lanes);
+      for(let h=high;h<=high+Math.min(4,Math.ceil(q.height/across.height));h++){
+        if(!more())return;
+        const low=total-(lanes-1)*h;
+        if(low<1||low*across.height+q.height>room.height||h*across.height>room.height)continue;
+        const row=face(across,lanes,h);
+        row[0].levels=low;
+        const extra=upright(q,row[0].y+across.width-q.width,1,low*across.height,low+1);
+        const tail=wall([...row,extra]);
+        const finished=cap?crown(tail,across,cap):tail;
+        if(finished)yield [...Array<Wall>(n).fill(bridge),...Array<Wall>(m).fill(regular),finished];
+      }
+    }
+  }
+}
+
+// Only tried after the first complete layout leaves a tight end. Keep
+// a strict work budget and re-run all audits on every proposed move.
+export function* sharedDeckWalls(stock:Stock[],room:Room,allow:Budget):Generator<PlacedBox[]> {
+  const span=minSpan(room);
+  const long=stock.filter(p=>p.length>=span).sort((a,b)=>a.length-b.length||a.width-b.width);
+  const short=stock.filter(p=>p.length<span);
+  if(long.length>3||(room.reserve??10)>TRANSPORT_WALL_VOID_REVIEW_MM-50)return;
+  let tries=0;
+  const more=()=>++tries<=4096&&allow();
+  for(const {front,core,tails} of shoulders(long,room,more,false)){
+    if(!more())return;
+    if(!core.length||tails.length<2)continue;
+    front.sort((a,b)=>a.width-b.width);
+    const deck=capTogether(core[0],tails.sort((a,b)=>b.width-a.width),room);
+    if(!deck)continue;
+    for(const courses of pairedCourses(short,room,more)){
+      if(!more())return;
+      const tail=courses.pop()!;
+      const order=[...front,...[deck,...courses].sort(byHeight),tail];
+      const length=order.reduce((sum,w)=>sum+w.depth,0);
+      if(length+60>room.length||!continuous(order,room))continue;
+      yield expand(order,room,length,true);
+    }
   }
 }
