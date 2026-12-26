@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PlanEditor } from "./use-plan-editor";
 import { WorkbenchMeasureInput, WorkbenchUnits, useDisplayMeasures, useWorkbenchUnits } from "./workbench-units";
 import { LENGTH_UNIT_OPTIONS, isLengthUnit, type LengthUnit } from "../lib/packing/units";
-import { tr, trText, useLanguage } from "./language";
+import { getAppLanguage, tr, trText, useLanguage } from "./language";
+import { moveDiagnosticCopy } from "../lib/packing/move-copy";
 import type { AlignMode, Delta, EditGroup, PivotMode } from "../lib/packing/plan-edit";
 import { canEditPoolInventory } from "../lib/packing/plan-edit";
 const AXIS_META = [
@@ -496,7 +497,7 @@ function SceneEditBody({editor, onLocateBox, onLocalUnitChange}: SceneEditProps 
                   ["drop", "落地", "Drop"],
                 ] as [AlignMode, string, string][]
               ).map(([m, zh, en]) => (
-                <button key={m} type="button" className="cad-btn" disabled={!canMove} onClick={() => editor.align(m)}>
+                <button key={m} type="button" className="cad-btn" disabled={!canMove} onClick={() => { resetCoordinates(); editor.align(m); }}>
                   {tr(zh, en)}
                 </button>
               ))}
@@ -518,7 +519,7 @@ function SceneEditBody({editor, onLocateBox, onLocalUnitChange}: SceneEditProps 
           {editor.lastDiagnostic && editor.lastDiagnostic.type !== "none" ? (
             <div className="cad-alert-box" role="alert" data-testid="cad-diagnostic-alert">
               <div className="cad-alert-msg">
-                {tr(editor.lastDiagnostic.messageZh, editor.lastDiagnostic.messageEn)}
+                {moveDiagnosticCopy(editor.lastDiagnostic, getAppLanguage())}
               </div>
               <div className="cad-alert-actions">
                 {diagnosticBox && onLocateBox && (
@@ -526,7 +527,7 @@ function SceneEditBody({editor, onLocateBox, onLocalUnitChange}: SceneEditProps 
                     type="button"
                     className="cad-btn is-danger-ghost"
                     data-testid="cad-locate-error-btn"
-                    onClick={() => onLocateBox(diagnosticBox.id)}
+                    onClick={() => { resetCoordinates(); onLocateBox(diagnosticBox.id); }}
                   >
                     {tr("定位箱体 {0}", "Locate {0}", [diagnosticBox.sku])}
                   </button>
@@ -536,12 +537,12 @@ function SceneEditBody({editor, onLocateBox, onLocalUnitChange}: SceneEditProps 
                   className="cad-btn"
                   disabled={!canMove}
                   data-testid="cad-fix-drop-btn"
-                  onClick={() => editor.align("drop")}
+                  onClick={() => { resetCoordinates(); editor.align("drop"); }}
                 >
                   {tr("一键落地修复", "Auto Drop")}
                 </button>
                 {editor.undo.length > 0 && (
-                  <button type="button" className="cad-btn" onClick={editor.undoEdit}>
+                  <button type="button" className="cad-btn" onClick={() => { resetCoordinates(); editor.undoEdit(); }}>
                     {tr("撤销恢复", "Undo")}
                   </button>
                 )}
@@ -661,10 +662,10 @@ function SceneEditBody({editor, onLocateBox, onLocalUnitChange}: SceneEditProps 
 
           {/* Footer: Undo / Redo / Apply / Discard */}
           <div className="cad-footer-actions">
-            <button type="button" className="cad-btn" disabled={!editor.undo.length || editor.disabled} onClick={editor.undoEdit}>
+            <button type="button" className="cad-btn" disabled={!editor.undo.length || editor.disabled} onClick={() => { resetCoordinates(); editor.undoEdit(); }}>
               {tr("撤销", "Undo")}
             </button>
-            <button type="button" className="cad-btn" disabled={!editor.redo.length || editor.disabled} onClick={editor.redoEdit}>
+            <button type="button" className="cad-btn" disabled={!editor.redo.length || editor.disabled} onClick={() => { resetCoordinates(); editor.redoEdit(); }}>
               {tr("重做", "Redo")}
             </button>
             <button type="button" className="cad-btn is-primary" disabled={!editor.changed || editor.disabled || !editor.plan?.validation.valid} onClick={editor.apply}>

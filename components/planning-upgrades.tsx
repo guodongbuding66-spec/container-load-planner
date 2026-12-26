@@ -190,7 +190,7 @@ export function FieldGuide({result,products}:{result:PackingResult;products?:Pro
 }
 
 function fleetLabel(label:string){if(label==="混合柜型")return tr("混合柜型","Mixed vehicles");if(label.startsWith("全部 "))return `${tr("全部","All")} ${tr(label.slice(3))}`;return label.split(" + ").map(name=>tr(name)).join(" + ");}
-export function FleetPlanner({request,disabled,customContainers=[],initialFleet,onInitialConsumed,onApplyTail,canApplyTail=true}:{request:PackingRequest;disabled:boolean;customContainers?:ContainerSpec[];initialFleet?:FleetSnapshot|null;onInitialConsumed?:(value:FleetSnapshot)=>void;onApplyTail?:(value:FleetSnapshot)=>boolean;canApplyTail?:boolean}) {
+export function FleetPlanner({request,disabled,customContainers=[],initialFleet,onInitialConsumed,onApplyTail,canApplyTail=true,demoOrder=false}:{request:PackingRequest;disabled:boolean;demoOrder?:boolean;customContainers?:ContainerSpec[];initialFleet?:FleetSnapshot|null;onInitialConsumed?:(value:FleetSnapshot)=>void;onApplyTail?:(value:FleetSnapshot)=>boolean;canApplyTail?:boolean}) {
   useLanguage();
   const [initial]=useState(()=>fleetTailHandoff(initialFleet,request));
   const [open,setOpen]=useState(!!initial);
@@ -264,7 +264,7 @@ export function FleetPlanner({request,disabled,customContainers=[],initialFleet,
       <ContainerPicker testId="order-container" selected={selected} change={selectLoad}
         labels={state.loads.map(({plan:p},i)=>[i+1,tr(p.container.name),p.metrics.loadedCount,(100*p.metrics.volumeUtilization).toFixed(1)+"%"].join(" · "))}/>
       <OrderReview key={selected+"-"+selectedPlan.id+"-"+editVersion} plan={selectedPlan}
-        products={activeProducts} index={selected} onDraft={setSceneDirty}
+        products={activeProducts} demoOrder={demoOrder} index={selected} onDraft={setSceneDirty}
         locked={disabled||running||committedFleet||!backupValue} canExport={!running&&!disabled&&!sceneDirty}
         exportFleet={()=>fileRef.current?.scrollIntoView({block:"center"})}
         optimize={()=>controlsRef.current?.scrollIntoView({block:"start"})}

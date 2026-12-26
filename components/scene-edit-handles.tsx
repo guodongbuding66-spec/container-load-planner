@@ -7,7 +7,8 @@ import type { PlacedBox } from "../lib/packing/types";
 import { formatEditableNumber } from "../lib/packing/numeric-draft";
 import { selectionBounds } from "../lib/packing/plan-edit";
 import type { PlanEditor } from "./use-plan-editor";
-import { tr } from "./language";
+import { getAppLanguage, tr } from "./language";
+import { moveDiagnosticCopy } from "../lib/packing/move-copy";
 
 export function SceneEditHandles({
   editor,
@@ -300,7 +301,7 @@ export function SceneEditHandles({
                   ? editor.previewSnaps.length > 0
                     ? `${tr("吸附", "Snap")}: ${editor.previewSnaps.map((s) => `${s.axis.toUpperCase()} ${formatEditableNumber(s.snappedMm,3)} mm`).join(", ")}`
                     : tr("合法位置 · 松开提交", "Valid · release to commit")
-                  : tr(editor.previewDiagnostic?.messageZh ?? "非法位置", editor.previewDiagnostic?.messageEn ?? "Invalid position")}
+                  : editor.previewDiagnostic ? moveDiagnosticCopy(editor.previewDiagnostic, getAppLanguage()) : tr("非法位置", "Invalid position")}
               </div>
             </div>
           </Html>

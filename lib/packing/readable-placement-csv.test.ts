@@ -1,6 +1,9 @@
 import {expect,it} from "vitest";
 import {buildPlacementCsv,parseCsvRecords} from "./csv";
 import {restorePackingSnapshot} from "./engine";
+import {DEMO_PRODUCTS,isDemoOrder} from "./demo-order";
+import {CONTAINER_PRESETS} from "./presets";
+import {displayDemoField} from "./display-examples";
 import {buildReadablePlacementCsv,readablePlacementLabels,localizePlacementCsv,placementHeaders} from "./readable-placement-csv";
 import {SUPPORTED_LANGUAGES} from "./ui-locales";
 import type {PackingRequest} from "./types";
@@ -66,5 +69,27 @@ it("localizes detailed headings without altering machine cells, protected user t
   expect(header).toEqual(keys.map(k=>labels.get(k)));
   expect(rows).toEqual(data);
   expect(header).toHaveLength(data[0].length);
+ }
+});
+
+it("localizes the confirmed demo after splitting and preserves real Demo customer text",()=>{
+ const order=structuredClone(DEMO_PRODUCTS);
+ const first={...order[0],quantity:1};
+ const partial=restorePackingSnapshot({...request,container:CONTAINER_PRESETS[2],products:[first]},{
+  strategy:"maximum",workflow:"direct",placements:[{
+   id:"c1",productId:first.id,sku:first.sku,x:0,y:0,z:0,dx:first.length,dy:first.width,dz:first.height,
+   layer:1,weight:first.weight,orientation:"LWH",
+  }],
+ });
+ expect(isDemoOrder([first])).toBe(false);
+ expect(isDemoOrder(order)).toBe(true);
+ const edited=order.map((p,i)=>i===0?first:p);
+ expect(isDemoOrder(edited)).toBe(false);
+ for(const {code} of SUPPORTED_LANGUAGES){
+  const pair=(example:boolean)=>parseCsvRecords(buildReadablePlacementCsv(partial,code,undefined,example))[1].slice(17,19);
+  const translated=displayDemoField(first.id,"Demo",code);
+  expect(pair(isDemoOrder(order))).toEqual([translated,translated]);
+  expect(pair(isDemoOrder(edited))).toEqual(["Demo","Demo"]);
+  if(code==="zh")expect(translated).not.toBe("Demo");
  }
 });

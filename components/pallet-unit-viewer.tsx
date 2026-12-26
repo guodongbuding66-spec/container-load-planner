@@ -172,7 +172,7 @@ export function PalletUnitViewer({result,id:initialId,onClose,products=[],disabl
       try {editPalletContents(draft,products,id,localMove(editor.ids,candidate.delta));}
       catch(error){
         const message=palletMessage(error instanceof Error?error.message:String(error));
-        diagnostic={type:"invalid",conflictIds:[],messageZh:message,messageEn:message};
+        diagnostic={type:"invalid",conflictIds:[],localized:message,messageZh:message,messageEn:message};
       }
       editor.update({previewDelta:candidate.delta,previewSnaps:candidate.snaps,previewDiagnostic:diagnostic});
     },
