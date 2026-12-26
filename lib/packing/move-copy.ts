@@ -34,3 +34,17 @@ export function moveDiagnosticCopy(d: MoveDiagnostic, language: UiLanguage): str
   const support = /^(.+) 的箱体 (\d+) 底面支撑不足 ([\d.]+)%/.exec(d.detail);
   return support ? [labels[language][5], support[1] + " #" + support[2], "< " + support[3] + "%"].join(" · ") : label;
 }
+
+const selectionLabels: Record<UiLanguage, [string, string]> = {
+  zh: ["已选箱数","已选托数"], "zh-TW": ["已選箱數","已選棧板數"],
+  en: ["Cartons selected","Pallets selected"], de: ["Ausgewählte Kartons","Ausgewählte Paletten"],
+  fr: ["Cartons sélectionnés","Palettes sélectionnées"], es: ["Cajas seleccionadas","Palés seleccionados"],
+  pt: ["Caixas selecionadas","Paletes selecionados"], it: ["Colli selezionati","Pallet selezionati"],
+  ru: ["Выбрано коробок","Выбрано поддонов"], ja: ["選択した箱の数","選択したパレットの数"],
+  ko: ["선택한 상자 수","선택한 팔레트 수"], ar: ["عدد الصناديق المحددة","عدد المنصات النقالة المحددة"],
+  pl: ["Liczba wybranych kartonów","Liczba wybranych palet"], nl: ["Geselecteerde dozen","Geselecteerde pallets"],
+};
+
+export function selectedCount(language: UiLanguage, amount: number, kind: "carton" | "pallet") {
+  return selectionLabels[language][kind === "carton" ? 0 : 1] + " · " + amount;
+}

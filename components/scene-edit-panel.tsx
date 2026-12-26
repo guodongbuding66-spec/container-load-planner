@@ -4,7 +4,7 @@ import type { PlanEditor } from "./use-plan-editor";
 import { WorkbenchMeasureInput, WorkbenchUnits, useDisplayMeasures, useWorkbenchUnits } from "./workbench-units";
 import { LENGTH_UNIT_OPTIONS, isLengthUnit, type LengthUnit } from "../lib/packing/units";
 import { getAppLanguage, tr, trText, useLanguage } from "./language";
-import { moveDiagnosticCopy } from "../lib/packing/move-copy";
+import { moveDiagnosticCopy, selectedCount } from "../lib/packing/move-copy";
 import type { AlignMode, Delta, EditGroup, PivotMode } from "../lib/packing/plan-edit";
 import { canEditPoolInventory } from "../lib/packing/plan-edit";
 const AXIS_META = [
@@ -257,12 +257,12 @@ function SceneEditBody({editor, onLocateBox, onLocalUnitChange}: SceneEditProps 
             <div className="cad-selection-main">
               <strong>
                 {editor.selected.length
-                  ? `${tr("已选", "Selected")} ${editor.selected.length} ${tr("箱", "ctns")}`
+                  ? selectedCount(getAppLanguage(), editor.selected.length, "carton")
                   : tr("未选中货物", "No selection")}
               </strong>
               {editor.selectedPalletIds.size > 0 && (
                 <span className="cad-badge">
-                  {editor.selectedPalletIds.size} {tr("托", "plts")}
+                  {selectedCount(getAppLanguage(), editor.selectedPalletIds.size, "pallet")}
                 </span>
               )}
               {allLocked && <span className="cad-badge is-warn">{tr("已锁定", "Locked")}</span>}
