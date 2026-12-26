@@ -541,6 +541,8 @@ const labels: Readonly<Record<string, string>> = {
   "Auto-fill result": "نتيجة التعبئة التلقائية",
   "Auto: Lite (device limits)": "آلي: خفيف (حدود الأجهزة)",
   "Auto: Lite (sustained slow frames)": "آلي: خفيف (الصور البطيئة المستمرة))",
+  "Triangle count": "عدد المثلثات",
+  "Part count": "عدد الأجزاء",
   "Automatic packing uses a convex hull": "غلاف محدب للتخطيط الآلي",
   "Automatic packing uses a bounding box": "حجم الإحاطة للتخطيط الآلي",
   "Automatic CBM": "تدابير بناء الثقة الآلية",

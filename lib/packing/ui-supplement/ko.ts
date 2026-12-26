@@ -533,6 +533,8 @@ const labels: Readonly<Record<string, string>> = {
   "Auto-fill result": "자동 채우기 결과",
   "Auto: Lite (device limits)": "자동: Lite (장치 제한)",
   "Auto: Lite (sustained slow frames)": "자동: Lite(지속적인 느린 프레임))",
+  "Triangle count": "삼각형 수",
+  "Part count": "부품 수",
   "Automatic packing uses a convex hull": "자동 계산에 볼록 껍질 사용",
   "Automatic packing uses a bounding box": "자동 계산에 경계 상자 사용",
   "Automatic CBM": "자동 CBM",

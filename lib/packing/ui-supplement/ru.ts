@@ -541,6 +541,8 @@ const labels: Readonly<Record<string, string>> = {
   "Auto-fill result": "Результат автозаполнения",
   "Auto: Lite (device limits)": "Авто: Lite (пределы устройства)",
   "Auto: Lite (sustained slow frames)": "Авто: Lite (устойчивое медленное кадрирование)",
+  "Triangle count": "Число треугольников",
+  "Part count": "Число деталей",
   "Automatic packing uses a convex hull": "Автоматический расчёт по выпуклой оболочке",
   "Automatic packing uses a bounding box": "Автоматический расчёт по габаритному параллелепипеду",
   "Automatic CBM": "Автоматическая CBM",

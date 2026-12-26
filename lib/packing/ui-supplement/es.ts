@@ -533,6 +533,8 @@ const labels: Readonly<Record<string, string>> = {
   "Auto-fill result": "Resultado de auto-relleno",
   "Auto: Lite (device limits)": "Auto: Lite (limitaciones del dispositivo)",
   "Auto: Lite (sustained slow frames)": "Auto: Lite (fotogramas lentos sostenidos))",
+  "Triangle count": "Número de triángulos",
+  "Part count": "Número de piezas",
   "Automatic packing uses a convex hull": "Planificación automática con envolvente convexa",
   "Automatic packing uses a bounding box": "Planificación automática con caja envolvente",
   "Automatic CBM": "CBM automático de la máquina",

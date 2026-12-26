@@ -533,6 +533,8 @@ const labels: Readonly<Record<string, string>> = {
   "Auto-fill result": "自動補完結果",
   "Auto: Lite (device limits)": "標準のデバイス)",
   "Auto: Lite (sustained slow frames)": "自動: ライト (スローフレームを継続))",
+  "Triangle count": "三角形数",
+  "Part count": "部品数",
   "Automatic packing uses a convex hull": "自動計算に凸包を使用",
   "Automatic packing uses a bounding box": "自動計算に外接直方体を使用",
   "Automatic CBM": "自動CBM",
