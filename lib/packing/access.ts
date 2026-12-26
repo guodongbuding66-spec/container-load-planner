@@ -22,8 +22,9 @@ function plainCartons(plan:PackingResult){
         !d?.protectionGap&&(!d?.cargoShape||d.cargoShape==="box")&&(!d?.cargoType||d.cargoType==="carton");
     });
 }
+export const DIRECT_CARTON_REVIEW_LIMIT=650;
 export function accessReviewLimit(plan:PackingResult){
-  return !plan.accessConfig?.maneuver&&plainCartons(plan)?650:240;
+  return !plan.accessConfig?.maneuver&&plainCartons(plan)?DIRECT_CARTON_REVIEW_LIMIT:240;
 }
 
 function onTop(a:PlacedBox,b:PlacedBox){

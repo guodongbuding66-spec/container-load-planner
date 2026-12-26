@@ -1,5 +1,6 @@
 "use client";
 
+import { downloadName } from "../lib/packing/download-name";
 import { useState, type FormEvent } from "react";
 import { accessoryRegions } from "../lib/packing/container-accessories";
 import {
@@ -59,7 +60,7 @@ export function FieldReadiness({ plan, disabled }: { plan: PackingResult; disabl
       const url = URL.createObjectURL(new Blob([JSON.stringify(result, null, 2)], { type: "application/json" }));
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = "field-readiness.json";
+      anchor.download = downloadName(tr("唛头净距与防潮用量预核","Shipping-mark clearance and moisture budget"),"json");
       anchor.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch (error) { showError(error); }

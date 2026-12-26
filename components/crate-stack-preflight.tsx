@@ -1,13 +1,14 @@
 "use client";
+import { downloadName } from "../lib/packing/download-name";
 import { useMemo, useState } from "react";
 import { CRATE_REASON_TEXT, crateStackEvidence, crateEvidence, planCrateUnits, proposeCrateColumn, reviewCrateStack, type CrateStackReview } from "../lib/packing/crate-bearing";
 import type { PackingResult } from "../lib/packing/types";
-import dynamic from "next/dynamic";
+import { deferredPanel } from "./deferred-panel";
 import { NumericInput } from "./numeric-input";
 import { ToolSummary } from "./workflow-tools";
 import {catalogName, tr, useLanguage } from "./language";
 
-const CrateStackPreview=dynamic(()=>import("./crate-stack-preview").then(m=>m.CrateStackPreview),{ssr:false,loading:()=> <p>{tr("正在加载结构预览…","Loading structural preview…")}</p>});
+const CrateStackPreview=deferredPanel(()=>import("./crate-stack-preview").then(m=>m.CrateStackPreview),{loading:()=> <p>{tr("正在加载结构预览…","Loading structural preview…")}</p>});
 
 export const cratePreflightLabel=(state:CrateStackReview["state"])=>state==="passed"?tr("按录入额定值预检通过（未采用）","Passed entered-rating preflight (not adopted)"):state==="failed"?tr("不通过","Failed"):state==="prohibited"?tr("禁止叠放","Stacking prohibited"):tr("未核验","Unverified");
 export function CrateStackReport({report}:{report:CrateStackReview}){
@@ -29,7 +30,7 @@ export function CrateStackPreflight({plan,disabled}:{plan:PackingResult;disabled
   const report=useMemo(()=>proposed.length&&!invalid.size?reviewCrateStack(proposed):null,[proposed,invalid]);
   if(!units.length)return null;
   const reset=()=>{setResetEpoch(n=>n+1);setIds(units.slice(0,2).map(u=>u.pallet.id));setOffsets({});setInvalid(new Set());};
-  const save=()=>{if(!report||disabled||invalid.size)return;const snapshot=crateStackEvidence(plan,proposed);const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="crate-stack-preflight.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  const save=()=>{if(!report||disabled||invalid.size)return;const snapshot=crateStackEvidence(plan,proposed);const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download=downloadName(tr("木箱叠放预检（独立试算）","Crate stack preflight (independent)"),"json");a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   return <details className="upgrade-panel crate-stack-preflight"><ToolSummary kind="bearing" title={tr("木箱叠放预检（独立试算）","Crate stack preflight (independent)")} description={tr("选取现有完整木箱，核对四角接触、额定来源与多层累计负荷。","Select existing complete crates to review corner contacts, rating sources and accumulated multi-tier mass.")}/><div className="upgrade-body">
     <p>{tr("本工具不改变当前箱位、订单或毛重，也不提供采用按钮；自动装柜的启用和当前实际静载复核另行显示。首版只支持四角脚与对应立柱，不核验跨梁、板件中部或多箱联合承托。","This tool changes no plan coordinates, quantities or mass and has no adoption action; automatic-stacking opt-in and the actual-plan static review are shown separately. Only four corner feet with coaxial posts are supported, not bridging beams, central panels or joint supports.")}</p>
     <fieldset disabled={disabled}><legend>{tr("从下到上的完整木箱顺序","Complete crates, bottom to top")}</legend>

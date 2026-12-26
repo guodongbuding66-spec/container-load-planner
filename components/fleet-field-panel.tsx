@@ -1,5 +1,6 @@
 "use client";
 
+import { downloadName } from "../lib/packing/download-name";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { deliveryIdentityState } from "../lib/packing/delivery-identity";
 import { assertFieldRecordsContext, fieldRecordsKey, readVersionFieldRecords, type FieldRecords } from "../lib/packing/field-records";
@@ -15,9 +16,11 @@ import {
 } from "../lib/packing/unit-weighing";
 import { FieldJournalWorkspace } from "./field-journal-panel";
 import { FleetReplacementPanel } from "./fleet-replacement-panel";
+import { fleetCsvCopy } from "../lib/packing/fleet-csv-copy";
 import { FleetUnitWeighing } from "./fleet-unit-weighing";
 import { OperationsPanel } from "./operations-panel";
 import { tr, useLanguage } from "./language";
+import {transportSpaceName} from "./transport-space-name";
 import { BlockingCargoGapError, gapFindingText, type BlockingGapKind } from "../lib/packing/gap-finding-copy";
 import { mixedGapText, UnverifiedMixedGapError } from "../lib/packing/mixed-gap-copy";
 
@@ -167,7 +170,7 @@ function FleetFieldWorkspace({ request, value, disabled, onApply }: Props) {
     try {
       let current = evidence, cached = true;
       try { current = collect(value, evidence); } catch { cached = false; }
-      download("fleet-field-handoff.json", serializeFleetFieldPacket(value, current), "application/json");
+      download(downloadName(tr("跨柜实物台账与现场交接","Fleet unit ledger and field handoff"),"json"), serializeFleetFieldPacket(value, current), "application/json");
       setStatus(cached ? tr("已发起完整多柜交接备份下载。", "Full fleet handoff backup download started.") :
         tr("本机有无法合并的记录，本次备份仅含本页可验证的记录。", "Some local records could not merge. This backup includes verified records on the page."));
     } catch (error) { setStatus(message(error)); }
@@ -217,8 +220,8 @@ function FleetFieldWorkspace({ request, value, disabled, onApply }: Props) {
         event.target.value = "";
         if (file) void restore(file);
       }} />
-      <button className="button" disabled={!ledger.length} onClick={() => download("fleet-unit-ledger.csv", fleetFieldCsv(ledger), "text/csv;charset=utf-8")}>{tr("导出跨柜实物台账 CSV", "Export fleet unit ledger CSV")}</button>
-      <button className="button" disabled={!balance} onClick={() => { if (balance) download("fleet-unit-weighing.csv", fleetWeightCsv(balance), "text/csv;charset=utf-8"); }}>{tr("导出跨柜核重 CSV", "Export fleet weighing CSV")}</button>
+      <button className="button" disabled={!ledger.length} onClick={() => download(tr("导出跨柜实物台账 CSV", "Export fleet unit ledger CSV")+".csv", "\uFEFF"+fleetFieldCsv(ledger, fleetCsvCopy(language)), "text/csv;charset=utf-8")}>{tr("导出跨柜实物台账 CSV", "Export fleet unit ledger CSV")}</button>
+      <button className="button" disabled={!balance} onClick={() => { if (balance) download(tr("导出跨柜核重 CSV", "Export fleet weighing CSV")+".csv", "\uFEFF"+fleetWeightCsv(balance, fleetCsvCopy(language)), "text/csv;charset=utf-8"); }}>{tr("导出跨柜核重 CSV", "Export fleet weighing CSV")}</button>
     </div>
     <p role="status">{typeof status==="string"?status:status.kind==="blocking-gap"?gapFindingText(language,status.cause):mixedGapText(language)}</p>
     {balance && <div className="upgrade-table-wrap">
@@ -233,7 +236,7 @@ function FleetFieldWorkspace({ request, value, disabled, onApply }: Props) {
           const counts = byVehicle.get(row.vehicle);
           const id = row.plan.deliveryIdentity;
           return <tr key={row.vehicle}>
-            <th scope="row">{row.vehicle} · {tr(row.plan.container.name)}</th>
+            <th scope="row">{row.vehicle} · {transportSpaceName(row.plan.container)}</th>
             <td>{id ? `v${id.revision} · ${id.revisionId.slice(-12)}` : tr("未登记", "Unissued")}</td>
             <td>{row.plan.placements.length}</td><td>{counts?.loaded ?? "—"}</td>
             <td>{counts ? `${counts.missing} / ${counts.damaged} / ${counts.conflicts}` : "—"}</td>
@@ -245,7 +248,7 @@ function FleetFieldWorkspace({ request, value, disabled, onApply }: Props) {
     </div>}
     {result?.loads.length ? <>
       <label>{tr("现场作业柜", "Field vehicle")}<select value={result.loads[selected] ? selected : 0} onChange={event => { setSelected(Number(event.target.value)); setRoute(undefined); }}>
-        {result.loads.map((load, index) => <option key={index} value={index}>{index + 1} · {tr(load.plan.container.name)}</option>)}
+        {result.loads.map((load, index) => <option key={index} value={index}>{index + 1} · {transportSpaceName(load.plan.container)}</option>)}
       </select></label>
       {!plan?.deliveryIdentity && <button className="button primary" disabled={locked} onClick={issue}>{tr("登记此柜交付版本", "Issue this vehicle revision")}</button>}
       <label>{tr("跨柜二维码内容或链接", "Fleet QR content or link")}<input maxLength={4096} value={ticket} onChange={event => setTicket(event.target.value)} /></label>

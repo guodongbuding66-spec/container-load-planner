@@ -1,0 +1,221 @@
+import {describe,it,expect} from "vitest";
+import {compareMix,mixCompare,type MixInput} from "./consolidation";
+import {auditAccess} from "./access";
+import {restorePackingSnapshot} from "./engine";
+import {mixScreen} from "./mix-screen";
+import {completeMixOffer,improveMixLoad} from "./mix-secure";
+import {packLoadingWorkflow} from "./pack-loading";
+import {reviewPlan} from "./plan-review";
+import {CONTAINER_PRESETS,SAMPLE_PRODUCTS} from "./presets";
+import {TRANSPORT_GAP_REVIEW_MM,TRANSPORT_WALL_VOID_REVIEW_MM} from "./transport-gaps";
+import type {PackingRequest,PackingResult} from "./types";
+
+const dimensions=[
+  [1810,530,150,24],[1230,560,310,35],[1870,380,190,34],
+  [1270,550,250,39],[1850,550,170,31],[1270,660,110,21],[1540,660,110,29],
+];
+
+function order(qty:number[]):PackingRequest {
+  return {
+    container:CONTAINER_PRESETS.find(c=>c.id==="40hq")!,clearance:10,
+    workflow:"direct",mode:"mixed",strategy:"practical",practicalTargetUtilization:.805,
+    loadingRules:{layout:"auto",search:"smart",cargoOrder:"auto",supportByType:{carton:1}},
+    products:dimensions.map(([length,width,height,weight],i)=>({
+      ...SAMPLE_PRODUCTS[0],id:"line-"+i,sku:"SKU-"+i,name:"Order line "+i,
+      length,width,height,weight,quantity:qty[i]??0,minimumSupportRatio:1,
+      rotationPolicy:"upright",setCode:i<3?"kit-1":i<5?"kit-2":undefined,unitsPerSet:1,
+    })),
+  };
+}
+
+function trace(v:PackingResult){
+  return v.placements.map(b=>[b.id,b.productId,b.setCode,b.setNumber,b.setItemNumber,b.weight]).sort();
+}
+
+describe("continuous direct walls for consolidation",()=>{
+  for(const qty of [[49,49,49,48,48],[50,50,50,50,50,50,30],[49,49,49,48,48,60,40],[49,49,49,48,48,50,30]]){
+    const size=qty.reduce((n,q)=>n+q,0);
+    it("retains every ordered item and removes geometric blockers for "+size+" cartons",()=>{
+      const request=order(qty);
+      const initial=packLoadingWorkflow(request);
+      expect(initial.placements).toHaveLength(size);
+      const before=JSON.stringify(initial);
+      const result=improveMixLoad(request,initial);
+      expect(JSON.stringify(initial)).toEqual(before);
+      expect(result.validation.valid).toBe(true);
+      expect(trace(result)).toEqual(trace(initial));
+      expect(result.container).toEqual(request.container);
+      expect(result.clearance).toBe(request.clearance);
+      expect(result.metrics.loadedVolume).toBeCloseTo(initial.metrics.loadedVolume);
+      expect(result.metrics.grossWeight).toBe(initial.metrics.grossWeight);
+      const restored=restorePackingSnapshot(request,result);
+      expect(auditAccess(restored).valid).toBe(true);
+      const checks=reviewPlan(restored,request.products);
+      expect(checks.failed).toBe(0);
+      expect(checks.checks.filter(c=>c.state==="unverified").map(c=>c.id)).toEqual(["bearing","path","securing"]);
+      const {door,gaps}=mixScreen(restored,checks);
+      expect(door!.extraSide).toBeGreaterThanOrEqual(40);
+      expect(door!.top).toBeGreaterThanOrEqual(50);
+      const end=Math.max(...restored.placements.map(b=>b.x+b.dx));
+      expect(request.container.length-end-request.clearance).toBeGreaterThanOrEqual(70);
+      expect(gaps!.single).toBeLessThan(TRANSPORT_GAP_REVIEW_MM);
+      expect(gaps!.cumulative).toBeLessThanOrEqual(TRANSPORT_GAP_REVIEW_MM-10);
+      expect(gaps!.walls!.endMm).toBeLessThan(TRANSPORT_WALL_VOID_REVIEW_MM);
+      expect(gaps!.walls!.sideMm).toBeLessThanOrEqual(TRANSPORT_WALL_VOID_REVIEW_MM-15);
+      expect(improveMixLoad(request,result)).toBe(result);
+    });
+  }
+
+  it("leaves an unsupported or cancelled request untouched",()=>{
+    const request=order([49,49,49,48,48]);
+    const first=packLoadingWorkflow(request);
+    const locked={...first,placements:first.placements.map((b,i)=>i?b:{...b,locked:true})};
+    expect(improveMixLoad(request,locked)).toBe(locked);
+    expect(improveMixLoad({...request,container:{...request.container,width:2550}},first)).toBe(first);
+    expect(improveMixLoad({...request,clearance:0},first)).toBe(first);
+    expect(improveMixLoad({...request,loadingRules:{...request.loadingRules!,layout:"deep-first"}},first)).toBe(first);
+    let calls=0;
+    expect(improveMixLoad(request,first,()=>++calls<3)).toBe(first);
+    expect(calls).toBeGreaterThanOrEqual(3);
+    for(const rule of [{maxStackLayers:2},{protectionGap:5},{bottomOnly:true},{stackable:false},
+      {maxTopLoadKg:0},{length:1890},{allowedOrientations:["LWH"] as ("LWH")[]}]){
+      const products=request.products.map((p,i)=>i?p:{...p,...rule});
+      expect(improveMixLoad({...request,products},first)).toBe(first);
+    }
+  });
+
+  it("can repair unrelated similarly sized lines sharing a SKU without combining their identities",()=>{
+    const request=order([0,0,0,0,0]);
+    request.products=Array.from({length:3},(_,i)=>({...SAMPLE_PRODUCTS[0],id:"row-"+i,sku:"COMMON",
+      length:900+37*i,width:560,height:121+i,weight:12+i,quantity:12,rotationPolicy:"upright"}));
+    const first=packLoadingWorkflow(request);
+    const tight=restorePackingSnapshot(request,{...first,placements:first.placements.map((b,i)=>{
+      const j=Number(b.productId.slice(-1)),p=request.products[j],k=i%3;
+      return {...b,x:j*1250,y:5+Math.floor(i%12/3)*560,z:k*p.height,
+        orientation:"LWH",dx:p.length,dy:p.width,dz:p.height,layer:k+1};
+    })});
+    const result=improveMixLoad(request,tight);
+    expect(result).not.toBe(tight);
+    expect(trace(result)).toEqual(trace(tight));
+    expect(reviewPlan(result,request.products).failed).toBe(0);
+  });
+});
+
+describe("validated step-eight whole-order alternatives",()=>{
+  for(const [first,second] of [[0,0],[1,0],[10,10],[17,30],[18,29],[20,55],
+    [25,60],[25,45],[50,50],[60,60],[76,10],[80,10],[81,9],[83,10],[10,79],[10,80],[10,81],[0,100]]){
+    it('fits uneven order tails '+first+' / '+second+' without relaxing restraints',()=>{
+      const request=order([49,49,49,48,48,first,second]);
+      request.products.forEach(p=>{if(p.quantity)p.mustLoad=true;});
+      const before=JSON.stringify(request);
+      const plan=completeMixOffer(request,()=>true);
+      expect(JSON.stringify(request)).toBe(before);
+      expect(plan).toBeDefined();
+      const restored=restorePackingSnapshot(request,plan!);
+      expect(restored.validation.valid).toBe(true);
+      expect(restored.placements).toHaveLength(243+first+second);
+      expect(new Set(restored.placements.map(b=>b.id)).size).toBe(restored.placements.length);
+      for(const p of request.products){
+        const loaded=restored.placements.filter(b=>b.productId===p.id);
+        expect(loaded).toHaveLength(p.quantity!);
+        if(p.setCode)expect(new Set(loaded.map(b=>b.setNumber)).size).toBe(p.quantity);
+      }
+      expect(restored.metrics.centerOfGravity.balanced).toBe(true);
+      expect(auditAccess(restored).valid).toBe(true);
+      const review=reviewPlan(restored,request.products);
+      expect(review.failed).toBe(0);
+      const {door,gaps}=mixScreen(restored,review);
+      expect(Math.min(door!.left,door!.right)).toBeGreaterThanOrEqual(50);
+      expect(door!.rear).toBeGreaterThanOrEqual(40);
+      expect(door!.head).toBeGreaterThanOrEqual(request.clearance);
+      expect(door!.top).toBeGreaterThanOrEqual(50);
+      expect(gaps!.single).toBeLessThan(TRANSPORT_GAP_REVIEW_MM);
+      expect(gaps!.cumulative).toBeLessThanOrEqual(TRANSPORT_GAP_REVIEW_MM-10);
+      expect(gaps!.walls!.endMm).toBeLessThan(TRANSPORT_WALL_VOID_REVIEW_MM);
+      expect(gaps!.walls!.sideMm).toBeLessThanOrEqual(TRANSPORT_WALL_VOID_REVIEW_MM-15);
+      expect(review.checks.find(c=>c.id==="securing")?.state).toBe("unverified");
+    },15000);
+  }
+
+  it("respects the solver's actual volume budget, order, cancellation and scope",()=>{
+    const request=order([49,49,49,48,48,60,40]);
+    const candidate=completeMixOffer(request,()=>true);
+    expect(candidate).toBeDefined();
+    const old=packLoadingWorkflow(request);
+    for(const change of [
+      {practicalTargetUtilization:.5},
+      {searchPass:1},
+      {container:{...request.container,maxWeight:1000}},
+      {container:{...request.container,engineering:{}}},
+      {container:{...request.container,doorWidth:1400}},
+      {loadingRules:{...request.loadingRules!,cargoOrder:"small-first" as const}},
+      {loadingRules:{...request.loadingRules!,cargoOrder:"large-first" as const}},
+      {loadingRules:{...request.loadingRules!,layout:"layers" as const}},
+      {delivery:{[request.products[1].id]:{stop:1,customer:"First",destination:"Depot"}}},
+      {products:request.products.map((p,i)=>i?p:{...p,autoQuantity:true})},
+      {products:request.products.map((p,i)=>i?p:{...p,maxStackLayers:1})},
+      {products:request.products.map((p,i)=>i?p:{...p,weight:0})},
+    ]){
+      const input={...request,...change} as PackingRequest;
+      expect(completeMixOffer(input,()=>true)).toBeUndefined();
+      expect(improveMixLoad(input,old)).toBe(old);
+    }
+    expect(completeMixOffer(request,()=>false)).toBeUndefined();
+    let calls=0;
+    expect(completeMixOffer(request,()=>++calls<4)).toBeUndefined();
+    expect(calls).toBeGreaterThanOrEqual(4);
+    expect(completeMixOffer({...request,clearance:0},()=>true)).toBeDefined();
+    expect(completeMixOffer({...request,strategy:"maximum",practicalTargetUtilization:.5},()=>true)).toBeDefined();
+  },15000);
+
+  it("never changes an issued, mismatched or stale coordinate snapshot",()=>{
+    const request=order([49,49,49,48,48,60,40]);
+    const old=packLoadingWorkflow(request);
+    for(const change of [
+      {strategy:"maximum"},
+      {practicalTargetUtilization:.5},
+      {deliveryIdentity:{planId:"issued",revisionId:"2",units:[]}},
+      {container:{...old.container,rearDoorClearanceMm:80}},
+      {loadingRules:{...old.loadingRules!,cargoOrder:"large-first"}},
+      {loadingRules:{...old.loadingRules!,layout:"layers"}},
+      {delivery:{[request.products[0].id]:{stop:2,customer:"C",destination:"D"}}},
+    ]){
+      const stale={...old,...change} as PackingResult;
+      expect(improveMixLoad(request,stale)).toBe(stale);
+    }
+  });
+});
+
+
+describe("selectable automatic pickup sizes",()=>{
+  it("offers full, individual, minimum-move and base loads without rewriting the fixed layout",()=>{
+    const request=order([49,49,49,48,48,60,40]);
+    request.loadingRules!.layout="deep-first";
+    const input:MixInput={
+      request,scope:"balance",limit:1,compareAuto:true,options:[{container:request.container,rate:1900}],
+      lines:request.products.map((product,i)=>({
+        product,required:i<5,extra:i>=5,group:"",handling:"loose",loose:product.quantity,stop:0,
+      })),
+    };
+    const before=JSON.stringify(input);
+    const {plans}=compareMix(input);
+    const auto=plans.filter(p=>p.autoLayout&&!p.missing&&!p.issues&&!p.failures);
+    expect(auto.map(p=>p.added)).toEqual(expect.arrayContaining([0,1,2,40,60,100]));
+    expect(plans.some(p=>!p.autoLayout&&p.loads[0].plan.loadingRules?.layout==="deep-first")).toBe(true);
+    expect([...plans].sort((a,b)=>mixCompare("handling",a,b))[0].moves).toBe(244);
+    expect([...plans].sort((a,b)=>mixCompare("space",a,b))[0].added).toBe(100);
+    for(const p of auto) {
+      const load=p.loads[0];
+      expect(p.freight).toBe(1900);
+      expect(load.screen?.securing).toBe("unverified");
+      expect(load.plan.placements).toHaveLength(243+p.added);
+      expect(load.screen?.door?.extraSide).toBeGreaterThanOrEqual(40);
+      for(const [i,line] of input.lines.entries()){
+        const onboard=load.plan.placements.filter(b=>b.productId===line.product.id).length;
+        expect(onboard+p.left[i]).toBe(line.product.quantity);
+        if(line.required)expect(p.left[i]).toBe(0);
+      }
+    }
+    expect(JSON.stringify(input)).toBe(before);
+  },30000);
+});

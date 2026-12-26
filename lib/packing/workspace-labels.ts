@@ -1,5 +1,6 @@
 import { palletBaseModel } from "./pallet-base-library";
-import { CONTAINER_PRESETS, SAMPLE_PRODUCTS } from "./presets";
+import { SAMPLE_PRODUCTS } from "./presets";
+import { TRANSPORT_PRESETS, presetZoneName } from "./transport-library";
 
 export const demoProducts = [
   ...SAMPLE_PRODUCTS,
@@ -19,10 +20,16 @@ export function decodeLocalizedWorkspace(contents: string): unknown {
     delete obj._cargoFitBuiltIn;
     if (!labels || typeof labels !== "object") return obj;
     const product = demoProducts.find(p => p.id === obj.id && p.sku === obj.sku);
+    const transport = typeof obj.id==="string" && obj.sku===undefined
+      ? TRANSPORT_PRESETS.find(c=>c.id===obj.id) : undefined;
+    if (typeof labels.specificationNote==="string" && obj.specificationNote===labels.specificationNote && transport?.specificationNote)
+      obj.specificationNote=transport.specificationNote;
     if (typeof labels.name === "string" && obj.name === labels.name) {
       const source = labels.pallet === 0 || labels.pallet === 1
         ? palletBaseModel(obj.presetId)?.label[labels.pallet as 0|1]
-        : product?.name ?? CONTAINER_PRESETS.find(c => c.id === obj.id && obj.sku === undefined)?.name;
+        : labels.exclusion === true && typeof obj.id==="string" && (obj.kind==="obstacle" || obj.kind==="reserved")
+          ? presetZoneName(obj.id)
+          : product?.name ?? transport?.name;
       if (source !== undefined) obj.name = source;
     }
     if (product && obj.orderLine && typeof obj.orderLine === "object") {

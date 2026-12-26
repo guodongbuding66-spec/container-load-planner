@@ -12,6 +12,9 @@ import { FeatureDialog } from "./feature-dialog";
 import { ShippingMark3DPreview } from "./shipping-mark-3d-preview";
 import { NumericInput } from "./numeric-input";
 import { tr, useLanguage } from "./language";
+import { getLanguageMeta } from "../lib/packing/ui-registry";
+import { markLanguage } from "../lib/packing/mark-language";
+import { bindMarkBulkInput } from "./mark-bulk-input";
 import {CodeGeneratorDialog} from "./code-generator-dialog";
 import {codeLayout,type CodeConfig,type CodeType} from "../lib/packing/code-generator";
 import {codePlacement,markCodeIssues} from "../lib/packing/shipping-mark-artwork";
@@ -23,6 +26,11 @@ const BOXSTUDIO_MARKS = "https://boxstudio-sigma.vercel.app/marks";
 type Bounds = Pick<ProductInput,"sku"|"length"|"width"|"height"|"weight">;
 type History = { past: MarkArtwork[]; current: MarkArtwork; future: MarkArtwork[] };
 type Drag = { face: MarkFace; id: string; startX: number; startY: number; original: MarkElement; mode:"move"|"resize"|"rotate" };
+
+// Restrict file names, not SKU values printed in the document.
+const safeFilename = (s:string) => s.replace(/[^\p{L}\p{M}\p{N}_.-]+/gu,"-").replace(/^\.+/,"").slice(0,75)||"SKU";
+const escapeHtml = (s:string) => s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+class MarkNotice extends Error {}
 
 function faceLabel(face: MarkFace) {
   return {front:tr("正唛 (+W)","Front (+W)"),side:tr("右侧唛 (+L)","Right Side (+L)"),back:tr("背面 (−W)","Back (−W)"),oppositeSide:tr("左侧/另一侧 (−L)","Opposite Side (−L)"),top:tr("顶面 (+H)","Top (+H)"),bottom:tr("底面 (−H)","Bottom (−H)")}[face];
@@ -78,7 +86,9 @@ function downloadMark(blob: Blob, filename: string) {
 function ShippingMarkStudio({mark, product, onApply, onClose}:{
   mark?:ShippingMark;product:Bounds;onApply:(mark?:ShippingMark)=>void;onClose:()=>void;
 }) {
-  useLanguage();
+  const language=useLanguage();
+  const labels=markLanguage(language);
+  const meta=getLanguageMeta(language);
   const [history,setHistory]=useState<History>(()=>({past:[],current:initialArtwork(mark,product),future:[]}));
   const [face,setFace]=useState<MarkFace>("front"),[selected,setSelectedId]=useState("");
   const [invalidFields,setInvalidFields]=useState<Set<string>>(()=>new Set());
@@ -96,11 +106,23 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
   const boards=useMemo(()=>Object.fromEntries(MARK_FACES.map(f=>{const dims=markFaceDimensions(f,product);return [f,resolveMarkBoard(artwork,f)??emptyBoard(dims.width,dims.height)];})) as Record<MarkFace,MarkBoard>,[artwork,product]);
   const board=boards[face];
   const [batchOpen,setBatchOpen]=useState(false);
-  const [batchCsv,setBatchCsv]=useState(`SKU,PO,CARTON_NO,QTY,GW\n${product.sku},PO-2026-001,1/20,12 PCS,${product.weight} KG\n${product.sku},PO-2026-001,2/20,12 PCS,${product.weight} KG`);
-  const [batchTemplate,setBatchTemplate]=useState("SKU: {{SKU}}\nPO: {{PO}}\nC/NO: {{CARTON_NO}}\nQTY: {{QTY}} | G.W.: {{GW}}");
+  const [batchCsv,setBatchCsv]=useState(()=>{
+    const sku=/[",\n\r]/.test(product.sku)?'"'+product.sku.replaceAll('"','""')+'"':product.sku;
+    return `SKU,PO,CARTON_NO,QTY,GW\n${sku},PO-2026-001,1/20,12,${product.weight} kg\n${sku},PO-2026-001,2/20,12,${product.weight} kg`;
+  });
+  const [customTemplate,setBatchTemplate]=useState<string>();
+  const batchTemplate=customTemplate??`SKU: {{SKU}}\n${labels.order}: {{PO}}\n${labels.carton}: {{CARTON_NO}}\n${tr("数量","Quantity")}: {{QTY}} | ${tr("毛重","Gross weight")}: {{GW}}`;
   const [batchAllFaces,setBatchAllFaces]=useState(false);
   const [batchPage,setBatchPage]=useState(0);
   const [batchUploadError,setBatchUploadError]=useState("");
+  const batchField=useRef<HTMLTextAreaElement>(null);
+  useEffect(()=>{
+    if (!batchOpen || !batchField.current) return;
+    return bindMarkBulkInput(batchField.current,text=>{
+      setBatchUploadError("");
+      setBatchCsv(text);
+    });
+  },[batchOpen]);
   const [batchExportProgress,setBatchExportProgress]=useState<{done:number;total:number;mode:string}|null>(null);
   const batchExportAbortRef=useRef<AbortController|null>(null);
   const [batchTemplateBoards,setBatchTemplateBoards]=useState<Partial<Record<MarkFace,MarkBoard>>>({});
@@ -162,7 +184,7 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
       if((el.kind==="text"||el.kind==="qr"||el.kind==="barcode"||el.kind==="code")&&(el.value.includes("{{")||el.value.includes("}}"))){
         const resolved=renderBatchTemplateForRow(el.value,row.variables,batchHeaderLookup);
         if(resolved.errors.length>0){
-          throw new Error(`Row ${row.rowNumber} [${targetFace}/${el.kind}/${el.id}]: ${resolved.errors[0]}`);
+          throw new MarkNotice(`${labels.row} ${row.rowNumber} · ${faceLabel(targetFace)} · ${kindLabel(el.kind)} · ${labels.diagnostic(resolved.errors[0])}`);
         }
         boundAny=true;
         return {...el,value:resolved.text};
@@ -193,7 +215,7 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
         const bound=bindBoardForBatchRowStrict(sourceBoard,row,text,false,face);
         record({...history.current,[face]:bound});
       }catch(err){
-        setBatchUploadError(err instanceof Error?err.message:tr("图层变量绑定失败。","Layer variable binding failed."));
+        setBatchUploadError(err instanceof MarkNotice?err.message:tr("图层变量绑定失败。","Layer variable binding failed."));
       }
       return;
     }
@@ -208,7 +230,6 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
     record({...history.current,[face]:saved});
   };
 
-  const sanitizeBatchStem=(s:string)=>s.replace(/[^a-zA-Z0-9._-]+/g,"-").slice(0,48)||"row";
 
   const exportBatchSvgZip=async()=>{
     if(batchBlocked)return;
@@ -235,16 +256,16 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
         const row=batchRowByNumber.get(r.rowNumber);
         const rowFiles:string[]=[];
         const padIdx=String(i+1).padStart(4,"0");
-        const skuStem=sanitizeBatchStem(r.sku);
+        const skuStem=safeFilename(r.sku);
         for(const f of targetFaces){
           const sourceFaceBoard=effectiveTemplateBoards[f];
           const resolvedBoard=bindBoardForBatchRowStrict(sourceFaceBoard,row,r.text,f===face,f);
           const svgText=markBoardSvg(resolvedBoard);
           runningBytes+=utf8ByteLength(svgText);
           if(runningBytes>BATCH_MARKS_MAX_EXPORT_BYTES){
-            throw new Error(tr("导出 SVG 总体积超过 64 MiB 安全预算，请分批导出。","Exported SVG payload exceeds the 64 MiB safety budget. Split into smaller batches."));
+            throw new MarkNotice(tr("导出 SVG 总体积超过 64 MiB 安全预算，请分批导出。","Exported SVG payload exceeds the 64 MiB safety budget. Split into smaller batches."));
           }
-          const fname=`marks/${padIdx}-${skuStem}-${f}.svg`;
+          const fname=`${labels.title}/${padIdx}-${skuStem}-${safeFilename(faceLabel(f))}.svg`;
           entries.push({path:fname,svg:svgText});
           rowFiles.push(fname);
         }
@@ -263,10 +284,10 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
         signal:ac.signal,
       });
       if(ac.signal.aborted)return;
-      downloadMark(new Blob([bytes as BlobPart],{type:"application/zip"}),`${sanitizeBatchStem(product.sku)}-batch-marks-${total}.zip`);
+      downloadMark(new Blob([bytes as BlobPart],{type:"application/zip"}),`${safeFilename(product.sku)}-${labels.title}-${total}.zip`);
     }catch(err){
       if(ac.signal.aborted||(err instanceof DOMException&&err.name==="AbortError"))return;
-      setBatchUploadError(err instanceof Error?err.message:tr("批量 SVG ZIP 导出失败，请重试。","Batch SVG ZIP export failed. Please retry."));
+      setBatchUploadError(err instanceof MarkNotice?err.message:tr("批量 SVG ZIP 导出失败，请重试。","Batch SVG ZIP export failed. Please retry."));
     }finally{
       batchExportAbortRef.current=null;
       setBatchExportProgress(null);
@@ -295,10 +316,10 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
         const r=batchResult.rendered[i];
         const row=batchRowByNumber.get(r.rowNumber);
         const resolvedBoard=bindBoardForBatchRowStrict(effectiveTemplateBoards[face],row,r.text,true,face);
-        const cardHtml=`<section class="sheet"><h3>#${i+1} · Row ${r.rowNumber} · ${r.sku.replace(/[<>&]/g,"")} (${resolvedBoard.width}×${resolvedBoard.height} mm)</h3>${markBoardSvg(resolvedBoard)}</section>`;
+        const cardHtml=`<section class="sheet"><h3>#${i+1} · ${labels.row} ${r.rowNumber} · ${escapeHtml(r.sku)} (${resolvedBoard.width}×${resolvedBoard.height} mm)</h3>${markBoardSvg(resolvedBoard)}</section>`;
         runningBytes+=utf8ByteLength(cardHtml);
         if(runningBytes>BATCH_MARKS_MAX_EXPORT_BYTES){
-          throw new Error(tr("打印页总体积超过 64 MiB 安全预算，请分批导出。","Batch print sheet exceeds the 64 MiB safety budget. Split into smaller batches."));
+          throw new MarkNotice(tr("打印页总体积超过 64 MiB 安全预算，请分批导出。","Batch print sheet exceeds the 64 MiB safety budget. Split into smaller batches."));
         }
         cards.push(cardHtml);
         if((i+1)%CHUNK===0||i===total-1){
@@ -307,11 +328,11 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
         }
       }
       if(ac.signal.aborted)return;
-      const html=`<!doctype html><html><head><meta charset="utf-8"><title>${sanitizeBatchStem(product.sku)} Batch Shipping Marks (${total})</title><style>@page{margin:8mm;}body{font-family:system-ui,sans-serif;margin:16px;background:#f8fafc;color:#0f172a;}.sheet{background:#fff;border:1px solid #cbd5e1;padding:10px;margin-bottom:14px;page-break-inside:avoid;}h3{margin:0 0 8px;font-size:12px;color:#334155;}svg{max-width:100%;height:auto;display:block;}@media print{body{background:#fff;margin:0;}.sheet{border:none;page-break-after:always;}}</style></head><body>${cards.join("\n")}</body></html>`;
-      downloadMark(new Blob([html],{type:"text/html;charset=utf-8"}),`${sanitizeBatchStem(product.sku)}-batch-print-${total}.html`);
+      const html=`<!doctype html><html lang="${meta.htmlLang}" dir="${meta.dir}"><head><meta charset="utf-8"><title>${safeFilename(product.sku)} ${labels.title} (${total})</title><style>@page{margin:8mm;}body{font-family:system-ui,sans-serif;margin:16px;background:#f8fafc;color:#0f172a;}.sheet{background:#fff;border:1px solid #cbd5e1;padding:10px;margin-bottom:14px;page-break-inside:avoid;}h3{margin:0 0 8px;font-size:12px;color:#334155;}svg{max-width:100%;height:auto;display:block;}@media print{body{background:#fff;margin:0;}.sheet{border:none;page-break-after:always;}}</style></head><body>${cards.join("\n")}</body></html>`;
+      downloadMark(new Blob([html],{type:"text/html;charset=utf-8"}),`${safeFilename(product.sku)}-${labels.title}-${total}.html`);
     }catch(err){
       if(ac.signal.aborted||(err instanceof DOMException&&err.name==="AbortError"))return;
-      setBatchUploadError(err instanceof Error?err.message:tr("批量打印页导出失败，请重试。","Batch print sheet export failed. Please retry."));
+      setBatchUploadError(err instanceof MarkNotice?err.message:tr("批量打印页导出失败，请重试。","Batch print sheet export failed. Please retry."));
     }finally{
       batchExportAbortRef.current=null;
       setBatchExportProgress(null);
@@ -347,12 +368,12 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
       if(ac.signal.aborted)return;
       const jsonText=JSON.stringify(payload,null,2);
       if(utf8ByteLength(jsonText)>BATCH_MARKS_MAX_EXPORT_BYTES){
-        throw new Error(tr("JSON 导出体积超过 64 MiB 安全预算。","JSON export exceeds the 64 MiB safety budget."));
+        throw new MarkNotice(tr("JSON 导出体积超过 64 MiB 安全预算。","JSON export exceeds the 64 MiB safety budget."));
       }
-      downloadMark(new Blob([jsonText],{type:"application/json"}),`${sanitizeBatchStem(product.sku)}-batch-data-${total}.json`);
+      downloadMark(new Blob([jsonText],{type:"application/json"}),`${safeFilename(product.sku)}-${labels.title}-${total}.json`);
     }catch(err){
       if(ac.signal.aborted||(err instanceof DOMException&&err.name==="AbortError"))return;
-      setBatchUploadError(err instanceof Error?err.message:tr("批量 JSON 导出失败。","Batch JSON export failed."));
+      setBatchUploadError(err instanceof MarkNotice?err.message:tr("批量 JSON 导出失败。","Batch JSON export failed."));
     }finally{
       batchExportAbortRef.current=null;
       setBatchExportProgress(null);
@@ -429,9 +450,11 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
   const addTemplate=(kind:"shipping"|"code")=>{
     if(board.elements.length>MARK_MAX_ELEMENTS-2)return;
     const width=board.width-12,height=board.height-12;
+    const details=`SKU: ${product.sku.slice(0,100)}\n${tr("毛重","Gross weight")}: ${product.weight} kg\n${tr("尺寸","Dimensions")}: ${product.length} × ${product.width} × ${product.height} mm`;
+    const columns=Math.max(24,...details.split("\n").map(line=>Array.from(line).length));
     const elements=kind==="shipping"?[
       markElement("frame","",width,height),
-      {...markElement("text",`SKU: ${product.sku.slice(0,100)}\nG.W.: ${product.weight} kg\nMEAS: ${product.length} × ${product.width} × ${product.height} mm\nMade in China`,width-6,height-6),x:9,y:9,fontSize:Math.max(1,Math.min(12,(height-6)/5,(width-6)/24))},
+      {...markElement("text",details,width-6,height-6),x:9,y:9,fontSize:Math.max(1,Math.min(12,(height-6)/5,(width-6)/columns))},
     ]:[
       {...markElement("text",product.sku.slice(0,160),width*.58,height*.6),y:Math.max(6,board.height*.23),fontSize:Math.min(14,height*.35,width*.06)},
       {...markElement("qr",product.sku.slice(0,120),width*.38,height),x:board.width-6-width*.38},
@@ -511,12 +534,12 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
     // A rejected draft leaves the last valid artwork in history. Never export that
     // snapshot as if the invalid dimensions currently shown had been accepted.
     if(busy||invalidFields.size>0)return;
-    const name=product.sku.replace(/[^\p{L}\p{N}_.-]+/gu,"-").slice(0,75)||"carton";
-    const stem=`${name}-${face}`;
+    const name=safeFilename(product.sku);
+    const stem=`${name}-${safeFilename(faceLabel(face))}`;
     setBusy(true);setError("");
     try {
       if(format!=="json"&&MARK_FACES.some(f=>markCodeIssues(boards[f]).length))throw Error(tr("请先移开覆盖编码的图层，并保留安全边距。","Clear overlapping layers and preserve the code safe margin before export."));
-      if(format==="json")downloadMark(new Blob([markProjectText(history.current)],{type:"application/json"}),`${name}-marks.json`);
+      if(format==="json")downloadMark(new Blob([markProjectText(history.current)],{type:"application/json"}),`${name}-${labels.title}.json`);
       if(format==="svg")downloadMark(new Blob([markBoardSvg(board)],{type:"image/svg+xml"}),`${stem}.svg`);
       if(format==="png"){
         const pixels=Math.min(8192,Math.round(Math.max(board.width,board.height)*300/25.4));
@@ -732,11 +755,11 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
               {batchUploadError&&<p style={{margin:0,fontSize:11,color:"#b91c1c"}} role="alert">{batchUploadError}</p>}
               <label style={{fontSize:11}}>
                 {tr("批量数据（首行为字段名，支持引号逗号与多行）","Batch table (header row first; quoted commas & multiline supported)")}
-                <textarea rows={4} value={batchCsv} onChange={e=>{setBatchUploadError("");setBatchCsv(e.target.value);}} style={{fontFamily:"monospace",fontSize:11}}/>
+                <textarea ref={batchField} rows={4} spellCheck={false} autoCorrect="off" value={batchCsv} onChange={e=>{setBatchUploadError("");setBatchCsv(e.target.value);}} style={{fontFamily:"monospace",fontSize:11}}/>
               </label>
               <label style={{fontSize:11}}>
                 {tr("模板变量（如 {{SKU}} {{PO}}，也支持画板图层直接写 {{变量}} 绑定六面）","Template variables (e.g. {{SKU}} {{PO}}; board layers with {{VAR}} also bind across faces)")}
-                <textarea rows={3} value={batchTemplate} onChange={e=>setBatchTemplate(e.target.value)} style={{fontFamily:"monospace",fontSize:11}}/>
+                <textarea rows={3} spellCheck={false} autoCorrect="off" value={batchTemplate} onChange={e=>setBatchTemplate(e.target.value)} style={{fontFamily:"monospace",fontSize:11}}/>
               </label>
               <label style={{fontSize:11,display:"flex",alignItems:"center",gap:6}}>
                 <input type="checkbox" checked={batchAllFaces} onChange={e=>setBatchAllFaces(e.target.checked)}/>
@@ -748,11 +771,11 @@ function ShippingMarkStudio({mark, product, onApply, onClose}:{
                   : `${tr("有效行","Valid rows")}: ${batchResult.rendered.length} · ${tr("校验错误","Validation errors")}: ${totalBatchErrors}`}
               </div>
               {batchResult.errors.length>0&&<ul style={{margin:0,paddingLeft:16,fontSize:11,color:"#b91c1c"}}>
-                {batchResult.errors.slice(0,8).map((err,idx)=><li key={`csv-${idx}`}>Row {err.rowNumber}: {err.message}</li>)}
+                {batchResult.errors.slice(0,8).map((err,idx)=><li key={`csv-${idx}`}>{labels.row} {err.rowNumber} · {labels.diagnostic(err.message)}</li>)}
                 {batchResult.errors.length>8&&<li>{tr("另有 {0} 条表格错误未展开", "+{0} more table errors", [batchResult.errors.length-8])}</li>}
               </ul>}
               {batchBindingErrors.length>0&&<ul style={{margin:0,paddingLeft:16,fontSize:11,color:"#b91c1c"}} role="alert">
-                {batchBindingErrors.slice(0,8).map((err,idx)=><li key={`bind-${idx}`}>Row {err.rowNumber} · {faceLabel(err.face as MarkFace)} · {err.layerKind} ({err.layerId.slice(0,8)}): {err.message}</li>)}
+                {batchBindingErrors.slice(0,8).map((err,idx)=><li key={`bind-${idx}`}>{labels.row} {err.rowNumber} · {faceLabel(err.face as MarkFace)} · {kindLabel(err.layerKind as MarkKind)} ({err.layerId.slice(0,8)}) · {labels.diagnostic(err.message)}</li>)}
                 {batchBindingErrors.length>8&&<li>{tr("另有 {0} 条箱面绑定错误未展开", "+{0} more board binding errors", [batchBindingErrors.length-8])}</li>}
               </ul>}
               {batchTemplateBoards[face]&&<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",fontSize:11,gap:6}}>

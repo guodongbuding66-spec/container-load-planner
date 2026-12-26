@@ -1,6 +1,9 @@
 // node scripts/probe-workbench-startup.mjs out [hold-ms]
 // Exercise the actual Pages export, never a customer file or remote site.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
 import { chromium } from "@playwright/test";
 import { startStaticRelease } from "./serve-static-release.mjs";
 
@@ -11,102 +14,167 @@ const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader"],
 });
 try {
-  const scenarios = [["zh", 1440, "stylesheet"], ["ar", 390, "script"], ["de", 1440, "locale"]];
-  if (hold >= 20000) scenarios.push(["en", 390, "two-scripts"]);
+  const pageSource = await readFile(join(process.argv[2] || "out", "app.html"), "utf8");
+  const startupStyles = new Set([...pageSource.matchAll(/<link rel="preload" as="style" href="([^"]+)"/g)]
+    .map(([, href]) => site.url + href));
+  assert.ok(startupStyles.size);
+  const entry = /\/workbench-main-[a-f0-9]{24}\.js$/;
+  const locale = /\/locale-([\w-]+?)\.[a-f0-9]+\.js$/;
+  const path = pageSource.match(/<script src="(\/_next\/static\/chunks\/workbench-main-[a-f0-9]{24}\.js)"/)?.[1];
+  assert.ok(path && pageSource.includes('fetchPriority="high" href="' + path + '"'));
+  const code = await readFile(join(process.argv[2] || "out", path.slice(1)));
+  assert.ok(path.endsWith(createHash("sha256").update(code).digest("hex").slice(0,24) + ".js"));
+  const scenarios = [
+    ["zh", 1440, "stylesheet"], ["ar", 390, "script"], ["de", 1440, "locale"],
+    ["en", 390, "http-error"], ["fr", 390, "dictionary-error"],
+    ["es", 390, "asset-outage"], ["ko", 1440, "network-recovery"],
+  ];
+  if (hold >= 20000) scenarios.push(["zh-TW", 390, "all"]);
   for (const [lang, width, block] of scenarios) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 500 });
     const page = await context.newPage();
-    const errors = [], styles = [], workers = [], retries = [], languages = [];
+    const errors = [], styles = [], workers = [], retries = [], languages = [], entries = [], held = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", req => {
-      if (req.url().includes("mark-encoders")) errors.push("Eager barcode encoder");
-      if (req.resourceType() === "stylesheet") styles.push(req.url());
-      if (req.url().endsWith("?retry=1")) retries.push(req.url());
-      else {
-        const match = /\/locale-([\w-]+?)\.[a-f0-9]+\.js$/.exec(req.url());
-        if (match) languages.push(match[1]);
+      const url = req.url();
+      if (url.includes("mark-encoders")) errors.push("Eager barcode encoder");
+      if (req.resourceType() === "stylesheet") styles.push(url);
+      if (url.endsWith("?retry=1")) retries.push(url);
+      if (entry.test(url)) entries.push(url);
+      const match = locale.exec(url);
+      if (match) languages.push(match[1]);
+      if (/\/chunks\/(?:main-app|webpack|\d+|app\/(?:layout|app\/page))-[a-f0-9]+\.js$/.test(url)) {
+        errors.push("Original entry fetched alongside merged workbench: " + url);
       }
     });
     page.on("worker", worker => {
       if (/\/workers\/manifest-[0-9a-f]+\.js/.test(worker.url())) workers.push(worker.url());
     });
-    await page.addInitScript(locale => localStorage.setItem("cargo-fit-language", locale), lang);
-    let unblock;
-    const blocked = new Promise(resolve => { unblock = resolve; });
-    await page.addInitScript(() => {
+    await page.addInitScript(language => {
+      localStorage.setItem("cargo-fit-language", language);
       window.filePosts = 0;
       const post = Worker.prototype.postMessage;
       Worker.prototype.postMessage = function(message, ...args) {
         if (message?.file instanceof File) ++window.filePosts;
         return post.call(this, message, ...args);
       };
-    });
-    let paused = "", companion = "", earlyRetry = "";
-    const busy = block === "script" && hold >= 20000;
+    }, lang);
+    let unblock;
+    const blocked = new Promise(resolve => { unblock = resolve; });
+    const failed = new Set();
+    const outage = block === "asset-outage" || block === "network-recovery";
+    let offline = block === "dictionary-error" || outage;
+    const attempts = [];
     await page.route("**/_next/static/**", async route => {
       const url = route.request().url();
-      if (block === "two-scripts" && !companion && /\/chunks\/\d+-[0-9a-f]+\.js$/.test(url)) {
-        companion = url;
+      const kind = entry.test(url) ? "script" : startupStyles.has(url) ? "stylesheet" : locale.test(url) ? "locale" : "";
+      const original = url.split("?")[0];
+      if (outage && (entry.test(original) || startupStyles.has(original))) {
+        attempts.push(url);
+        if (offline) return route.fulfill({status: 503, body: "unavailable"});
+      }
+      if (kind && (block === kind || block === "all")) {
+        held.push(url);
         await blocked;
-      }
-      if (busy && !companion && /\/chunks\/\d+-[0-9a-f]+\.js$/.test(url)) {
-        companion = url;
-        // Reproduce a registration queue that outlives all three old checks.
-        await new Promise(resolve => setTimeout(resolve, 14500));
-        earlyRetry = retries[0];
-      }
-      if (!paused && (block === "stylesheet" ? url.endsWith(".css") :
-          block === "locale" ? url.includes("/chunks/locale-de.") : url.includes("/chunks/app/app/page-"))) {
-        paused = url;
+      } else if (kind && block === "http-error" && kind !== "locale" && !failed.has(url)) {
+        failed.add(url);
         await blocked;
+        return route.fulfill({status: 503, body: "unavailable"});
+      } else if (kind === "locale" && offline && !outage) {
+        return route.fulfill({status: 404, body: "missing"});
       }
-      await route.continue();
+      return route.continue();
     });
     await page.goto(site.url + "/app", { waitUntil: "commit" });
     const gate = page.locator("#cargo-workbench-locale-gate");
+    const picker = page.getByTestId("startup-upload");
+    let intake;
     try {
-      const picker = page.getByTestId("startup-upload");
-      await picker.waitFor({ timeout: 8000 });
-      const intake = await page.evaluate(() => Math.round(performance.now()));
+      await picker.waitFor({timeout: 8000});
+      intake = await page.evaluate(() => Math.round(performance.now()));
       assert.equal(await gate.getAttribute("lang"), lang);
-      // No focus or hover. This is how a native mobile chooser can return.
       await picker.setInputFiles({ name: "probe.xlsx", mimeType: "application/octet-stream", buffer: Buffer.from("invalid") });
-      assert.ok(paused && await picker.isVisible(), "Picker must remain usable while " + block + " is delayed");
       assert.equal(await gate.evaluate(el => el.intakeFile?.name), "probe.xlsx");
-      // Once a timed-out chunk registers, the runtime removes its script tag.
-      if (block === "script" || block === "two-scripts") {
-        assert.equal(await page.locator('script[src*="/app/app/page-"]:not([src*="?"])').getAttribute("fetchpriority"), "high");
+      assert.equal(await page.locator('script[src*="/workbench-main-"]:not([src*="?"])').getAttribute("fetchpriority"), "high");
+      if (outage) {
+        const restart = gate.locator("a");
+        await restart.waitFor({timeout: 5000});
+        const assets = startupStyles.size + 1;
+        await page.waitForFunction(n => performance.getEntriesByType("resource").filter(e => e.name.endsWith("?retry=1")).length === n, assets);
+        assert.equal(attempts.length, assets * 2);
+        assert.equal(await page.evaluate(() => window.filePosts), 0);
+        await page.evaluate(() => { window.documentBeforeRetry = document; });
+        offline = false;
+        if (block === "network-recovery") {
+          await page.evaluate(() => window.dispatchEvent(new Event("online")));
+        } else await restart.click();
+        await page.waitForFunction(() => window.filePosts > 0, undefined, {timeout: 7000});
+        assert.ok(await page.evaluate(() => document === window.documentBeforeRetry), "Do not lose the chosen file on reload");
+        assert.equal(attempts.length, assets * 3);
+        assert.equal(new Set(attempts).size, assets * 3);
+      } else if (offline) {
+        const restart = gate.locator("a");
+        await restart.waitFor({timeout: 5000});
+        assert.equal(languages.length, 2, "One automatic retry after an actual dictionary error");
+        assert.equal(await restart.innerText(), "Recharger");
+        assert.ok(await picker.isVisible());
+        assert.ok(!await page.getByTestId("quick-manifest").isVisible());
+        assert.equal(await page.evaluate(() => window.filePosts), 0);
+        offline = false;
+        await restart.click();
+      } else if (block !== "http-error") {
+        await page.waitForTimeout(hold);
+        assert.ok(held.length && await picker.isVisible());
+        assert.deepEqual(retries, [], "Slow transfers must not trigger competing requests");
+        assert.equal(await page.evaluate(() => window.filePosts), 0);
       }
-      await page.waitForTimeout(hold);
-      if (busy) {
-        assert.ok(companion, "No concurrent registration was held");
-        assert.equal(earlyRetry, paused + "?retry=1");
-      }
-      if (hold >= 8000) {
-        await page.locator("dialog[open]").filter({ hasText: "probe.xlsx" }).waitFor({ timeout: 5000 });
-        if (block === "two-scripts") {
-          assert.ok(companion, "A second registration must be held until the workbench recovers");
-          assert.deepEqual(retries, [paused + "?retry=1", companion + "?retry=1"]);
-        } else assert.deepEqual(retries, [paused + "?retry=1"]);
-      }
-      console.log({ lang, block, intake, hold, retries: retries.length });
     } finally {
       unblock();
     }
-    await page.locator("dialog[open]").filter({ hasText: "probe.xlsx" }).waitFor();
+    await page.locator("dialog[open]").filter({hasText: "probe.xlsx"}).waitFor({timeout: 8000});
     assert.equal(await gate.evaluate(el => !!el.intakeFile || el.hasAttribute("data-pending")), false);
     await page.waitForLoadState("load");
     await page.waitForFunction(() => window.filePosts > 0);
-    assert.equal(await page.evaluate(() => window.filePosts), 1, "Late response must not restart file processing");
+    assert.equal(await page.evaluate(() => window.filePosts), 1);
     await page.keyboard.press("Escape");
     await page.getByTestId("quick-manifest").waitFor();
-    assert.equal(workers.length, 1, "A warm worker must be handed off exactly once");
+    assert.equal(await page.locator(".language-select").inputValue(), lang);
+    assert.equal(entries.length, 1);
+    assert.equal(workers.length, 1, "Hand off the upload worker exactly once");
     assert.equal(new Set(styles).size, styles.length, "Duplicate stylesheet requests");
-    assert.deepEqual(languages.sort(), ["zh", "en"].includes(lang) ? [] : [lang],
-      "Only the saved locale dictionary should load, once each");
+    if (block === "http-error") {
+      assert.ok(failed.size >= 2);
+      assert.deepEqual(retries.sort(), [...failed].map(url => url + "?retry=1").sort());
+    } else if (outage) assert.equal(retries.length, startupStyles.size + 1);
+    else assert.deepEqual(retries, []);
+    const count = ["zh", "en"].includes(lang) ? 0 : block === "dictionary-error" ? 3 : 1;
+    assert.deepEqual(languages, Array(count).fill(lang));
     assert.deepEqual(errors, []);
+    console.log({lang, block, intake, held: held.length, retries: retries.length, dictionaries: languages.length});
     await context.close();
   }
+  // A missing optional screen cannot replace the current workbench.
+  const tutorial = await browser.newContext({viewport:{width: 1440, height: 900}});
+  const guide = await tutorial.newPage();
+  const panelErrors = [];
+  guide.on("pageerror", error => panelErrors.push(error.message));
+  await guide.addInitScript(() => localStorage.setItem("cargo-fit-language", "en"));
+  let guideAttempts = 0;
+  await guide.route(/\/workbench-tutorial\.[a-f0-9]+\.js$/, route =>
+    ++guideAttempts === 1 ? route.abort() : route.continue());
+  await guide.goto(site.url + "/app");
+  const button = guide.locator(".tutorial-entry");
+  await button.waitFor();
+  assert.equal(guideAttempts, 0, "Do not load tutorials on startup");
+  await button.click();
+  await guide.getByRole("button", {name:"Retry", exact:true}).click({timeout: 5000});
+  await guide.locator(".tutorial-guide").waitFor({timeout: 5000});
+  await guide.keyboard.press("Escape");
+  await button.waitFor();
+  assert.equal(guideAttempts, 2);
+  assert.deepEqual(panelErrors, []);
+  await tutorial.close();
+  console.log("PASS deferred tutorial and in-place retry");
   // The fleet editor must not block startup. Its first download can fail
   // separately from the solver worker; retrying should reuse the chosen file.
   const context = await browser.newContext({viewport: {width: 390, height: 900}});

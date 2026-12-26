@@ -33,10 +33,15 @@ function applyHtmlLang(language: Language) {
 // Commit the language, selection, persistence and layout direction together.
 // If two lazy imports resolve out of order, only the most recent choice wins.
 let selection = 0;
+let recovery: AbortController | undefined;
 function activate(language: Language, persist: boolean) {
   const token = ++selection;
+  recovery?.abort();
+  recovery = undefined;
   const commit = () => {
     if (token !== selection) return;
+    recovery?.abort();
+    recovery = undefined;
     initialLocaleReady = true;
     current = language;
     applyHtmlLang(language);
@@ -45,16 +50,45 @@ function activate(language: Language, persist: boolean) {
     }
     notify();
   };
-  const pending = typeof window === "undefined" ? undefined : prepareUiLanguage(language);
-  if (!pending) commit();
-  else void pending.then(commit, () => {
-    // Leave the working locale intact. A failed chunk must remain retryable.
-    if (token === selection) {
+  const load = (retry: boolean) => {
+    if (token !== selection) return;
+    const pending = typeof window === "undefined" ? undefined : prepareUiLanguage(language);
+    if (!pending) return commit();
+    void pending.then(commit, () => {
+      if (token !== selection) return;
+      const gate = document.querySelector("#cargo-workbench-locale-gate[data-pending], #cargo-public-locale-gate[data-pending]");
+      if (!initialLocaleReady && gate?.hasAttribute("data-pending")) {
+        // Never expose the default language instead of the saved one. Only
+        // retry after a failed import, not while a slow download is active.
+        if (retry && navigator.onLine) {
+          window.setTimeout(() => load(false), 350);
+          return;
+        }
+        gate.setAttribute("data-slow", "");
+        gate.dispatchEvent(new Event("cargofit-startup-failed"));
+        // Keep the file chosen before hydration, including on a double click.
+        recovery?.abort();
+        recovery = new AbortController();
+        const options = { signal: recovery.signal };
+        let retrying = false;
+        const again = (event: Event) => {
+          if (token !== selection) return;
+          event.preventDefault();
+          if (retrying) return;
+          retrying = true;
+          load(false);
+        };
+        gate.addEventListener("cargofit-retry", again, options);
+        window.addEventListener("online", again, options);
+        return;
+      }
+      // A later failed switch leaves the working language and storage intact.
       initialLocaleReady = true;
       applyHtmlLang(current);
       notify();
-    }
-  });
+    });
+  };
+  load(true);
 }
 
 function initialize() {
@@ -81,7 +115,16 @@ export const useInitialLocaleReady = () => useSyncExternalStore(subscribe, () =>
 export function AppLanguageTitle() {
   const language = useLanguage();
   const pathname = usePathname();
+  const ready = useInitialLocaleReady();
   useEffect(() => {
+    const gate = document.querySelector("#cargo-public-locale-gate[data-pending]");
+    if (!ready && (gate || document.getElementById("cargo-workbench-locale-gate")?.hasAttribute("data-pending"))) return;
+    if (gate) {
+      // This effect runs after the localized tree commits. The public shell
+      // is only mounted once, before initial hydration.
+      gate.removeAttribute("data-pending");
+      gate.shadowRoot?.replaceChildren();
+    }
     const site = PUBLIC_SITE_COPY[language];
     const publicTitles: Record<string, string> = {
       "/benchmarks": site.benchmarks, "/cases": site.cases, "/help": site.help, "/crew": site.crew,
@@ -106,7 +149,7 @@ export function AppLanguageTitle() {
     });
     observer.observe(document.head, {subtree:true, childList:true, characterData:true});
     return () => observer.disconnect();
-  }, [language, pathname]);
+  }, [language, pathname, ready]);
   return null;
 }
 export function catalogName(p: {name:string; presetId:string}) {

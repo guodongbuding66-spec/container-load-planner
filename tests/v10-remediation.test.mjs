@@ -199,7 +199,12 @@ test("V10 P0-03: All formal delivery registration panels in packing-app.tsx are 
   const appSrc = readFileSync(resolve("components/packing-app.tsx"), "utf8");
   assert.ok(appSrc.includes("<DeliveryVersionPanel plan={result} disabled={!canFormalRelease}"), "DeliveryVersionPanel must require canFormalRelease");
   assert.ok(appSrc.includes("<SecuringReviewSignoffPanel"), "Pre-release SecuringReviewSignoffPanel must be mounted (CF-219)");
-  assert.ok(appSrc.includes("<EngineeringChecks plan={result} products={activeProducts} onAdopt={next=>adoptDeliveryVersion(issueDeliveryIdentity(next))} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors}"), "EngineeringChecks must stay usable before formal release (CF-219)");
+  const checks = appSrc.match(/<EngineeringChecks\s+plan=\{result\}[\s\S]*?\/>/)?.[0] ?? "";
+  assert.ok(checks.includes("products={activeProducts}"), "Engineering review must use the current cargo");
+  assert.ok(checks.includes("disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors||hasPendingDimensionChanges||!!invalidNumericFields.size}"), "EngineeringChecks must stay usable before formal release on clean, valid inputs (CF-219)");
+  assert.ok(checks.includes("sourceReady={canFormalRelease}"), "Only a releasable source can issue a new version");
+  assert.match(checks, /if\(!canIssueMeasuredRepack\(next,activeProducts\)\|\|!canFormalRelease\)return false;\s*adoptDeliveryVersion\(issueDeliveryIdentity\(next\)\)/,
+    "Review the measured layout independently and require both gates before issuing its identity");
   assert.ok(appSrc.includes("<OperationsPanel plan={result} disabled={!canFormalRelease}"), "OperationsPanel must require canFormalRelease");
   assert.ok(appSrc.includes("<FieldJournalPanel plan={result} disabled={!canFormalRelease}"), "FieldJournalPanel must require canFormalRelease");
   assert.ok(appSrc.includes("<CustomerReportPanel plan={result} products={activeProducts} disabled={!canFormalRelease}"), "CustomerReportPanel must require canFormalRelease");

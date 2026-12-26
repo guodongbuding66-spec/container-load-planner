@@ -1,5 +1,6 @@
 "use client";
 
+import { workbenchLink } from "../lib/cloud/workbench-link";
 import { useState, type FormEvent } from "react";
 import type { CloudCheckoutReceipt, CloudEntitlement, CloudOrder, CloudOrg, Role, SandboxOffer } from "../lib/cloud/protocol";
 import type { CloudAction, CloudCommand } from "./cloud-org-workspace";
@@ -25,7 +26,7 @@ export function CloudSharing({ command, run, disabled, projectId, revisionId }: 
   async function refresh() { setShares(await command("shares", { projectId })); }
   async function make() {
     const value = await command<{ token: string }>("create-share", { projectId, revisionId });
-    setLink(new URL(`/#cloudShare=${value.token}`, window.location.origin).href);
+    setLink(workbenchLink(window.location.origin, `#cloudShare=${value.token}`));
     await refresh();
   }
   return <details className="cloud-section">

@@ -39,10 +39,10 @@ export function inspectLoadShortfall(plan: PackingResult, products: ProductInput
     workflow: "palletized", mode: plan.mode, strategy: plan.strategy, palletBuild: build,
     container: plan.container, clearance: plan.clearance, products,
   }, plan) : [];
-  let ceiling: {name: string; current: number; sku: string} | undefined;
+  let ceiling: {name: string; presetId: string; current: number; sku: string} | undefined;
   for (const spec of lowCeilings) {
     const product = spec.products.find(row => missing.has(row.productId) && row.heightLayers === 1 && row.configuredLayers !== 1);
-    if (product) {ceiling = {name: spec.name, current: spec.current, sku: product.sku}; break;}
+    if (product) {ceiling = {name: spec.name, presetId:specifications.find(s=>s.id===spec.id)?.config.presetId??"", current: spec.current, sku: product.sku}; break;}
   }
   const remainingKg = Math.max(0, plan.container.maxWeight - plan.metrics.grossWeight);
   const weightBlocked = only ? undefined : unplaced.find(product => product.weight > remainingKg + .0001);

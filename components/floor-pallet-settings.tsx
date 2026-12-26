@@ -10,6 +10,7 @@ import { arrangeFloorPallets, palletCargoCeiling, palletSpaceSummary, parseFloor
 import { FeatureDialog } from "./feature-dialog";
 import { SpaceModelPreview } from "./space-model-preview";
 import {tr, trText, useLanguage} from "./language";
+import {transportSpaceName} from "./transport-space-name";
 
 const fields = [
   ["length", "托盘长", "Length", "mm", 1, 100000],
@@ -66,7 +67,7 @@ export function FloorPalletSettings({config,container,clearance,customSpaces,onS
       <button className={enabled?"selected":""} aria-pressed={enabled} onClick={()=>setEnabled(true)}><Layers3 size={19}/><span><strong>{tr("使用底层托盘","Use floor pallets")}</strong><small>{tr("按实际尺寸、重量和承重计算","Use physical dimensions, tare and payload")}</small></span></button>
     </div>
     {enabled ? <div className="pallet-settings-grid"><section>
-      <label className="pallet-preset-label">{tr("从托盘库选择","Pallet library")}<select aria-label={tr("底层托盘规格","Floor pallet preset")} value={draft.presetId} onChange={e=>choose(e.target.value)}>{!spaces.some(s=>s.id===draft.presetId)&&<option value={draft.presetId}>{tr(draft.name)}</option>}{spaces.map(s=><option key={s.id} value={s.id}>{tr(s.name)} · {units.dimensions(s.length,s.width)}</option>)}</select></label>
+      <label className="pallet-preset-label">{tr("从托盘库选择","Pallet library")}<select aria-label={tr("底层托盘规格","Floor pallet preset")} value={draft.presetId} onChange={e=>choose(e.target.value)}>{!spaces.some(s=>s.id===draft.presetId)&&<option value={draft.presetId}>{transportSpaceName({id:draft.presetId,name:draft.name})}</option>}{spaces.map(s=><option key={s.id} value={s.id}>{transportSpaceName(s)} · {units.dimensions(s.length,s.width)}</option>)}</select></label>
       <div className="feature-form-grid">{fields.map(([key,zh,en,unit,min,max])=>{
         const input = {
           ariaLabel:tr(zh,en), min, max, empty:Boolean(invalidFields[key]), value:draft[key]??0, showError:true, resetToken:presetVersion,

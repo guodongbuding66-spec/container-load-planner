@@ -12,12 +12,13 @@ import {
   type SeoToolDefinition,
 } from "../lib/packing/seo-tools-engine";
 import { fromKilograms, fromMillimeters, editableUnitValue, toMillimeters, type LengthUnit } from "../lib/packing/units";
-import { TOOL_TRANSFER_KEY, createTransferToken, type ToolTransfer } from "../lib/packing/tool-transfer";
+import {transferWarning} from "../lib/packing/transfer-notice";
+import { writeToolTransfer } from "../lib/packing/tool-transfer";
 import type { PackingRequest, ProductInput, WorkerResponse } from "../lib/packing/types";
 import { tr, useLanguage } from "./language";
-import dynamic from "next/dynamic";
+import { deferredPanel } from "./deferred-panel";
 import {prepareBarcodeEncoder} from "../lib/packing/code-generator";
-const ShippingMarkEditor = dynamic(() => Promise.all([import("./shipping-mark-editor"),prepareBarcodeEncoder()]).then(([m])=>m.ShippingMarkEditor),{ssr:false});
+const ShippingMarkEditor = deferredPanel(() => Promise.all([import("./shipping-mark-editor"),prepareBarcodeEncoder()]).then(([m])=>m.ShippingMarkEditor));
 import { PublicSiteFooter, PublicSiteHeader } from "./public-site-chrome";
 import { CartonDesignStudio } from "./carton-design-studio";
 import { PackagingOptimizerStudio } from "./packaging-optimizer-studio";
@@ -25,10 +26,6 @@ import type { ShippingMark } from "../lib/packing/shipping-mark";
 
 import {onePalletHandoff,onePalletLabel,onePalletProblem} from "../lib/packing/one-pallet-handoff";
 import {quickPalletLayer, quickFloorRatio, quickLayersAvailable} from "../lib/packing/quick-pallet-layer";
-// Invoked by the transfer click, not by calculation or render.
-function newTransferStamp() {
-  return {token:createTransferToken(),createdAt:Date.now()};
-}
 type Labels = readonly [string, string];
 type Field = { key: string; label: Labels; initial: number; min?: number; max?: number; integer?: boolean; requiresInput?: boolean };
 type Calculator = {
@@ -490,22 +487,20 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
 
   const handleTransferToWorkbench = () => {
     if (!valid || !canTransfer || !supportedPallet || !fitsWorkspaceLine(transferCount)) return;
-    const payload: ToolTransfer = {
-      version: 1,
+    const {url,stored} = writeToolTransfer({
       sourceTool: tool.slug,
       containerId: container.toLowerCase(),
       ...carton,
       weight: values.kg,
       quantity: transferCount,
-      ...(onePallet?{onePallet,...newTransferStamp()}:{}),
-    };
-    try {
-      window.sessionStorage.setItem(TOOL_TRANSFER_KEY, JSON.stringify(payload));
-    } catch {
+      ...(onePallet?{onePallet}:{}),
+    });
+    if (!stored) {
       setTransferError(true);
       return;
     }
-    router.push(`/app?transfer=${encodeURIComponent(tool.slug)}${payload.token?"&token="+encodeURIComponent(payload.token):""}`);
+    setTransferError(false);
+    router.push(url);
   };
 
   return (
@@ -578,7 +573,7 @@ function MeasurementCalculator({ tool, calculator }: { tool: SeoToolDefinition; 
           </div>
           {transferTooLarge && <p id="tool-line-limit-note" role="status">{workspaceLineLimitWarning(lang)}</p>}
           {onePallet && !supportedPallet && !transferTooLarge && <p role="status">{onePalletProblem[lang]}</p>}
-          {transferError && <p role="alert">{tr("浏览器无法保存本次导入参数。", "The browser could not save the parameters for this import.")}</p>}
+          {transferError && <p role="alert">{transferWarning("storage",lang)}</p>}
         </>
       ) : (
         <><p role="alert" style={{ color: "#b91c1c", fontWeight: 600 }}>

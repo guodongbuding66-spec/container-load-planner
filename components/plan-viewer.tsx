@@ -1,7 +1,7 @@
 "use client";
 import { operationsCopy } from "../lib/packing/operations-copy";
 import { packagingReservedVolume } from "../lib/packing/packaging";
-import dynamic from "next/dynamic";
+import { deferredPanel } from "./deferred-panel";
 import { useEffect, useState } from "react";
 import { ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, Pause, Play, Presentation, FileDown, ChartNoAxesCombined, X } from "lucide-react";
 import type { PackingResult,PlacedBox } from "../lib/packing/types";
@@ -9,11 +9,12 @@ import type { CameraView, CameraProjection } from "../lib/packing/camera-fit";
 import { FeatureDialog } from "./feature-dialog";
 import {ViewportRenderer} from "./viewport-renderer";
 import { tr, useLanguage, getAppLanguage } from "./language";
+import {transportSpaceName} from "./transport-space-name";
 import {LoadingSceneFallback} from "./loading-scene-fallback";
 import { auditPackingResult } from "../lib/packing/result-audit";
 import { reviewPlan } from "../lib/packing/plan-review";
 import { evaluateReleasePolicy } from "../lib/packing/release-policy";
-const Scene = dynamic(() => import("./container-scene").then(m => m.ContainerScene), { ssr: false });
+const Scene = deferredPanel(() => import("./container-scene").then(m => m.ContainerScene));
 function ViewerPlan({ plan, exportsBlocked, initialView, release }: { plan: PackingResult; exportsBlocked: boolean; initialView:CameraView; release?: import("../lib/packing/release-policy").ReleaseExportStamp }) {
   const scenarioLabels=operationsCopy(useLanguage()); const [count, setCount] = useState(plan.placements.length), [playing, setPlaying] = useState(false), [speed, setSpeed] = useState(1), [presentation, setPresentation] = useState(false), [statistics, setStatistics] = useState(false), [view, setView] = useState<CameraView>(initialView);
   const [projection, setProjection] = useState<CameraProjection>(initialView === "perspective" || initialView === "free" ? "perspective" : "orthographic");
@@ -39,5 +40,5 @@ function ViewerPlan({ plan, exportsBlocked, initialView, release }: { plan: Pack
 export function PlanViewer({ plans, initialIndex=0, onSelectPlan, onClose, exportsBlocked = false, initialView = "perspective", release }: { plans: PackingResult[]; initialIndex?:number; onSelectPlan?:(index:number)=>void; onClose: () => void; exportsBlocked?: boolean; initialView?:CameraView; release?: import("../lib/packing/release-policy").ReleaseExportStamp }) {
   useLanguage(); const [selected, setSelected] = useState(plans[initialIndex]?initialIndex:0); const plan = plans[selected] ?? plans[0];
   if (!plan) return null;
-  return <FeatureDialog title={tr("方案查看器","Plan viewer")} subtitle={tr(plan.container.name)} onClose={onClose} wide><div className="plan-viewer"><aside className="viewer-plan-list"><span className="eyebrow">{tr("方案列表")}</span>{plans.map((p, i) => <button key={`${p.id}-${i}`} aria-pressed={selected === i} className={selected === i ? "selected" : ""} onClick={() => {setSelected(i);onSelectPlan?.(i);}}><strong>{i + 1}. {tr(p.container.name)}</strong><span>{p.metrics.loadedCount} · {(p.metrics.volumeUtilization * 100).toFixed(1)}%</span></button>)}</aside><ViewerPlan key={plan.id+"-"+selected} plan={plan} exportsBlocked={exportsBlocked} initialView={initialView} release={release}/></div></FeatureDialog>;
+  return <FeatureDialog title={tr("方案查看器","Plan viewer")} subtitle={transportSpaceName(plan.container)} onClose={onClose} wide><div className="plan-viewer"><aside className="viewer-plan-list"><span className="eyebrow">{tr("方案列表")}</span>{plans.map((p, i) => <button key={`${p.id}-${i}`} aria-pressed={selected === i} className={selected === i ? "selected" : ""} onClick={() => {setSelected(i);onSelectPlan?.(i);}}><strong>{i + 1}. {transportSpaceName(p.container)}</strong><span>{p.metrics.loadedCount} · {(p.metrics.volumeUtilization * 100).toFixed(1)}%</span></button>)}</aside><ViewerPlan key={plan.id+"-"+selected} plan={plan} exportsBlocked={exportsBlocked} initialView={initialView} release={release}/></div></FeatureDialog>;
 }

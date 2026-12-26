@@ -6,6 +6,8 @@ import {DEFAULT_PALLET_BUILD} from "./loading-workflow";
 import {looseReservationErrors} from "./loose-cargo";
 import {packLoadingWorkflow} from "./pack-loading";
 import {alignMixDoor} from "./mix-door";
+import {completeMixOffer,improveMixLoad} from "./mix-secure";
+import {mixScreen,type MixScreen} from "./mix-screen";
 import {accessReviewLimit,auditAccess,type PathIssue} from "./access";
 import {EMPTY_ORDER_LINE,orderDelivery} from "./order-lines";
 import {availablePackingVolume} from "./site-exclusions";
@@ -16,7 +18,7 @@ export type Handling="inherit"|"loose"|"pallet";
 export type MixLine={product:ProductInput; extra:boolean; required:boolean; group:string; handling:Handling; stop:number; loose:number};
 export type Vehicle={container:ContainerSpec; rate:number|null};
 export type MixInput={compareAuto?:boolean; request:PackingRequest; scope:Scope; lines:MixLine[]; options:Vehicle[]; limit:number};
-export type MixLoad={plan:PackingResult; products:ProductInput[]; route:"ok"|"blocked"|"unknown"; routeReason?:PathIssue["reason"]|"limit"; failedChecks?:ReviewCheck["id"][]; moves:number; rate:number|null};
+export type MixLoad={screen?:MixScreen; plan:PackingResult; products:ProductInput[]; route:"ok"|"blocked"|"unknown"; routeReason?:PathIssue["reason"]|"limit"; failedChecks?:ReviewCheck["id"][]; moves:number; rate:number|null};
 export type MixPlan={autoLayout?:boolean; loads:MixLoad[]; left:number[]; missing:number; added:number; utilization:number; freight:number|null; moves:number; issues:number; unknown:number; failures:number};
 export type MixReport={plans:MixPlan[]; attempts:number; limited:boolean; rejected:number};
 export type MixGoal="space"|"money"|"handling";
@@ -41,6 +43,11 @@ export function orderScope(request:PackingRequest,plan:PackingResult,scope:Scope
   return lines.filter(l=>l.product.quantity>0);
 }
 
+function sideReserve(candidate:MixPlan){
+  // Last tie-break only. Missing measurements cannot claim extra room.
+  return candidate.loads.reduce((n,l)=>Math.min(n,l.screen?.door?.extraSide??0),Infinity);
+}
+
 export function mixCompare(goal:MixGoal,a:MixPlan,b:MixPlan){
   // Never buy a cheaper result by dropping required cartons or ignoring a blocked route.
   // No stop data leaves *every* shipment unverified, whether it uses one
@@ -50,7 +57,7 @@ export function mixCompare(goal:MixGoal,a:MixPlan,b:MixPlan){
   const count=a.loads.length-b.loads.length, space=b.utilization-a.utilization;
   const noAddition=Number(!a.added)-Number(!b.added);
   return gate||(goal==="money"?cost||count||space:goal==="handling"?noAddition||a.moves-b.moves||count||space:count||space)
-    ||b.added-a.added||a.moves-b.moves;
+    ||b.added-a.added||a.moves-b.moves||sideReserve(b)-sideReserve(a);
 }
 
 function prepare(input:MixInput) {
@@ -152,6 +159,14 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
   let attempts=0,rejected=0,limited=false;
   const budget=Math.max(48,options.length*limit+12);
   const started=Date.now();
+  // Direct loads share no packaging inventory. Reuse exactly matching offers
+  // across uniform, mixed-price and tail trials. Never cache an infeasible
+  // group: the requesting trial needs its own fragmentation diagnostics.
+  const memo=new Map<string,MixLoad>();
+  const source=new WeakMap<PackingResult,PackingRequest>();
+  const refined=new WeakMap<PackingResult,MixLoad>();
+  let tailRefinements=0;
+  const fullRefinements=new Set<string>();
   function exhausted(){
     return limited ||= attempts>=budget||Date.now()-started>45000;
   }
@@ -167,12 +182,13 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
       const products=l.products.map((p,i)=>p.mustLoad&&plan.left[i]===0?{...p,mustLoad:false}:p);
       const checks=reviewPlan(l.plan,products);
       plan.failures+=checks.failed;
-      return {...l,products,failedChecks:checks.checks.filter(c=>c.state==="fail").map(c=>c.id)};
+      return {...l,products,screen:mixScreen(l.plan,checks),failedChecks:checks.checks.filter(c=>c.state==="fail").map(c=>c.id)};
     });
     if(autoLayout)plan.autoLayout=true;
     plans.push(plan);
   }
   // Same-group rows are indivisible, unlike a kit that can ship several complete sets.
+  const completions=new Set<string>();
   function tryOne(pool:PackingRequest,option:Vehicle,kind:string,include:(i:number)=>boolean,cap?:number[],fragmented?:Set<number>):MixLoad|undefined{
     if(exhausted())return;
     const offer=pool.products.map((p,i)=>{
@@ -183,11 +199,29 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
     if(!offer.some(p=>p.quantity>0))return;
     const build=pool.palletBuild;
     const quotas=Object.fromEntries(offer.map(p=>[p.id,Math.min(p.quantity,build?.looseQuantities?.[p.id]??0)]));
-    const work:PackingRequest={...pool,container:option.container,products:offer,
+    const work:PackingRequest={...pool,container:option.container,products:offer,comparisonTrial:true,
       palletBuild:build?{...build,looseQuantities:quotas}:undefined};
+    const key=work.workflow==="direct"&&kind!=="replay"
+      ? JSON.stringify([option.container.id,work.loadingRules?.layout,offer.map(p=>[p.quantity,p.priority,p.mustLoad])])
+      : undefined;
+    const prior=key&&memo.get(key);
+    if(prior)return prior;
     attempts++;progress?.(attempts);
     try{
-      const plan=alignMixDoor(work,packLoadingWorkflow(work),()=>{
+      let full:PackingResult|undefined;
+      if(kind==="auto-pickup"){
+        // Shortlist extra pickup choices independently of the current
+        // layout. A failed quick probe is not evidence of infeasibility.
+        let checks=0;
+        full=completeMixOffer(work,()=>++checks<=160&&!exhausted());
+        if(!full)return;
+      }else if(solids&&(kind==="auto-layout"||kind==="normal")&&!cap&&
+         work.workflow==="direct"&&(!work.loadingRules||work.loadingRules.layout==="auto")&&
+         !completions.has(option.container.id)){
+        completions.add(option.container.id);
+        full=completeMixOffer(work,()=>!exhausted());
+      }
+      const plan=full??alignMixDoor(work,packLoadingWorkflow(work),()=>{
         if(exhausted())return false;
         attempts++;progress?.(attempts);return true;
       });
@@ -200,6 +234,7 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
         rejected++;return;
       }
       const load=review(plan,offer,option.rate);
+      source.set(plan,work);
       // Selection and physical order are separate. A first-stop mandatory
       // carton may need to enter *after* a later-stop optional carton. Replay
       // only the selected quantities, preserving the actual loose allocation.
@@ -213,8 +248,43 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
           return {...retry,products:retry.products.map((p,i)=>({...p,mustLoad:offer[i].mustLoad}))};
         }
       }
+      if(key&&memo.size<96)memo.set(key,load);
       return load;
     }catch{rejected++;return;}
+  }
+  function refine(l:MixLoad,single:boolean):MixLoad{
+    const work=source.get(l.plan);
+    if(!work||work.workflow!=="direct"||work.loadingRules&&work.loadingRules.layout!=="auto")return l;
+    const prior=refined.get(l.plan);
+    if(prior)return prior;
+    if(l.plan.placements.length<2||exhausted())return l;
+    // A three-vehicle alternative must not consume the only refinement
+    // opportunities of the next two single-vehicle alternatives.
+    if(single&&!fullRefinements.has(l.plan.container.id))fullRefinements.add(l.plan.container.id);
+    else if(tailRefinements>=4)return l;
+    else tailRefinements++;
+    refined.set(l.plan,l);
+    try{
+      // All required rows are accounted for across this fleet. Do not ask
+      // the validator to find cartons from other vehicles in this one.
+      const products=work.products.map(p=>p.mustLoad?{...p,mustLoad:false}:p);
+      const plan=improveMixLoad({...work,products},l.plan,()=>!exhausted());
+      if(plan===l.plan||!plan.validation.valid||plan.container.id!==l.plan.container.id||
+        plan.clearance!==l.plan.clearance||plan.palletization||plan.pallets?.length||
+        plan.placements.length!==l.plan.placements.length)return l;
+      // Compare per-line physical counts, including duplicated commercial SKUs.
+      // An improved layout may never change kit, group or inventory decisions.
+      const qty=new Map<string,number>();
+      for(const b of l.plan.placements)qty.set(b.productId,(qty.get(b.productId)??0)+1);
+      for(const b of plan.placements)qty.set(b.productId,(qty.get(b.productId)??0)-1);
+      if([...qty.values()].some(n=>n!==0))return l;
+      const next=review(plan,l.products,l.rate);
+      if(next.route==="blocked"||next.route==="unknown"&&l.route==="ok")return l;
+      const before=reviewPlan(l.plan,products),after=reviewPlan(plan,products);
+      if(after.checks.some(c=>c.state==="fail"||c.state==="unverified"&&before.checks.some(b=>b.id===c.id&&b.state==="pass")))return l;
+      refined.set(l.plan,next);
+      return next;
+    }catch{return l;}
   }
   const groupOf=new Map(groups.flatMap(g=>g.map(i=>[i,g] as const)));
   const unitOf=new Map([...kits,...groups].flatMap(g=>g.map(i=>[i,g] as const)));
@@ -260,14 +330,28 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
       fleetPool(base,[...committed,{plan:selected.plan,cost:selected.rate??0}]);
       loads.push(selected);
     }
-    if(loads.length>prefix.length&&!(scope==="fill"&&summarize(lines,loads).missing))remember(loads,kind==="auto-layout");
+    if(loads.length>prefix.length){
+      const complete=summarize(lines,loads).missing===0;
+      if(complete&&solids&&(kind==="auto-layout"||kind==="normal")){
+        // Work from the door back, starting with the last (often partial) load.
+        // A successful repair only replaces the auto-layout variant.
+        for(let i=loads.length-1;i>=prefix.length;i--)loads[i]=refine(loads[i],loads.length===1);
+      }
+      if(scope!=="fill"||complete)remember(loads,kind==="auto-layout");
+    }
     return loads;
   }
-  const uniform=options.map(v=>run([v],"normal"));
+  // Try the largest single-load envelope early while the shared time budget
+  // is available. Restore the caller's order for indexed tail calculations.
+  const headroom=(v:Vehicle)=>availablePackingVolume(v.container,base.clearance);
+  const searchOrder=base.workflow==="direct"&&solids
+    ?options.slice().sort((a,b)=>headroom(b)-headroom(a)):options;
+  const uniformByOption=new Map(searchOrder.map(v=>[v,run([v],"normal")]));
+  const uniform=options.map(v=>uniformByOption.get(v)!);
   // Keep the requested layout as a candidate. Compare whole fleets, not
   // independent first loads: a few leftover cartons can cost another vehicle.
   if(input.compareAuto&&base.loadingRules&&base.loadingRules.layout!=="auto"){
-    for(const v of options)run([v],"auto-layout");
+    for(const v of searchOrder)run([v],"auto-layout");
     if(options.length>1&&limit>1)run(options,"auto-layout");
   }
   if(options.length>1&&limit>1){
@@ -284,6 +368,51 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
         const incomplete=summarize(lines,loads).missing>0;
         const alternatives=options.filter(o=>o.container.id!==loads[0].plan.container.id&&(incomplete||o.rate!<loads[0].rate!));
         if(alternatives.length)run(alternatives,"cost",undefined,loads.slice(0,-1));
+      }
+    }
+  }
+  // A complete automatic load may leave only failed fixed-layout
+  // alternatives when the planner asks for fewer handling operations.
+  // Compare the mandatory base, a light joint pickup and a single line
+  // as complete wall layouts too. Keep the requested layout and run the
+  // ordinary quantity search even if a quick probe cannot fit everything.
+  if(candidates.length&&required.some(Boolean)&&solids&&base.workflow==="direct"&&lines.length>=2&&
+      (!base.loadingRules||base.loadingRules.layout==="auto"||input.compareAuto)){
+    const pool=base.loadingRules?{...base,loadingRules:{...base.loadingRules,layout:"auto" as const}}:base;
+    const head=lines.map((l,i)=>core[i]?l.product.quantity:0);
+    const caps=[head];
+    const joint=[...head];
+    for(const i of candidates)joint[i]=1;
+    caps.push(joint);
+    // A group or kit is never split to create a smaller pickup.
+    const singles=candidates.slice(0,3);
+    for(const i of singles){
+      const alone=[...head];
+      alone[i]=lines[i].product.quantity;
+      caps.push(alone);
+    }
+    // A one-carton pickup is the lower bound for loose handling. Prefer
+    // the larger carton when two one-move alternatives are otherwise tied.
+    for(const i of singles.sort((a,b)=>boxVolume(lines[b].product)-boxVolume(lines[a].product))){
+      const one=[...head];
+      one[i]=1;
+      caps.push(one);
+    }
+    const vehicles=searchOrder.filter(v=>plans.some(p=>!p.missing&&p.loads.length===1&&
+      p.loads[0].plan.container.id===v.container.id));
+    // Keep the existing global time/attempt budget. Give the largest
+    // vehicle first access to the single-pickup test on broad comparisons.
+    let probes=0;
+    const tried=new Set<string>();
+    pickup:for(const cap of caps){
+      if(cap.every((n,i)=>n===lines[i].product.quantity)||tried.has(cap.join()))continue;
+      tried.add(cap.join());
+      for(const v of vehicles){
+        if(probes++>=10||exhausted())break pickup;
+        const load=tryOne(pool,v,"auto-pickup",()=>true,cap);
+        if(!load||summarize(lines,[load]).missing)continue;
+        fleetPool(base,[{plan:load.plan,cost:load.rate??0}]);
+        remember([load],!!base.loadingRules&&base.loadingRules.layout!=="auto");
       }
     }
   }
@@ -330,6 +459,16 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
           cap[i]=Math.min(b.quantity,Math.floor((free-cap[pivot]*boxVolume(p))/boxVolume(b)),Math.floor((kg-cap[pivot]*p.weight)/b.weight));
         }
         probes.push(cap);
+      }
+      // After a one-vehicle solution has taken every available carton with
+      // no failed checks, smaller mixes cannot improve space or the quote.
+      // Still test the smallest joint pickup for handling, plus the solo
+      // and original-only runs. Do not prune a failed or partial solution.
+      if(!prefix.length&&pool.workflow==="direct"&&plans.some(p=>p.loads.length===1&&
+          p.loads[0].plan.container.id===v.container.id&&!p.issues&&!p.failures&&p.left.every(n=>n===0))){
+        const small=[...head];
+        for(const i of active)small[i]=1;
+        probes.splice(0,probes.length,small);
       }
       const tested=new Set<string>();
       for(const cap of probes){

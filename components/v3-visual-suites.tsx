@@ -36,7 +36,8 @@ import { optimizeGlobalFleetWithLocks, type LockedFleetContainer } from "../lib/
 import { assertPlanAdoption, optimizationRequestFromPlan } from "../lib/packing/optimization-source";
 import type { PackingResult, ProductInput } from "../lib/packing/types";
 
-export type RoleWorkbenchPreset = "quick" | "pro" | "packaging" | "field" | "enterprise" | "developer";
+import type { RoleWorkbenchPreset } from "./workbench-role";
+export type { RoleWorkbenchPreset } from "./workbench-role";
 
 interface V3VisualSuitesProps {
   result: PackingResult;

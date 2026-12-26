@@ -1,3 +1,4 @@
+import type { FleetCsvCopy } from "./fleet-csv-copy";
 import { BlockingCargoGapError } from "./gap-finding-copy";
 import { UnverifiedMixedGapError } from "./mixed-gap-copy";
 import { toCsvCell } from "./csv";
@@ -80,10 +81,10 @@ export function fleetFieldLedger(result: FleetResult, records: ReadonlyMap<strin
   });
 }
 
-export function fleetFieldCsv(ledger: ReturnType<typeof fleetFieldLedger>) {
+export function fleetFieldCsv(ledger: ReturnType<typeof fleetFieldLedger>, copy?: FleetCsvCopy) {
   return [
-    ["vehicle", "planId", "revision", "revisionId", "unitId", "localId", "kind", "sourceId", "label", "customer", "batch", "orderReference", "lineReference", "destination", "stop", "kit", "kitNumber", "palletIds", "state", "condition"],
-    ...ledger.map(row => [row.vehicle, row.planId, row.revision, row.revisionId, row.unitId, row.localId, row.kind, row.sourceId, row.label, row.customer, row.batch, row.orderReference, row.lineReference, row.destination, row.stop, row.kit, row.kitNumber, row.pallets, row.state, row.condition]),
+    copy?.ledger ?? ["vehicle", "planId", "revision", "revisionId", "unitId", "localId", "kind", "sourceId", "label", "customer", "batch", "orderReference", "lineReference", "destination", "stop", "kit", "kitNumber", "palletIds", "state", "condition"],
+    ...ledger.map(row => [row.vehicle, row.planId, row.revision, row.revisionId, row.unitId, row.localId, copy?.kinds[row.kind] ?? row.kind, row.sourceId, row.label, row.customer, row.batch, row.orderReference, row.lineReference, row.destination, row.stop, row.kit, row.kitNumber, row.pallets, copy?.state(row.state) ?? row.state, copy?.state(row.condition) ?? row.condition]),
   ].map(row => row.map(toCsvCell).join(",")).join("\r\n");
 }
 

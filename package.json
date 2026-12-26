@@ -40,7 +40,7 @@
     "test:cloud-privacy": "node --experimental-transform-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/cloud-privacy-integrity.test.mjs",
     "test:pending-write": "node --experimental-transform-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/pending-write.test.mjs",
     "test:checkout-recovery": "node --experimental-transform-types --import ./scripts/register-benchmark-test-loader.mjs --test tests/checkout-recovery.test.mjs",
-    "test:workflow-navigation": "node --experimental-strip-types --test tests/workflow-navigation.test.mjs",
+    "test:workflow-navigation": "node --experimental-strip-types --test tests/workflow-navigation.test.mjs tests/workbench-navigation.test.mjs",
     "test:record-pagination": "node --experimental-strip-types --test tests/record-pagination.test.mjs",
     "test:result-overview": "node --experimental-strip-types --test tests/result-overview.test.mjs",
     "test:command-palette": "node --experimental-strip-types --test tests/command-palette.test.mjs",

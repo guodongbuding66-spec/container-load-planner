@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import {transferWarning} from "../lib/packing/transfer-notice";
 import { writeToolTransfer } from "../lib/packing/tool-transfer";
 import { CONTAINER_PRESETS } from "../lib/packing/presets";
 import { pack } from "../lib/packing/engine";
@@ -100,6 +101,7 @@ const availability: Record<UiLanguage, readonly [string,string,string]> = {
 
 export function PackagingOptimizerStudio() {
   const language=useLanguage();
+  const [storageFailed,setStorageFailed]=useState(false);
   const [netL, setNetL] = useState(460);
   const [netW, setNetW] = useState(320);
   const [netH, setNetH] = useState(270);
@@ -315,7 +317,7 @@ export function PackagingOptimizerStudio() {
           aria-describedby={chosen.loadedPerContainer<=0?"optimizer-fit-warning":undefined}
           onClick={() => {
             if (chosen.loadedPerContainer<=0) return;
-            const { url } = writeToolTransfer({
+            const { url, stored } = writeToolTransfer({
               sourceTool: "packaging-size-optimizer",
               containerId,
               length: chosen.length,
@@ -326,13 +328,15 @@ export function PackagingOptimizerStudio() {
               sku: `OPT-${chosen.id.toUpperCase()}`,
               name: deltaLabel(chosen),
             });
-            window.location.assign(url);
+            setStorageFailed(!stored);
+            if (stored) window.location.assign(url);
           }}
         >
           {tr("选用 {0} 进入 3D 装柜 →", "Open {0} in 3D Planner →", [dimensions(`${chosen.length}×${chosen.width}×${chosen.height}`)])}
         </button>
       </div>
 
+      {storageFailed&&<p role="alert">{transferWarning("storage",language)}</p>}
       {shortfall.some(Boolean)&&<p role="alert" data-testid="optimizer-baseline-shortfall" style={{color:"var(--status-fail-fg)",background:"var(--status-fail-bg)",padding:10}}>
         {baselineUnavailable} · <bdi dir="ltr">Δ L/W/H = {shortfall.map(n=>n.toLocaleString(language,{maximumFractionDigits:8})).join(" / ")} mm</bdi>
       </p>}
