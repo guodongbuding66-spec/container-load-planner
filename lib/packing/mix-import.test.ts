@@ -35,6 +35,20 @@ describe("step 8 paste and unit check",()=>{
       expect(result.detectedWeightUnit,code).toBe("kg");
     }
   });
+  it("keeps decimal commas in pool measurements without shifting the quantity column",()=>{
+    for(const headerLine of [
+      "SKU;L (mm);W (mm);H (mm);Weight (kg);Qty\nA;600,5;400;350;12,5;80",
+      'SKU,L (mm),W (mm),H (mm),Weight (kg),Qty\nA,"600,5",400,350,"12,5",80',
+      "SKU\tL (mm)\tW (mm)\tH (mm)\tWeight (kg)\tQty\nA\t600,5\t400\t350\t12,5\t80",
+    ]){
+      const result=read(headerLine);
+      expect(result.errorCount).toBe(0);
+      expect(result.rows[0]).toMatchObject({lengthMm:600.5,weightKg:12.5,quantity:80});
+    }
+    expect(read("SKU;L;W;H;Weight;Qty\nA;600;400;350;1,234;80").errorCount).toBe(1);
+    expect(read("SKU;L;W;H;Weight;Qty\nA;600;400;350;0,125;80").rows[0].weightKg).toBeCloseTo(.125);
+    expect(read("SKU,L,W,H,Weight,Qty\nA,600,400,350,12,5,80").errorCount).toBe(1);
+  });
   it("distinguishes an explicit unit from a workbench fallback for each measure",()=>{
     const combined=read("ABC;1,27×0,66×0,11 m;21;2");
     expect(combined.rows[0]).toMatchObject({lengthMm:1270,widthMm:660,heightMm:110,weightKg:21});
