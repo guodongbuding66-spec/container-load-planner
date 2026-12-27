@@ -1,3 +1,4 @@
+import {mixVehicleForReserve} from "./mix-reserve";
 import {mixWords} from "./mix-copy";
 import {SUPPORTED_LANGUAGES} from "./ui-registry";
 import {describe,expect,it} from "vitest";
@@ -225,4 +226,53 @@ describe("step eight",()=>{
   expect(compareMix(q).plans.map(p=>p.loads.length)).toEqual([2]);
   expect(q).toEqual(original);
  });
+});
+
+describe("step eight physical door allowance",()=>{
+  const c={...small,loadingAccess:"rear" as const,length:2220.5,width:1020,doorWidth:1020,height:1010,doorHeight:1010};
+  const reserved=(rearReserveMm:number,container:MixInput["request"]["container"]=c)=>{
+    const q=input(row("core",2));
+    q.request={...q.request,container,clearance:10};
+    return {...q,rearReserveMm,limit:1,options:[{container,rate:90}]};
+  };
+  it("includes the base gap once, preserves stricter equipment and rejects unavailable measurements",()=>{
+    expect(mixVehicleForReserve(c,10,0,false)).toBe(c);
+    expect(mixVehicleForReserve(c,10,5,false)).toBe(c);
+    expect(mixVehicleForReserve(c,10,210.5,false)?.rearDoorClearanceMm).toBe(200.5);
+    expect(mixVehicleForReserve(c,10,210.5,true)).toBeUndefined();
+    expect(mixVehicleForReserve({...c,loadingAccess:"open"},10,20,false)).toBeUndefined();
+    const stricter={...c,rearDoorClearanceMm:210};
+    expect(mixVehicleForReserve(stricter,10,100,false)).toBe(stricter);
+    for(const n of [NaN,Infinity,-.001,1e6+1])expect(()=>compareMix(reserved(n))).toThrow("invalid");
+    for(const n of [c.length-10,c.length,1e6])expect(()=>compareMix(reserved(n))).toThrow("rearReserve");
+  });
+  it("retains every mandatory carton at exact fit, and marks the shortage above it",()=>{
+    const input=reserved(210.5);
+    const before=JSON.stringify(input);
+    const best=compareMix(input).plans[0];
+    expect(best.missing).toBe(0);
+    expect(best.loads[0].screen?.door?.rear).toBeCloseTo(210.5);
+    expect(JSON.stringify(input)).toBe(before);
+    for(const q of [reserved(210.51),reserved(100,{...c,rearDoorClearanceMm:210})]){
+      const plans=compareMix(q).plans;
+      expect(plans.every(p=>p.missing===1&&p.left[0]===1)).toBe(true);
+      expect(()=>compareMix({...q,scope:"fill"})).toThrow("rearReserve");
+    }
+  });
+  it("checks every vehicle and keeps indivisible rows intact",()=>{
+    const q=input(row("core",2),{...row("A",1,false),group:"pair"},{...row("B",1,false),group:"pair"},row("extra",2,false));
+    q.request={...q.request,container:c,clearance:10};
+    q.options=[{container:{...c,id:"open",loadingAccess:"open"},rate:0},{container:c,rate:5}];
+    const {plans}=compareMix({...q,rearReserveMm:211,limit:2});
+    for(const p of plans){
+      expect(p.left[1]).toBe(1);
+      expect(p.left[2]).toBe(1);
+      expect(p.left.every((n,i)=>n>=0&&n<=q.lines[i].product.quantity)).toBe(true);
+      for(const l of p.loads){
+        expect(l.plan.container.id).toBe(c.id);
+        expect(l.screen?.door?.rear).toBeGreaterThanOrEqual(211);
+      }
+    }
+    expect(plans.some(p=>p.loads.length===2&&!p.missing)).toBe(true);
+  });
 });

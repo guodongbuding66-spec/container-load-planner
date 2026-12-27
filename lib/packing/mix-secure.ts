@@ -106,7 +106,7 @@ export function completeMixOffer(request:PackingRequest,allow:()=>boolean):Packi
   }
   const room=trialRoom(request);
   if(!count||count>DIRECT_CARTON_REVIEW_LIMIT||mass>c.maxWeight||
-     volume>room.length*room.width*room.height)return;
+     volume>(room.length-room.rear)*room.width*room.height)return;
   try{
     assertValidRequest(request);
     if(!withinVolumeBudget(request,volume))return;
@@ -122,7 +122,7 @@ export function completeMixOffer(request:PackingRequest,allow:()=>boolean):Packi
 function trialRoom(request:PackingRequest){
   const c=request.container,reserve=request.clearance;
   const goal=Math.max(25,reserve+15);
-  return {reserve,goal,length:c.length-2*reserve,width:c.doorWidth-2*goal,
+  return {reserve,goal,rear:c.rearDoorClearanceMm??0,length:c.length-2*reserve,width:c.doorWidth-2*goal,
     height:Math.min(c.height,c.doorHeight)-Math.max(50,reserve),wall:c.width-2*reserve};
 }
 
@@ -133,20 +133,37 @@ function solveWalls(request:PackingRequest,cartons:PlacedBox[],allow:()=>boolean
   const c=request.container,room=trialRoom(request),{reserve,goal}=room;
   if(!Number.isFinite(reserve)||reserve<0||![room.length,room.height,room.width,room.wall].every(n=>Number.isFinite(n)&&n>0))return;
   const before=plan?reviewPlan(plan,request.products):undefined;
+  // Keep looking past a tight first solution. Five percent of the usable
+  // length is a search stopping condition, never an engineering minimum.
+  const target=Math.max(reserve+30,room.length*.05);
+  // A centred row already leaving substantial space at both ends
+  // need not be swept again merely to increase the rear measurement.
+  const settled=(d:NonNullable<MixScreen["door"]>)=>d.rear>=target||
+    Math.min(d.head,d.rear)>=Math.max(reserve+30,target/3);
+  let preferred:PackingResult|undefined;
+  let preferredScreen:MixScreen|undefined;
   if(plan&&before&&!before.failed){
-    const door=mixScreen(plan,before).door;
+    const screen=mixScreen(plan,before),door=screen.door;
     if(door&&Math.min(door.left,door.right)>=goal&&door.rear>=reserve+30){
-      return door.head<reserve+30?relieveHead(request,stock,plan,allow):plan;
+      if(door.head<reserve+30)return relieveHead(request,stock,plan,allow);
+      if(settled(door))return plan;
+      preferred=plan;
+      preferredScreen=screen;
     }
   }
   const rank=createShoulderRanker(),indices=new Map(stock.map((p,i)=>[p.id,i]));
   const frame={left:-reserve,right:c.width-reserve,head:-reserve,door:c.length-reserve};
   const balanced=!plan||plan.metrics.centerOfGravity.balanced;
   let fallback:PackingResult|undefined;
-  let expanded=0,examined=0;
-  for(const placements of continuousWalls(stock,room,allow)){
-    if(++examined>512||!allow())break;
+  let expanded=0,examined=0,until=preferred?160:512,extraWork=0;
+  const more=()=>allow()&&(!preferred||++extraWork<=750);
+  for(const placements of continuousWalls(stock,room,more)){
+    if(++examined>until||!allow())break;
     if(placements.length!==cartons.length)continue;
+    // Skip equal and longer options before the geometry and route reviews.
+    // Keep a complete, verified fallback while looking for a shorter stow.
+    const prior=preferredScreen?.door;
+    if(prior&&placements.some(b=>c.length-reserve-b.x-b.dx<=prior.rear+.0001))continue;
     // Only upright, gapless columns reach this projection. It is a cheap
     // shortlist, never a certificate for a void or an exposed end wall.
     const score=rank(placements.map(({productId,x,y,z,dx,dy,dz})=>
@@ -171,14 +188,24 @@ function solveWalls(request:PackingRequest,cartons:PlacedBox[],allow:()=>boolean
       if(!result.validation.valid||!auditAccess(result).valid||result.placements.length!==cartons.length)continue;
       const after=reviewPlan(result,request.products),screen=mixScreen(result,after);
       if(after.failed||!screen.gaps||!screen.door||Math.min(screen.door.left,screen.door.right)<goal||
-         screen.door.rear<reserve+30-.0001||
+         screen.door.rear<reserve+Math.max(room.rear,30)-.0001||
          after.checks.some(check=>check.state!=="pass"&&before?.checks.some(
            prev=>prev.id===check.id&&prev.state==="pass")))continue;
       if(result.metrics.centerOfGravity.balanced){
         const spread=spreadEdgeColumns(request,result,after,screen,allow);
         const chosen=screen.door.head<reserve+30?relieveHead(request,stock,spread,allow):spread;
         if(!allow())return plan;
-        return plan?{...chosen,warnings:plan.warnings}:chosen;
+        const next=chosen===result?screen:mixScreen(chosen,reviewPlan(chosen,request.products));
+        const old=preferredScreen?.gaps;
+        const {door,gaps}=next;
+        if(!door||!gaps)continue;
+        if(prior&&old&&(door.rear<=prior.rear||door.head<prior.head||door.left<prior.left||
+          door.right<prior.right||door.top<prior.top||gaps.single>old.single||
+          gaps.cumulative>old.cumulative||gapMargin(gaps)<gapMargin(old)))continue;
+        until=Math.min(until,examined+160);
+        preferred=plan?{...chosen,warnings:plan.warnings}:chosen;
+        preferredScreen=next;
+        if(settled(door))return preferred;
       }
       if(!balanced)fallback??=plan?{...result,warnings:plan.warnings}:result;
     }catch{
@@ -186,7 +213,7 @@ function solveWalls(request:PackingRequest,cartons:PlacedBox[],allow:()=>boolean
       // repaired by relaxing a product rule. Keep trying the remaining walls.
     }
   }
-  return fallback&&allow()?fallback:plan;
+  return allow()?preferred??fallback??plan:plan;
 }
 
 /** Keep a margin to both types of transport screen. This ranks two verified

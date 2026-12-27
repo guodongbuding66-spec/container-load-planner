@@ -33,6 +33,20 @@ describe("mix draft",()=>{
       expect((await read(text)).compareAuto).toBe(compareAuto);
     }
   });
+  it("round-trips the physical door allowance and accepts older drafts",async()=>{
+    const old=await save();
+    expect((await read(old)).rearReserveMm).toBeUndefined();
+    for(const rearReserveMm of [0,.0001,602.125,1e6]){
+      const text=await saveMixDraft(request,plan,{...state,rearReserveMm});
+      expect((await read(text)).rearReserveMm).toBe(rearReserveMm);
+    }
+    for(const rearReserveMm of [-1,1e6+1,Infinity,NaN]){
+      await expect(saveMixDraft(request,plan,{...state,rearReserveMm})).rejects.toThrow();
+    }
+    for(const bad of [null,false,-.1,"600",1000001,{},[]]){
+      await expect(read(JSON.stringify({...JSON.parse(old),rearReserveMm:bad}))).rejects.toThrow();
+    }
+  });
   it("rejects same names on a different order, packaging split, loaded quantity or changed vehicle",async()=>{
     const text=await save();
     await expect(restoreMixDraft(text,{...request,clearance:5},plan,state.vehicles)).rejects.toThrow(DifferentMixSource);

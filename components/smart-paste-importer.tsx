@@ -164,7 +164,7 @@ export function SmartPasteImporter({
         className="v1-textarea"
         aria-label={tr("粘贴客户文字或表格", "Paste customer text or spreadsheet")}
         placeholder={tr(
-          "文字示例：货号 SHED-101，长220cm，宽62cm，高18cm，毛重42.5kg，数量30箱。\n\n也支持表格：\n货号\t品名\t外箱尺寸\t毛重(kg)\t箱数\t客户\t卸货顺序\nSKU-01\t折叠椅\t60x40x35cm\t12.5\t80\tBuyer A\t1",
+          "文字示例：货号 SHED-101，长220cm，宽62cm，高18cm，毛重42.5kg，数量30箱。\n\n也支持表格：\n货号\t品名\t外箱尺寸\t毛重(kg)\t箱数\t客户\t卸货顺序\nSKU-01\t折叠椅\t60x40x35cm\t12.5\t80\t客户 A\t1",
           "Text example: SKU SHED-101, length 220cm, width 62cm, height 18cm, weight 42.5kg, qty 30.\n\nSpreadsheet:\nSKU\tName\tSize\tGross(kg)\tQty\tCustomer\tStop\nSKU-01\tChair\t60x40x35cm\t12.5\t80\tBuyer A\t1",
         )}
         value={rawText}

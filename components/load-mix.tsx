@@ -4,7 +4,9 @@ import {ArrowLeft,Boxes,Plus,Play,Trash2} from "lucide-react";
 import {getLanguageMeta} from "../lib/packing/translate-ui";
 import {mixLabel} from "../lib/packing/mix-label";
 import {MixPasteUnits} from "./mix-paste-units";
-import type {LengthUnit,WeightUnit} from "../lib/packing/units";
+import {mixVehicleForReserve} from "../lib/packing/mix-reserve";
+import {reserveCopy} from "../lib/packing/mix-reserve-copy";
+import {fromMillimeters,type LengthUnit,type WeightUnit} from "../lib/packing/units";
 import {parsePool,outsideEveryVehicle} from "../lib/packing/mix-import";
 import {TRANSPORT_GAP_REVIEW_MM,TRANSPORT_WALL_VOID_REVIEW_MM} from "../lib/packing/transport-gaps";
 import {REVIEW_STATES,REVIEW_TITLES} from "../lib/packing/plan-review";
@@ -57,6 +59,17 @@ export function LoadMix({request,plan,custom,back}:Props){
   const [entry,setEntry]=useState<"one"|"many"|null>(null);
   const [entryError,setEntryError]=useState<string|null>(null);
   const [limit,setLimit]=useState(10);
+  const [rearReserveMm,setRearReserveMm]=useState(0);
+  const [invalidUnit,setInvalidUnit]=useState<LengthUnit>();
+  const [reserveReset,setReserveReset]=useState(0);
+  // A unit change remounts the numeric editor and drops its uncommitted text.
+  if(invalidUnit!==undefined&&invalidUnit!==u.lengthUnit)setInvalidUnit(undefined);
+  const reserveInvalid=invalidUnit===u.lengthUnit;
+  const [minimum,hint,actual,extra,auto,reserveError]=reserveCopy[language];
+  const reserved=rearReserveMm>0;
+  const distance=(mm:number)=>fromMillimeters(mm,u.lengthUnit).toLocaleString(locale,{useGrouping:false,maximumFractionDigits:8})+" "+u.lengthUnit;
+  const reserveLabel=reserved?distance(rearReserveMm):auto;
+  const minimumFor=(plan:PackingResult)=>Math.max(rearReserveMm,plan.clearance+(plan.container.rearDoorClearanceMm??0));
   const layout=request.loadingRules?.layout;
   const alternate=!!layout&&layout!=="auto";
   const [compareAuto,setCompareAuto]=useState(alternate);
@@ -152,11 +165,11 @@ export function LoadMix({request,plan,custom,back}:Props){
   function start(){
     clear();
     const invalidField=control.current?.querySelector<HTMLElement>("input:invalid,[aria-invalid=true]");
-    if(!options.length||!rows.length||invalidRow||invalidField){setError("invalid");invalidField?.focus();return;}
+    if(!options.length||!rows.length||invalidRow||invalidField||reserveInvalid){setError("invalid");invalidField?.focus();return;}
     try{
       // The first load is only debited when planning its balance. Never change the live order.
       const base=scope==="balance"&&request.workflow==="palletized"?fleetPool(request,[{plan,cost:0}]).request:request;
-      const data:MixInput={request:base,options,scope,compareAuto:alternate&&compareAuto,lines:rows.map(r=>({...r,group:r.group.trim()})),limit:scope==="fill"?1:limit};
+      const data:MixInput={request:base,options,scope,rearReserveMm,compareAuto:alternate&&compareAuto,lines:rows.map(r=>({...r,group:r.group.trim()})),limit:scope==="fill"?1:limit};
       const w=new Worker(new URL("../lib/packing/consolidation.worker.ts",import.meta.url),{type:"module"});
       worker.current=w;setAttempts(0);setRunning(true);setGoal("space");
       w.onmessage=({data}:{data:{result?:MixReport;error?:MixError;attempts?:number}})=>{
@@ -223,9 +236,13 @@ export function LoadMix({request,plan,custom,back}:Props){
   }
   function exportAll(){
     if(!best)return;
-    const table=[[t.preview,t.fleet,"SKU",t.same,t.stop,t.pack,t.loaded+" / "+t.left,t.rate,t.unitRate,t.route,t.line,t.required+" / "+t.extra,t.shareCount,t.review+" · "+t.checkFailed,t.scope,...inspectionLabels,t.netEnd]];
+    const table=[[t.preview,t.fleet,"SKU",t.same,t.stop,t.pack,t.loaded+" / "+t.left,t.rate,t.unitRate,t.route,t.line,t.required+" / "+t.extra,t.shareCount,t.review+" · "+t.checkFailed,t.scope,...inspectionLabels,t.netEnd,...(reserved?[minimum,extra]:[])]];
     table.push([t.total,groupLabel(best.loads),"","","","",String(best.loads.reduce((n,l)=>n+l.plan.metrics.loadedCount,0)),String(best.freight??""),currency,
       best.issues?t.blocked:best.unknown?t.unknown:t.ok,"","","",String(best.failures),t[scope]+" · "+(best.autoLayout?autoName:originalName)+" · "+t.draft+" "+t.screenNote]);
+    if(reserved){
+      while(table[1].length<table[0].length-2)table[1].push("");
+      table[1].push(reserveLabel);
+    }
     best.loads.forEach((l,k)=>{
       const byId=new Map<string,[number,number]>();
       for(const b of l.plan.placements){
@@ -237,7 +254,8 @@ export function LoadMix({request,plan,custom,back}:Props){
         if(count)table.push([String(k+1),vehicle,r.product.sku,r.group.trim(),String(r.stop),kind?t.pallet:t.loose,String(count),"","",route,
           String(r.line),r.required?t.required:t.extra,pct(count/l.plan.metrics.loadedCount),fail,t[scope]]);
       });
-      table.push([String(k+1),t.total,"","","","",String(l.plan.metrics.loadedCount),String(l.rate??""),currency,route,"","","",fail,t[scope],...inspectionValues(l),afterReserve(l)]);
+      table.push([String(k+1),t.total,"","","","",String(l.plan.metrics.loadedCount),String(l.rate??""),currency,route,"","","",fail,t[scope],...inspectionValues(l),afterReserve(l),
+        ...(reserved?[distance(minimumFor(l.plan)),l.screen?.door?distance(Math.max(0,l.screen.door.rear-minimumFor(l.plan))):"—"]:[])]);
     });
     best.left.forEach((n,i)=>{
       const r=rows[i];
@@ -263,10 +281,21 @@ export function LoadMix({request,plan,custom,back}:Props){
       {(["balance","fill","all"] as const).map((k,i)=><button type="button" key={k} data-testid={"mix-"+k} disabled={k==="balance"&&!missing||k==="fill"&&!plan.metrics.loadedCount} aria-pressed={scope===k} onClick={()=>{clear();setCheckedUnits(undefined);setScope(k);}}>
         <strong>{t[k]}</strong><span>{[t.separate,t.repack,t.reset][i]}</span></button>)}
     </div>
-    <MixDraftTools request={request} plan={plan} state={{scope,edits,extras,vehicles,limit,currency,compareAuto:alternate&&compareAuto}} lang={language} disabled={running}
+    <div className={css.reserve} data-testid="mix-rear-reserve">
+      <label><span>{minimum}</span>
+        <WorkbenchMeasureInput unit="mm" min={0} max={1000000} value={rearReserveMm} canonicalPrecision={4}
+          ariaLabel={minimum} describedBy="mix-reserve-hint" showError expandPrecisionOnFocus resetToken={reserveReset}
+          onValidityChange={valid=>{setInvalidUnit(valid?undefined:u.lengthUnit);if(!valid)clear();}}
+          onValueChange={n=>{if(rearReserveMm!==n){clear();setRearReserveMm(n);}}}/>
+      </label>
+      <p id="mix-reserve-hint">{hint}</p>
+      <div><span>{t.reserve}</span> <bdi dir="ltr">{distance(request.clearance)}</bdi></div>
+    </div>
+    <MixDraftTools request={request} plan={plan} state={{scope,edits,extras,vehicles,limit,currency,rearReserveMm,compareAuto:alternate&&compareAuto}} lang={language} disabled={running} disableSave={reserveInvalid} distance={distance}
       onRestore={value=>{
         clear();setEntry(null);setEntryError(null);setItem(newItem());setPaste("");setSourceUnits(undefined);setCheckedUnits(undefined);
         setEdits(value.edits);setExtras(value.extras);setVehicles(value.vehicles);
+        setRearReserveMm(value.rearReserveMm??0);setInvalidUnit(undefined);setReserveReset(n=>n+1);
         setLimit(value.limit);setCompareAuto(value.compareAuto??false);setCurrency(value.currency);setScope(value.scope);
       }}/>
     <div ref={control} className={css.controls}>
@@ -319,11 +348,14 @@ export function LoadMix({request,plan,custom,back}:Props){
         <div className={css.vehicles}>{vehicles.map((v,i)=>{
           if(scope==="fill"&&v.container.id!==request.container.id)return null;
           const enabled=scope==="fill"||v.enabled;
-          const capacity=availablePackingVolume(v.container,request.clearance);
+          const container=mixVehicleForReserve(v.container,request.clearance,rearReserveMm,!!request.accessConfig?.maneuver);
+          const capacity=container?availablePackingVolume(container,request.clearance):0;
           const update=(next:Partial<typeof v>)=>{clear();if(next.enabled!==undefined)setCheckedUnits(undefined);setVehicles(prev=>prev.map((r,j)=>j===i?{...r,...next}:r));};
           return <div key={v.container.id} data-on={enabled}>
             <label className={css.check}><input type="checkbox" checked={enabled} disabled={scope==="fill"} onChange={e=>update({enabled:e.target.checked})}/>{transportSpaceName(v.container)}</label>
-            <small>{m3(capacity)} · {t.required} {pct(amount/capacity)}</small>
+            <small>{container?<>{m3(capacity)} · {t.required} {pct(amount/capacity)}</>:<span title={reserveError}>{minimum} · —</span>}
+              {container&&container.loadingAccess!=="open"&&(container.rearDoorClearanceMm??0)>0&&<><br/>{minimum} · <bdi dir="ltr">{distance(request.clearance+(container.rearDoorClearanceMm??0))}</bdi></>}
+            </small>
             <input aria-label={t.rate+" "+transportSpaceName(v.container)} type="number" min={0} step="any" disabled={!enabled} value={v.price} placeholder={currency+" —"} onChange={e=>update({price:e.target.value})}/>
           </div>;
         })}</div>
@@ -332,9 +364,10 @@ export function LoadMix({request,plan,custom,back}:Props){
     </div>
     <div className={css.run}>
       <span>{t.required} <b>{m3(amount)}</b> · {t.extra} {m3(volume(rows)-amount)}</span>
-      {error&&<strong role="alert">{!options.length?t.select:t[error]} {invalidRow&&<bdi>#{invalidRow.line} · {invalidRow.product.sku}</bdi>}</strong>}
+      {!reserveInvalid&&<span>{minimum} · <strong>{reserveLabel}</strong></span>}
+      {error&&<strong role="alert">{!options.length?t.select:error==="rearReserve"?reserveError:t[error]} {invalidRow&&<bdi>#{invalidRow.line} · {invalidRow.product.sku}</bdi>}</strong>}
       {running?<><span role="status">{t.loading} · {attempts}</span><button className="button" type="button" onClick={clear}>{t.cancel}</button></>:
-        <button type="button" data-testid="mix-run" className="button primary" disabled={!!entry||!rows.length} onClick={start}><Play size={15}/>{t.start}</button>}
+        <button type="button" data-testid="mix-run" className="button primary" disabled={!!entry||!rows.length||reserveInvalid} onClick={start}><Play size={15}/>{t.start}</button>}
     </div>
     {report&&best&&load&&<div ref={output} className={css.output} data-testid="mix-results">
       <div className={css.heading}><h3>{t.explore} · {t.trying} {report.attempts}</h3>
@@ -358,6 +391,7 @@ export function LoadMix({request,plan,custom,back}:Props){
           <span className={css.track}><i style={{width:pctBar(p.utilization)}}/></span>
           <span>{t.added} {p.added} · {t.moves} {p.moves}</span>
           <span><StatusBadge tone={badge(p.missing)}>{t.missing} {p.missing}</StatusBadge> <StatusBadge tone={p.issues?"danger":p.unknown?"warning":"neutral"}>{p.issues?t.blocked:p.unknown?t.unknown:t.ok}</StatusBadge></span>
+          {p.loads.every(l=>l.screen?.door)&&<span>{actual} · <bdi dir="ltr">{distance(Math.min(...p.loads.map(l=>l.screen!.door!.rear)))}</bdi></span>}
           {p.loads.some(l=>l.screen?.door&&l.screen.door.extraSide<=.0001)&&<span><StatusBadge tone="warning">{t.noMargin}</StatusBadge></span>}
           {!!p.failures&&<span><StatusBadge tone="danger">{t.review} · {t.checkFailed} {p.failures}</StatusBadge></span>}
         </button>)}
@@ -378,6 +412,11 @@ export function LoadMix({request,plan,custom,back}:Props){
         <div data-alert={load.route!=="ok"}><span>{t.route}</span><b>{t[load.route]}</b>{load.routeReason&&load.routeReason!=="blocked"&&<small>{t[load.routeReason==="limit"?"limitPath":load.routeReason]}</small>}</div>
       </div>
       <div className={css.inspection} data-testid="mix-inspection">
+        {door&&<div className={css.rearResult} data-testid="mix-rear-result">
+          <span>{actual} <bdi dir="ltr">{distance(door.rear)}</bdi></span>
+          <span>{minimum} · <bdi>{reserved?distance(minimumFor(load.plan)):auto}</bdi></span>
+          {reserved&&<span data-alert={near(door.rear-minimumFor(load.plan))}>{extra} <bdi dir="ltr">{distance(Math.max(0,door.rear-minimumFor(load.plan)))}</bdi></span>}
+        </div>}
         <dl>{inspectionValues(load).map((value,i)=>{
           const tight=door&&(i===1&&door.extraSide<=.0001||i===2&&door.top<=load.plan.clearance+.0001||
             i===7&&Math.min(door.head,door.rear)<=load.plan.clearance+.0001);

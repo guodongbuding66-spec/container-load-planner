@@ -1,5 +1,6 @@
 import type {ContainerSpec, PackingRequest, PackingResult, ProductInput} from "./types";
 import type {MixLine, Scope} from "./consolidation";
+import {validRearReserve} from "./mix-reserve";
 import {parseOrderLine} from "./order-lines";
 
 export const mixCurrencies = ["USD","CNY","EUR","JPY","GBP","KRW","BRL","PLN","RUB","TWD","AED","SAR","CAD","AUD","INR"];
@@ -13,6 +14,7 @@ export type MixDraftState = {
   limit: number;
   currency: string;
   compareAuto?: boolean;
+  rearReserveMm?: number;
 };
 const schema = "cargofit-mix-1";
 export class DifferentMixSource extends Error {}
@@ -63,8 +65,9 @@ async function sourceKey(request: PackingRequest, plan: PackingResult, vehicles:
 }
 
 function readState(data: unknown, request: PackingRequest, current: MixDraftState["vehicles"]): MixDraftState {
-  object(data,["schema","source","scope","extras","edits","vehicles","limit","currency","compareAuto"]);
-  const {scope,extras,edits,vehicles,limit,currency,compareAuto} = data;
+  object(data,["schema","source","scope","extras","edits","vehicles","limit","currency","compareAuto","rearReserveMm"]);
+  const {scope,extras,edits,vehicles,limit,currency,compareAuto,rearReserveMm} = data;
+  check(rearReserveMm===undefined || validRearReserve(rearReserveMm));
   check(compareAuto===undefined || typeof compareAuto==="boolean");
   check(data.schema===schema && (scope==="all" || scope==="fill" || scope==="balance"));
   check(integer(limit,1,40) && typeof currency==="string" && mixCurrencies.includes(currency));
@@ -96,7 +99,7 @@ function readState(data: unknown, request: PackingRequest, current: MixDraftStat
       (price==="" || /^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(price) && Number.isFinite(Number(price))));
     byId.set(id,{enabled,price});
   }
-  return {scope,compareAuto,extras:items,edits:clean,limit,currency,vehicles:current.map(({container})=>{
+  return {scope,compareAuto,rearReserveMm,extras:items,edits:clean,limit,currency,vehicles:current.map(({container})=>{
     const values = byId.get(container.id);
     check(values);
     return {container,...values};

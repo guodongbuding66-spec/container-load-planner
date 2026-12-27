@@ -57,6 +57,15 @@ describe("continuous direct walls for consolidation",()=>{
       const {door,gaps}=mixScreen(restored,checks);
       expect(door!.extraSide).toBeGreaterThanOrEqual(40);
       expect(door!.top).toBeGreaterThanOrEqual(50);
+      if(size===330)expect(door!.rear).toBeGreaterThanOrEqual(222);
+      if(size===343){
+        expect(door!.rear).toBeGreaterThanOrEqual(600);
+        expect(door!.head).toBeGreaterThanOrEqual(60);
+        expect(door!.top).toBeGreaterThanOrEqual(97);
+        expect(result.metrics.centerOfGravity.longitudinalRatio).toBeGreaterThan(.47);
+        const loads=bearingLoads(result.placements,request.products);
+        expect(Math.max(...loads.values())).toBeLessThan(462);
+      }
       const end=Math.max(...restored.placements.map(b=>b.x+b.dx));
       expect(request.container.length-end-request.clearance).toBeGreaterThanOrEqual(70);
       expect(gaps!.single).toBeLessThan(TRANSPORT_GAP_REVIEW_MM);
@@ -277,3 +286,34 @@ describe("reclaim end clearance without increasing the peak",()=>{
     expect(improveMixLoad(request,constrained)).toBe(constrained);
   },15000);
 });
+
+it("changes only optional pickups when the door allowance no longer fits all 343 cartons",()=>{
+  const request=order([49,49,49,48,48,60,40]);
+  const input:MixInput={
+    request,scope:"balance",limit:1,rearReserveMm:800,options:[{container:request.container,rate:1900}],
+    lines:request.products.map((product,i)=>({
+      product,required:i<5,extra:i>=5,group:"",handling:"loose",loose:product.quantity,stop:0,
+    })),
+  };
+  const before=JSON.stringify(input);
+  const {plans}=compareMix(input);
+  expect(JSON.stringify(input)).toBe(before);
+  for(const p of plans)for(const load of p.loads){
+    const end=Math.max(...load.plan.placements.map(b=>b.x+b.dx));
+    expect(request.container.length-end-request.clearance).toBeGreaterThanOrEqual(800);
+    expect(load.screen?.door?.rear).toBeGreaterThanOrEqual(800);
+    expect(load.plan.container.rearDoorClearanceMm).toBe(790);
+  }
+  const best=plans.sort((a,b)=>mixCompare("space",a,b))[0];
+  expect(best.missing+best.issues+best.failures).toBe(0);
+  expect(best.left.slice(0,5)).toEqual([0,0,0,0,0]);
+  expect(best.added).toBeGreaterThanOrEqual(75);
+  expect(best.added).toBeLessThan(100);
+  expect(best.loads[0].screen?.securing).toBe("unverified");
+  expect(best.loads[0].plan.placements).toHaveLength(243+best.added);
+  expect(auditAccess(best.loads[0].plan).valid).toBe(true);
+  for(const [i,line] of input.lines.entries()){
+    const carried=best.loads[0].plan.placements.filter(b=>b.productId===line.product.id);
+    expect(carried.length+best.left[i]).toBe(line.product.quantity);
+  }
+},60000);

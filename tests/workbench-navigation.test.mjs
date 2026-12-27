@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { workbenchPreloadHeaders } from "../scripts/pack-workbench-entry.mjs";
 import { runInNewContext } from "node:vm";
 import { warmOnWorkbenchClick, workbenchRouteDependencies } from "../scripts/warm-workbench-navigation.mjs";
 
@@ -160,4 +161,16 @@ test("only the exported workbench's own route imports can trigger recovery", () 
     b.emit("error", {target:b.script});
     assert.deepEqual(b.replacements, [target]);
   }
+});
+
+test("Pages advertises only the immutable /app entry, preserving the security headers", () => {
+  const entry = "/_next/static/chunks/workbench-main-1234567890abcdef01234567.js";
+  const html = '<link rel="preload" as="script" fetchPriority="high" href="' + entry +
+    '"/><script src="' + entry + '" async=""></script><script src="/locale-fr.js"></script>';
+  const headers = "/*\n  X-Frame-Options: DENY\n";
+  const result = workbenchPreloadHeaders(html, headers);
+  assert.equal(result, headers + "\n/app\n  Link: <" + entry + ">; rel=preload; as=script\n");
+  assert.throws(() => workbenchPreloadHeaders(html, result), /Stale/);
+  assert.throws(() => workbenchPreloadHeaders(html + html, headers), /ambiguous/);
+  assert.throws(() => workbenchPreloadHeaders(html.replace(entry, "/other.js"), headers), /Missing/);
 });

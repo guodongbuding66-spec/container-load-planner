@@ -44,18 +44,27 @@ type FieldKey =
   | "destination"
   | "unloadStop";
 
+// Localized field names are shared by the text and spreadsheet examples.
+const aliases = {
+  length: "長度|長さ|長|الطول|Länge|largo|longueur|lunghezza|길이|lengte|długość|comprimento|длина",
+  width: "寬度|寬|幅|العرض|Breite|ancho|largeur|larghezza|너비|breedte|szerokość|largura|ширина",
+  height: "高さ|الارتفاع|Höhe|alto|hauteur|altezza|높이|hoogte|wysokość|altura|высота",
+  weight: "單箱毛重|الوزن الإجمالي|Bruttogewicht|peso bruto|poids brut|peso lordo|総重量|총중량|brutogewicht|masa brutto|масса брутто",
+  quantity: "箱數|數量|الكمية|Anzahl|cantidad|quantité|quantità|수량|aantal|liczba sztuk|quantidade|количество",
+};
+
 const HEADER_RULES: Array<{ key: FieldKey; pattern: RegExp }> = [
-  { key: "sku", pattern: /^(sku|item(\s*no\.?|\s*code)?|model|货号|型号|编码|品号)$/i },
-  { key: "name", pattern: /^(name|product(\s*name)?|description|desc|品名|产品名称|货物名称)$/i },
-  { key: "dims", pattern: /^(size|dim(ension)?s?|l\s*[*x×]\s*w\s*[*x×]\s*h|外箱尺寸|箱规|尺寸|规格)$/i },
-  { key: "length", pattern: /^(l|len(gth)?|长|外箱长)(\s*\([^)]+\))?$/i },
-  { key: "width", pattern: /^(w|wid(th)?|宽|外箱宽)(\s*\([^)]+\))?$/i },
-  { key: "height", pattern: /^(h|hei(ght)?|高|外箱高)(\s*\([^)]+\))?$/i },
-  { key: "weight", pattern: /^(g\.?w\.?|gross(\s*weight)?|wt|weight|毛重|单箱毛重|重量)(\s*\([^)]+\))?$/i },
-  { key: "quantity", pattern: /^(qty|quantity|ctns?|cartons?|pcs|boxes|箱数|数量|需求箱数|件数)$/i },
-  { key: "customer", pattern: /^(customer|buyer|consignee|client|客户|收货人|买家)$/i },
+  { key: "sku", pattern: /^(sku|item(\s*no\.?|\s*code)?|model|货号|型号|编码|品号|貨號|型號|編碼|品號)$/i },
+  { key: "name", pattern: /^(name|product(\s*name)?|description|desc|品名|产品名称|货物名称|產品名稱|貨物名稱|الاسم|Bezeichnung|Nombre|Nom|Nome|품명|Naam|Nazwa|Название)$/i },
+  { key: "dims", pattern: /^(size|dim(ension)?s?|l\s*[*x×]\s*w\s*[*x×]\s*h|外箱尺寸|箱规|尺寸|规格|箱規|規格|الأبعاد|Maße|Dimensiones|Dimensioni|寸法|규격|Afmetingen|Wymiary|Dimensões|Размеры)$/i },
+  { key: "length", pattern: new RegExp(String.raw`^(l|len(gth)?|长|外箱长|${aliases.length})(\s*\([^)]+\))?$`, "i") },
+  { key: "width", pattern: new RegExp(String.raw`^(w|wid(th)?|宽|外箱宽|${aliases.width})(\s*\([^)]+\))?$`, "i") },
+  { key: "height", pattern: new RegExp(String.raw`^(h|hei(ght)?|高|外箱高|${aliases.height})(\s*\([^)]+\))?$`, "i") },
+  { key: "weight", pattern: new RegExp(String.raw`^(g\.?w\.?|gross(\s*weight)?|wt|weight|毛重|单箱毛重|重量|${aliases.weight})(\s*\([^)]+\))?$`, "i") },
+  { key: "quantity", pattern: new RegExp(String.raw`^(qty|quantity|ctns?|cartons?|pcs|boxes|箱数|数量|需求箱数|件数|${aliases.quantity})$`, "i") },
+  { key: "customer", pattern: /^(customer|buyer|consignee|client|客户|收货人|买家|客戶|العميل|Kunde|Cliente|顧客|고객|Klant|Klient|Клиент)$/i },
   { key: "destination", pattern: /^(dest(ination)?|port|pod|目的港|目的地|站点)$/i },
-  { key: "unloadStop", pattern: /^(stop|unload(\s*stop|\s*order)?|卸货顺序|卸货站点|顺序)$/i },
+  { key: "unloadStop", pattern: /^(stop|unload(\s*stop|\s*order)?|卸货顺序|卸货站点|顺序|卸貨順序|順序|ترتيب التفريغ|Entladereihenfolge|Orden de descarga|Ordre de déchargement|Ordine di scarico|荷下ろし順|하역 순서|Losvolgorde|Kolejność rozładunku|Ordem de descarga|Порядок разгрузки)$/i },
 ];
 
 export function parseCombinedDimensions(raw: string): { l: number; w: number; h: number; unit?: LengthUnit } | null {
@@ -134,21 +143,25 @@ function parseNumber(val: string | undefined): number {
   return Number(cleaned);
 }
 
+const messageWeight = new RegExp(String.raw`(?:单箱毛重|毛重|重量|gross\s*weight|weight|(?<![\w.-])g\.?w\.?|${aliases.weight})\s*[:：=]?\s*([+-]?\d+(?:\.\d+)?)\s*(kg|lbs?|kgs)?`, "i");
+const messageQuantity = new RegExp(String.raw`(?:箱数|数量|qty|quantity|${aliases.quantity})\s*[:：=]?\s*([+-]?\d+(?:\.\d+)?)`, "i");
+const messageDimensions = new RegExp(String.raw`(?:长|宽|高|\d\s*[x×*]\s*\d|\blength\b|${aliases.length})`, "i");
+
 /** Labelled customer messages are deterministic inputs, not guessed table columns. */
 function parseCustomerMessage(text: string, lengthOverride?: LengthUnit, weightOverride?: WeightUnit): SmartImportResult | null {
   const lines = text.split(/[\r\n；;]+/).map(s => s.trim()).filter(Boolean);
-  if (!lines.some(s => /(?:毛重|重量|weight)\s*[:：=]?\s*[+-]?\d/i.test(s) && /(?:长|宽|高|\d\s*[x×*]\s*\d|\blength\b)/i.test(s))) return null;
+  if (!lines.some(s => messageWeight.test(s) && messageDimensions.test(s))) return null;
   const rows: SmartImportRow[] = lines.slice(0,MAX_CSV_ROWS+1).map((original, idx) => {
     const line = original.replace(/毫米/g,"mm").replace(/厘米|公分/g,"cm").replace(/英寸/g,"in").replace(/公斤|千克/g,"kg").replace(/磅/g,"lb");
-    const sku = line.match(/(?:货号|型号|SKU)\s*[:：=]?\s*([\w.-]+)/i)?.[1] ?? `TEXT-${idx + 1}`;
+    const sku = line.match(/(?:货号|型号|貨號|型號|SKU)\s*[:：=]?\s*([\w.-]+)/i)?.[1] ?? `TEXT-${idx + 1}`;
     const number = "([+-]?\\d+(?:\\.\\d+)?)";
     const axis = (labels: string) => line.match(new RegExp(`(?:${labels})\\s*[:：=]?\\s*${number}\\s*(mm|cm|in|m)?`,"i"));
-    const axes = [axis("外箱长|长度|长|length|\\bL"),axis("外箱宽|宽度|宽|width|\\bW"),axis("外箱高|高度|高|height|\\bH")];
+    const axes = [axis(`外箱长|长度|长|length|\\bL|${aliases.length}`),axis(`外箱宽|宽度|宽|width|\\bW|${aliases.width}`),axis(`外箱高|高度|高|height|\\bH|${aliases.height}`)];
     const combined = line.match(/[+-]?\d+(?:\.\d+)?\s*(?:mm|cm|in|m)?\s*[x×*]\s*[+-]?\d+(?:\.\d+)?\s*(?:mm|cm|in|m)?\s*[x×*]\s*[+-]?\d+(?:\.\d+)?\s*(?:mm|cm|in|m)?/i);
     const dims = combined ? parseCombinedDimensions(combined[0]) : null;
     const dimension = (i: number) => axes[i] ? toMillimeters(Number(axes[i]![1]),lengthOverride ?? axes[i]![2]?.toLowerCase() as LengthUnit ?? "mm") : dims ? toMillimeters([dims.l,dims.w,dims.h][i],lengthOverride ?? dims.unit ?? "mm") : 0;
-    const weight = line.match(/(?:单箱毛重|毛重|重量|gross\s*weight|weight|g\.?w\.?)\s*[:：=]?\s*([+-]?\d+(?:\.\d+)?)\s*(kg|lbs?|kgs)?/i);
-    const qty = line.match(/(?:箱数|数量|qty|quantity)\s*[:：=]?\s*([+-]?\d+(?:\.\d+)?)/i) ?? line.match(/([+-]?\d+(?:\.\d+)?)\s*(?:箱|cartons?\b|ctns?\b)/i);
+    const weight = line.match(messageWeight);
+    const qty = line.match(messageQuantity) ?? line.match(/([+-]?\d+(?:\.\d+)?)\s*(?:箱|cartons?\b|ctns?\b)/i);
     const lengthMm=dimension(0),widthMm=dimension(1),heightMm=dimension(2);
     const weightKg=weight ? toKilograms(Number(weight[1]),weightOverride ?? (/^lb/i.test(weight[2] ?? "") ? "lb" : "kg")) : 0;
     const quantity=qty ? Number(qty[1]) : 0;
