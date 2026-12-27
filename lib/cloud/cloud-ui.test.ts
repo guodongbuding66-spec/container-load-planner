@@ -8,7 +8,7 @@ import { cloudText } from "./cloud-copy";
 import { resendMail } from "./auth";
 
 const copy = new Map<string,string>();
-for (const file of ["components/cloud-account.tsx","components/cloud-client.ts","components/cloud-org-workspace.tsx",
+for (const file of ["components/cloud-account.tsx","components/cloud-dialog-body.tsx","components/cloud-client.ts","components/cloud-org-workspace.tsx",
   "components/cloud-membership.tsx","components/cloud-audit-history.tsx","app/integrations/page.tsx"]) {
   const source=readFileSync(new URL("../../"+file,import.meta.url),"utf8");
   for (const hit of source.matchAll(/(?:tr\(|\[)\s*"([^"\n]*[\u4e00-\u9fff][^"\n]*)",\s*"([^"\n]+)"/gu)) {
