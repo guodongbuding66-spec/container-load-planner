@@ -58,7 +58,8 @@
 .output{display:grid;gap:10px;min-width:0;scroll-margin-top:15px}
 .output>*{min-width:0}
 .compare{display:flex;gap:10px;overflow:auto;padding:3px 3px 9px}
-.compare button{flex:1 0 min(255px,90%);max-width:max(410px,50%)}
+.compare button{flex:1 0 min(300px,90%);max-width:max(410px,50%);grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.compare :global(.status-badge),.inspection :global(.status-badge){min-width:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;border-radius:8px;text-align:start}
 .compare b{font-size:18px}
 .allocations{grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr));max-height:clamp(208px,28vh,300px);overflow:auto}
 .allocations>div{display:grid;gap:2px;word-break:break-word;font-size:12px;padding:8px 10px;border-inline-start:3px solid var(--teal);background:var(--surface)}
