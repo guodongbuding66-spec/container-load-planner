@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { checkAsset, edgeAssets, externalLanguages } from "../scripts/workbench-edge.mjs";
 import assert from "node:assert/strict";
 import { scheduleWorkbench, workbenchPreloadHeaders } from "../scripts/pack-workbench-entry.mjs";
 import { runInNewContext } from "node:vm";
@@ -163,13 +164,22 @@ test("only the exported workbench's own route imports can trigger recovery", () 
   }
 });
 
-test("Pages advertises only the immutable /app entry, preserving the security headers", () => {
+test("Pages advertises only the immutable /app entry and gate styles, preserving the security headers", () => {
   const entry = "/_next/static/chunks/workbench-main-1234567890abcdef01234567.js";
-  const html = '<link rel="preload" as="script" fetchPriority="high" href="' + entry +
+  const vendor = entry.replace("-main-","-vendor-");
+  const html = '<link rel="preload" as="script" fetchPriority="high" href="' + vendor + '"/><script src="' + vendor + '"></script>' +
+    '<link rel="preload" as="script" fetchPriority="high" href="' + entry +
     '"/><script src="' + entry + '" async=""></script><script src="/locale-fr.js"></script>';
   const headers = "/*\n  X-Frame-Options: DENY\n";
   const result = workbenchPreloadHeaders(html, headers);
-  assert.equal(result, headers + "\n/app\n  Link: <" + entry + ">; rel=preload; as=script\n");
+  assert.equal(result, headers + "\n/app\n  Link: <" + entry + ">; rel=preload; as=script, <" + vendor + ">; rel=preload; as=script\n");
+  const css = "/_next/static/css/123abc.css";
+  const tag = '<link rel="preload" as="style" href="' + css + '" data-precedence="next" data-cargo-style=""/>';
+  const linked = workbenchPreloadHeaders(tag + tag + html + '<link rel="stylesheet" href="/other.css"/>', headers);
+  assert.equal(linked, result.trimEnd() + ", <" + css + ">; rel=preload; as=style\n");
+  for (const invalid of ["/other.css","/../a.css",css+"?lang=en","//example.org/x.css"]) {
+    assert.throws(() => workbenchPreloadHeaders(tag.replace(css,invalid) + html, headers), /Unexpected/);
+  }
   assert.throws(() => workbenchPreloadHeaders(html, result), /Stale/);
   assert.throws(() => workbenchPreloadHeaders(html + html, headers), /ambiguous/);
   assert.throws(() => workbenchPreloadHeaders(html.replace(entry, "/other.js"), headers), /Missing/);
@@ -208,4 +218,28 @@ test("saved dictionary uses one webpack-compatible same-origin script, with earl
   failed.scripts[0].onerror();
   assert.equal(failed.scripts[0].removed, true);
   assert.equal(failed.window.__cargoLocaleFailed, "ja");
+});
+
+test("edge checks reject incomplete releases, wrong locale IDs and stale hints", () => {
+  const main="/_next/static/chunks/workbench-main-1234567890abcdef12345678.js";
+  const css="/_next/static/css/1234.css";
+  const langs=Object.fromEntries(externalLanguages.map(l=>[l,"/_next/static/chunks/locale-"+l+".a345.js"]));
+  const vendor=main.replace("-main-","-vendor-");
+  const html='<script src="'+vendor+'"></script><script src="'+main+'"></script><link rel="preload" as="style" href="'+css+
+    '" data-precedence="next" data-cargo-style=""/>'+JSON.stringify(langs);
+  const link="<"+vendor+">; rel=preload; as=script, <"+main+">; rel=preload; as=script, <"+css+">; rel=preload; as=style";
+  const assets=edgeAssets(html,link);
+  assert.equal(assets.length,15);
+  assert.throws(()=>edgeAssets(html.replace(langs.de,langs.es),link),/Wrong language/);
+  assert.throws(()=>edgeAssets(html.replace(langs.de,"https://example.org/x.js"),link),/missing/);
+  assert.throws(()=>edgeAssets(html,link.replace(css,"/other.css")),/Stale CSS/);
+  assert.throws(()=>edgeAssets(html,link.replace(main,"/other.js")),/Stale JS/);
+  const headers=new Headers({"cache-control":"public, immutable","content-type":"text/javascript; charset=utf-8"});
+  const bytes=Buffer.alloc(1024,32);
+  assert.equal(checkAsset(assets[3],headers,bytes).length,64);
+  assert.throws(()=>checkAsset(assets[0],headers,bytes),/Wrong workbench/);
+  assert.throws(()=>checkAsset(assets[1],headers,bytes),/Invalid content/);
+  assert.throws(()=>checkAsset(assets[3],headers,Buffer.from("<html>"+"x".repeat(700))),/HTML body/);
+  headers.delete("cache-control");
+  assert.throws(()=>checkAsset(assets[3],headers,bytes),/immutable/);
 });

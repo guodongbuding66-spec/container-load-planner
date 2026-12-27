@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
+async function engineSources() {
+  const read = file => readFile(new URL("../lib/packing/" + file, import.meta.url), "utf8");
+  return (await Promise.all([read("engine.ts"), read("engine-core.ts")])).join("\n");
+}
+
 test("declares preview metadata without relying on a stale local build", async () => {
   const layout = await readFile(new URL("../app/layout.tsx", import.meta.url), "utf8");
   const source = await readFile(new URL("../components/packing-app.tsx", import.meta.url), "utf8");
@@ -35,7 +40,7 @@ test("prints three-view diagrams as undistorted vector artwork", async () => {
 
 test("includes arbitrary multi-carton set creation and traceability", async () => {
   const source = await readFile(new URL("../components/packing-app.tsx", import.meta.url), "utf8");
-  const engine = await readFile(new URL("../lib/packing/engine.ts", import.meta.url), "utf8");
+  const engine = await engineSources();
   const csv = await readFile(new URL("../lib/packing/csv.ts", import.meta.url), "utf8");
 
   assert.match(source, /多箱套装助手/);
@@ -180,7 +185,7 @@ test("keeps unit switching canonical and removes implicit layer caps and leading
 
 test("keeps a multi-carton product in single-product mode without carton demand input", async () => {
   const source = await readFile(new URL("../components/packing-app.tsx", import.meta.url), "utf8");
-  const engine = await readFile(new URL("../lib/packing/engine.ts", import.meta.url), "utf8");
+  const engine = await engineSources();
 
   assert.match(source, /loadTwoCartonSetTest[\s\S]*?setMode\("single"\)/);
   assert.match(source, /不需要填写需求箱数/);
@@ -203,7 +208,7 @@ test("keeps the two-column workspace contained and provides Liquid Glass fallbac
 
 test("offers a worker-executable strategy and a unit-safe real loading benchmark", async () => {
   const source = await readFile(new URL("../components/packing-app.tsx", import.meta.url), "utf8");
-  const engine = await readFile(new URL("../lib/packing/engine.ts", import.meta.url), "utf8");
+  const engine = await engineSources();
   const presets = await readFile(new URL("../lib/packing/presets.ts", import.meta.url), "utf8");
   const estimator = await readFile(new URL("../lib/packing/quote-estimator.ts", import.meta.url), "utf8");
 
@@ -229,7 +234,7 @@ test("offers a worker-executable strategy and a unit-safe real loading benchmark
 
 test("runs two independent solvers and exposes actionable strategy guidance", async () => {
   const source = await readFile(new URL("../components/packing-app.tsx", import.meta.url), "utf8");
-  const engine = await readFile(new URL("../lib/packing/engine.ts", import.meta.url), "utf8");
+  const engine = await engineSources();
   const worker = await readFile(new URL("../lib/packing/packing.worker.ts", import.meta.url), "utf8");
   const views = await readFile(new URL("../components/orthographic-views.tsx", import.meta.url), "utf8");
 
@@ -313,7 +318,7 @@ test("protects mobile calculations and enforces a readable typography floor", as
 
 test("separates utilization planning from the selected strategy capacity ceiling", async () => {
   const source = await readFile(new URL("../components/packing-app.tsx", import.meta.url), "utf8");
-  const engine = await readFile(new URL("../lib/packing/engine.ts", import.meta.url), "utf8");
+  const engine = await engineSources();
   const types = await readFile(new URL("../lib/packing/types.ts", import.meta.url), "utf8");
 
   assert.match(source, /计划目标与装载上限/);
@@ -366,7 +371,7 @@ test("ships Cloudflare security headers without blocking the static Next bootstr
 
 test("auto-calculates CBM and displays complete sets before carton details", async () => {
   const source = await readFile(new URL("../components/packing-app.tsx", import.meta.url), "utf8");
-  const engine = await readFile(new URL("../lib/packing/engine.ts", import.meta.url), "utf8");
+  const engine = await engineSources();
 
   const columns = await readFile(new URL("../components/cargo-entry-columns.ts", import.meta.url), "utf8");
   assert.match(columns, /id:"cbm",header:tr\("CBM 自动 \(m³\)"/);

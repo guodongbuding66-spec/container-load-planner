@@ -287,7 +287,7 @@ describe("reclaim end clearance without increasing the peak",()=>{
   },15000);
 });
 
-it("offers balanced end margins without discarding the lower-pressure 343-carton load",()=>{
+it("balances floor loads across 343 cartons and preserves the alternative end clearances",()=>{
   const request=order([49,49,49,48,48,60,40]);
   const input:MixInput={
     request,scope:"balance",limit:1,rearReserveMm:650,options:[{container:request.container,rate:1900}],
@@ -302,14 +302,22 @@ it("offers balanced end margins without discarding the lower-pressure 343-carton
   const best=[...plans].sort((a,b)=>mixCompare("space",a,b))[0];
   const next=best.loads[0];
   const lower=all.find(p=>(p.loads[0].screen?.door?.head??Infinity)<30)!.loads[0];
+  const spare=all.find(p=>(p.loads[0].screen?.door?.rear??0)>=670&&
+    (p.loads[0].screen?.support?.peakKg??Infinity)<510)!.loads[0];
+  const compact=all.find(p=>(p.loads[0].screen?.door?.head??0)>=31&&
+    (p.loads[0].screen?.gaps?.single??Infinity)<=70)!.loads[0];
   expect(best.added).toBe(100);
-  expect(next.screen?.door?.head).toBeGreaterThanOrEqual(30);
-  expect(next.screen?.door?.rear).toBeGreaterThanOrEqual(670);
+  expect(next.screen?.door?.head).toBeGreaterThanOrEqual(31);
+  expect(next.screen?.door?.rear).toBeGreaterThanOrEqual(650);
   expect(next.screen?.door?.top).toBeGreaterThanOrEqual(97);
-  expect(trace(next.plan)).toEqual(trace(lower.plan));
-  expect(Math.max(...bearingLoads(lower.plan.placements,lower.products).values())).toBeLessThan(462);
-  expect(Math.max(...bearingLoads(next.plan.placements,next.products).values())).toBeLessThan(574);
-  for(const load of [lower,next]){
+  const peak=(load:typeof next)=>Math.max(...bearingLoads(load.plan.placements,load.products).values());
+  expect(peak(lower)).toBeLessThan(462);
+  expect(peak(next)).toBeLessThan(499);
+  expect(peak(spare)).toBeLessThan(508);
+  expect(peak(compact)).toBeLessThan(574);
+  for(const load of [lower,next,spare,compact]){
+    expect(trace(load.plan)).toEqual(trace(lower.plan));
+    if(load!==lower)expect(load.screen?.door?.head).toBeGreaterThanOrEqual(31);
     const work={...request,container:load.plan.container,products:load.products};
     const restored=restorePackingSnapshot(work,load.plan);
     expect(restored.placements).toHaveLength(343);
@@ -328,14 +336,20 @@ it("offers balanced end margins without discarding the lower-pressure 343-carton
   }
 },60000);
 
-it("rejects a tighter pitch when the increased top load would exceed a rating",()=>{
+it.each([498,500])("checks all transferred loads against a %i kg carton rating",rating=>{
   const request=order([49,49,49,48,48,60,40]);
   request.container={...request.container,rearDoorClearanceMm:640};
-  for(const product of request.products)product.maxTopLoadKg=500;
+  for(const product of request.products)product.maxTopLoadKg=rating;
   const lower=completeMixOffer(request,()=>true)!;
   expect(lower.placements).toHaveLength(343);
-  expect(Math.max(...bearingLoads(lower.placements,request.products).values())).toBeLessThan(500);
-  expect(improveMixLoad(request,lower,()=>true,true)).toBe(lower);
+  const candidate=improveMixLoad(request,lower,()=>true,true);
+  expect(Math.max(...bearingLoads(candidate.placements,request.products).values())).toBeLessThanOrEqual(rating);
+  if(rating===498)expect(candidate).toBe(lower);
+  else{
+    expect(candidate).not.toBe(lower);
+    expect(mixScreen(candidate,reviewPlan(candidate,request.products)).door?.head).toBeGreaterThanOrEqual(31);
+    expect(trace(candidate)).toEqual(trace(lower));
+  }
   let calls=0;
   expect(improveMixLoad(request,lower,()=>++calls<5,true)).toBe(lower);
 },15000);

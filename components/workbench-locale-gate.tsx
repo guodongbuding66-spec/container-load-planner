@@ -137,6 +137,22 @@ const bootstrap = `(() => {
     gate.lang = language;
     gate.dir = language === "ar" ? "rtl" : "ltr";
     gate.setAttribute("data-pending", "");
+    // A keyboard user can request search before hydration or while CSS is
+    // in flight. Keep one intent on this gate only, never a query or keys.
+    function pendingSearch(event) {
+      if (!gate.isConnected || !gate.hasAttribute("data-pending")) {
+        window.removeEventListener("keydown",pendingSearch);
+        return;
+      }
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      if (event.key === "Escape") gate.openSearch = false;
+      if (event.repeat || !(event.ctrlKey || event.metaKey) || event.altKey ||
+          event.shiftKey || event.key.toLowerCase() !== "k") return;
+      event.preventDefault();
+      if (!gate.intakeFile) gate.openSearch = true;
+    }
+    gate.stopListening = () => window.removeEventListener("keydown",pendingSearch);
+    window.addEventListener("keydown",pendingSearch);
     setTimeout(() => {
       if (gate.hasAttribute("data-pending")) gate.setAttribute("data-slow", "");
     }, 8000);
@@ -216,12 +232,14 @@ export function WorkbenchLocaleGate() {
 }
 
 /** Called after the localized workbench, not just the language store, commits. */
-export function finishWorkbenchLocaleGate(accept:(file:File)=>void,park:(worker:Worker)=>void): (()=>void) | undefined {
-  const gate = document.getElementById(id) as (HTMLElement & {intakeFile?:File;warmWorker?:Worker;waitingForStyles?:boolean})|null;
-  if (!gate) return;
+export function finishWorkbenchLocaleGate(accept:(file:File)=>void,park:(worker:Worker)=>void,
+  readyForInput:(search:boolean)=>void): (()=>void) | undefined {
+  const gate = document.getElementById(id) as (HTMLElement & {intakeFile?:File;warmWorker?:Worker;waitingForStyles?:boolean;
+    openSearch?:boolean;stopListening?:()=>void})|null;
+  if (!gate) { readyForInput(false); return; }
   if (gate.waitingForStyles) {
     let cleanup: (() => void) | undefined;
-    const ready = () => { cleanup = finishWorkbenchLocaleGate(accept, park); };
+    const ready = () => { cleanup = finishWorkbenchLocaleGate(accept, park, readyForInput); };
     gate.addEventListener("cargofit-styled", ready, { once: true });
     return () => {
       gate.removeEventListener("cargofit-styled", ready);
@@ -234,6 +252,10 @@ export function finishWorkbenchLocaleGate(accept:(file:File)=>void,park:(worker:
   };
   // A native chooser can finish after the localized workbench has mounted.
   gate.addEventListener("cargofit-file",receive);
+  gate.stopListening?.();
+  delete gate.stopListening;
+  const search = Boolean(gate.openSearch && !gate.intakeFile);
+  delete gate.openSearch;
   if(gate.warmWorker){park(gate.warmWorker);delete gate.warmWorker;}
   if(gate.intakeFile){accept(gate.intakeFile);delete gate.intakeFile;}
   const restoreFocus=gate.shadowRoot?.activeElement?.tagName==="INPUT";
@@ -243,6 +265,7 @@ export function finishWorkbenchLocaleGate(accept:(file:File)=>void,park:(worker:
   gate.removeAttribute("dir");
   // Do not retain any strings from the previous language after startup.
   gate.shadowRoot?.replaceChildren();
+  readyForInput(search);
   if(restoreFocus)document.querySelector<HTMLButtonElement>('[data-testid="quick-manifest"]')?.focus({preventScroll:true});
   return ()=>gate.removeEventListener("cargofit-file",receive);
 }

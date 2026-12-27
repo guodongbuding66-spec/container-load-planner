@@ -57,6 +57,15 @@ function endReserve(candidate:MixPlan){
   return Math.min(screen.door.head-plan.clearance,screen.door.rear-plan.clearance-rear);
 }
 
+// Once the front target is met, prefer a lower peak over surplus
+// rear space. Missing pressure evidence cannot be scored as zero.
+function pressure(candidate:MixPlan){
+  const l=candidate.loads[0];
+  if(candidate.loads.length!==1||!l.plan.container.rearDoorClearanceMm||
+     !l.screen?.door||l.screen.door.head<l.plan.clearance+MIX_END_TARGET_MM)return Infinity;
+  return l.screen.support?.peakKg??Infinity;
+}
+
 export function mixCompare(goal:MixGoal,a:MixPlan,b:MixPlan){
   // Never buy a cheaper result by dropping required cartons or ignoring a blocked route.
   // No stop data leaves *every* shipment unverified, whether it uses one
@@ -66,7 +75,8 @@ export function mixCompare(goal:MixGoal,a:MixPlan,b:MixPlan){
   const count=a.loads.length-b.loads.length, space=b.utilization-a.utilization;
   const noAddition=Number(!a.added)-Number(!b.added);
   return gate||(goal==="money"?cost||count||space:goal==="handling"?noAddition||a.moves-b.moves||count||space:count||space)
-    ||b.added-a.added||a.moves-b.moves||sideReserve(b)-sideReserve(a)||endReserve(b)-endReserve(a);
+    ||b.added-a.added||a.moves-b.moves||sideReserve(b)-sideReserve(a)
+    ||pressure(a)-pressure(b)||endReserve(b)-endReserve(a);
 }
 
 function prepare(input:MixInput) {
@@ -213,8 +223,10 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
        (plan.loads[0].screen?.door?.head??Infinity)<base.clearance+MIX_END_TARGET_MM&&!exhausted()){
       const load=loads[0],work=source.get(load.plan);
       if(work){
-        const alternate=checkedLayout(load,work,true);
+        const choices:MixLoad[]=[];
+        const alternate=checkedLayout(load,work,true,choices);
         if(alternate!==load&&!exhausted())remember([alternate],autoLayout);
+        for(const option of choices)if(!exhausted())remember([option],autoLayout);
       }
     }
   }
@@ -300,12 +312,24 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
     refined.set(l.plan,next);
     return next;
   }
-  function checkedLayout(l:MixLoad,work:PackingRequest,compareEnds:boolean):MixLoad{
+  function checkedLayout(l:MixLoad,work:PackingRequest,compareEnds:boolean,choices?:MixLoad[]):MixLoad{
     try{
       // All required rows are accounted for across this fleet. Do not ask
       // the validator to find cartons from other vehicles in this one.
       const products=work.products.map(p=>p.mustLoad?{...p,mustLoad:false}:p);
-      const plan=improveMixLoad({...work,products},l.plan,()=>!exhausted(),compareEnds);
+      const alternatives:PackingResult[]=[];
+      const plan=improveMixLoad({...work,products},l.plan,()=>!exhausted(),compareEnds,alternatives);
+      const selected=validateLayout(l,work,products,plan);
+      if(choices)for(const candidate of alternatives){
+        if(exhausted())break;
+        const checked=validateLayout(l,work,products,candidate);
+        if(checked!==l)choices.push(checked);
+      }
+      return selected;
+    }catch{return l;}
+  }
+  function validateLayout(l:MixLoad,work:PackingRequest,products:ProductInput[],plan:PackingResult):MixLoad{
+    try{
       if(plan===l.plan||!plan.validation.valid||plan.container.id!==l.plan.container.id||
         plan.clearance!==l.plan.clearance||plan.palletization||plan.pallets?.length||
         plan.placements.length!==l.plan.placements.length)return l;

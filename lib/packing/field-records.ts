@@ -1,6 +1,6 @@
 import {parseFieldJson} from "./field-notice";
 import {analyzeFieldJournal,assertFieldContext,emptyFieldJournal,fieldContext,FieldEventError,MAX_FIELD_BYTES,mergeFieldJournals,parseFieldJournal,type FieldAtom,type FieldJournal} from "./field-journal";
-import {revisePackingResult} from "./engine";
+import {revisePackingResult} from "./engine-core";
 import type {DeliveryIdentity} from "./delivery-identity";
 import type {PackingResult,ProductInput} from "./types";
 

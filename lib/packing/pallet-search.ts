@@ -1,4 +1,4 @@
-import {restorePackingSnapshot} from "./engine";
+import {restorePackingSnapshot} from "./engine-core";
 import {auditPackingResult} from "./result-audit";
 import {parsePalletBuild} from "./loading-workflow";
 import {retainsLoadedRows} from "./set-utils";

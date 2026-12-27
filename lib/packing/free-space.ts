@@ -5,7 +5,7 @@ import {palletLoadEnvelope} from "./unit-envelope";
 import { certifiedModelGaps,modelClearanceBounds } from "./solid-space";
 import { cargoBodyParts, bodyContactArea,bodiesOverlap } from "./cargo-body";
 import { applyTypeSupport } from "./loading-rules";
-import { getOrientations, validatePacking } from "./engine";
+import { getOrientations, validatePacking } from "./engine-core";
 import { packagingReservations } from "./packaging";
 import { validatePalletizedCargo } from "./prebuilt-pallets";
 import type { BoundsBox } from "./inspection";

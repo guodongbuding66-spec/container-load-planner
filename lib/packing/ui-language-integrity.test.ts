@@ -11,6 +11,18 @@ const allKeys = Promise.all(locales.map(async code => {
   return Object.keys(dictionary.default);
 })).then(groups => new Set(groups.flat()));
 const tokens = (text: string) => (text.match(/\{\d+\}|\{\{[A-Za-z0-9_]+\}\}/gu) ?? []).sort().join(" ");
+function hasUnbalancedParentheses(value: string): boolean {
+  let depth = 0;
+  for (const c of value.normalize("NFKC")) {
+    if (c === "(") depth += 1;
+    if (c === ")") {
+      depth -= 1;
+      if (depth < 0) return true;
+    }
+  }
+  return depth !== 0;
+}
+
 const foreignScript = (language: UiLanguage, value: string) =>
   (language !== "ar" && /[\u0600-\u06ff]/u.test(value)) ||
   (language !== "ru" && /[\u0400-\u04ff]/u.test(value)) ||
@@ -40,6 +52,7 @@ describe("display text and round-trip file formats", () => {
       for (const key of keys) {
         const text = translateLocaleFromEnglish(key, code);
         if (!text?.trim() || tokens(key) !== tokens(text) || foreignScript(code, text) ||
+            (!hasUnbalancedParentheses(key) && hasUnbalancedParentheses(text)) ||
             /&\s*(?:amp|apos|quot|lt|gt)\s*;|^-\s/iu.test(text) ||
             /second budget expired|second recheck budget|orders? of magnitude|trial cartons per candidate|invite code|cartons and four cancellable|EACH path is checked|days and can be revoked|fleet handoff backup|runner plank skid|clearance at the front bulkhead|Drop\/Find Free Spot|formal release is blocked/iu.test(text) ||
             /top-move draft|equal-delivery tail|one-item load|measured-unit repacking|kg payload left|committed-container context|source-row ledger|solid-template record|seconds per batch|multi-carton kits|general top-load rating|selected multi-container plan|１０００ｍＡ|ムービー/iu.test(text)) {
@@ -58,6 +71,44 @@ describe("display text and round-trip file formats", () => {
       }
       expect(defects).toEqual([]);
     }, 25000);
+
+    it(code + " preserves vertical axes, zero limits and load-bearing terminology", async () => {
+      await prepareUiLanguage(code);
+      const t = (key: string) => translateLocaleFromEnglish(key, code)?.normalize("NFKC") ?? "";
+      const orientations = [
+        ["Upright (H vertical)", "H"],
+        ["Sideways (W vertical)", "W"],
+        ["Standing (L vertical)", "L"],
+      ] as const;
+      for (const [key, axis] of orientations) {
+        const value = t(key);
+        expect(value.match(/(?<!\p{Script=Latin})[HWL](?!\p{Script=Latin})/gu), value).toEqual([axis]);
+        expect(value, value).not.toMatch(/(?:poziom|غربا|horizontal)/iu);
+      }
+      for (const key of [
+        "Packaging bearing rules", "Bearing rules submitted. Recalculating.",
+        "Original bearing data was not provided.", "Bearing contact projection",
+        "Draft carton · Old → new top load · Rating", "Cumulative carton top load",
+        "Cumulative pallet top load", "Set cumulative top-load limit", "Overall peak top load",
+        "Upper load / limit kg", "Allowed upper SKUs (comma-separated)",
+        "{0} error(s) · {1} warning(s)", "{0} warning(s)",
+      ]) {
+        const value = t(key);
+        expect(value.length, key).toBeGreaterThan(0);
+        expect(value, key).not.toMatch(/\b(?:top[- ]?load|old|warning)\b|軸受|ベアリング|베어링|подшипни|łożysk|roulement|rodamiento|rolamento|cuscinetto|Verpackungslager/iu);
+        expect(value.match(/\(/g)?.length ?? 0, value).toBe(value.match(/\)/g)?.length ?? 0);
+      }
+      expect(t("Allowed upper SKUs (comma-separated)")).toContain("SKU");
+      expect(t("Upper load / limit kg")).toContain("/");
+      expect(t("Enter upper static load limit; 0 prohibits load")).toContain("0");
+      expect(t("Entered upper static load limit (0 prohibits load)")).toContain("0");
+      if (code === "ja") {
+        expect(t("Support must rest on the floor (Z=0).")).toContain("Z=0");
+        expect(t("Practical utilization must be between 50% and 95%.").match(/\d+/g)).toEqual(["50", "95"]);
+        expect(t("High-Friction Anti-Slip Rubber Mats (μ≈0.60)").match(/\d+(?:\.\d+)?/g)).toEqual(["0.60"]);
+        expect(t("Original bearing data was not provided.")).toContain("耐荷重");
+      }
+    });
 
     it(code + " keeps mutually exclusive actions, weights and states distinct", async () => {
       await prepareUiLanguage(code);

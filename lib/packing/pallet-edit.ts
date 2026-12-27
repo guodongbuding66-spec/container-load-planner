@@ -1,10 +1,12 @@
-import {inDeckFrame,physicalSize,yawFields} from "./pose-frame";
+import { turn, palletLocalBox, palletWorldBox } from "./pallet-frame";
+export { palletLocalBox, palletWorldBox } from "./pallet-frame";
+import {yawFields} from "./pose-frame";
 import {studioLocalVectorToWorld} from "./studio-rotation";
-import {deckSupportHeight,palletQuarterTurns,rotateDeckRect} from "./deck-support";
+import {deckSupportHeight,palletQuarterTurns} from "./deck-support";
 import {layerProductShape,palletLayerCopies,parsePalletLayerTemplates,type PalletLayerTemplate} from "./pallet-layer";
 import { MAX_VISIBLE_PLACEMENTS, pack, rebuildPlacementLayers, restorePackingSnapshot } from "./engine";
 import { bearingStatus } from "./bearing";
-import { bodyContactArea,quarterTurnOrientation } from "./cargo-body";
+import { bodyContactArea } from "./cargo-body";
 import { selectionBounds, type Delta } from "./plan-edit";
 import { packagingInterior } from "./packaging";
 import { specificationForPallet } from "./pallet-specifications";
@@ -38,16 +40,6 @@ export type PalletEdit =
   | {type:"lock-cargo";ids:string[];locked:boolean};
 const EPS=.0001;
 let serial=0;
-function turn(box:PlacedBox,times:number){let b={...box};for(let i=0;i<times;i++)b={...b,dx:b.dy,dy:b.dx,...quarterTurnOrientation(b)};return b;}
-/** Local X/Y follow the original pallet length/width; local Z=0 is the cargo deck surface. */
-export function palletLocalBox(b:PlacedBox,p:PlacedPallet):PlacedBox {
-  const times=palletQuarterTurns(p),local=inDeckFrame(b,p,true),[dx,dy]=physicalSize(p),r=rotateDeckRect(local,dx,dy,(4-times)%4),oriented=turn(local,(4-times)%4);
-  return {...oriented,x:r.x,y:r.y};
-}
-export function palletWorldBox(b:PlacedBox,p:PlacedPallet):PlacedBox {
-  const times=palletQuarterTurns(p),cross=p.orientation==="WLH",[dx,dy]=physicalSize(p),r=rotateDeckRect(b,cross?dy:dx,cross?dx:dy,times),oriented=turn(b,times);
-  return inDeckFrame({...oriented,x:r.x,y:r.y,palletIds:[p.id]},p,false);
-}
 /** Scene drags use world axes; editing inputs use the original pallet axes. */
 export function palletLocalDelta(delta:Delta,p:PlacedPallet):Delta{
   const [x,y,z]=studioLocalVectorToWorld({yawDeg:-(p.yawDeg??0)},[delta.x,delta.y,delta.z]);

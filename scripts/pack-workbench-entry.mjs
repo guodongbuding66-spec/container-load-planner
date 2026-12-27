@@ -29,14 +29,34 @@ export async function packWorkbench(page, dir = "out") {
     chunks.push("(()=>{" + source + "\n})();");
     page = page.replace(tag, "");
   }
-  chunks.push(await readFile(join(dir, runtime[1].slice(1)), "utf8"));
-  const source = chunks.join("\n");
-  const hash = createHash("sha256").update(source).digest("hex").slice(0, 24);
-  const entry = "/_next/static/chunks/workbench-main-" + hash + ".js";
-  await writeFile(join(dir, entry.slice(1)), source);
-  console.log("[workbench]", chunks.length, "scripts ->", entry, Buffer.byteLength(source));
-  page = page.replace(preload, '<link rel="preload" as="script" fetchPriority="high" href="' + entry + '"/>')
-    .replace(runtime[0], runtime[0].replace(runtime[1], entry).replace(' async=""', ' async="" fetchpriority="high"'));
+  // React and Next are shared by many releases. Cache their registrations
+  // independently from the order workflow, with no serial fetch waterfall.
+  if (chunks.length < 3 || !chunks[0].includes("react.dev/") ||
+      !chunks[1].includes("nextjs.org/") || !chunks[1].includes("react.dev/")) {
+    throw Error("Review workbench framework boundary");
+  }
+  const framework = chunks.splice(0, 2);
+  framework.push("self.__cargoFrameworkReady=true;self.dispatchEvent(new Event('cargo-framework'));");
+  const runtimeSource = await readFile(join(dir, runtime[1].slice(1)), "utf8");
+  // Only run the webpack loader once every initial module has registered.
+  // The browser may finish either asset first or recover one of them later.
+  chunks.push("(()=>{const start=()=>{\n" + runtimeSource + "\n};" +
+    "if(self.__cargoFrameworkReady)start();else self.addEventListener('cargo-framework',start,{once:true})})();");
+  async function emit(name, parts) {
+    const source = parts.join("\n");
+    const hash = createHash("sha256").update(source).digest("hex").slice(0, 24);
+    const url = "/_next/static/chunks/workbench-" + name + "-" + hash + ".js";
+    await writeFile(join(dir,url.slice(1)), source);
+    console.log("[workbench]", name, url, Buffer.byteLength(source));
+    return url;
+  }
+  const entry = await emit("main",chunks);
+  const vendor = await emit("vendor",framework);
+  const hints = [entry,vendor].map(href =>
+    '<link rel="preload" as="script" fetchPriority="high" href="' + href + '"/>').join("");
+  page = page.replace(preload, hints)
+    .replace(runtime[0], '<script src="' + vendor + '" async="" fetchpriority="high"></script>' +
+      runtime[0].replace(runtime[1], entry).replace(' async=""', ' async="" fetchpriority="high"'));
 
   // Resolve only real hashed assets at build time. Storage cannot supply a URL.
   const locales = {};
@@ -46,7 +66,7 @@ export async function packWorkbench(page, dir = "out") {
   }
   if (Object.keys(locales).length !== 12 || locales.common) throw Error("Unexpected workbench locale bundles");
   const bootstrap = "<script>(" + scheduleWorkbench.toString() + ")(" +
-    JSON.stringify(entry) + "," + JSON.stringify(locales) + ");</script>";
+    JSON.stringify(entry) + "," + JSON.stringify(locales) + "," + JSON.stringify(vendor) + ");</script>";
   return page.replace("</head>", () => bootstrap + "</head>").replace(
     /<link rel="stylesheet" href="(\/_next\/static\/css\/[a-f0-9]+\.css)" data-precedence="next"\/>/g,
     '<link rel="preload" as="style" href="$1" data-precedence="next" data-cargo-style=""/><noscript>$&</noscript>',
@@ -55,18 +75,22 @@ export async function packWorkbench(page, dir = "out") {
 
 // Serialized into /app only. A slow HTTP/2 stream is not a failed download.
 // Never race it with another copy. Retry once after an actual network error.
-export function scheduleWorkbench(entry, locales) {
+export function scheduleWorkbench(entry, locales, vendor) {
+  const pending = new Set([entry,vendor].filter(Boolean));
   function onError(event) {
     const script = event.target;
-    if (!(script instanceof HTMLScriptElement) || script.src !== location.origin + entry) return;
-    window.removeEventListener("error", onError, true);
+    if (!(script instanceof HTMLScriptElement)) return;
+    const asset = [...pending].find(path => script.src === location.origin + path);
+    if (!asset) return;
+    pending.delete(asset);
+    if (!pending.size) window.removeEventListener("error", onError, true);
     const gate = document.getElementById("cargo-workbench-locale-gate");
     let count = 0;
     const request = (done, failed) => {
       const retry = document.createElement("script");
       retry.async = true;
       retry.fetchPriority = "high";
-      retry.src = entry + "?retry=" + ++count;
+      retry.src = asset + "?retry=" + ++count;
       retry.onload = done;
       retry.onerror = () => { retry.remove(); failed(); };
       document.head.appendChild(retry);
@@ -100,7 +124,7 @@ export function scheduleWorkbench(entry, locales) {
 }
 
 // Pages does not infer a Link header from a preload with fetchPriority.
-// Advertise only the current immutable entry at /app. Keep the HTML preload
+// Advertise the immutable entry and its required styles at /app. Keep the HTML preload
 // for hosts that do not support Early Hints, and let the browser choose the
 // saved locale locally. Never send all language packs as preload hints.
 export function workbenchPreloadHeaders(html, headers) {
@@ -109,6 +133,20 @@ export function workbenchPreloadHeaders(html, headers) {
     throw Error("Missing or ambiguous workbench entry for preload");
   }
   const path = entries[0][1];
-  if (headers.includes("workbench-main-")) throw Error("Stale workbench preload");
-  return headers.trimEnd() + '\n\n/app\n  Link: <' + path + '>; rel=preload; as=script\n';
+  if (/workbench-(?:main|vendor)-/.test(headers)) throw Error("Stale workbench preload");
+  // The input gate waits for the stylesheet as well as the JS entry.
+  // Let the browser discover both from the response, even when the HTML
+  // body arrives slowly. Never promote a link from a different document.
+  const links = ["<" + path + ">; rel=preload; as=script"];
+  const vendors = [...html.matchAll(/<script src="(\/_next\/static\/chunks\/workbench-vendor-[0-9a-f]{24}\.js)"/g)];
+  if (vendors.length !== 1 || !html.includes('fetchPriority="high" href="' + vendors[0][1] + '"'))
+    throw Error("Missing or ambiguous workbench framework");
+  links.push("<" + vendors[0][1] + ">; rel=preload; as=script");
+  const styles = new Set();
+  for (const [, href] of html.matchAll(/<link rel="preload" as="style" href="([^"]+)" data-precedence="next" data-cargo-style=""\/>/g)) {
+    if (!/^\/_next\/static\/css\/[a-f0-9]+\.css$/.test(href)) throw Error("Unexpected workbench stylesheet");
+    styles.add(href);
+  }
+  for (const href of styles) links.push("<" + href + ">; rel=preload; as=style");
+  return headers.trimEnd() + "\n\n/app\n  Link: " + links.join(", ") + "\n";
 }

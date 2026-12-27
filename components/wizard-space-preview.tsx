@@ -24,10 +24,10 @@ export function WizardSpacePreview({space, started}:{space:ContainerSpec; starte
   const units = useDisplayMeasures();
   const viewport = useRef<HTMLDivElement>(null);
   const [requested, setRequested] = useState(() => typeof window !== "undefined" &&
-    (window.innerWidth > 900 || typeof window.IntersectionObserver !== "function"));
+    typeof window.IntersectionObserver !== "function");
   useEffect(() => {
     if (requested || !started || !viewport.current) return;
-    // On narrow screens the preview follows the order controls. Let an
+    // When the preview follows the order controls, let an
     // importer use them without downloading the offscreen WebGL renderer.
     const observer = new IntersectionObserver(entries => {
       if (!entries.some(entry => entry.isIntersecting)) return;
