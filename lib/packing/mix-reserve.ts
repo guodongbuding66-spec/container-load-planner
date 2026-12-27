@@ -18,3 +18,16 @@ export function mixVehicleForReserve(container:ContainerSpec,clearance:number,re
     ?{...container,rearDoorClearanceMm:extra}:container;
   return usableCargoLength(adjusted,clearance)>0?adjusted:undefined;
 }
+
+/** The physical gap already contains the wall allowance. A stricter
+ * equipment minimum still applies when the editable value is smaller. */
+export function mixEndMargins(
+  door:{head:number;rear:number},
+  plan:{clearance:number;container:Pick<ContainerSpec,"rearDoorClearanceMm">},
+  requestedMm:number,
+){
+  const minimum=Math.max(requestedMm,plan.clearance+(plan.container.rearDoorClearanceMm??0));
+  const head=door.head-plan.clearance;
+  const rear=door.rear-minimum;
+  return {minimum,head,rear:Math.abs(rear)<1e-7?0:rear};
+}

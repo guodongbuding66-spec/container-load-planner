@@ -4,7 +4,7 @@ import {ArrowLeft,Boxes,Plus,Play,Trash2} from "lucide-react";
 import {getLanguageMeta} from "../lib/packing/translate-ui";
 import {mixLabel} from "../lib/packing/mix-label";
 import {MixPasteUnits} from "./mix-paste-units";
-import {mixVehicleForReserve} from "../lib/packing/mix-reserve";
+import {mixEndMargins,mixVehicleForReserve} from "../lib/packing/mix-reserve";
 import {reserveCopy} from "../lib/packing/mix-reserve-copy";
 import {fromMillimeters,type LengthUnit,type WeightUnit} from "../lib/packing/units";
 import {parsePool,outsideEveryVehicle} from "../lib/packing/mix-import";
@@ -69,7 +69,6 @@ export function LoadMix({request,plan,custom,back}:Props){
   const reserved=rearReserveMm>0;
   const distance=(mm:number)=>fromMillimeters(mm,u.lengthUnit).toLocaleString(locale,{useGrouping:false,maximumFractionDigits:8})+" "+u.lengthUnit;
   const reserveLabel=reserved?distance(rearReserveMm):auto;
-  const minimumFor=(plan:PackingResult)=>Math.max(rearReserveMm,plan.clearance+(plan.container.rearDoorClearanceMm??0));
   const layout=request.loadingRules?.layout;
   const alternate=!!layout&&layout!=="auto";
   const [compareAuto,setCompareAuto]=useState(alternate);
@@ -219,9 +218,12 @@ export function LoadMix({request,plan,custom,back}:Props){
   const gapMargin=Math.min(internalMargin,boundaryMargin);
   const limitLabel=internalMargin<=boundaryMargin?t.cargoGaps:t.wallGaps;
   const door=load?.screen?.door;
+  const margins=load&&door?mixEndMargins(door,load.plan,rearReserveMm):undefined;
   const afterReserve=(l:MixLoad)=>{
     const d=l.screen?.door;
-    return d?[d.head,d.rear].map(v=>u.length(v-l.plan.clearance)).join(" / ")+" "+u.lengthUnit:"—";
+    if(!d)return "—";
+    const net=mixEndMargins(d,l.plan,rearReserveMm);
+    return [net.head,net.rear].map(u.length).join(" / ")+" "+u.lengthUnit;
   };
   // This is a display cue, independent of acceptance and release decisions.
   const near=(margin:number)=>margin>=0&&margin<=Math.max(10,load?.plan.clearance??0);
@@ -244,6 +246,7 @@ export function LoadMix({request,plan,custom,back}:Props){
       table[1].push(reserveLabel);
     }
     best.loads.forEach((l,k)=>{
+      const net=l.screen?.door&&mixEndMargins(l.screen.door,l.plan,rearReserveMm);
       const byId=new Map<string,[number,number]>();
       for(const b of l.plan.placements){
         const qty=byId.get(b.productId)??[0,0];
@@ -255,7 +258,7 @@ export function LoadMix({request,plan,custom,back}:Props){
           String(r.line),r.required?t.required:t.extra,pct(count/l.plan.metrics.loadedCount),fail,t[scope]]);
       });
       table.push([String(k+1),t.total,"","","","",String(l.plan.metrics.loadedCount),String(l.rate??""),currency,route,"","","",fail,t[scope],...inspectionValues(l),afterReserve(l),
-        ...(reserved?[distance(minimumFor(l.plan)),l.screen?.door?distance(Math.max(0,l.screen.door.rear-minimumFor(l.plan))):"—"]:[])]);
+        ...(reserved&&net?[distance(net.minimum),distance(net.rear)]:[])]);
     });
     best.left.forEach((n,i)=>{
       const r=rows[i];
@@ -412,25 +415,25 @@ export function LoadMix({request,plan,custom,back}:Props){
         <div data-alert={load.route!=="ok"}><span>{t.route}</span><b>{t[load.route]}</b>{load.routeReason&&load.routeReason!=="blocked"&&<small>{t[load.routeReason==="limit"?"limitPath":load.routeReason]}</small>}</div>
       </div>
       <div className={css.inspection} data-testid="mix-inspection">
-        {door&&<div className={css.rearResult} data-testid="mix-rear-result">
+        {door&&margins&&<div className={css.rearResult} data-testid="mix-rear-result">
           <span>{actual} <bdi dir="ltr">{distance(door.rear)}</bdi></span>
-          <span>{minimum} · <bdi>{reserved?distance(minimumFor(load.plan)):auto}</bdi></span>
-          {reserved&&<span data-alert={near(door.rear-minimumFor(load.plan))}>{extra} <bdi dir="ltr">{distance(Math.max(0,door.rear-minimumFor(load.plan)))}</bdi></span>}
+          <span>{minimum} · <bdi>{reserved?distance(margins.minimum):auto}</bdi></span>
+          {reserved&&<span data-alert={near(margins.rear)}>{extra} <bdi dir="ltr">{distance(margins.rear)}</bdi></span>}
         </div>}
         <dl>{inspectionValues(load).map((value,i)=>{
           const tight=door&&(i===1&&door.extraSide<=.0001||i===2&&door.top<=load.plan.clearance+.0001||
-            i===7&&Math.min(door.head,door.rear)<=load.plan.clearance+.0001);
+            i===7&&margins&&Math.min(margins.head,margins.rear)<=.0001);
           const state=load.screen?.securing;
           return <div key={i} data-tight={!!tight} data-near={
             i===4&&near(internalMargin)||i===5&&near(boundaryMargin)||
             !!door&&(i===1&&near(door.extraSide)||i===2&&near(door.top-load.plan.clearance)||
-              i===7&&near(Math.min(door.head,door.rear)-load.plan.clearance))}>
+              i===7&&!!margins&&near(Math.min(margins.head,margins.rear)))}>
             <dt>{inspectionLabels[i]}</dt>
             <dd>{i===6?<StatusBadge tone={state==="fail"?"danger":state==="unverified"?"warning":"neutral"}>{value}</StatusBadge>:<bdi dir="ltr">{value}</bdi>}</dd>
           </div>;
         })}</dl>
         <p className={css.cautions}>
-          {door&&<span>{t.netEnd} <bdi dir="ltr">{afterReserve(load)}</bdi></span>}
+          {door&&margins&&<span className={near(Math.min(margins.head,margins.rear))?css.gapNotice:undefined}>{t.netEnd} <bdi dir="ltr">{afterReserve(load)}</bdi></span>}
           {near(gapMargin)&&<strong className={css.gapNotice}>{limitLabel} · {t.nearLimit} <bdi dir="ltr">{u.length(gapMargin)} {u.lengthUnit}</bdi></strong>}
           <span>{t.screenNote}</span>
         </p>
