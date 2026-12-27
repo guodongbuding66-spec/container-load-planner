@@ -7,7 +7,7 @@ export type Stock = ProductInput & {boxes:PlacedBox[]; canTurn:boolean};
 type Column = {offset?:number;p:Stock; y:number; z:number; levels:number; layer:number; across:boolean; copies:number};
 type Wall = {capOnly?:boolean; columns:Column[]; depth:number; width:number; peak:number; low:number};
 type Group = {front:Wall[]; core:Wall[]; tails:Wall[]};
-type Room = {reserve?:number; length:number; width:number; height:number; wall:number};
+type Room = {reserve?:number; rear?:number; length:number; width:number; height:number; wall:number};
 type Budget = ()=>boolean;
 type Bridge = {across:Stock; side:Stock; repeats:number; layers:number; width:number};
 const EPS=0.0001;
@@ -559,7 +559,8 @@ function expand(walls:Wall[],room:Room,length:number,centre=false) {
   const usable=room.length-length;
   const reserve=room.reserve??10;
   const limit=centre?Math.max(0,TRANSPORT_WALL_VOID_REVIEW_MM-reserve-20):50;
-  const head=Math.min(limit,usable/2,usable-30);
+  const rear=Math.max(30,room.rear??0);
+  const head=Math.max(0,Math.min(limit,usable/2,usable-rear));
   let start=head;
   for(const w of walls){
     for(const {p,y,z,levels,layer,across,copies,offset=0} of w.columns){
@@ -581,7 +582,7 @@ function expand(walls:Wall[],room:Room,length:number,centre=false) {
     moment+=b.weight*(b.x+b.dx/2);
   }
   if(weight>0&&moment<.4*room.length*weight){
-     const shift=Math.min(usable-30-head,TRANSPORT_WALL_VOID_REVIEW_MM-reserve-20-head,
+     const shift=Math.min(usable-rear-head,TRANSPORT_WALL_VOID_REVIEW_MM-reserve-20-head,
        Math.ceil(.42*room.length-moment/weight));
      if(shift>0)for(const b of placements)b.x+=shift;
   }
@@ -629,7 +630,7 @@ export function* continuousWalls(stock:Stock[],room:Room,allow:()=>boolean):Gene
   if(long.length>3 || !allow())return;
 
   const seen=new Set<string>();
-  const maxLength=room.length-Math.max(30,35-(room.reserve??10));
+  const maxLength=room.length-Math.max(30,room.rear??0,35-(room.reserve??10));
   let shared:{choices:ReturnType<typeof shortChoices>; work:number}|undefined;
   for(const {extra,deep,double} of phases) {
     if(extra&&short.length<3)continue;
@@ -661,7 +662,7 @@ export function* continuousWalls(stock:Stock[],room:Room,allow:()=>boolean):Gene
       const recoverable=runs.tails.reduce((sum,w)=>double?sum+w.depth:Math.max(sum,w.depth),0);
       for(const {middle,depth} of choices) {
         if(++tests>(deep?26000:10000)||!more())break runsLoop;
-        if(used+depth>room.length-30+recoverable+EPS)continue;
+        if(used+depth>maxLength+recoverable+EPS)continue;
         for(const walls of interleave(runs,middle,room,double)) {
           if(!more())break runsLoop;
           const length=walls.reduce((sum,w)=>sum+w.depth,0);
@@ -754,7 +755,7 @@ export function* sharedDeckWalls(stock:Stock[],room:Room,allow:Budget):Generator
       const tail=courses.pop()!;
       const order=[...front,...[deck,...courses].sort(byHeight),tail];
       const length=order.reduce((sum,w)=>sum+w.depth,0);
-      if(length+60>room.length||!continuous(order,room))continue;
+      if(length+Math.max(60,room.rear??0)>room.length||!continuous(order,room))continue;
       yield expand(order,room,length,true);
     }
   }

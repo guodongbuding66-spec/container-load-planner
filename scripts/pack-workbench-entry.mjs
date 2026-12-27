@@ -90,3 +90,17 @@ function scheduleWorkbench(entry, locales) {
     }
   } catch { /* Storage may be unavailable. Normal import() still works. */ }
 }
+
+// Pages does not infer a Link header from a preload with fetchPriority.
+// Advertise only the current immutable entry at /app. Keep the HTML preload
+// for hosts that do not support Early Hints, and let the browser choose the
+// saved locale locally. Never send all language packs as preload hints.
+export function workbenchPreloadHeaders(html, headers) {
+  const entries = [...html.matchAll(/<script src="(\/_next\/static\/chunks\/workbench-main-[0-9a-f]{24}\.js)"/g)];
+  if (entries.length !== 1 || !html.includes('fetchPriority="high" href="' + entries[0][1] + '"')) {
+    throw Error("Missing or ambiguous workbench entry for preload");
+  }
+  const path = entries[0][1];
+  if (headers.includes("workbench-main-")) throw Error("Stale workbench preload");
+  return headers.trimEnd() + '\n\n/app\n  Link: <' + path + '>; rel=preload; as=script\n';
+}

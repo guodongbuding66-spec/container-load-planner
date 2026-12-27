@@ -44,31 +44,37 @@ type FieldKey =
   | "destination"
   | "unloadStop";
 
+// Localized field names are shared by the text and spreadsheet examples.
+const aliases = {
+  length: "長度|長さ|長|الطول|Länge|largo|longueur|lunghezza|길이|lengte|długość|comprimento|длина",
+  width: "寬度|寬|幅|العرض|Breite|ancho|largeur|larghezza|너비|breedte|szerokość|largura|ширина",
+  height: "高さ|الارتفاع|Höhe|alto|hauteur|altezza|높이|hoogte|wysokość|altura|высота",
+  weight: "單箱毛重|الوزن الإجمالي|Bruttogewicht|peso bruto|poids brut|peso lordo|総重量|총중량|brutogewicht|masa brutto|масса брутто",
+  quantity: "箱數|數量|الكمية|Anzahl|cantidad|quantité|quantità|수량|aantal|liczba sztuk|quantidade|количество",
+};
+
 const HEADER_RULES: Array<{ key: FieldKey; pattern: RegExp }> = [
-  { key: "sku", pattern: /^(sku|item(\s*no\.?|\s*code)?|model|货号|型号|编码|品号)$/i },
-  { key: "name", pattern: /^(name|product(\s*name)?|description|desc|品名|产品名称|货物名称)$/i },
-  { key: "dims", pattern: /^(size|dim(ension)?s?|l\s*[*x×]\s*w\s*[*x×]\s*h|外箱尺寸|箱规|尺寸|规格)$/i },
-  { key: "length", pattern: /^(l|len(gth)?|长|外箱长)(\s*\([^)]+\))?$/i },
-  { key: "width", pattern: /^(w|wid(th)?|宽|外箱宽)(\s*\([^)]+\))?$/i },
-  { key: "height", pattern: /^(h|hei(ght)?|高|外箱高)(\s*\([^)]+\))?$/i },
-  { key: "weight", pattern: /^(g\.?w\.?|gross(\s*weight)?|wt|weight|毛重|单箱毛重|重量)(\s*\([^)]+\))?$/i },
-  { key: "quantity", pattern: /^(qty|quantity|ctns?|cartons?|pcs|boxes|箱数|数量|需求箱数|件数)$/i },
-  { key: "customer", pattern: /^(customer|buyer|consignee|client|客户|收货人|买家)$/i },
+  { key: "sku", pattern: /^(sku|item(\s*no\.?|\s*code)?|model|货号|型号|编码|品号|貨號|型號|編碼|品號)$/i },
+  { key: "name", pattern: /^(name|product(\s*name)?|description|desc|品名|产品名称|货物名称|產品名稱|貨物名稱|الاسم|Bezeichnung|Nombre|Nom|Nome|품명|Naam|Nazwa|Название)$/i },
+  { key: "dims", pattern: /^(size|dim(ension)?s?|l\s*[*x×]\s*w\s*[*x×]\s*h|外箱尺寸|箱规|尺寸|规格|箱規|規格|الأبعاد|Maße|Dimensiones|Dimensioni|寸法|규격|Afmetingen|Wymiary|Dimensões|Размеры)$/i },
+  { key: "length", pattern: new RegExp(String.raw`^(l|len(gth)?|长|外箱长|${aliases.length})(\s*\([^)]+\))?$`, "i") },
+  { key: "width", pattern: new RegExp(String.raw`^(w|wid(th)?|宽|外箱宽|${aliases.width})(\s*\([^)]+\))?$`, "i") },
+  { key: "height", pattern: new RegExp(String.raw`^(h|hei(ght)?|高|外箱高|${aliases.height})(\s*\([^)]+\))?$`, "i") },
+  { key: "weight", pattern: new RegExp(String.raw`^(g\.?w\.?|gross(\s*weight)?|wt|weight|毛重|单箱毛重|重量|${aliases.weight})(\s*\([^)]+\))?$`, "i") },
+  { key: "quantity", pattern: new RegExp(String.raw`^(qty|quantity|ctns?|cartons?|pcs|boxes|箱数|数量|需求箱数|件数|${aliases.quantity})$`, "i") },
+  { key: "customer", pattern: /^(customer|buyer|consignee|client|客户|收货人|买家|客戶|العميل|Kunde|Cliente|顧客|고객|Klant|Klient|Клиент)$/i },
   { key: "destination", pattern: /^(dest(ination)?|port|pod|目的港|目的地|站点)$/i },
-  { key: "unloadStop", pattern: /^(stop|unload(\s*stop|\s*order)?|卸货顺序|卸货站点|顺序)$/i },
+  { key: "unloadStop", pattern: /^(stop|unload(\s*stop|\s*order)?|卸货顺序|卸货站点|顺序|卸貨順序|順序|ترتيب التفريغ|Entladereihenfolge|Orden de descarga|Ordre de déchargement|Ordine di scarico|荷下ろし順|하역 순서|Losvolgorde|Kolejność rozładunku|Ordem de descarga|Порядок разгрузки)$/i },
 ];
 
 export function parseCombinedDimensions(raw: string): { l: number; w: number; h: number; unit?: LengthUnit } | null {
-  // Two explicit axis separators leave decimal commas unambiguous.
-  // In comma-only strings the commas continue to delimit the axes.
-  const normalized = (raw.match(/[*x×X\/]/g) ?? []).length === 2 ? raw.replaceAll(",", ".") : raw;
-  const m = normalized.trim().match(
-    /^([+-]?\d+(?:\.\d+)?)\s*(mm|cm|m|in|ft|"|″)?\s*[*x×X\/,]\s*([+-]?\d+(?:\.\d+)?)\s*(mm|cm|m|in|ft|"|″)?\s*[*x×X\/,]\s*([+-]?\d+(?:\.\d+)?)\s*(mm|cm|m|in|ft|"|″)?$/i,
-  );
-  if (!m) return null;
-  const [l,w,h] = [m[1],m[3],m[5]].map(Number);
+  // Delimit the axes before reading decimal commas in individual measurements.
+  const tokens = raw.split((raw.match(/[*x×X\/]/g) ?? []).length === 2 ? /[*x×X\/]/ : /[*x×X\/,]/);
+  if (tokens.length !== 3) return null;
+  const axes = tokens.map(token => token.trim().match(/^([+-]?\d+(?:[.,]\d+)*)\s*(mm|cm|m|in|ft|"|″)?$/i));
+  const [l,w,h] = axes.map(axis => parseNumber(axis?.[1]));
   if (![l,w,h].every(v => Number.isFinite(v) && v > 0)) return null;
-  const explicit = [m[2],m[4],m[6]].filter(Boolean).map(v => /["″]/.test(v) ? "in" : v.toLowerCase());
+  const explicit = axes.flatMap(axis => axis?.[2] ? [/["″]/.test(axis[2]) ? "in" : axis[2].toLowerCase()] : []);
   // Mixed unit axes must be split into explicit columns rather than silently using the last suffix.
   if (new Set(explicit).size > 1) return null;
   return {l,w,h,unit:explicit[0] as LengthUnit | undefined};
@@ -113,6 +119,13 @@ function splitLine(line: string, delimiter: string, preserve = false): string[] 
   return result;
 }
 
+function smartDelimiter(first: string) {
+  if (first.includes("\t")) return "\t";
+  if (first.includes("|")) return "|";
+  // A semicolon table may also contain decimal commas, including in its first row.
+  return first.includes(";") && splitLine(first, ";").length >= 4 ? ";" : ",";
+}
+
 function mapSmartColumns(firstCells: string[]) {
   const colMap: Partial<Record<FieldKey, number>> = {};
   firstCells.forEach((cell, idx) => {
@@ -127,31 +140,44 @@ function mapSmartColumns(firstCells: string[]) {
   return colMap;
 }
 
-function parseNumber(val: string | undefined): number {
+// Parse one token only after CSV/tab/column splitting. For measurements, a single
+// "1,234" can mean 1.234 or 1234. Require an unambiguous value instead of guessing.
+function parseNumber(val: string | undefined, integer = false): number {
   if (!val) return NaN;
-  const cleaned = val.replace(/,/g, "").replace(/\s*(mm|cm|m|in|kg|kgs|lb|lbs|ctns?|pcs|"|″)$/i, "").trim();
-  if (!cleaned) return NaN;
-  return Number(cleaned);
+  const value = val.trim().replace(/\s*(mm|cm|m|in|ft|kg|kgs|lb|lbs|ctns?|pcs|"|″)$/i, "");
+  if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)) return Number(value);
+  if (/^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(value)) {
+    if (!integer && !value.includes(".") && value.indexOf(",") === value.lastIndexOf(",")) return NaN;
+    return Number(value.replaceAll(",", ""));
+  }
+  if (/^[+-]?(?:\d+|[1-9]\d{0,2}(?:\.\d{3})+),\d+$/.test(value)) {
+    return Number(value.replaceAll(".", "").replace(",", "."));
+  }
+  return NaN;
 }
+
+const messageWeight = new RegExp(String.raw`(?:单箱毛重|毛重|重量|gross\s*weight|weight|(?<![\w.-])g\.?w\.?|${aliases.weight})\s*[:：=]?\s*([+-]?\d+(?:[.,]\d+)*)\s*(kg|lbs?|kgs)?`, "i");
+const messageQuantity = new RegExp(String.raw`(?:箱数|数量|qty|quantity|${aliases.quantity})\s*[:：=]?\s*([+-]?\d+(?:[.,]\d+)*)`, "i");
+const messageDimensions = new RegExp(String.raw`(?:长|宽|高|\d\s*[x×*]\s*\d|\blength\b|${aliases.length})`, "i");
 
 /** Labelled customer messages are deterministic inputs, not guessed table columns. */
 function parseCustomerMessage(text: string, lengthOverride?: LengthUnit, weightOverride?: WeightUnit): SmartImportResult | null {
   const lines = text.split(/[\r\n；;]+/).map(s => s.trim()).filter(Boolean);
-  if (!lines.some(s => /(?:毛重|重量|weight)\s*[:：=]?\s*[+-]?\d/i.test(s) && /(?:长|宽|高|\d\s*[x×*]\s*\d|\blength\b)/i.test(s))) return null;
+  if (!lines.some(s => messageWeight.test(s) && messageDimensions.test(s))) return null;
   const rows: SmartImportRow[] = lines.slice(0,MAX_CSV_ROWS+1).map((original, idx) => {
     const line = original.replace(/毫米/g,"mm").replace(/厘米|公分/g,"cm").replace(/英寸/g,"in").replace(/公斤|千克/g,"kg").replace(/磅/g,"lb");
-    const sku = line.match(/(?:货号|型号|SKU)\s*[:：=]?\s*([\w.-]+)/i)?.[1] ?? `TEXT-${idx + 1}`;
-    const number = "([+-]?\\d+(?:\\.\\d+)?)";
+    const sku = line.match(/(?:货号|型号|貨號|型號|SKU)\s*[:：=]?\s*([\w.-]+)/i)?.[1] ?? `TEXT-${idx + 1}`;
+    const number = "([+-]?\\d+(?:[.,]\\d+)*)";
     const axis = (labels: string) => line.match(new RegExp(`(?:${labels})\\s*[:：=]?\\s*${number}\\s*(mm|cm|in|m)?`,"i"));
-    const axes = [axis("外箱长|长度|长|length|\\bL"),axis("外箱宽|宽度|宽|width|\\bW"),axis("外箱高|高度|高|height|\\bH")];
-    const combined = line.match(/[+-]?\d+(?:\.\d+)?\s*(?:mm|cm|in|m)?\s*[x×*]\s*[+-]?\d+(?:\.\d+)?\s*(?:mm|cm|in|m)?\s*[x×*]\s*[+-]?\d+(?:\.\d+)?\s*(?:mm|cm|in|m)?/i);
+    const axes = [axis(`外箱长|长度|长|length|\\bL|${aliases.length}`),axis(`外箱宽|宽度|宽|width|\\bW|${aliases.width}`),axis(`外箱高|高度|高|height|\\bH|${aliases.height}`)];
+    const combined = line.match(/[+-]?\d+(?:[.,]\d+)*\s*(?:mm|cm|in|m)?\s*[x×*]\s*[+-]?\d+(?:[.,]\d+)*\s*(?:mm|cm|in|m)?\s*[x×*]\s*[+-]?\d+(?:[.,]\d+)*\s*(?:mm|cm|in|m)?/i);
     const dims = combined ? parseCombinedDimensions(combined[0]) : null;
-    const dimension = (i: number) => axes[i] ? toMillimeters(Number(axes[i]![1]),lengthOverride ?? axes[i]![2]?.toLowerCase() as LengthUnit ?? "mm") : dims ? toMillimeters([dims.l,dims.w,dims.h][i],lengthOverride ?? dims.unit ?? "mm") : 0;
-    const weight = line.match(/(?:单箱毛重|毛重|重量|gross\s*weight|weight|g\.?w\.?)\s*[:：=]?\s*([+-]?\d+(?:\.\d+)?)\s*(kg|lbs?|kgs)?/i);
-    const qty = line.match(/(?:箱数|数量|qty|quantity)\s*[:：=]?\s*([+-]?\d+(?:\.\d+)?)/i) ?? line.match(/([+-]?\d+(?:\.\d+)?)\s*(?:箱|cartons?\b|ctns?\b)/i);
+    const dimension = (i: number) => axes[i] ? toMillimeters(parseNumber(axes[i]![1]),lengthOverride ?? axes[i]![2]?.toLowerCase() as LengthUnit ?? "mm") : dims ? toMillimeters([dims.l,dims.w,dims.h][i],lengthOverride ?? dims.unit ?? "mm") : 0;
+    const weight = line.match(messageWeight);
+    const qty = line.match(messageQuantity) ?? line.match(/([+-]?\d+(?:[.,]\d+)*)\s*(?:箱|cartons?\b|ctns?\b)/i);
     const lengthMm=dimension(0),widthMm=dimension(1),heightMm=dimension(2);
-    const weightKg=weight ? toKilograms(Number(weight[1]),weightOverride ?? (/^lb/i.test(weight[2] ?? "") ? "lb" : "kg")) : 0;
-    const quantity=qty ? Number(qty[1]) : 0;
+    const weightKg=weight ? toKilograms(parseNumber(weight[1]),weightOverride ?? (/^lb/i.test(weight[2] ?? "") ? "lb" : "kg")) : 0;
+    const quantity=qty ? parseNumber(qty[1], true) : 0;
     const errors:string[]=[];
     if (lines.length > MAX_CSV_ROWS) errors.push("订单行超过 10,000 行 / Order exceeds 10,000 rows");
     if (![lengthMm,widthMm,heightMm].every(n=>Number.isFinite(n)&&n>0)) errors.push("请补全正数长宽高及单位 / Enter positive dimensions and units");
@@ -187,7 +213,6 @@ export function parseSmartCargoText(
   }
 
   const firstLine = rawLines[0];
-  const delimiter = firstLine.includes("\t") ? "\t" : firstLine.includes("|") ? "|" : ",";
   const invalidResult = (message: string): SmartImportResult => ({
     rows:[{rowIndex:1,sku:"CSV",name:"CSV",lengthMm:0,widthMm:0,heightMm:0,weightKg:0,quantity:0,errors:[message]}],
     detectedLengthUnit:overrideLengthUnit??"mm",detectedWeightUnit:overrideWeightUnit??"kg",headerMatched:false,validCount:0,errorCount:1,
@@ -195,6 +220,7 @@ export function parseSmartCargoText(
   if (new TextEncoder().encode(text).byteLength > MAX_CSV_BYTES) return invalidResult("导入文件超过 5 MB / Import exceeds 5 MB");
   const message = parseCustomerMessage(text, overrideLengthUnit, overrideWeightUnit);
   if (message) return message;
+  const delimiter = smartDelimiter(firstLine);
   let records: string[][];
   try { records = delimiter === "," ? parseCsvRecords(text) : rawLines.map(line => splitLine(line, delimiter)); }
   catch { return invalidResult("CSV 引号或分隔格式无效 / Invalid CSV quotes or delimiters"); }
@@ -224,6 +250,22 @@ export function parseSmartCargoText(
     let h = NaN;
     let rowLenUnit: LengthUnit = lengthUnit;
     let weight = NaN;
+    let rowWeightUnit = weightUnit;
+    const readWeight = (cell: string | undefined) => {
+      if (cell && /(?:mm|cm|in|ft|m|"|″|ctns?|pcs)$/i.test(cell.trim())) return NaN;
+      const unit = cell?.trim().match(/(kgs?|lbs?)$/i)?.[1];
+      if (unit && !overrideWeightUnit) rowWeightUnit = /^lb/i.test(unit) ? "lb" : "kg";
+      return parseNumber(cell);
+    };
+    const readAxis = (cell: string | undefined) => {
+      if (cell && /(?:kgs?|lbs?|ctns?|pcs)$/i.test(cell.trim())) return NaN;
+      const suffix = cell?.trim().match(/(mm|cm|in|ft|m|"|″)$/i)?.[1]?.toLowerCase();
+      const value = parseNumber(cell);
+      if (!suffix || overrideLengthUnit) return value;
+      explicitDimensions = true;
+      const unit = /["″]/.test(suffix) ? "in" : suffix as LengthUnit;
+      return toMillimeters(value, unit) / toMillimeters(1, rowLenUnit);
+    };
     let qty = NaN;
     let autoQuantity = false;
     let customer: string | undefined;
@@ -243,19 +285,19 @@ export function parseSmartCargoText(
           if (parsed.unit && !overrideLengthUnit) rowLenUnit = parsed.unit;
         }
       }
-      if (!Number.isFinite(l) && colMap.length !== undefined) l = parseNumber(cells[colMap.length]);
-      if (!Number.isFinite(w) && colMap.width !== undefined) w = parseNumber(cells[colMap.width]);
-      if (!Number.isFinite(h) && colMap.height !== undefined) h = parseNumber(cells[colMap.height]);
-      if (colMap.weight !== undefined) weight = parseNumber(cells[colMap.weight]);
+      if (!Number.isFinite(l) && colMap.length !== undefined) l = readAxis(cells[colMap.length]);
+      if (!Number.isFinite(w) && colMap.width !== undefined) w = readAxis(cells[colMap.width]);
+      if (!Number.isFinite(h) && colMap.height !== undefined) h = readAxis(cells[colMap.height]);
+      if (colMap.weight !== undefined) weight = readWeight(cells[colMap.weight]);
       if (colMap.quantity !== undefined) {
         const value = cells[colMap.quantity]?.trim() ?? "";
         autoQuantity = value === "";
-        qty = autoQuantity ? 0 : parseNumber(value);
+        qty = autoQuantity ? 0 : parseNumber(value, true);
       }
       if (colMap.customer !== undefined && cells[colMap.customer]) customer = cells[colMap.customer];
       if (colMap.destination !== undefined && cells[colMap.destination]) destination = cells[colMap.destination];
       if (colMap.unloadStop !== undefined && cells[colMap.unloadStop]) {
-        const st = parseNumber(cells[colMap.unloadStop]);
+        const st = parseNumber(cells[colMap.unloadStop], true);
         if (Number.isInteger(st) && st > 0) unloadStop = st;
       }
     } else {
@@ -265,20 +307,21 @@ export function parseSmartCargoText(
       sku = cells[0] || `SKU-${idx + 1}`;
       name = sku;
       const combined = cells[1] ? parseCombinedDimensions(cells[1]) : null;
+      if (cells.slice(combined ? 4 : 6).some(c => c.trim())) errors.push("数据列数超过表头 / Extra data columns");
       if (combined) {
         if (combined.unit) explicitDimensions = true;
         l = combined.l;
         w = combined.w;
         h = combined.h;
         if (combined.unit && !overrideLengthUnit) rowLenUnit = combined.unit;
-        weight = parseNumber(cells[2]);
-        qty = parseNumber(cells[3]);
+        weight = readWeight(cells[2]);
+        qty = parseNumber(cells[3], true);
       } else {
-        l = parseNumber(cells[1]);
-        w = parseNumber(cells[2]);
-        h = parseNumber(cells[3]);
-        weight = parseNumber(cells[4]);
-        qty = parseNumber(cells[5]);
+        l = readAxis(cells[1]);
+        w = readAxis(cells[2]);
+        h = readAxis(cells[3]);
+        weight = readWeight(cells[4]);
+        qty = parseNumber(cells[5], true);
       }
     }
 
@@ -299,7 +342,7 @@ export function parseSmartCargoText(
       lengthMm: Number.isFinite(l) ? Number(toMillimeters(l, rowLenUnit).toFixed(2)) : 0,
       widthMm: Number.isFinite(w) ? Number(toMillimeters(w, rowLenUnit).toFixed(2)) : 0,
       heightMm: Number.isFinite(h) ? Number(toMillimeters(h, rowLenUnit).toFixed(2)) : 0,
-      weightKg: Number.isFinite(weight) ? Number(toKilograms(weight, weightUnit).toFixed(3)) : 0,
+      weightKg: Number.isFinite(weight) ? Number(toKilograms(weight, rowWeightUnit).toFixed(3)) : 0,
       quantity: Number.isFinite(qty) ? qty : 0,
       ...(autoQuantity ? { autoQuantity: true } : {}),
       customer,
@@ -338,7 +381,7 @@ export function suggestSmartCargoCorrection(
   // Quoted multiline records and free-form customer messages require manual review.
   if (!records.length || records.length !== parsed.rows.length + Number(parsed.headerMatched)) return;
   const first = lines[records[0]].trim();
-  const sep = first.includes("\t") ? "\t" : first.includes("|") ? "|" : ",";
+  const sep = smartDelimiter(first);
   const mapped = parsed.headerMatched ? mapSmartColumns(splitLine(first, sep)) : undefined;
   const candidate = lines.slice();
   const changed: number[] = [];

@@ -1,4 +1,6 @@
 import type {UiLanguage} from "./ui-locales.ts";
+import {installFeatureCopy, restoreBrowserLabels, sharedEnglishKeys} from "./browser-feature-copy.ts";
+import {ENGLISH} from "./ui-language.ts";
 
 type Language = Exclude<UiLanguage, "zh" | "en">;
 type Labels = Readonly<Record<string,string>>;
@@ -21,6 +23,8 @@ const loaders = {
   "nl": () => import(/* webpackChunkName: "locale-nl" */ "./ui-supplement/nl.ts"),
 } satisfies Record<Language, () => Promise<{default: Labels}>>;
 const cache = new Map<UiLanguage,Labels>();
+let sharedKeys: string[] | undefined;
+type BrowserPack = {tables: readonly unknown[]; keys: string[]; values: string[]; indexed: (string | null)[]};
 let dictionary: Pick<typeof import("./ui-locales.ts"),"translateLocaleFromEnglish"> | undefined;
 export function preparedLocaleFromEnglish(text:string,language:UiLanguage) {
   return dictionary?.translateLocaleFromEnglish(text,language);
@@ -38,6 +42,13 @@ export function prepareUiLanguage(language: UiLanguage): Promise<void> | undefin
     ? {translateLocaleFromEnglish:supplementalLabel}
     : import(/* webpackChunkName: "locale-common" */ "./ui-locales.ts");
   const ready = Promise.all([loaders[language](),lookup]).then(([module,shared]) => {
+    if (process.env.NEXT_PUBLIC_PACKED_LOCALES === "1") {
+      const pack = (module as {packed?:BrowserPack}).packed;
+      if (!pack) throw Error("Missing browser language pack");
+      restoreBrowserLabels(module.default, pack.values, pack.keys);
+      restoreBrowserLabels(module.default, pack.indexed, sharedKeys ??= sharedEnglishKeys(ENGLISH));
+      installFeatureCopy(language, pack.tables);
+    }
     dictionary=shared;
     cache.set(language,module.default);
   }).finally(() => pending.delete(language));

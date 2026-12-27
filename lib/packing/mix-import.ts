@@ -63,10 +63,11 @@ export function parsePool(text:string,length:LengthUnit,weight:WeightUnit,stopLa
         if(dims.unit)remember(dims.unit,"length");
       }
       if(!["length","width","height","weight"].includes(key))return v;
-      const number=v.match(/^(\d+(?:[.,]\d+)?|[.,]\d+)\s*([a-z]+|["″])?$/i);
+      const number=v.match(/^(\d+(?:[.,]\d+)*|[.,]\d+)\s*([a-z]+|["″])?$/i);
       if(!number)throw Error("#"+(i+1));
       if(number[2])remember(number[2],key==="weight"?"weight":"length");
-      return number[1].replace(",",".");
+      // Preserve grouping and decimal punctuation for the shared parser.
+      return number[1].replace(/^,/,"0,");
     }));
   });
   if(lengths.size>1||weights.size>1)throw Error("units");

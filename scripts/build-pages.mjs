@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { copyFile, readFile, readdir, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { packWorkbench } from "./pack-workbench-entry.mjs";
+import { packWorkbench, workbenchPreloadHeaders } from "./pack-workbench-entry.mjs";
 import { warmWorkbenchNavigation } from "./warm-workbench-navigation.mjs";
 
 const next = fileURLToPath(new URL("../node_modules/next/dist/bin/next", import.meta.url));
@@ -95,7 +95,10 @@ if (existsSync("out/app.html")) {
   const page = await readFile("out/app.html", "utf8");
   if (page.includes('id="cargo-workbench-locale-gate"')) {
     await warmWorkbenchNavigation(page);
-    await writeFile("out/app.html", await packWorkbench(page));
+    const packed = await packWorkbench(page);
+    const headers = await readFile("out/_headers", "utf8");
+    await writeFile("out/app.html", packed);
+    await writeFile("out/_headers", workbenchPreloadHeaders(packed, headers));
   }
 }
 

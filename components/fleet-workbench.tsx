@@ -25,6 +25,7 @@ import type {PackingResult,ProductInput,PlacedBox} from "../lib/packing/types";
 import css from "./fleet-workbench.module.css";
 
 const ContainerScene=deferredPanel(()=>import("./container-scene").then(m=>m.ContainerScene),{
+  sceneBoundary:true,
   loading:()=> <div className="scene-loading" role="status">{tr("计算中")}…</div>
 });
 type Direction="load"|"unload";
@@ -200,7 +201,7 @@ export function FleetWorkbench({plan,palletIds,cartons,products,demoOrder=false,
           activeView={projection==="orthographic"?view:"free"} onViewSelect={v=>{
             setView(v);setProjection("orthographic");setRevision(n=>n+1);
           }}
-          scene={<SceneErrorBoundary resetKey={plan.id} fallback={fallback}>
+          scene={<SceneErrorBoundary resetKey={plan.id} fallback={fallback} retryWithFallback>
             <ContainerScene active={pane==="view"} result={sequence} editor={loading?editor:undefined}
               products={products} handlingPalletIds={palletIds} locateRef={locate}
               visibleProducts={visible} visibleCount={shownCount} onVisibleCountChange={fromCount}

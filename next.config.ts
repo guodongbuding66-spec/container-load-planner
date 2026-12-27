@@ -1,4 +1,6 @@
 import type { NextConfig } from "next";
+import { dirname, resolve } from "node:path";
+import { readFileSync } from "node:fs";
 
 const isCloudflarePages = process.env.CF_PAGES === "1";
 const constrainedLocalBuild = process.env.CARGOFIT_CONSTRAINED_BUILD === "1";
@@ -17,8 +19,20 @@ const nextConfig: NextConfig = {
     webpack(config, { dev, isServer }) {
       // Use the exact dictionary compiled from this build's sources only.
       if (process.env.CARGOFIT_LANGUAGES) {
-        for (const [locale, path] of Object.entries(JSON.parse(process.env.CARGOFIT_LANGUAGES))) {
+        const files: Record<string,string> = JSON.parse(process.env.CARGOFIT_LANGUAGES);
+        for (const [locale, path] of Object.entries(files)) {
           config.resolve.alias["./ui-supplement/" + locale + ".ts$"] = path;
+        }
+        if (!dev && !isServer) {
+          const directory = dirname(files.de);
+          const names: string[] = JSON.parse(readFileSync(resolve(directory,"feature-files.json"),"utf8"));
+          const targets = new Set(names.map(file => resolve("lib","packing",file)));
+          config.module.rules.push({
+            test: (path: string) => targets.has(path),
+            enforce: "pre",
+            loader: require.resolve("./scripts/feature-copy-loader.cjs"),
+            options: {directory},
+          });
         }
       }
       // Keep the framework and lazy boundaries. Avoid tiny initial splits,

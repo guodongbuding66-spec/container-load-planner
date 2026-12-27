@@ -4,6 +4,7 @@ import {Download, FolderOpen} from "lucide-react";
 import type {PackingRequest, PackingResult} from "../lib/packing/types";
 import type {UiLanguage} from "../lib/packing/ui-registry";
 import {DifferentMixSource, maxDraftBytes, restoreMixDraft, saveMixDraft, type MixDraftState} from "../lib/packing/mix-draft";
+import {reserveCopy} from "../lib/packing/mix-reserve-copy";
 import {draftWords} from "../lib/packing/mix-draft-copy";
 import {mixLabel} from "../lib/packing/mix-label";
 import {mixWords} from "../lib/packing/mix-copy";
@@ -15,10 +16,12 @@ type Props = {
   state: MixDraftState;
   lang: UiLanguage;
   disabled: boolean;
+  disableSave?: boolean;
+  distance: (mm:number) => string;
   onRestore: (value: MixDraftState) => void;
 };
 
-export default function MixDraftTools({request,plan,state,lang,disabled,onRestore}: Props) {
+export default function MixDraftTools({request,plan,state,lang,disabled,disableSave,distance,onRestore}: Props) {
   const [save,open,replace,apply,ready,invalid,different] = draftWords[lang];
   const words = mixWords(lang);
   const input = useRef<HTMLInputElement>(null);
@@ -62,7 +65,7 @@ export default function MixDraftTools({request,plan,state,lang,disabled,onRestor
     finally {setBusy(false);}
   }
   return <div className={styles.tools} data-testid="mix-draft">
-    <button type="button" className="button small" data-testid="mix-save" onClick={write} disabled={blocked}><Download size={15}/>{save}</button>
+    <button type="button" className="button small" data-testid="mix-save" onClick={write} disabled={blocked||disableSave}><Download size={15}/>{save}</button>
     <button type="button" className="button small" data-testid="mix-open" disabled={blocked} onClick={()=>input.current?.click()}><FolderOpen size={15}/>{open}</button>
     <input ref={input} type="file" hidden aria-label={open} accept="application/json,.json" onChange={e=>{
       const file = e.target.files?.[0];
@@ -74,6 +77,7 @@ export default function MixDraftTools({request,plan,state,lang,disabled,onRestor
       {pending&&<>
         <strong>{open}</strong>
         <p>{words[pending.scope]} · {words.extra} × {pending.extras.length} · {pending.currency}</p>
+        <p>{reserveCopy[lang][0]} · {pending.rearReserveMm?distance(pending.rearReserveMm):reserveCopy[lang][4]}</p>
         <p>{replace}</p>
         <div className={styles.tools}>
           <button type="button" className="button" onClick={()=>modal.current?.close()}>{words.cancel}</button>
