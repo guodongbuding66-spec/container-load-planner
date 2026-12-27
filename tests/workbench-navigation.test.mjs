@@ -427,3 +427,47 @@ test("deadline recovers only stalled assets, once, and respects slow links", () 
     assert.deepEqual(scripts,[vendor+"?retry=1"]);
   }
 });
+
+test("deadline distinguishes ongoing low-bandwidth transfers from a stalled script", () => {
+  const main="/_next/static/chunks/workbench-main-111.js";
+  const vendor="/_next/static/chunks/workbench-vendor-222.js";
+  const css={name:origin+"/_next/static/css/abc.css",transferSize:82482,encodedBodySize:82182,
+    decodedBodySize:455552,responseStart:2516,responseEnd:10179};
+  function run(connection,resources,expected) {
+    const scripts=[],events={};
+    let deadline;
+    const document={createElement:()=>({}),getElementById:()=>null,
+      head:{appendChild:s=>scripts.push(s.src)},
+      addEventListener:(name,fn)=>events[name]=fn,removeEventListener:name=>delete events[name]};
+    const window={document,performance:{getEntriesByType(type){assert.equal(type,"resource");return resources;}}};
+    const navigator={onLine:true,connection:{effectiveType:"4g",downlink:10}};
+    runInNewContext("("+scheduleWorkbench.toString()+")(entry, {}, vendor)", {
+      window,document,entry:main,vendor,location:{origin},navigator,
+      setTimeout(fn,ms){assert.equal(ms,12000);deadline=fn;},
+    });
+    // Estimate and registration can change after navigation.
+    navigator.connection=connection;
+    window.__cargoRegistered_vendor=true;
+    deadline();
+    assert.deepEqual(scripts,expected?[main+"?retry=1"]:[]);
+    if(!expected) {
+      const manual = new Event("cargofit-retry",{cancelable:true});
+      window.__cargoRecoverScripts(manual);
+      assert.equal(manual.defaultPrevented,true);
+      assert.deepEqual(scripts,[main+"?retry=1"]);
+    }
+  }
+  const fast={effectiveType:"4g",downlink:10};
+  run({effectiveType:"3g",downlink:0.3},[],false);
+  run({effectiveType:"4g",downlink:0.75},[],false);
+  run(fast,[css],false);
+  run(undefined,[css],false);
+  run(fast,[css,{...css,name:origin+vendor,transferSize:0,responseEnd:2600}],false);
+  run(fast,[{...css,name:origin+"/_next/static/chunks/locale-de.345.js"}],false);
+  run(fast,[{...css,responseStart:10000}],true);
+  run(fast,[{...css,transferSize:0}],true);
+  run(fast,[{...css,name:"https://other.example/_next/static/css/a.css"}],true);
+  run(fast,[css,{...css,name:origin+vendor,responseEnd:2920}],true);
+  run({effectiveType:"3g",downlink:1.45},[{...css,responseStart:1681,responseEnd:3402}],true);
+  run(undefined,[],true);
+});

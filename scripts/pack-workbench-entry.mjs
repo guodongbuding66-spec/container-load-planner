@@ -88,8 +88,33 @@ export function scheduleWorkbench(entry, locales, vendor) {
   // Element load events reach document during capture, but not window.
   const scriptEvents = window.document ?? window;
   const budget = 12000;
-  const canRetry = () => navigator.onLine && !navigator.connection?.saveData &&
-    !["slow-2g", "2g"].includes(navigator.connection?.effectiveType);
+  function canRetry() {
+    const net = navigator.connection;
+    if (!navigator.onLine || net?.saveData || ["slow-2g", "2g"].includes(net?.effectiveType)) return false;
+    // At 0.75 Mbps the ~800 kB startup already needs 8.5s of body
+    // transfer alone. A competing copy often pushes a healthy transfer
+    // past 25s. Check the current estimate, not the one at navigation.
+    if (net?.downlink > 0 && net.downlink <= 0.75) return false;
+
+    // An effectiveType of 4g can be stale. Measure the compressed body
+    // of completed startup assets, excluding TTFB, cache hits and tiny
+    // responses. Four concurrent streams can split 0.75 Mbps to about
+    // 0.19 Mbps each. A fast sibling is evidence of an isolated stall.
+    let slow = false;
+    for (const row of window.performance?.getEntriesByType?.("resource") ?? []) {
+      if (!(row.transferSize > 0 && row.responseStart > 0)) continue;
+      const bytes = row.encodedBodySize || row.transferSize;
+      const ms = row.responseEnd - row.responseStart;
+      if (bytes < 16384 || !(ms > 0)) continue;
+      const origin = location.origin;
+      if (row.name !== origin + entry && row.name !== origin + vendor &&
+          !row.name.startsWith(origin + "/_next/static/css/") &&
+          !row.name.startsWith(origin + "/_next/static/chunks/locale-")) continue;
+      if (bytes * 8 >= 200 * ms) return true;
+      slow = true;
+    }
+    return !slow;
+  }
   let timeout;
   function settle(asset) {
     pending.delete(asset);
