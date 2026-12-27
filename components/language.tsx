@@ -54,7 +54,13 @@ function activate(language: Language, persist: boolean) {
     if (token !== selection) return;
     const pending = typeof window === "undefined" ? undefined : prepareUiLanguage(language);
     if (!pending) return commit();
-    void pending.then(commit, () => {
+    if (!initialLocaleReady) {
+      (window as Window & {__cargoWatchLocale?:(code:Language,ready:Promise<void>)=>void})
+        .__cargoWatchLocale?.(language,pending);
+    }
+    // A panel may have opened while this language was in flight. Recheck
+    // its dictionary before committing the new language to the whole tree.
+    void pending.then(() => load(retry), () => {
       if (token !== selection) return;
       const gate = document.querySelector("#cargo-workbench-locale-gate[data-pending], #cargo-public-locale-gate[data-pending]");
       if (!initialLocaleReady && gate?.hasAttribute("data-pending")) {

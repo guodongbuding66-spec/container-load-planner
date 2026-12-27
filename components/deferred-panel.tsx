@@ -4,31 +4,36 @@ import { useEffect, useRef, useState, type ComponentType } from "react";
 import { manifestStartupCopy } from "../lib/packing/manifest-startup-copy";
 import { taskCopy } from "../lib/packing/workbench-task-copy";
 import { useLanguage } from "./language";
+import { stepLanguages, type LocaleStep } from "../lib/packing/step-language";
 
 // Only mount after the corresponding action. A failed chunk must never
 // replace the whole workbench, or require a reload that discards an edit.
 export function deferredPanel<P extends object>(
   load: () => Promise<ComponentType<P>>,
-  options: { loading?: ComponentType; sceneBoundary?: boolean; dialog?: boolean } = {},
+  options: { loading?: ComponentType; sceneBoundary?: boolean; dialog?: boolean; localeStep?: LocaleStep } = {},
 ) {
   let loaded: ComponentType<P> | undefined;
   const Loading = options.loading;
+  const step = options.localeStep;
   return function DeferredPanel(props: P) {
     const language = useLanguage();
-    const [Panel, setPanel] = useState(() => loaded);
+    const [state, setState] = useState(() => ({component: loaded}));
+    const Panel = !step || stepLanguages.ready(language, step) ? state.component : undefined;
     const retry = useRef<HTMLButtonElement>(null);
     const opener = useRef<Element | null>(null);
-    const [failure, setFailure] = useState<{ reason: unknown } | null>(null);
+    const [failed, setFailure] = useState<{ reason: unknown; language: typeof language } | null>(null);
+    const failure = failed?.language === language ? failed : null;
+    useEffect(() => step && stepLanguages.retain(step), []);
     useEffect(() => {
       if (Panel || failure) return;
       let active = true;
       if (options.dialog) opener.current = document.activeElement;
-      load().then(component => {
+      Promise.all([loaded ?? load(), step && stepLanguages.requireStep(language, step)]).then(([component]) => {
         loaded = component;
-        if (active) setPanel(() => component);
-      }, reason => { if (active) setFailure({ reason }); });
+        if (active) { setFailure(null); setState({component}); }
+      }, reason => { if (active) setFailure({ reason, language }); });
       return () => { active = false; };
-    }, [Panel, failure]);
+    }, [Panel, failure, language]);
     useEffect(() => {
       // A dialog placeholder can live above the fold. Reveal its recovery
       // action unless the user has since focused a different control.

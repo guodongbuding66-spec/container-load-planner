@@ -1,6 +1,7 @@
 import type {UiLanguage} from "./ui-locales.ts";
 import {installFeatureCopy, restoreBrowserLabels, sharedEnglishKeys} from "./browser-feature-copy.ts";
 import {ENGLISH} from "./ui-language.ts";
+import {stepLanguages,type StepLoaders} from "./step-language.ts";
 
 type Language = Exclude<UiLanguage, "zh" | "en">;
 type Labels = Readonly<Record<string,string>>;
@@ -24,7 +25,7 @@ const loaders = {
 } satisfies Record<Language, () => Promise<{default: Labels}>>;
 const cache = new Map<UiLanguage,Labels>();
 let sharedKeys: string[] | undefined;
-type BrowserPack = {tables: readonly unknown[]; keys: string[]; values: string[]; indexed: (string | null)[]};
+type BrowserPack = {tables: unknown[]; keys: string[]; values: string[]; indexed: (string | null)[]};
 let dictionary: Pick<typeof import("./ui-locales.ts"),"translateLocaleFromEnglish"> | undefined;
 export function preparedLocaleFromEnglish(text:string,language:UiLanguage) {
   return dictionary?.translateLocaleFromEnglish(text,language);
@@ -33,9 +34,10 @@ export function preparedLocaleFromEnglish(text:string,language:UiLanguage) {
 const pending = new Map<Language,Promise<void>>();
 
 export function prepareUiLanguage(language: UiLanguage): Promise<void> | undefined {
-  if (language==="zh" || language==="en" || cache.has(language)) return;
+  if (language==="zh" || language==="en") return;
   const existing = pending.get(language);
   if (existing) return existing;
+  if (cache.has(language)) return stepLanguages.prepareActive(language);
   // Static Pages builds already merged domain strings with the selected
   // supplement. Keep normal synchronous lookup for other builds and audits.
   const lookup = process.env.NEXT_PUBLIC_PACKED_LOCALES === "1"
@@ -43,14 +45,16 @@ export function prepareUiLanguage(language: UiLanguage): Promise<void> | undefin
     : import(/* webpackChunkName: "locale-common" */ "./ui-locales.ts");
   const ready = Promise.all([loaders[language](),lookup]).then(([module,shared]) => {
     if (process.env.NEXT_PUBLIC_PACKED_LOCALES === "1") {
-      const pack = (module as {packed?:BrowserPack}).packed;
-      if (!pack) throw Error("Missing browser language pack");
+      const {packed:pack,sections} = module as {packed?:BrowserPack; sections?:StepLoaders};
+      if (!pack || !sections) throw Error("Missing browser language pack");
       restoreBrowserLabels(module.default, pack.values, pack.keys);
       restoreBrowserLabels(module.default, pack.indexed, sharedKeys ??= sharedEnglishKeys(ENGLISH));
       installFeatureCopy(language, pack.tables);
+      stepLanguages.install(language, sections, module.default, pack.tables);
     }
     dictionary=shared;
     cache.set(language,module.default);
+    return stepLanguages.prepareActive(language);
   }).finally(() => pending.delete(language));
   pending.set(language,ready);
   return ready;

@@ -82,6 +82,12 @@ const bootstrap = `(() => {
       reload.textContent = retryHere;
       refresh.hidden = false;
     }, {once:true});
+    gate.addEventListener("cargofit-language-wait", () => {
+      reload.textContent = retryHere;
+      setTimeout(() => {
+        if (gate.hasAttribute("data-pending")) refresh.hidden = false;
+      }, 8000);
+    }, {once:true});
     reload.addEventListener("click", (event) => {
       event.preventDefault();
       // A failed dictionary can be retried without losing a selected file.

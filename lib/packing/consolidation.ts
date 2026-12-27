@@ -66,6 +66,19 @@ function pressure(candidate:MixPlan){
   return l.screen.support?.peakKg??Infinity;
 }
 
+function ratedPressure(candidate:MixPlan){
+  // Compare the highest known fraction, not a sum that favours fewer loads.
+  // A tight-head alternative must not outrank one that preserves both ends.
+  if(candidate.loads.length===1&&candidate.loads[0].plan?.container.rearDoorClearanceMm&&
+     !Number.isFinite(pressure(candidate)))return Infinity;
+  let value:number|undefined;
+  for(const load of candidate.loads){
+    const current=load.screen?.support?.rated?.ratio;
+    if(current!==undefined)value=Math.max(value??0,current);
+  }
+  return value??Infinity;
+}
+
 export function mixCompare(goal:MixGoal,a:MixPlan,b:MixPlan){
   // Never buy a cheaper result by dropping required cartons or ignoring a blocked route.
   // No stop data leaves *every* shipment unverified, whether it uses one
@@ -76,7 +89,7 @@ export function mixCompare(goal:MixGoal,a:MixPlan,b:MixPlan){
   const noAddition=Number(!a.added)-Number(!b.added);
   return gate||(goal==="money"?cost||count||space:goal==="handling"?noAddition||a.moves-b.moves||count||space:count||space)
     ||b.added-a.added||a.moves-b.moves||sideReserve(b)-sideReserve(a)
-    ||pressure(a)-pressure(b)||endReserve(b)-endReserve(a);
+    ||ratedPressure(a)-ratedPressure(b)||pressure(a)-pressure(b)||endReserve(b)-endReserve(a);
 }
 
 function prepare(input:MixInput) {
@@ -87,6 +100,7 @@ function prepare(input:MixInput) {
   if(request.mode!=="mixed"||!lines.length||ids.size!==lines.length||!options.length||new Set(options.map(v=>v.container.id)).size!==options.length||!Number.isInteger(limit)||limit<1||limit>40||
     options.some(o=>o.rate!==null&&(!Number.isFinite(o.rate*limit)||o.rate<0))||
     lines.some(l=>!l.product.id.trim()||!l.product.sku.trim()||!Number.isInteger(l.product.quantity)||l.product.quantity<1||l.product.quantity>1000000||
+    l.product.maxTopLoadKg!==undefined&&(!Number.isFinite(l.product.maxTopLoadKg)||l.product.maxTopLoadKg<0)||
     !Number.isInteger(l.stop)||l.stop<0||l.stop>999||[l.product.length,l.product.width,l.product.height,l.product.weight].some(n=>!Number.isFinite(n)||n<=0)))throw Error("invalid");
   const groups=new Map<string,number[]>(),kits=new Map<string,number[]>();
   const products=lines.map(({product:p,group,stop,required},i)=>{
@@ -207,7 +221,7 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
       const products=l.products.map((p,i)=>p.mustLoad&&plan.left[i]===0?{...p,mustLoad:false}:p);
       const checks=reviewPlan(l.plan,products);
       plan.failures+=checks.failed;
-      return {...l,products,screen:mixScreen(l.plan,checks),failedChecks:checks.checks.filter(c=>c.state==="fail").map(c=>c.id)};
+      return {...l,products,screen:mixScreen(l.plan,checks,products),failedChecks:checks.checks.filter(c=>c.state==="fail").map(c=>c.id)};
     });
     // Recheck the physical result including pallet overhang. A missing
     // measurement cannot satisfy an explicit minimum, even on a mixed fleet.

@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
 import {mixCompare, type MixPlan, type MixLoad} from "./consolidation";
-import {mixScreen} from "./mix-screen";
+import {mixScreen,ratedPressure} from "./mix-screen";
 import {packLoadingWorkflow} from "./pack-loading";
 import {reviewPlan} from "./plan-review";
 import {CONTAINER_PRESETS,SAMPLE_PRODUCTS} from "./presets";
@@ -25,6 +25,18 @@ describe("vehicle-specific consolidation review",()=>{
     expect(scan(true).support).toEqual({peakKg:573.75,peakSku:"B",unknown:7});
     expect(scan(false).support).toBeUndefined();
     expect(mixScreen(plan,{...checks,transportGaps:undefined}).support).toBeUndefined();
+  });
+  it("uses real line IDs and the stricter upright limit, preserving zero and unknown ratings",()=>{
+    const {box}=fixture();
+    const a={...box,id:"x",productId:"item-1",z:0};
+    const b={...box,id:"y",productId:"item-2",z:a.dz};
+    const p={...SAMPLE_PRODUCTS[0],sku:a.sku,height:a.dz,id:a.productId};
+    const q={...p,id:b.productId,maxTopLoadKg:0};
+    expect(ratedPressure([a,b],[p])).toBeUndefined();
+    expect(ratedPressure([a,b],[p,q])).toMatchObject({productId:q.id,loadKg:0,limitKg:0,ratio:0});
+    const critical=ratedPressure([a,b],[{...p,maxTopLoadKg:b.weight*5,topLoadByVerticalAxis:{height:b.weight*2}},q]);
+    expect(critical).toMatchObject({productId:p.id,ratio:.5,limitKg:b.weight*2,loadKg:b.weight});
+    expect(ratedPressure([a,b],[{...p,maxTopLoadKg:0},q])).toBeUndefined();
   });
   it("counts clearance once, distinguishes extra width and preserves signed deficits",()=>{
     const {plan,checks,box}=fixture();

@@ -18,6 +18,21 @@ const state:MixDraftState={
 const save=()=>saveMixDraft(request,plan,state);
 const read=(s:string)=>restoreMixDraft(s,request,plan,state.vehicles);
 describe("mix draft",()=>{
+  it("preserves measured ratings separately, rejects relaxed source limits and invalid numbers",async()=>{
+    const rated={...request,products:[{...request.products[0],maxTopLoadKg:400}]};
+    const draft={...state,extras:[{...state.extras[0],maxTopLoadKg:0}],edits:{base:{maxTopLoadKg:350.25}}};
+    const text=await saveMixDraft(rated,plan,draft);
+    const restored=await restoreMixDraft(text,rated,plan,state.vehicles);
+    expect(restored.edits.base.maxTopLoadKg).toBe(350.25);
+    expect(restored.extras[0].maxTopLoadKg).toBe(0);
+    expect(rated.products[0].maxTopLoadKg).toBe(400);
+    for(const limit of [401,null,"10",-1,false,{}]){
+      const src={...JSON.parse(text),edits:{base:{maxTopLoadKg:limit}}};
+      await expect(restoreMixDraft(JSON.stringify(src),rated,plan,state.vehicles)).rejects.toThrow();
+    }
+    await expect(saveMixDraft(rated,plan,{...draft,edits:{"mix-1":{maxTopLoadKg:1}}})).rejects.toThrow();
+    await expect(saveMixDraft(rated,plan,{...draft,extras:[{...extra,id:"mix-1",mustLoad:false,maxTopLoadKg:NaN}]})).rejects.toThrow();
+  });
   it("keeps quantities, grouped extras and quotes but no source rows, placement or verdict",async()=>{
     const text=await save();
     expect(text).not.toMatch(/placements|loadedCount|products|metrics|palletBuild|audit/);

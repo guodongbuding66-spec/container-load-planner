@@ -11,6 +11,7 @@ export interface SmartImportRow {
   widthMm: number;
   heightMm: number;
   weightKg: number;
+  maxTopLoadKg?: number;
   quantity: number;
   autoQuantity?: boolean;
   customer?: string;
@@ -142,7 +143,7 @@ function mapSmartColumns(firstCells: string[]) {
 
 // Parse one token only after CSV/tab/column splitting. For measurements, a single
 // "1,234" can mean 1.234 or 1234. Require an unambiguous value instead of guessing.
-function parseNumber(val: string | undefined, integer = false): number {
+export function parseNumber(val: string | undefined, integer = false): number {
   if (!val) return NaN;
   const value = val.trim().replace(/\s*(mm|cm|m|in|ft|kg|kgs|lb|lbs|ctns?|pcs|"|″)$/i, "");
   if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)) return Number(value);
@@ -430,6 +431,7 @@ export function smartRowsToProducts(rows: readonly SmartImportRow[], startColorI
       width: r.widthMm,
       height: r.heightMm,
       weight: r.weightKg,
+      ...(r.maxTopLoadKg!==undefined ? {maxTopLoadKg:r.maxTopLoadKg} : {}),
       quantity: r.quantity,
       ...(r.autoQuantity ? { autoQuantity: true } : {}),
       priority: r.unloadStop ? Math.max(1, 100 - r.unloadStop * 5) : 50,
