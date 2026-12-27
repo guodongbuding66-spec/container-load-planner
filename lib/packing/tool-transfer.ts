@@ -35,7 +35,7 @@ export function createTransferToken(): string {
  */
 export function writeToolTransfer(
   payload: Omit<ToolTransfer, "version" | "token" | "createdAt">,
-): { url: string; transfer: ToolTransfer } {
+): { url: string; transfer: ToolTransfer; stored: boolean } {
   const token = createTransferToken();
   const transfer: ToolTransfer = {
     version: 1,
@@ -49,19 +49,22 @@ export function writeToolTransfer(
     ...(payload.sku ? { sku: payload.sku.trim().slice(0, 64) } : {}),
     ...(payload.name ? { name: payload.name.trim().slice(0, 100) } : {}),
     ...(payload.boxType ? { boxType: payload.boxType.trim().slice(0, 32) } : {}),
+    ...(payload.onePallet ? {onePallet: payload.onePallet} : {}),
     token,
     createdAt: Date.now(),
   };
+  let stored = false;
   if (typeof window !== "undefined") {
     try {
       window.sessionStorage.setItem(TOOL_TRANSFER_KEY, JSON.stringify(transfer));
+      stored = true;
     } catch {}
   }
   const params = new URLSearchParams({
     transfer: transfer.sourceTool,
     token,
   });
-  return { url: `/app?${params.toString()}`, transfer };
+  return { url: `/app?${params.toString()}`, transfer, stored };
 }
 
 export function parseToolTransferDetailed(
@@ -109,7 +112,10 @@ export function parseToolTransferDetailed(
       message: "导入来源与当前令牌不匹配，请返回对应工具重新导入。",
     };
   }
-  if (expectedToken && item.token && item.token !== expectedToken) {
+  // A URL without a stamp may consume only an older, also unstamped
+  // handoff. Do not let a stale tab consume its replacement. Omission
+  // (undefined) is reserved for the standalone legacy parser below.
+  if (expectedToken !== undefined && (item.token ?? null) !== expectedToken) {
     return {
       ok: false,
       reason: "duplicate",

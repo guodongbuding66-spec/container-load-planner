@@ -1,3 +1,4 @@
+import { CLOUD_RETURN, workbenchLink } from "./workbench-link.ts";
 import { readCheckoutReceipt } from "./checkout-receipt.ts";
 import { reserveCheckout } from "./checkout-reservation.ts";
 import type { Pool } from "pg";
@@ -57,7 +58,7 @@ export async function checkout(pool: Pool, stripe: Stripe, actor: Actor, origin:
   if (order.checkoutUrl) return { id: order.id, url: order.checkoutUrl };
   if (order.expiresAt.getTime() - Date.now() < 31 * 60_000) throw new CloudFault(409, "checkout-incomplete");
   const metadata = { orderId: order.id, orgId };
-  const returnUrl = new URL("/#cloudPayment=return", order.origin).href;
+  const returnUrl = workbenchLink(order.origin, CLOUD_RETURN);
   const session = await stripe.checkout.sessions.create({
     mode: "payment", client_reference_id: order.id, metadata,
     payment_intent_data: { metadata }, expires_at: Math.floor(order.expiresAt.getTime() / 1000),

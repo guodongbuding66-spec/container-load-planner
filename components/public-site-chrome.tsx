@@ -65,6 +65,7 @@ export function PublicSiteHeader({ dark = false }: { dark?: boolean }) {
       >
         <Link
           href="/"
+          prefetch={pathname === "/" || pathname === "/landing" ? false : undefined}
           style={{
             display: "inline-flex",
             alignItems: "center",

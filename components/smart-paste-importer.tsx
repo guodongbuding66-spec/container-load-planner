@@ -1,10 +1,10 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
 import { ClipboardPaste, CheckCircle2, AlertTriangle, Upload, X } from "lucide-react";
-import { parseSmartCargoText, smartRowsToProducts } from "../lib/packing/smart-import";
+import { parseSmartCargoText, smartRowsToProducts, suggestSmartCargoCorrection } from "../lib/packing/smart-import";
 import type { LengthUnit, WeightUnit } from "../lib/packing/units";
 import type { ProductInput } from "../lib/packing/types";
-import { tr, useLanguage } from "./language";
+import { tr, trText, useLanguage } from "./language";
 
 export function SmartPasteImporter({
   onImport,
@@ -20,7 +20,9 @@ export function SmartPasteImporter({
   const [rawText, setRawText] = useState("");
   const [lengthOverride, setLengthOverride] = useState<"" | LengthUnit>("");
   const [weightOverride, setWeightOverride] = useState<"" | WeightUnit>("");
-  const [fileError, setFileError] = useState("");
+  const [fileError, setFileError] = useState<"" | "empty" | "invalid">("");
+  const [reading, setReading] = useState(false);
+  const readVersion = useRef(0);
   const [dragging, setDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -28,8 +30,21 @@ export function SmartPasteImporter({
     () => parseSmartCargoText(rawText, lengthOverride || undefined, weightOverride || undefined),
     [rawText, lengthOverride, weightOverride],
   );
+  const correction = useMemo(
+    () => suggestSmartCargoCorrection(rawText, parsed, lengthOverride || undefined, weightOverride || undefined),
+    [rawText, parsed, lengthOverride, weightOverride],
+  );
+  const canCommit = !disabled && !reading && !fileError && parsed.validCount > 0;
+  const editText = (value: string) => {
+    readVersion.current++;
+    setFileError("");
+    setReading(false);
+    setRawText(value);
+  };
 
   const handleFile = async (file: File) => {
+    const version = ++readVersion.current;
+    setReading(true);
     setFileError("");
     try {
       const lower = file.name.toLowerCase();
@@ -38,8 +53,9 @@ export function SmartPasteImporter({
         const wb = new ExcelJS.Workbook();
         const buf = await file.arrayBuffer();
         await wb.xlsx.load(buf);
+        if (version !== readVersion.current) return;
         const ws = wb.worksheets[0];
-        if (!ws) throw new Error(tr("工作簿为空。", "Workbook is empty."));
+        if (!ws) { setFileError("empty"); return; }
         const lines: string[] = [];
         ws.eachRow((row) => {
           const vals = (row.values as unknown[]).slice(1).map((v) => {
@@ -49,13 +65,16 @@ export function SmartPasteImporter({
           });
           if (vals.some((c) => c.length > 0)) lines.push(vals.join("\t"));
         });
+        if (!lines.length) { setFileError("empty"); return; }
         setRawText(lines.join("\n"));
       } else {
         const text = await file.text();
-        setRawText(text);
+        if (version === readVersion.current) setRawText(text);
       }
-    } catch (e) {
-      setFileError(e instanceof Error ? e.message : tr("文件解析失败，请检查格式。", "Failed to parse file."));
+    } catch {
+      if (version === readVersion.current) setFileError("invalid");
+    } finally {
+      if (version === readVersion.current) setReading(false);
     }
   };
 
@@ -73,15 +92,14 @@ export function SmartPasteImporter({
     );
   }
 
-  const autoFixInvalidRows = () => {
-    const fixed = rawText
-      .split(/\r?\n/)
-      .map((line) => line.replace(/(^|[\t,\sxX×*])-(\d+(?:\.\d+)?)/g, "$1$2"))
-      .join("\n");
-    setRawText(fixed);
+  const close = () => {
+    readVersion.current++;
+    setReading(false);
+    setOpen(false);
   };
 
     const commit = (mode: "append" | "replace") => {
+    if (!canCommit) return;
     const items = smartRowsToProducts(parsed.rows, mode === "append" ? existingCount : 0);
     if (!items.length) return;
     onImport(items, mode);
@@ -94,7 +112,7 @@ export function SmartPasteImporter({
     <section className="v1-panel" aria-label={tr("智能剪贴板粘贴与拖拽导入", "Smart clipboard paste and drag-drop importer")}>
       <div className="v1-panel-head">
         <h3>{tr("粘贴一段文字或表格，自动识别填表", "Recognize customer text or spreadsheet rows")}</h3>
-        <button type="button" className="icon-button" aria-label={tr("关闭", "Close")} onClick={() => setOpen(false)}>
+        <button type="button" className="icon-button" aria-label={tr("关闭", "Close")} onClick={close}>
           <X size={16} />
         </button>
       </div>
@@ -116,7 +134,10 @@ export function SmartPasteImporter({
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") fileInputRef.current?.click();
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            fileInputRef.current?.click();
+          }
         }}
       >
         <Upload size={18} />
@@ -135,7 +156,9 @@ export function SmartPasteImporter({
           }}
         />
       </div>
-      {fileError && <p style={{ color: "var(--status-fail-fg)", fontSize: 13, margin: "6px 0" }}>{fileError}</p>}
+      {fileError && <p role="alert" style={{ color: "var(--status-fail-fg)", fontSize: 13, margin: "6px 0" }}>
+        {fileError === "empty" ? tr("工作簿为空。", "Workbook is empty.") : tr("文件解析失败，请检查格式。", "Failed to parse file.")}
+      </p>}
 
       <textarea
         className="v1-textarea"
@@ -145,11 +168,11 @@ export function SmartPasteImporter({
           "Text example: SKU SHED-101, length 220cm, width 62cm, height 18cm, weight 42.5kg, qty 30.\n\nSpreadsheet:\nSKU\tName\tSize\tGross(kg)\tQty\tCustomer\tStop\nSKU-01\tChair\t60x40x35cm\t12.5\t80\tBuyer A\t1",
         )}
         value={rawText}
-        onChange={(e) => setRawText(e.target.value)}
+        onChange={(e) => editText(e.target.value)}
       />
       <div className="v1-actions">
-        {parsed.errorCount > 0 && (
-          <button type="button" className="button small" onClick={autoFixInvalidRows}>
+        {correction && !reading && !fileError && (
+          <button type="button" className="button small" onClick={() => editText(correction)}>
             {tr("一键修正异常行", "Auto-Fix Invalid Rows")}
           </button>
         )}
@@ -210,7 +233,7 @@ export function SmartPasteImporter({
                     {row.errors.length === 0 ? (
                       <span className="status-badge status-badge-success">{tr("有效", "OK")}</span>
                     ) : (
-                      <span className="status-badge status-badge-danger">{row.errors[0]}</span>
+                      <span className="status-badge status-badge-danger">{trText(row.errors[0])}</span>
                     )}
                   </td>
                 </tr>
@@ -221,13 +244,13 @@ export function SmartPasteImporter({
       )}
 
       <div className="v1-actions">
-        <button type="button" className="button primary small" disabled={parsed.validCount === 0} onClick={() => commit("append")}>
+        <button type="button" className="button primary small" disabled={!canCommit} onClick={() => commit("append")}>
           {tr("追加导入 {0} 行", "Append {0} rows", [parsed.validCount])}
         </button>
-        <button type="button" className="button small" disabled={parsed.validCount === 0} onClick={() => commit("replace")}>
+        <button type="button" className="button small" disabled={!canCommit} onClick={() => commit("replace")}>
           {tr("替换当前货物清单", "Replace current list")}
         </button>
-        <button type="button" className="button ghost small" onClick={() => setOpen(false)}>
+        <button type="button" className="button ghost small" onClick={close}>
           {tr("取消", "Cancel")}
         </button>
       </div>

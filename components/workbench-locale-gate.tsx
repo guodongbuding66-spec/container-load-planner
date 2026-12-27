@@ -1,23 +1,8 @@
+import { startupRecovery, workbenchStartupCopy as copies } from "../lib/packing/startup-copy";
 import { taskCopy } from "../lib/packing/workbench-task-copy";
 import { SUPPORTED_LANGUAGES } from "../lib/packing/ui-registry";
 
 const id = "cargo-workbench-locale-gate";
-const copies = {
-  zh: ["正在打开 CargoFit 工作台…", "重新加载"],
-  "zh-TW": ["正在開啟 CargoFit 工作台…", "重新載入"],
-  en: ["Opening the CargoFit workbench…", "Reload"],
-  de: ["CargoFit-Arbeitsbereich wird geöffnet…", "Neu laden"],
-  fr: ["Ouverture de l’espace de travail CargoFit…", "Recharger"],
-  es: ["Abriendo el área de trabajo de CargoFit…", "Volver a cargar"],
-  pt: ["Abrindo o espaço de trabalho do CargoFit…", "Recarregar"],
-  ja: ["CargoFitの作業画面を開いています…", "再読み込み"],
-  ko: ["CargoFit 작업 공간을 여는 중…", "새로고침"],
-  ar: ["جارٍ فتح مساحة عمل CargoFit…", "إعادة التحميل"],
-  ru: ["Открывается рабочая область CargoFit…", "Перезагрузить"],
-  it: ["Apertura dell’area di lavoro CargoFit…", "Ricarica"],
-  pl: ["Otwieranie obszaru roboczego CargoFit…", "Wczytaj ponownie"],
-  nl: ["CargoFit-werkruimte wordt geopend…", "Opnieuw laden"],
-};
 const style = `
 #${id} { display: none; }
 #${id}[data-pending] {
@@ -26,6 +11,8 @@ const style = `
   z-index: 25;
   display: grid;
   place-content: center;
+  place-content: safe center;
+  overflow: auto;
   justify-items: center;
   gap: .875rem;
   padding: 1rem;
@@ -41,7 +28,7 @@ const style = `
 }
 `;
 const noticeStyle = `
-section { width:min(29rem,calc(100vw - 2rem)); display:grid; gap:1rem; justify-items:start; text-align:start; }
+section { width:min(29rem,calc(100vw - 2rem)); max-width:100%; display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; justify-items:start; text-align:start; }
 strong { font-size:1.3rem; font-weight:700; }
 .select { position:relative;display:inline-flex;align-items:center;box-sizing:border-box;background:#0f766e; color:white; border:none; border-radius:.5rem; padding:.8rem 1rem; min-height:44px; font:inherit; font-weight:600; cursor:pointer; }
 input {position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;}
@@ -49,6 +36,7 @@ input {position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer
 small,p { font-size:.875rem; margin:0; line-height:1.55; }
 p { font-variant-numeric:tabular-nums; }
 a { visibility: hidden; color: inherit; }
+button { color:inherit; cursor:pointer; padding:.65rem 1rem; background:transparent; border:1px solid currentColor; border-radius:.45rem; font:inherit; }
 :host([data-slow]) a { visibility: visible; }
 `;
 const titles = Object.fromEntries(SUPPORTED_LANGUAGES.map(({code,title})=>[code,title]));
@@ -78,9 +66,26 @@ const bootstrap = `(() => {
     const reload = document.createElement("a");
     reload.textContent = copy[language][1];
     reload.href = location.href;
+    const [retryHere,refreshLabel,reselect] = ${JSON.stringify(startupRecovery)}[language];
+    const refresh = document.createElement("button");
+    refresh.type = "button";
+    refresh.hidden = true;
+    refresh.dataset.testid = "startup-refresh";
+    refresh.textContent = refreshLabel;
+    function fullReload() {
+      if (!gate.intakeFile || window.confirm(reselect)) location.reload();
+    }
+    refresh.onclick = fullReload;
+    // A cached document may refer to retired hashed assets. Keep the
+    // in-place retry first and offer a fresh document after a real failure.
+    gate.addEventListener("cargofit-startup-failed", () => {
+      reload.textContent = retryHere;
+      refresh.hidden = false;
+    }, {once:true});
     reload.addEventListener("click", (event) => {
       event.preventDefault();
-      location.reload();
+      // A failed dictionary can be retried without losing a selected file.
+      if (gate.dispatchEvent(new Event("cargofit-retry", { cancelable: true }))) fullReload();
     });
     // This button and file picker work even while React and the 3D viewer
     // are still downloading. Never persist a file or send it to the server.
@@ -127,7 +132,7 @@ const bootstrap = `(() => {
       gate.intakeFile=chosen;
       status.textContent=chosen.name+" · "+copy[language][0];
     };
-    section.append(brand,button,detail,status,reload);
+    section.append(brand,button,detail,status,reload,refresh);
     notice.replaceChildren(css,section);
     gate.lang = language;
     gate.dir = language === "ar" ? "rtl" : "ltr";
@@ -141,31 +146,60 @@ const bootstrap = `(() => {
   const styles = document.querySelectorAll("link[data-cargo-style]");
   let remaining = styles.length;
   const host = document.getElementById("cargo-workbench-locale-gate");
-  if (host && remaining) host.waitingForStyles = true;
+  if (host) {
+    if (remaining) host.waitingForStyles = true;
+    // Keep a selected file and its worker in this document. One automatic
+    // attempt follows an actual error. Further attempts need a reconnect
+    // or the visible retry action, with at most one in flight per asset.
+    host.retryStartupAsset = (request) => {
+      let loading = false;
+      function done() {
+        host.removeEventListener("cargofit-retry", again);
+        window.removeEventListener("online", again);
+      }
+      function failed() {
+        loading = false;
+        host.setAttribute("data-slow", "");
+        host.dispatchEvent(new Event("cargofit-startup-failed"));
+      }
+      function again(event) {
+        if (!host.isConnected) return done();
+        event?.preventDefault();
+        if (loading) return;
+        loading = true;
+        request(done, failed);
+      }
+      host.addEventListener("cargofit-retry", again);
+      window.addEventListener("online", again);
+      again();
+    };
+  }
   for (const link of styles) {
-    let loaded = false, retry;
-    const recover = () => {
-      if (loaded || retry) return;
+    let loaded = false, retry, count = 0;
+    const recover = (done, failed) => {
+      retry?.remove();
       retry = document.createElement("link");
       retry.rel = "stylesheet";
-      retry.href = link.href + "?retry=1";
-      retry.onload = ready;
-      retry.onerror = () => { if (!loaded) host?.setAttribute("data-slow", ""); };
+      retry.href = link.href + "?retry=" + ++count;
+      retry.onload = () => { done(); ready.call(retry); };
+      retry.onerror = failed;
       // Keep cascade order and React's original link, even on a transient error.
       link.after(retry);
     };
-    const timer = setTimeout(recover, 4500);
+    // Retry an explicit load error only. A second request on a slow
+    // connection competes with the still-active original and the entry.
     function ready() {
       if (this === link) retry?.remove();
       if (loaded) return;
       loaded = true;
-      clearTimeout(timer);
       if (--remaining || !host) return;
       delete host.waitingForStyles;
       host.dispatchEvent(new Event("cargofit-styled"));
     }
     link.onload = ready;
-    link.onerror = recover;
+    link.onerror = () => {
+      if (!loaded && !retry) host?.retryStartupAsset(recover);
+    };
     link.removeAttribute("data-cargo-style");
     link.rel = "stylesheet";
     link.removeAttribute("as");

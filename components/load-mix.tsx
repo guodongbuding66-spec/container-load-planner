@@ -3,16 +3,17 @@ import {useEffect,useMemo,useRef,useState} from "react";
 import {ArrowLeft,Boxes,Plus,Play,Trash2} from "lucide-react";
 import {getLanguageMeta} from "../lib/packing/translate-ui";
 import {mixLabel} from "../lib/packing/mix-label";
-import {isLengthUnit,isWeightUnit,type LengthUnit,type WeightUnit} from "../lib/packing/units";
-import {REVIEW_TITLES} from "../lib/packing/plan-review";
+import {MixPasteUnits} from "./mix-paste-units";
+import type {LengthUnit,WeightUnit} from "../lib/packing/units";
+import {parsePool,outsideEveryVehicle} from "../lib/packing/mix-import";
+import {TRANSPORT_GAP_REVIEW_MM,TRANSPORT_WALL_VOID_REVIEW_MM} from "../lib/packing/transport-gaps";
+import {REVIEW_STATES,REVIEW_TITLES} from "../lib/packing/plan-review";
 import {mixWords} from "../lib/packing/mix-copy";
 import {CONTAINER_PRESETS} from "../lib/packing/presets";
 import {DEFAULT_PALLET_BUILD} from "../lib/packing/loading-workflow";
 import {fleetPool} from "../lib/packing/fleet-inventory";
 import {availablePackingVolume} from "../lib/packing/site-exclusions";
-import {parseCsvRecords,MAX_CSV_BYTES,MAX_CSV_ROWS} from "../lib/packing/csv";
-import {orderColumnKey,ORDER_COLUMNS} from "../lib/packing/order-sheet-language";
-import {parseCombinedDimensions,parseSmartCargoText,smartRowsToProducts} from "../lib/packing/smart-import";
+import {smartRowsToProducts} from "../lib/packing/smart-import";
 import {boxVolume,mixCompare,orderScope,type Scope,type MixLine,type MixGoal,type MixInput,type MixReport,type MixLoad,type MixError} from "../lib/packing/consolidation";
 import type {ContainerSpec,PackingRequest,PackingResult,ProductInput} from "../lib/packing/types";
 import {tr,useLanguage} from "./language";
@@ -38,74 +39,6 @@ function newItem():ProductInput{
   return {id:"",sku:"",name:"",length:0,width:0,height:0,weight:0,quantity:1,priority:50,rotationPolicy:"upright",stackable:true,maxStackLayers:0,color:"#d97706"};
 }
 
-// Explicit table units override the display defaults. Never coerce a mixed-unit
-// table to the last detected unit or silently discard a user-specified stop.
-function parsePool(text:string,length:LengthUnit,weight:WeightUnit,stopLabel:string,qtyLabel:string){
-  if(new TextEncoder().encode(text).length>MAX_CSV_BYTES)throw Error("limit");
-  const raw=text.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n");
-  const first=raw.split("\n").find(l=>l.trim())??"";
-  const sep=first.includes("\t")?"\t":first.includes("|")?"|":first.includes(";")?";":",";
-  const records=sep===","?parseCsvRecords(raw):raw.split("\n").filter(l=>l.trim()).map(l=>l.split(sep));
-  if(!records.length||records.length>MAX_CSV_ROWS+1||records.some(row=>row.some(v=>/[\n\t]/.test(v))))throw Error("rows");
-  const lengths=new Set<LengthUnit>(),weights=new Set<WeightUnit>();
-  const remember=(unit:string,kind:string)=>{
-    const key=unit.toLowerCase().trim().replace(/^inch(es)?$|^["″]$/,"in").replace(/^(lb|kg)s$/,"$1");
-    if(kind==="weight"&&isWeightUnit(key))weights.add(key);
-    else if(kind==="length"&&isLengthUnit(key))lengths.add(key);
-    else throw Error("units");
-  };
-  const header=records[0].map(h=>h.trim().replace(/^"|"$/g,"").replace(/（/g,"(").replace(/）/g,")"));
-  const labels=header.map(h=>{
-    if(h===stopLabel||h==="卸货站次")return "stop";
-    if(h===qtyLabel)return "qty";
-    const key=orderColumnKey(h.replace(/\s*\([^)]+\)$/,"")).toLowerCase();
-    if(/^(stop|unload(\s*stop|\s*order)?|卸货顺序|卸货站点|顺序)$/.test(key))return "stop";
-    if(/^(qty|quantity|ctns?|cartons?|pcs|boxes|箱数|数量|需求箱数|件数)$/.test(key))return "qty";
-    if(/^(l|len(gth)?|长|外箱长)$/.test(key))return "length";
-    if(/^(w|wid(th)?|宽|外箱宽)$/.test(key))return "width";
-    if(/^(h|hei(ght)?|高|外箱高)$/.test(key))return "height";
-    if(/^(g\.?w\.?|gross(\s*weight)?|wt|weight|毛重|单箱毛重|重量)$/.test(key))return "weight";
-    if(/^(size|dim(ension)?s?|l\s*[*x×]\s*w\s*[*x×]\s*h|外箱尺寸|箱规|尺寸|规格)$/.test(key))return "dims";
-    return key;
-  });
-  const hasHeader=labels.filter(k=>["length","width","height","weight","qty","dims","stop"].includes(k)).length>=2;
-  if(hasHeader){
-    if(new Set(labels).size!==labels.length)throw Error("duplicate");
-    labels.forEach((key,i)=>{
-      const unit=header[i].match(/\(([^)]+)\)$/)?.[1];
-      if(unit&&["length","width","height","dims","weight"].includes(key))remember(unit,key==="weight"?"weight":"length");
-    });
-  }
-  const unsupported=new Set(ORDER_COLUMNS.map(k=>k.toLowerCase()).filter(k=>
-    !["length","width","height","weight","lengthunit","weightunit","sku","name","customer","destination","unloadstop","quantity"].includes(k)));
-  // CSV keeps an empty first cell intact and preserves quoted commas in SKUs.
-  const asCsv=(row:string[])=>row.map(v=>'"'+v.replaceAll('"','""')+'"').join(",");
-  const normalized=records.map((row,i)=>{
-    if(hasHeader&&!i)return asCsv(labels);
-    const combined=!hasHeader&&parseCombinedDimensions(row[1]??"");
-    const columns=hasHeader?labels:combined?["sku","dims","weight","qty"]:["sku","length","width","height","weight","qty"];
-    if(!hasHeader&&row.length!==columns.length)throw Error("#"+(i+1));
-    return asCsv(row.map((cell,k)=>{
-      const key=columns[k],v=cell.trim();
-      if(hasHeader&&v&&unsupported.has(key))throw Error("advanced");
-      if(key==="stop"&&v&&!/^\d{1,3}$/.test(v)||key==="qty"&&!/^\d+\s*(ctns?|pcs)?$/i.test(v))throw Error("#"+(i+1));
-      if(key==="lengthunit"||key==="weightunit"){if(v)remember(v,key==="lengthunit"?"length":"weight");return v;}
-      if(key==="dims"){
-        const dims=parseCombinedDimensions(v);
-        if(!dims)throw Error("#"+(i+1));
-        if(dims.unit)remember(dims.unit,"length");
-      }
-      if(!["length","width","height","weight"].includes(key))return v;
-      const number=v.match(/^(\d+(?:[.,]\d+)?|[.,]\d+)\s*([a-z]+|["″])?$/i);
-      if(!number)throw Error("#"+(i+1));
-      if(number[2])remember(number[2],key==="weight"?"weight":"length");
-      return number[1].replace(",",".");
-    }));
-  });
-  if(lengths.size>1||weights.size>1)throw Error("units");
-  return parseSmartCargoText(normalized.join("\n"),[...lengths][0]??length,[...weights][0]??weight);
-}
-
 export function LoadMix({request,plan,custom,back}:Props){
   const language=useLanguage(),t=mixWords(language),u=useDisplayMeasures();
   const locale=getLanguageMeta(language).htmlLang;
@@ -119,6 +52,8 @@ export function LoadMix({request,plan,custom,back}:Props){
   const [extras,setExtras]=useState<ProductInput[]>([]);
   const [item,setItem]=useState(newItem);
   const [paste,setPaste]=useState("");
+  const [sourceUnits,setSourceUnits]=useState<{length:LengthUnit;weight:WeightUnit}>();
+  const [checkedUnits,setCheckedUnits]=useState<string>();
   const [entry,setEntry]=useState<"one"|"many"|null>(null);
   const [entryError,setEntryError]=useState<string|null>(null);
   const [limit,setLimit]=useState(10);
@@ -133,6 +68,7 @@ export function LoadMix({request,plan,custom,back}:Props){
   const [report,setReport]=useState<MixReport>();
   const [goal,setGoal]=useState<MixGoal>("space");
   const [choice,setChoice]=useState(0),[index,setIndex]=useState(0);
+  const comparison=useRef<HTMLDivElement>(null);
   const [running,setRunning]=useState(false),[attempts,setAttempts]=useState(0);
   const [error,setError]=useState<MixError>();
   const worker=useRef<Worker|null>(null);
@@ -150,13 +86,37 @@ export function LoadMix({request,plan,custom,back}:Props){
   const rows:Row[]=[...orderScope(request,plan,scope),...extras.map((product):MixLine=>({product,extra:true,required:false,stop:product.orderLine?.stop??0,handling:"loose",loose:product.quantity,group:""}))]
     .map((l,i)=>({...l,...edits[l.product.id],id:l.product.id,line:i+1,search:[l.product.sku,l.product.name,l.product.setCode,l.product.orderLine?.customer].join(" "),
     required:scope==="fill"&&!l.extra?true:edits[l.product.id]?.required??l.required}));
-  const options=vehicles.filter(v=>scope==="fill"?v.container.id===request.container.id:v.enabled)
-    .map(v=>({container:v.container,rate:v.price.trim()===""?null:Number(v.price)}));
+  const options=useMemo(()=>vehicles.filter(v=>scope==="fill"?v.container.id===request.container.id:v.enabled)
+    .map(v=>({container:v.container,rate:v.price.trim()===""?null:Number(v.price)})),[vehicles,scope,request.container.id]);
+  const sourceLength=sourceUnits?.length??u.lengthUnit,sourceWeight=sourceUnits?.weight??u.weightUnit;
+  const importing=useMemo(()=>{
+    if(entry!=="many"||!paste.trim())return {};
+    try{
+      return {parsed:parsePool(paste,sourceLength,sourceWeight,t.stop,t.demand)};
+    }catch(e){
+      const code=e instanceof Error?e.message:"";
+      return {error:code==="advanced"||code==="units"?code:/^#\d+$/.test(code)?" · "+code:""};
+    }
+  },[entry,paste,sourceLength,sourceWeight,t.stop,t.demand]);
+  const parsed=importing.parsed;
+  const suspect=useMemo(()=>{
+    if (!parsed || parsed.errorCount) return;
+    const selected=options.map(v=>v.container);
+    return parsed.rows.find(row=>outsideEveryVehicle(row,selected));
+  },[parsed,options]);
+  const sourceKey=sourceLength+"/"+sourceWeight;
+  const allowOversize=sourceKey===checkedUnits;
+  const needsCheck=!!suspect&&!allowOversize;
   const priced=options.length>0&&options.every(v=>v.rate!==null);
   const invalidRow=rows.find(r=>!Number.isInteger(r.stop)||r.stop<0||r.stop>999||
     !Number.isInteger(r.product.quantity)||r.product.quantity<1||r.product.quantity>1e6);
   const ranked=useMemo(()=>report?.plans.slice().sort((a,b)=>mixCompare(goal,a,b))??[],[report,goal]);
   const best=ranked[choice],load=best?.loads[index];
+  const selectPlan=(i:number)=>{
+    setChoice(i);
+    setIndex(0);
+    comparison.current?.children[i]?.scrollIntoView({block:"nearest",inline:"nearest"});
+  };
   const badge=(n:number)=>n>0?"warning":"neutral";
   const groupLabel=(loads:MixReport["plans"][number]["loads"])=>{
     const counts=new Map<string,number>();
@@ -178,17 +138,16 @@ export function LoadMix({request,plan,custom,back}:Props){
       do {id="mix-"+(++next.current);}while(used.has(id));
       return {...p,id,name:p.name||p.sku,sku:p.sku.trim(),mustLoad:false};
     });
-    clear();setExtras(old=>[...old,...added]);setEntry(null);setEntryError(null);setItem(newItem());setPaste("");
+    clear();setExtras(old=>[...old,...added]);setEntry(null);setEntryError(null);setItem(newItem());setPaste("");setSourceUnits(undefined);setCheckedUnits(undefined);
   }
   function bulk(){
-    try{
-      const parsed=parsePool(paste,u.lengthUnit,u.weightUnit,t.stop,t.demand);
-      if(parsed.errorCount){setEntryError(" · "+parsed.rows.filter(r=>r.errors.length).slice(0,12).map(r=>"#"+r.rowIndex).join(", "));return;}
-      addProducts(smartRowsToProducts(parsed.rows,extras.length));
-    }catch(e){
-      const code=e instanceof Error?e.message:"";
-      setEntryError(code==="advanced"?code:/^#\d+$/.test(code)?" · "+code:"");
+    if(!parsed){setEntryError(importing.error??"");return;}
+    if(parsed.errorCount){
+      setEntryError(" · "+parsed.rows.filter(r=>r.errors.length).slice(0,12).map(r=>"#"+r.rowIndex).join(", "));
+      return;
     }
+    if(needsCheck)return;
+    addProducts(smartRowsToProducts(parsed.rows,extras.length));
   }
   function start(){
     clear();
@@ -232,7 +191,7 @@ export function LoadMix({request,plan,custom,back}:Props){
   ];
   const remaining=Math.max(0,plan.metrics.effectiveVolume-plan.metrics.loadedVolume);
   const amount=volume(rows.filter(r=>r.required));
-  const panel=(n:"one"|"many")=>{setEntry(entry===n?null:n);setEntryError(null);};
+  const panel=(n:"one"|"many")=>{setEntry(entry===n?null:n);setEntryError(null);setCheckedUnits(undefined);};
   const pathSummary=(l:MixLoad)=>{
     const reason=l.routeReason;
     if(!reason||reason==="blocked")return t[l.route];
@@ -240,11 +199,33 @@ export function LoadMix({request,plan,custom,back}:Props){
   };
   const failedSummary=(l:MixLoad)=>l.failedChecks?.map(id=>tr(...REVIEW_TITLES[id])).join(" · ")??"";
   const loadedById=useMemo(()=>new Map(load?.plan.summaries.map(s=>[s.productId,s.loaded])),[load]);
+  const inspectionLabels=[t.doorSides,t.doorMargin,t.doorTop,t.reserve,t.cargoGaps,t.wallGaps,tr(...REVIEW_TITLES.securing),t.endGaps];
+  const gaps=load?.screen?.gaps;
+  const internalMargin=gaps?TRANSPORT_GAP_REVIEW_MM-Math.max(gaps.single,gaps.cumulative):Infinity;
+  const boundaryMargin=gaps?.walls?TRANSPORT_WALL_VOID_REVIEW_MM-Math.max(gaps.walls.sideMm,gaps.walls.endMm):Infinity;
+  const gapMargin=Math.min(internalMargin,boundaryMargin);
+  const limitLabel=internalMargin<=boundaryMargin?t.cargoGaps:t.wallGaps;
+  const door=load?.screen?.door;
+  const afterReserve=(l:MixLoad)=>{
+    const d=l.screen?.door;
+    return d?[d.head,d.rear].map(v=>u.length(v-l.plan.clearance)).join(" / ")+" "+u.lengthUnit:"—";
+  };
+  // This is a display cue, independent of acceptance and release decisions.
+  const near=(margin:number)=>margin>=0&&margin<=Math.max(10,load?.plan.clearance??0);
+  function inspectionValues(l:MixLoad){
+    const d=l.screen?.door,g=l.screen?.gaps;
+    const size=(...mm:number[])=>mm.map(u.length).join(" / ")+" "+u.lengthUnit;
+    return [
+      d?size(d.left,d.right):"—",d?size(d.extraSide):"—",d?size(d.top):"—",size(l.plan.clearance),
+      g?size(g.single,g.cumulative):"—",g?.walls?size(g.walls.sideMm,g.walls.endMm):"—",
+      l.screen?tr(...REVIEW_STATES[l.screen.securing]):"—",d?size(d.head,d.rear):"—",
+    ];
+  }
   function exportAll(){
     if(!best)return;
-    const table=[[t.preview,t.fleet,"SKU",t.same,t.stop,t.pack,t.loaded+" / "+t.left,t.rate,t.unitRate,t.route,t.line,t.required+" / "+t.extra,t.shareCount,t.review+" · "+t.checkFailed,t.scope]];
+    const table=[[t.preview,t.fleet,"SKU",t.same,t.stop,t.pack,t.loaded+" / "+t.left,t.rate,t.unitRate,t.route,t.line,t.required+" / "+t.extra,t.shareCount,t.review+" · "+t.checkFailed,t.scope,...inspectionLabels,t.netEnd]];
     table.push([t.total,groupLabel(best.loads),"","","","",String(best.loads.reduce((n,l)=>n+l.plan.metrics.loadedCount,0)),String(best.freight??""),currency,
-      best.issues?t.blocked:best.unknown?t.unknown:t.ok,"","","",String(best.failures),t[scope]+" · "+(best.autoLayout?autoName:originalName)+" · "+t.draft]);
+      best.issues?t.blocked:best.unknown?t.unknown:t.ok,"","","",String(best.failures),t[scope]+" · "+(best.autoLayout?autoName:originalName)+" · "+t.draft+" "+t.screenNote]);
     best.loads.forEach((l,k)=>{
       const byId=new Map<string,[number,number]>();
       for(const b of l.plan.placements){
@@ -256,12 +237,13 @@ export function LoadMix({request,plan,custom,back}:Props){
         if(count)table.push([String(k+1),vehicle,r.product.sku,r.group.trim(),String(r.stop),kind?t.pallet:t.loose,String(count),"","",route,
           String(r.line),r.required?t.required:t.extra,pct(count/l.plan.metrics.loadedCount),fail,t[scope]]);
       });
-      table.push([String(k+1),t.total,"","","","",String(l.plan.metrics.loadedCount),String(l.rate??""),currency,route,"","","",fail,t[scope]]);
+      table.push([String(k+1),t.total,"","","","",String(l.plan.metrics.loadedCount),String(l.rate??""),currency,route,"","","",fail,t[scope],...inspectionValues(l),afterReserve(l)]);
     });
     best.left.forEach((n,i)=>{
       const r=rows[i];
       if(n)table.push([t.left,"",r.product.sku,r.group.trim(),String(r.stop),t[r.handling],String(n),"","","",String(r.line),r.required?t.required:t.extra,"","",t[scope]]);
     });
+    for(const row of table)while(row.length<table[0].length)row.push("");
     const csv=table.map(row=>row.map(v=>'"'+(/^[\s]*[=+@-]/.test(v)?"'":"")+v.replaceAll('"','""')+'"').join(",")).join("\r\n");
     const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}));
     a.download="CargoFit-"+mixLabel[language]+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
@@ -278,12 +260,12 @@ export function LoadMix({request,plan,custom,back}:Props){
       <div><span>{t.payload}</span><b>{u.weight(plan.container.maxWeight-plan.metrics.grossWeight)} {u.weightUnit}</b></div>
     </div>
     <div className={css.scope} role="group" aria-label={t.scope}>
-      {(["balance","fill","all"] as const).map((k,i)=><button type="button" key={k} data-testid={"mix-"+k} disabled={k==="balance"&&!missing||k==="fill"&&!plan.metrics.loadedCount} aria-pressed={scope===k} onClick={()=>{clear();setScope(k);}}>
+      {(["balance","fill","all"] as const).map((k,i)=><button type="button" key={k} data-testid={"mix-"+k} disabled={k==="balance"&&!missing||k==="fill"&&!plan.metrics.loadedCount} aria-pressed={scope===k} onClick={()=>{clear();setCheckedUnits(undefined);setScope(k);}}>
         <strong>{t[k]}</strong><span>{[t.separate,t.repack,t.reset][i]}</span></button>)}
     </div>
     <MixDraftTools request={request} plan={plan} state={{scope,edits,extras,vehicles,limit,currency,compareAuto:alternate&&compareAuto}} lang={language} disabled={running}
       onRestore={value=>{
-        clear();setEntry(null);setEntryError(null);setItem(newItem());setPaste("");
+        clear();setEntry(null);setEntryError(null);setItem(newItem());setPaste("");setSourceUnits(undefined);setCheckedUnits(undefined);
         setEdits(value.edits);setExtras(value.extras);setVehicles(value.vehicles);
         setLimit(value.limit);setCompareAuto(value.compareAuto??false);setCurrency(value.currency);setScope(value.scope);
       }}/>
@@ -306,11 +288,19 @@ export function LoadMix({request,plan,custom,back}:Props){
             {(["length","width","height","weight"] as const).map((k,i)=><label key={k}>{["L","W","H",tr("毛重","Gross weight")][i]}
               <WorkbenchMeasureInput unit={k==="weight"?"kg":"mm"} min={0} ariaLabel={"SKU "+["L","W","H",u.weightUnit][i]} value={item[k]} onValueChange={n=>setItem({...item,[k]:n})}/></label>)}
             <label>{t.demand}<input type="number" min={1} max={1000000} step={1} required value={item.quantity||""} onChange={e=>setItem({...item,quantity:Number(e.target.value)})}/></label>
-          </>:<label className={css.paste}>{t.paste} · SKU / L / W / H ({u.lengthUnit}) / {u.weightUnit} / {t.demand}
-              <textarea rows={3} value={paste} onChange={e=>setPaste(e.target.value)} placeholder={"A-01\t60\t40\t35\t12\t20\nB-02\t30\t20\t15\t5\t40"}/><small>{t.units}</small></label>}
-          <button type="button" data-testid="mix-insert" className="button primary" onClick={()=>entry==="one"?addProducts([item]):bulk()}>{t.import}</button>
+          </>:<>
+            <label className={css.paste}>{t.paste} · SKU / L / W / H / {tr("毛重","Gross weight")} / {t.demand}
+              <textarea rows={3} value={paste} onChange={e=>{
+                setPaste(e.target.value);setCheckedUnits(undefined);setEntryError(null);
+              }} placeholder={"A-01\t60\t40\t35\t12\t20\nB-02\t30\t20\t15\t5\t40"}/>
+            </label>
+            <MixPasteUnits t={t} parsed={parsed} length={sourceLength} weight={sourceWeight}
+              onUnits={(length,weight)=>{setSourceUnits({length,weight});setCheckedUnits(undefined);setEntryError(null);}}
+              suspect={suspect} accepted={allowOversize} onAccept={ok=>setCheckedUnits(ok?sourceKey:undefined)}/>
+          </>}
+          <button type="button" data-testid="mix-insert" disabled={needsCheck} className="button primary" onClick={()=>entry==="one"?addProducts([item]):bulk()}>{t.import}</button>
           <button type="button" className="button" onClick={()=>setEntry(null)}>{tr("取消","Cancel")}</button>
-          {entryError!==null&&<span role="alert">{entryError==="advanced"?t.advanced:t.invalid+entryError}</span>}
+          {entryError!==null&&<span role="alert">{entryError==="advanced"?t.advanced:entryError==="units"?t.units:t.invalid+entryError}</span>}
         </div>}
         <ExcelDataGrid key={scope+"-"+extras.length} label={mixLabel[language]} searchPlaceholder="SKU" rows={rows} columns={columns.map(c=>({...c,render:(r:Row)=><><span aria-hidden className={css.mobileLabel}>{c.header}</span>{c.render?c.render(r):c.value(r)}</>}))}
           exportDisabled={!!invalidRow} exportColumns={[{id:"line",header:t.line,value:r=>r.line},...columns.filter(c=>c.id!=="remove")]} tableClassName={css.table} pageSize={8}/>
@@ -330,7 +320,7 @@ export function LoadMix({request,plan,custom,back}:Props){
           if(scope==="fill"&&v.container.id!==request.container.id)return null;
           const enabled=scope==="fill"||v.enabled;
           const capacity=availablePackingVolume(v.container,request.clearance);
-          const update=(next:Partial<typeof v>)=>{clear();setVehicles(prev=>prev.map((r,j)=>j===i?{...r,...next}:r));};
+          const update=(next:Partial<typeof v>)=>{clear();if(next.enabled!==undefined)setCheckedUnits(undefined);setVehicles(prev=>prev.map((r,j)=>j===i?{...r,...next}:r));};
           return <div key={v.container.id} data-on={enabled}>
             <label className={css.check}><input type="checkbox" checked={enabled} disabled={scope==="fill"} onChange={e=>update({enabled:e.target.checked})}/>{transportSpaceName(v.container)}</label>
             <small>{m3(capacity)} · {t.required} {pct(amount/capacity)}</small>
@@ -349,18 +339,26 @@ export function LoadMix({request,plan,custom,back}:Props){
     {report&&best&&load&&<div ref={output} className={css.output} data-testid="mix-results">
       <div className={css.heading}><h3>{t.explore} · {t.trying} {report.attempts}</h3>
         <div className={css.actions}>
-          {(["space","money","handling"] as const).map(k=><button key={k} aria-pressed={goal===k} type="button" disabled={!priced&&k==="money"} className={"button "+(k===goal?"primary":"")} onClick={()=>{setGoal(k);setChoice(0);setIndex(0);}}>{t[k]}</button>)}
+          {(["space","money","handling"] as const).map(k=><button key={k} aria-pressed={goal===k} type="button" disabled={!priced&&k==="money"} className={"button "+(k===goal?"primary":"")} onClick={()=>{setGoal(k);selectPlan(0);}}>{t[k]}</button>)}
           <button type="button" data-testid="mix-export" className="button" onClick={exportAll}>{mixLabel[language]} · CSV</button>
         </div>
       </div>
-      <p>{t.method} {report.limited&&<StatusBadge tone="warning">{t.budget}</StatusBadge>}</p>
-      <div className={css.compare} role="group" aria-label={t.explore}>
-        {ranked.map((p,i)=><button type="button" key={i} aria-pressed={choice===i} onClick={()=>{setChoice(i);setIndex(0);}}>
+      <div className={css.resultGuide}>
+        <p>{t.method} {!priced&&t.priceHint} {report.limited&&<StatusBadge tone="warning">{t.budget}</StatusBadge>}</p>
+        {ranked.length>1&&<select data-testid="mix-plan" aria-label={t.explore} value={choice} onChange={e=>selectPlan(Number(e.target.value))}>
+          {ranked.map((p,i)=><option key={i} value={i}>
+            {`#${i+1} / ${ranked.length} · ${groupLabel(p.loads)} · ${pct(p.utilization)}${p.failures?" · "+t.checkFailed:p.issues?" · "+t.blocked:p.missing?" · "+t.missing+" "+p.missing:""}`}
+          </option>)}
+        </select>}
+      </div>
+      <div ref={comparison} className={css.compare} role="group" aria-label={t.explore}>
+        {ranked.map((p,i)=><button type="button" key={i} aria-pressed={choice===i} onClick={()=>selectPlan(i)}>
           <strong>#{i+1} · {groupLabel(p.loads)}{alternate&&" · "+(p.autoLayout?autoName:originalName)}</strong>
           <span className={css.score}><span>{t.share} <b>{pct(p.utilization)}</b></span><bdi>{quote(p.freight)}</bdi></span>
           <span className={css.track}><i style={{width:pctBar(p.utilization)}}/></span>
           <span>{t.added} {p.added} · {t.moves} {p.moves}</span>
-          <span><StatusBadge tone={badge(p.missing)}>{t.missing} {p.missing}</StatusBadge> <StatusBadge tone={p.issues?"danger":"neutral"}>{p.issues?t.blocked:p.unknown?t.unknown:t.ok}</StatusBadge></span>
+          <span><StatusBadge tone={badge(p.missing)}>{t.missing} {p.missing}</StatusBadge> <StatusBadge tone={p.issues?"danger":p.unknown?"warning":"neutral"}>{p.issues?t.blocked:p.unknown?t.unknown:t.ok}</StatusBadge></span>
+          {p.loads.some(l=>l.screen?.door&&l.screen.door.extraSide<=.0001)&&<span><StatusBadge tone="warning">{t.noMargin}</StatusBadge></span>}
           {!!p.failures&&<span><StatusBadge tone="danger">{t.review} · {t.checkFailed} {p.failures}</StatusBadge></span>}
         </button>)}
       </div>
@@ -379,6 +377,25 @@ export function LoadMix({request,plan,custom,back}:Props){
         <div><span>{t.rate}</span><b>{quote(load.rate)}</b></div>
         <div data-alert={load.route!=="ok"}><span>{t.route}</span><b>{t[load.route]}</b>{load.routeReason&&load.routeReason!=="blocked"&&<small>{t[load.routeReason==="limit"?"limitPath":load.routeReason]}</small>}</div>
       </div>
+      <div className={css.inspection} data-testid="mix-inspection">
+        <dl>{inspectionValues(load).map((value,i)=>{
+          const tight=door&&(i===1&&door.extraSide<=.0001||i===2&&door.top<=load.plan.clearance+.0001||
+            i===7&&Math.min(door.head,door.rear)<=load.plan.clearance+.0001);
+          const state=load.screen?.securing;
+          return <div key={i} data-tight={!!tight} data-near={
+            i===4&&near(internalMargin)||i===5&&near(boundaryMargin)||
+            !!door&&(i===1&&near(door.extraSide)||i===2&&near(door.top-load.plan.clearance)||
+              i===7&&near(Math.min(door.head,door.rear)-load.plan.clearance))}>
+            <dt>{inspectionLabels[i]}</dt>
+            <dd>{i===6?<StatusBadge tone={state==="fail"?"danger":state==="unverified"?"warning":"neutral"}>{value}</StatusBadge>:<bdi dir="ltr">{value}</bdi>}</dd>
+          </div>;
+        })}</dl>
+        <p className={css.cautions}>
+          {door&&<span>{t.netEnd} <bdi dir="ltr">{afterReserve(load)}</bdi></span>}
+          {near(gapMargin)&&<strong className={css.gapNotice}>{limitLabel} · {t.nearLimit} <bdi dir="ltr">{u.length(gapMargin)} {u.lengthUnit}</bdi></strong>}
+          <span>{t.screenNote}</span>
+        </p>
+      </div>
       {!!load.failedChecks?.length&&<div className={css.risk} role="status">
         <StatusBadge tone="danger">{t.review} · {t.checkFailed}</StatusBadge> {failedSummary(load)}
       </div>}
@@ -394,7 +411,7 @@ export function LoadMix({request,plan,custom,back}:Props){
         })}
       </div>
       <OrderReview key={goal+"-"+choice+"-"+index} plan={load.plan} products={load.products} index={index}
-        onDraft={noop} locked canExport exportFleet={exportAll} optimize={()=>control.current?.scrollIntoView({block:"start"})} onApply={()=>false}/>
+        onDraft={noop} locked lockedReason={t.readOnly} canExport exportFleet={exportAll} optimize={()=>control.current?.scrollIntoView({block:"start"})} onApply={()=>false}/>
     </div>}
   </section>;
 }

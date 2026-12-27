@@ -5,6 +5,7 @@ import type { FleetAllocationRestriction, FleetResult } from "../lib/packing/fle
 import { retainedFleetPrefix, validateFieldReplacement } from "../lib/packing/fleet-field";
 import type { FleetSnapshot } from "../lib/packing/fleet-tail";
 import { tr, useLanguage } from "./language";
+import {transportSpaceName} from "./transport-space-name";
 
 type Props = { value: FleetSnapshot; disabled: boolean; onApply: (result: FleetSnapshot) => void };
 type Preview = { source: FleetSnapshot; restriction: FleetAllocationRestriction; result: FleetResult; canAdopt: boolean };
@@ -94,7 +95,7 @@ export function FleetReplacementPanel({ value, disabled, onApply }: Props) {
         <label>{tr("后续仅用柜型", "Vehicle type for remainder")}
           <select value={vehicleId} onChange={event => { setVehicleId(event.target.value); setPreview(undefined); }}>
             <option value="">{tr("沿用可用柜型", "Use all verified types")}</option>
-            {value.options.map(option => <option key={option.container.id} value={option.container.id}>{tr(option.container.name)}</option>)}
+            {value.options.map(option => <option key={option.container.id} value={option.container.id}>{transportSpaceName(option.container)}</option>)}
           </select>
         </label>
         {value.result.inventory && <label>{tr("后续缺货包装", "Unavailable packaging for remainder")}

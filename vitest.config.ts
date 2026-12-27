@@ -8,6 +8,6 @@ export default defineConfig({
     maxWorkers: 2,
     // Keep exhaustive geometry cases independent of runner speed.
     testTimeout: 30_000,
-    include: ["lib/**/*.test.ts", "components/**/*.test.tsx"],
+    include: ["lib/**/*.test.ts", "components/**/*.test.{ts,tsx}"],
   },
 });

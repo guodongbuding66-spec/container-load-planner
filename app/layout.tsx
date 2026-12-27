@@ -10,6 +10,7 @@ import "./workbench-layout.css";
 import "./manifest.css";
 import "./task-workbench.css";
 import { GalaxyEcosystemMenu } from "../components/galaxy-ecosystem-menu";
+import { PublicLocaleGate } from "../components/public-locale-gate";
 import { AppLanguageTitle } from "../components/language";
 
 export const viewport: Viewport = {
@@ -62,6 +63,7 @@ export default function RootLayout({
   return (
     <html lang="zh-CN">
       <body className="antialiased">
+        <PublicLocaleGate />
         <AppLanguageTitle />
         <GalaxyEcosystemMenu />
         {children}

@@ -61,7 +61,7 @@ test("the Pages build command refuses in-flight source drift, including two rewr
   const root=mkdtempSync(join(tmpdir(),"cargofit-build-pin-"));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   for(const dir of ["scripts","lib/packing","app","public","node_modules/next/dist/bin"])mkdirSync(join(root,dir),{recursive:true});
-  for(const script of ["build-pages.mjs","stamp-build-meta.mjs"])copyFileSync(new URL("../scripts/"+script,import.meta.url),join(root,"scripts",script));
+  for(const script of ["build-pages.mjs","stamp-build-meta.mjs","pack-workbench-entry.mjs","warm-workbench-navigation.mjs"])copyFileSync(new URL("../scripts/"+script,import.meta.url),join(root,"scripts",script));
   writeFileSync(join(root,"package.json"),'{"version":"0.0.0"}');
   writeFileSync(join(root,"app/source.ts"),"export const input=1;");
   // Only the compiler is replaced: both stamping commands and their sequencing

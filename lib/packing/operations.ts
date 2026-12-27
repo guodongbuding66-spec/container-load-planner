@@ -1,3 +1,4 @@
+import type {FieldCsvCopy} from "./field-csv-copy";
 import { deliveryIdentityState } from "./delivery-identity";
 import { orderedAccessories } from "./container-accessories";
 import { toCsvCell } from "./csv";
@@ -84,7 +85,16 @@ export function persistOperationRecords(plan:PackingResult,records:OperationReco
   const current=parseOperationRecords(plan,JSON.stringify(records));let next=current;
   try{const old=storage.getItem(operationKey(plan));if(old)next=mergeOperationRecords(plan,current,parseOperationRecords(plan,old));storage.setItem(operationKey(plan),JSON.stringify(next));return {records:next,saved:true};}catch{return {records:next,saved:false};}
 }
-export function operationCsv(plan:PackingResult,records:OperationRecords){
+export function operationCsv(plan:PackingResult,records:OperationRecords,copy?:FieldCsvCopy){
   const r=parseOperationRecords(plan,JSON.stringify(records)),audit=states(plan,r);
-  return [["planId","revision","revisionId","eventId","taskId","phase","taskZh","taskEn","currentStatus","action","at","operator","note","parents","prerequisiteWitnesses"],...r.events.map(e=>{const s=audit.get(e.taskId)!;return [r.context.planId,r.context.revision,r.context.revisionId,e.id,e.taskId,s.task.phase,...s.task.label,s.status,e.action,e.at,e.operator,e.note,JSON.stringify(e.parents),JSON.stringify(e.prerequisites)];})].map(row=>row.map(toCsvCell).join(",")).join("\r\n");
+  const header=copy?.operations??["planId","revision","revisionId","eventId","taskId","phase","taskZh","taskEn","currentStatus","action","at","operator","note","parents","prerequisiteWitnesses"];
+  const rows=r.events.map(e=>{
+    const s=audit.get(e.taskId)!;
+    const task=copy?[copy.phase[s.task.phase],copy.task(s.task),copy.status(s.status),copy.operation(e.action)]
+      :[s.task.phase,...s.task.label,s.status,e.action];
+    const witnesses=copy?e.prerequisites.map(p=>p.taskId+" ("+p.heads.join(", ")+")").join(" | "):JSON.stringify(e.prerequisites);
+    return [r.context.planId,r.context.revision,r.context.revisionId,e.id,e.taskId,...task,e.at,e.operator,e.note,
+      copy?e.parents.join(" | "):JSON.stringify(e.parents),witnesses];
+  });
+  return [header,...rows].map(row=>row.map(toCsvCell).join(",")).join("\r\n");
 }

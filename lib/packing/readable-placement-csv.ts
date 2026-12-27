@@ -1,7 +1,7 @@
 import {poseColumns} from "./pose-export";
 import {operationsCopy} from "./operations-copy";
 import {detailHeaders} from "./placement-detail-headers";
-import {displayPallet,displayDemoField,displayExample} from "./display-examples";
+import {displayPallet,displayDemoField,displayExample,displayZone} from "./display-examples";
 import {readablePlacementScope} from "./readable-placement-scope";
 import {buildPlacementCsv,parseCsvRecords,toCsvCell} from "./csv";
 import {draftStampLabel} from "./export-locales";
@@ -52,6 +52,8 @@ export function localizePlacementCsv(csv:string,plan:PackingResult,locale:UiLang
  const names=placementHeaders(locale);
  const pallets=new Map(plan.pallets?.map(p=>[p.id,p]));
  const spec=header.indexOf("包装规格名称");
+ const zones=new Map(plan.container?.exclusions?.map(z=>[`site-exclusion/${z.id}`,z]));
+ const zoneData=header.indexOf("柜内区域JSON");
  const product=header.indexOf("订单行ID");
  const basis=header.indexOf("尺寸口径");
  const kind=plan.dimensionScenario?.kind;
@@ -63,6 +65,17 @@ export function localizePlacementCsv(csv:string,plan:PackingResult,locale:UiLang
    const name=displayPallet(pallet,locale);
    if(row[15]==="pallet"&&row[2]===pallet.name)row[2]=name;
    if(spec>=0&&row[spec]===pallet.name)row[spec]=name;
+  }
+  if(row[15]==="site-exclusion"){
+   const zone=zones.get(row[1]);
+   if(zone&&row[2]===zone.name){
+    const name=displayZone(zone,locale);
+    if(name!==zone.name){
+     row[2]=name;
+     // Preserve every machine field and any customer-edited JSON verbatim.
+     if(zoneData>=0&&row[zoneData]===JSON.stringify(zone))row[zoneData]=JSON.stringify({...zone,name});
+    }
+   }
   }
   if(row[15]==="cargo"){
    const id=row[product]||plan.placements[Number(row[0])-1]?.productId;
@@ -90,8 +103,10 @@ export function buildReadablePlacementCsv(plan:PackingResult, locale:UiLanguage,
  const shapes:Readonly<Record<string,string>>={cargo,pallet:palletRecord,"site-exclusion":region};
 
  const palletNames=new Map(plan.pallets?.map(p=>[p.id,displayPallet(p,locale)]));
+ const zoneNames=new Map(plan.container?.exclusions?.map(z=>[`site-exclusion/${z.id}`,displayZone(z,locale)]));
  const select=(row:string[],index:number)=>{
   const v=row[indices[index]]??"";
+  if(index===2&&row[indices[3]]==="site-exclusion")return zoneNames.get(row[indices[1]])??v;
   if(index===2&&row[indices[3]]==="pallet")return palletNames.get(row[indices[1]])??v;
   if(index===2)return displayExample(row[indices[23]],row[indices[1]],v,locale);
   if(demo&&(index===17||index===18))return displayDemoField(row[indices[23]],v,locale);

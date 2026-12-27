@@ -184,6 +184,8 @@ export type PackingRequest = {
   floorPallets?: FloorPalletConfig;
   loadingRules?: LoadingRules;
   searchPass?: number;
+  /** Internal only. Share a comparison budget across vehicle and corridor trials. */
+  comparisonTrial?: true;
   mode: PackingMode;
   strategy?: PackingStrategy;
   practicalTargetUtilization?: number;

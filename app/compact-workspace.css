@@ -894,3 +894,84 @@
 .result-layout-options button{min-height:38px;white-space:normal;overflow-wrap:anywhere;flex-wrap:wrap;justify-content:center}
 .result-layout-options button[aria-pressed=true]{border-color:#11827f;box-shadow:inset 0 0 0 1px #11827f}
 @media(max-width:540px){.result-layout-options{width:100%;grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* The scene and its controls share one scrollport. Never let the scene collapse
+   to its border underneath a wrapped toolbar or paint into playback controls. */
+.plan-viewer-plan .viewer-scene-and-stats {
+  grid-template-rows: minmax(0, 1fr);
+  min-inline-size: 0;
+}
+.plan-viewer-plan .viewer-scene {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.plan-viewer-plan .viewer-scene > .scene-workspace {
+  height: auto;
+  min-block-size: 100%;
+}
+.plan-viewer-plan .viewer-scene .scene-workbench-container {
+  flex: 1 0 auto;
+  min-block-size: auto;
+}
+.plan-viewer-plan .viewer-scene .scene-view-toolbar {
+  flex: none;
+}
+.plan-viewer-plan .viewer-toolbar,
+.plan-viewer-plan .viewer-playback {
+  flex-shrink: 0;
+}
+.plan-viewer-plan .viewer-playback select {
+  flex: none;
+  inline-size: auto;
+  min-inline-size: 4.25rem;
+}
+.plan-viewer-plan .viewer-playback > input {
+  min-inline-size: 0;
+}
+@media (max-height: 480px) {
+  .feature-dialog:has(.plan-viewer) .feature-dialog-heading {
+    padding-block: 5px;
+  }
+  .plan-viewer-plan .viewer-toolbar,
+  .plan-viewer-plan .viewer-playback {
+    padding-block: 5px;
+  }
+}
+
+/* The pallet editor shares the dialog with a sticky viewport on wide screens.
+   Let the fieldsets wrap by their available column width, not window width. */
+.pallet-unit-edit-grid .pallet-editor-operations {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+}
+.pallet-unit-edit-grid .pallet-editor-operations :is(fieldset, legend, label, input, select),
+.pallet-unit-edit-grid .pallet-editor > * {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.pallet-unit-edit-grid .pallet-editor-operations :is(legend, label, button) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pallet-unit-edit-grid .pallet-editor-operations :is(.pallet-editor-layer-row, .pallet-editor-destination) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+
+.plan-viewer-plan .viewer-scene .scene-pick-mode {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: .25rem;
+  min-inline-size: 0;
+}
+.plan-viewer-plan .viewer-scene .scene-pick-mode > button {
+  flex: 0 1 auto;
+}
+.plan-viewer-plan .viewer-scene .scene-pick-mode > label {
+  max-inline-size: 100%;
+}
+@container (max-width: 690px) {
+  .plan-viewer-plan .viewer-scene .scene-hint {
+    top: .75rem;
+    bottom: auto !important;
+    max-inline-size: calc(100% - 2rem);
+  }
+}

@@ -1,4 +1,5 @@
 "use client";
+import { scenePointerEvents } from "./scene-pointer-events";
 import { memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useLoader, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
@@ -238,7 +239,7 @@ function Scene({dimsMm,placements,visibleCount,caseKey,doorOpen,onReady,paused,r
 export default function LandingGpu(props:Props){
  const frame=props.visible?props.paused||props.reducedMotion?"demand":"always":"never";
  return <div className="landing-pbr-canvas" data-testid="landing-pbr-canvas">
-   <Canvas orthographic shadows="soft" frameloop={frame} dpr={[1,1.6]}
+   <Canvas events={scenePointerEvents} orthographic shadows="soft" frameloop={frame} dpr={[1,1.6]}
     camera={{position:[8,7,14],near:.1,far:120}} gl={{antialias:true,alpha:false}}>
      <Suspense fallback={null}><Scene {...props}/></Suspense>
    </Canvas>

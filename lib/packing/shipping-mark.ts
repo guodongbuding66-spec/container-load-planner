@@ -1,7 +1,7 @@
-import { isMarkImage, parseMarkArtwork, hasMarkArtwork, type MarkArtwork } from "./shipping-mark-artwork";
+import { isMarkImage, parseMarkArtwork, hasMarkArtwork, type MarkArtwork } from "./shipping-mark-rules";
 
 export type ShippingMark = { text?: string; image?: string; artwork?: MarkArtwork };
-export { MARK_IMAGE_LIMIT } from "./shipping-mark-artwork";
+export { MARK_IMAGE_LIMIT } from "./shipping-mark-rules";
 
 export const MARK_TEXT_LIMIT = 240;
 export const MARK_ASPECT = 2;

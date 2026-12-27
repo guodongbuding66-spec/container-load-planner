@@ -1,4 +1,5 @@
 "use client";
+import { downloadName } from "../lib/packing/download-name";
 import {useMemo} from "react";
 import {inspectAccessorySupports,ACCESSORY_SUPPORT_STATES} from "../lib/packing/accessory-support";
 import {accessoryInstallationPlan,containerAccessoryWeight,ACCESSORY_TYPE_TEXT} from "../lib/packing/container-accessories";
@@ -13,7 +14,7 @@ export function ContainerAccessoryManifest({result,products,disabled=false}:{res
   const language=getAppLanguage();let rows:ReturnType<typeof accessoryInstallationPlan>=[];
   try{rows=accessoryInstallationPlan(result);}catch{return <article className="panel"><p role="alert">{tr("附件安装资料无效，请重新计算。","Accessory installation records are invalid; recalculate.")}</p></article>;}
   if(!rows.length)return null;
-  const exportCsv=(fixed=false)=>{const url=URL.createObjectURL(new Blob(["\ufeff",buildContainerAccessoryCsv(result,fixed?language==="en":language,products)],{type:"text/csv;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download=fixed?"container-accessories.csv":`container-accessories-${language}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  const exportCsv=(fixed=false)=>{const url=URL.createObjectURL(new Blob(["\ufeff",buildContainerAccessoryCsv(result,language,products,fixed)],{type:"text/csv;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download=downloadName(tr("整柜附件与安装清单","Container accessories and installation list"),"csv",fixed?"ID":"");a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   return <article className="panel accessory-manifest"><h2>{tr("整柜附件与安装清单","Container accessories and installation list")}</h2><p><strong>{tr("附件计划重量","Accessory planned mass")}: {containerAccessoryWeight(result.container).toLocaleString()} kg</strong> · {tr("与货物和托盘自重分列，各计一次。","Separate from cargo and pallet tare; each counted once.")}</p><p>{tr("安装顺序仅记录依赖。所有包络始终禁占；后装材料也参与静态路径检查，可能比实际分步施工更保守。固定强度、安装可达、拆除动作和实称未核验。","Ordering records dependencies only. All envelopes always remain clear; even after-cargo material constrains static access, which may be more conservative than staged field work. Securing strength, installation reach, removal and weighing remain unverified.")}</p>
     <div className="panel-actions">
       <button type="button" className="button small" data-testid="export-readable-accessory-csv" disabled={disabled||!result.validation.valid} onClick={()=>exportCsv()}>{readablePlacementScope[language].accessory}</button>

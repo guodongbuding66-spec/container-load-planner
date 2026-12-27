@@ -44,8 +44,27 @@ const scopes={
  nl:["Controleert alle posities, laadlijst, maten, aantallen, volume en verpakkingsgewicht. Weergavefilters wijzigen de conclusie niet.","Gebruikt de controle van grenzen, botsingen, steun en laadvermogen. Werkelijke maten en weergave op apparaten vereisen nog controle.","Toetst statische verticale bovenbelasting aan de ingevoerde waarden. Kratframes, plaatselijke vloerdruk en dynamische belastingen zijn niet geverifieerd.","Rechte deurpassage, obstakels en steunvolgorde gecontroleerd voor {0} dozen. Laadconflicten: {1}; losconflicten: {2}; zonder losstop: {3}. Mensen en machines zijn niet gesimuleerd.","Van de doos dichtst bij de deur tot de deur is {0} mm vrij. Blokkering, sjorring en hun belastbaarheid moeten ter plaatse worden gecontroleerd."],
 } as const;
 
+const internalGap = {
+ zh:"发现最大箱间空隙 {0} mm。需复核填隙或固定方案及实际约束能力。",
+ "zh-TW":"最大箱間空隙為 {0} mm。請複核填隙或固定方案與實際約束能力。",
+ en:"A gap of up to {0} mm was found between cartons. Verify gap filling or restraint and its effective capacity.",
+ de:"Der größte Abstand zwischen den Kartons beträgt {0} mm. Lückenfüllung oder Ladungssicherung und deren tatsächliche Belastbarkeit prüfen.",
+ fr:"Le plus grand vide entre cartons mesure {0} mm. Vérifier le calage ou l’arrimage et sa capacité de retenue réelle.",
+ es:"El hueco máximo entre cajas es de {0} mm. Verifique el relleno o la sujeción y su capacidad efectiva de retención.",
+ pt:"O maior vão entre caixas é de {0} mm. Verifique o preenchimento ou a fixação e sua capacidade efetiva de retenção.",
+ ja:"箱間の最大隙間は {0} mm です。隙間の充填方法または固定方法と実際の拘束能力を確認してください。",
+ ko:"상자 사이 최대 간격은 {0} mm입니다. 틈새 충전 또는 고정 방법과 실제 고정 능력을 확인하세요.",
+ ar:"تبلغ أكبر فجوة بين الصناديق {0} mm. تحقّق من طريقة ملء الفراغ أو التثبيت ومن قدرتها الفعلية على منع الحركة.",
+ ru:"Максимальный зазор между коробками — {0} mm. Проверьте заполнение зазора или крепление и его фактическую удерживающую способность.",
+ it:"Lo spazio massimo tra i colli è di {0} mm. Verificare il riempimento o il fissaggio e la sua capacità di ritenuta effettiva.",
+ pl:"Największa szczelina między kartonami wynosi {0} mm. Sprawdź wypełnienie lub zabezpieczenie i jego rzeczywistą zdolność do unieruchomienia ładunku.",
+ nl:"De grootste ruimte tussen de dozen is {0} mm. Controleer de opvulling of zekering en de werkelijke capaciteit om de lading op haar plaats te houden.",
+} as const satisfies Record<UiLanguage,string>;
+
 export function localizedPdfReviewScope(scope:ReviewCheck["scope"],language:UiLanguage) {
  const english=scope[1], rule=scopes.en.indexOf(english as typeof scopes.en[number]);
+ const gap=english.match(/^A gap of up to (\d+) mm was found between cartons\./);
+ if(gap && english===internalGap.en.replace("{0}",gap[1]))return internalGap[language].replace("{0}",gap[1]);
  const pallet=palletReviewText(english,language);
  if(pallet)return pallet;
  if(rule>=0&&rule<=2)return scopes[language][rule];

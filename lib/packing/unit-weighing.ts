@@ -1,3 +1,4 @@
+import type { FleetCsvCopy } from "./fleet-csv-copy";
 import { accessoryRegions } from "./container-accessories";
 import { toCsvCell } from "./csv";
 import { fieldContext } from "./field-journal";
@@ -181,17 +182,19 @@ export function reconcileFleetWeights(result: FleetResult, records: ReadonlyMap<
   return { vehicles, plannedKg, subtotalKg, actualKg: complete ? subtotalKg : null, differenceKg: complete ? subtotalKg - plannedKg : null };
 }
 
-export function fleetWeightCsv(value: ReturnType<typeof reconcileFleetWeights>) {
+export function fleetWeightCsv(value: ReturnType<typeof reconcileFleetWeights>, copy?: FleetCsvCopy) {
+  const state = (value: string) => copy?.state(value) ?? value;
   return [
-    ["vehicle", "planId", "revisionId", "scopeId", "kind", "label", "cartons", "plannedKg", "acceptedKg", "readingId", "measuredAt", "source", "reference", "status"],
+    copy?.weights ?? ["vehicle", "planId", "revisionId", "scopeId", "kind", "label", "cartons", "plannedKg", "acceptedKg", "readingId", "measuredAt", "source", "reference", "status"],
     ...value.vehicles.flatMap(({ vehicle, plan, report }) => {
       const columns = [vehicle, plan.deliveryIdentity?.planId, plan.deliveryIdentity?.revisionId];
-      if (!report) return [[...columns, "", "vehicle", "", plan.placements.length, plan.metrics.grossWeight, "", "", "", "", "", "unissued"]];
+      if (!report) return [[...columns, "", copy?.kinds.vehicle ?? "vehicle", "", plan.placements.length, plan.metrics.grossWeight, "", "", "", "", "", state("unissued")]];
       return report.targets.flatMap(target => {
-        const prefix = [...columns, target.id, target.kind, target.label, target.cartons, target.plannedKg, target.actualKg];
+        const prefix = [...columns, target.id, copy?.kinds[target.kind] ?? target.kind,
+          target.kind === "materials" && copy ? copy.kinds.materials : target.label, target.cartons, target.plannedKg, target.actualKg];
         return target.readings.length
-          ? target.readings.map(row => [...prefix, row.id, row.measuredAt, row.source, row.reference, target.readings.length === 1 ? "measured" : "conflict"])
-          : [[...prefix, "", "", "", "", "pending"]];
+          ? target.readings.map(row => [...prefix, row.id, row.measuredAt, row.source, row.reference, state(target.readings.length === 1 ? "measured" : "conflict")])
+          : [[...prefix, "", "", "", "", state("pending")]];
       });
     }),
   ].map(row => row.map(toCsvCell).join(",")).join("\r\n");

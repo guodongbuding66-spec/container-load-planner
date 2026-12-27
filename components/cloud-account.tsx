@@ -1,41 +1,50 @@
 "use client";
 
+import { isWorkbenchFragment } from "../lib/cloud/workbench-link";
 import { useEffect, useState, useSyncExternalStore, type FormEvent, type Ref } from "react";
 import { Cloud } from "lucide-react";
 import { CLOUD_API_VERSION, type CloudRevision, type CloudSession } from "../lib/cloud/protocol";
 import { cargoRequest, CloudClientError, cloudMessage, type CloudNotice } from "./cloud-client";
-import { CloudOrgWorkspace } from "./cloud-org-workspace";
 import { FeatureDialog } from "./feature-dialog";
 import { tr, useLanguage } from "./language";
+import { deferredPanel } from "./deferred-panel";
+
+const CloudOrgWorkspace = deferredPanel(() => import(/* webpackChunkName: "workbench-cloud" */ "./cloud-org-workspace").then(m => m.CloudOrgWorkspace));
 
 type Props = { backup: string; disabled: boolean; onRestore: (backup: string) => void };
 type Status = { version: number; enabled: boolean; mode?: "private" | "sandbox"; sandbox?: boolean };
 const EMPTY_LINK = "";
 const serverLink = () => EMPTY_LINK;
+const cleared = "cargofit-account-link-cleared";
 function subscribeLink(update: () => void) {
   window.addEventListener("hashchange", update);
-  return () => window.removeEventListener("hashchange", update);
+  window.addEventListener(cleared, update);
+  return () => {
+    window.removeEventListener("hashchange", update);
+    window.removeEventListener(cleared, update);
+  };
 }
 function readLink() {
   const hash = window.location.hash;
-  return hash === "#cloudPayment=return" || /^#cloudShare=[\w-]{43}$/.test(hash) ? hash : EMPTY_LINK;
+  return isWorkbenchFragment(hash) ? hash : EMPTY_LINK;
 }
 
-export function CloudAccount({buttonRef,backup,disabled,onRestore}:Props & {buttonRef?:Ref<HTMLButtonElement>}) {
+export function CloudAccount({buttonRef,backup,disabled,onRestore,deferLink}:Props & {buttonRef?:Ref<HTMLButtonElement>; deferLink?:boolean}) {
   useLanguage();
   const link = useSyncExternalStore(subscribeLink, readLink, serverLink);
   const [opened, setOpened] = useState(false);
-  const [dismissed, setDismissed] = useState("");
   function close() {
     setOpened(false);
-    if (link) {
-      setDismissed(link);
-      if (window.location.hash === link) window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    if (link && window.location.hash === link) {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      // replaceState does not fire hashchange. Reset the subscription now
+      // so reopening the same invite or payment return is a fresh action.
+      window.dispatchEvent(new Event(cleared));
     }
   }
   return <>
     <button ref={buttonRef} type="button" className="button ghost topbar-compact-action" title={tr("账号与云项目", "Account and cloud projects")} aria-label={tr("账号与云项目", "Account and cloud projects")} onClick={() => setOpened(true)}><Cloud size={16} aria-hidden="true"/>{tr("账号与云项目", "Cloud account")}</button>
-    {(opened || !!link && link !== dismissed) && <FeatureDialog wide title={tr("账号与云项目", "Account and cloud projects")}
+    {(opened || (!!link && !deferLink)) && <FeatureDialog topbar wide title={tr("账号与云项目", "Account and cloud projects")}
       subtitle={tr("用独立账号管理私有项目、版本与组织成员。", "Manage private projects, revisions and organization members with a CargoFit account.")} onClose={close}>
       <CloudDialogBody backup={backup} disabled={disabled} link={link} onRestore={payload => { onRestore(payload); close(); }} />
     </FeatureDialog>}

@@ -1,3 +1,4 @@
+import { localizedReviewReason } from "./review-reason";
 import { translateLocaleFromEnglish } from "./ui-lookup";
 import { diagnosticPair } from "./ui-diagnostic-pairs.ts";
 import { ENGLISH } from "./ui-language";
@@ -29,6 +30,10 @@ const simplifiedTransportNames: Readonly<Record<string, string>> = {
 
 export function translateUi(value: string, language: UiLanguage, english?: string): string {
   const trimmed = value.trim();
+  if (trimmed.startsWith("工程复核存在 ") || trimmed.startsWith("Engineering review has ")) {
+    const reason = localizedReviewReason(trimmed, language, translateUi);
+    if (reason) return value.replace(trimmed, () => reason);
+  }
   if (language==="zh" && Object.hasOwn(simplifiedTransportNames,trimmed))
     return value.replace(trimmed, () => simplifiedTransportNames[trimmed]);
   if (english === undefined && trimmed.includes(" / ")) {
@@ -84,8 +89,23 @@ const diagnosticPatterns = Object.entries(ENGLISH)
     return { pattern: new RegExp(`^${escaped}$`), english, indices, literalValues: key.startsWith("CSV ") };
   });
 
+const looseNotReserved: Record<UiLanguage,string> = {
+  zh:"未预留散装箱", "zh-TW":"未預留散裝箱", en:"No cartons reserved for loose loading",
+  de:"Keine Kartons für die lose Verladung reserviert", es:"No se reservaron cajas para carga suelta",
+  fr:"Aucun carton réservé au chargement sans palette", it:"Nessun collo riservato al carico sfuso",
+  nl:"Geen dozen gereserveerd voor losse belading", pt:"Nenhuma caixa reservada para carga avulsa",
+  pl:"Nie zarezerwowano kartonów do załadunku luzem", ru:"Нет коробок, зарезервированных для загрузки без поддонов",
+  ar:"لم تُحجز صناديق للتحميل دون منصات", ja:"ばら積み用の箱が確保されていません", ko:"낱개 적재용 상자를 배정하지 않았습니다",
+};
+const reservationError = ": loose cargo was not reserved / 未预留散装";
+const boundaryError = ": cargo must remain within one complete pallet";
+
 /** Solver messages stay language-neutral in saved plans; localize on display. */
 export function translateDiagnostic(value: string, language: UiLanguage, depth = 0): string {
+  // A customer SKU may itself contain slashes or translatable words.
+  // Match only these solver-generated suffixes and leave the identifier intact.
+  if (value.endsWith(reservationError)) return value.slice(0, -reservationError.length) + " · " + looseNotReserved[language];
+  if (value.endsWith(boundaryError)) return value.slice(0, -boundaryError.length) + " · " + translateUi("箱体超出单托可用空间", language, "Carton exceeds a pallet's usable space");
   if (language === "zh" && value === "Cargo exceeds its loose or palletized allocation / 箱数超过散装或打托分配") return "箱数超过散装或打托分配";
   const exact = translateUi(value, language);
   if (language === "zh" || exact !== value || !/[\u3400-\u9fff]/.test(value) || depth > 3) return exact;

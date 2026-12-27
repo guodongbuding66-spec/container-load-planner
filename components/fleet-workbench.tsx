@@ -1,5 +1,5 @@
 "use client";
-import dynamic from "next/dynamic";
+import { deferredPanel } from "./deferred-panel";
 import {useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {AlertTriangle,CheckCircle2,ChevronLeft,ChevronRight,Pause,Play} from "lucide-react";
 import {tr,useLanguage} from "./language";
@@ -24,8 +24,8 @@ import type {CameraView,CameraProjection} from "../lib/packing/camera-fit";
 import type {PackingResult,ProductInput,PlacedBox} from "../lib/packing/types";
 import css from "./fleet-workbench.module.css";
 
-const ContainerScene=dynamic(()=>import("./container-scene").then(m=>m.ContainerScene),{
-  ssr:false,loading:()=> <div className="scene-loading" role="status">{tr("计算中")}…</div>
+const ContainerScene=deferredPanel(()=>import("./container-scene").then(m=>m.ContainerScene),{
+  loading:()=> <div className="scene-loading" role="status">{tr("计算中")}…</div>
 });
 type Direction="load"|"unload";
 type Pane="view"|"review"|"optimize"|"exports";
@@ -34,6 +34,7 @@ export type FleetActions={
   // Use the complete order before container splitting, never infer from customer text.
   demoOrder?:boolean;
   locked:boolean;
+  lockedReason?:string;
   onApply:(value:PackingResult)=>boolean;
   onDraft:(value:boolean)=>void;
   optimize:()=>void;
@@ -58,7 +59,7 @@ type Props=FleetActions&{
   children:ReactNode;
 };
 export function FleetWorkbench({plan,palletIds,cartons,products,demoOrder=false,ids,unloadIds,direction,step,move,
-  onApply,onDraft,locked,metrics,optimize,exportFleet,canExport,index,fallback,alerts,notice,children}:Props){
+  onApply,onDraft,locked,lockedReason,metrics,optimize,exportFleet,canExport,index,fallback,alerts,notice,children}:Props){
   const lang=useLanguage(),r=loadReviewCopy(lang),t=manifestCopy(lang),j=jointCopy(lang);
   const measures=reportMeasures(useWorkbenchUnits());
   const [pane,setPane]=useState<Pane>("view");
@@ -181,7 +182,7 @@ export function FleetWorkbench({plan,palletIds,cartons,products,demoOrder=false,
       <button className="button" type="button" onClick={()=>{editor.discard();setFailed(false);}}>{tr("取消")}</button>
       {failed&&<span role="alert">{r.rejected}</span>}
     </div>}
-    {locked&&<div className={css.note}>{r.locked}</div>}
+    {locked&&<div className={css.note}>{lockedReason??r.locked}</div>}
     <div className="workbench-pane result-view-pane" data-has-result="true" hidden={pane!=="view"}>
       <section className="viewer-column">
         <div className="viewer-head">

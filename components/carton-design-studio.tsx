@@ -1,5 +1,7 @@
 "use client";
+import { scenePointerEvents } from "./scene-pointer-events";
 import { useEffect, useMemo, useState } from "react";
+import {transferWarning} from "../lib/packing/transfer-notice";
 import { writeToolTransfer } from "../lib/packing/tool-transfer";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
@@ -175,6 +177,7 @@ export function CartonDesignStudio({
   initialH?: number;
 }) {
   const language = useLanguage();
+  const [storageFailed,setStorageFailed]=useState(false);
   const webglSupported = useWebGLSupport();
 
   const [boxType, setBoxType] = useState<StudioBoxType>("0201");
@@ -349,7 +352,7 @@ export function CartonDesignStudio({
     const outerW = boxType !== "US_SIDE_SEAL" && fefcoResult?.dieline ? fefcoResult.dieline.outerW : widthMm;
     const outerH = boxType !== "US_SIDE_SEAL" && fefcoResult?.dieline ? fefcoResult.dieline.outerH : heightMm;
     const estimatedWeightKg = Math.max(0.5, Number((((outerL * outerW * outerH) / 1e9) * 180).toFixed(2)));
-    const { url } = writeToolTransfer({
+    const { url, stored } = writeToolTransfer({
       sourceTool: "carton-box-designer",
       containerId: "40hq",
       length: outerL,
@@ -361,7 +364,8 @@ export function CartonDesignStudio({
       name: `${sku.trim() || "CF-BOX-001"} (${boxType})`,
       boxType,
     });
-    window.location.assign(url);
+    setStorageFailed(!stored);
+    if (stored) window.location.assign(url);
   };
 
   return (
@@ -432,6 +436,7 @@ export function CartonDesignStudio({
         </div>
       </div>
 
+      {storageFailed&&<p role="alert">{transferWarning("storage",language)}</p>}
       {hasInvalidFields&&<p className="carton-input-error" role="status">{tr("请修正标红的数值，预览保留上次有效尺寸。", "Correct the highlighted values. The preview retains the last valid dimensions.")}</p>}
       <div className="carton-studio-grid">
         {/* Left: Box Dimensions, Material & Engineering Specs */}
@@ -709,7 +714,7 @@ export function CartonDesignStudio({
             {fefcoResult?.error ? (
               <div style={{ padding: 16, color: "#991b1b", overflowWrap: "anywhere" }}>{fefcoResult.error}</div>
             ) : webglSupported === true ? (
-              <Canvas camera={{ position: [2.8, 2.2, 2.8], fov: 36 }}>
+              <Canvas events={scenePointerEvents} camera={{ position: [2.8, 2.2, 2.8], fov: 36 }}>
                 <ambientLight intensity={0.78} />
                 <directionalLight position={[4, 6, 4]} intensity={1.0} />
                 <directionalLight position={[-4, 3, -3]} intensity={0.4} />

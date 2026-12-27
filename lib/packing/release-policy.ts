@@ -124,6 +124,9 @@ export function computePlanFingerprint(
       p.maxLoad,
       p.orientation,
       p.packaging ?? null,
+      // Preserve the old fingerprint for unmeasured plans, but bind measured loads
+      // to their actual envelope, offsets, measurement source and date.
+      ...(p.measuredEnvelope ? [p.measuredEnvelope] : []),
     ]),
     ...(products
       ? {

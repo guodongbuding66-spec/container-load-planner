@@ -1,4 +1,5 @@
 "use client";
+import { downloadName } from "../lib/packing/download-name";
 import {useState} from "react";
 import {forkConfigForPallet,forkReport,inspectForkInterface,inspectPlanFork,FORK_DIRECTION_TEXT,FORK_NUMBERS,FORK_NUMBER_TEXT} from "../lib/packing/fork-interface";
 import type {PackingResult} from "../lib/packing/types";
@@ -8,7 +9,7 @@ import {catalogName,tr,useLanguage} from "./language";
 export function ForkUnitPreflight({plan,id,disabled=false,onClose}:{plan:PackingResult;id:string;disabled?:boolean;onClose:()=>void}){
  useLanguage();const [error,setError]=useState("");const pallet=plan.pallets?.find(p=>p.id===id),config=pallet&&forkConfigForPallet(plan,pallet);
  if(!pallet||!config)return null;const check=inspectPlanFork(plan,id),p=config.forkInterface;
- const download=()=>{try{const report=forkReport(plan,id),url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download=`fork-preflight-${id.replace(/[^a-zA-Z0-9_-]/g,"_")}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){setError(e instanceof Error?e.message:String(e));}};
+ const download=()=>{try{const report=forkReport(plan,id),url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download=downloadName(tr("逐托进叉预检","Unit fork preflight"),"json",id);a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){setError(e instanceof Error?e.message:String(e));}};
  return <FeatureDialog title={`${tr("逐托进叉预检","Unit fork preflight")} · ${id}`} subtitle={tr("独立预检不会移动货物，也不改变方案复核或放行状态。","This independent preflight does not move cargo or alter plan review or handling authorization.")} wide onClose={onClose} footer={<><button type="button" className="button" onClick={onClose}>{tr("关闭","Close")}</button><button type="button" className="button primary" disabled={disabled||!plan.validation.valid} onClick={download}>{tr("导出进叉预检 JSON","Export fork preflight JSON")}</button></>}>
  <p>{catalogName(config)} · {pallet.orientation} · XYZ {pallet.x}/{pallet.y}/{pallet.z} mm</p><ForkPreflightResult check={check}/>
  <p>{tr("下图为本托原始局部底座；周边阻挡在上方列表和下方装柜坐标中报告。","The drawing uses the unit's original local base; surroundings are reported above and in the plan coordinates below.")}</p><ForkGeometryView config={config} check={inspectForkInterface(config)}/>

@@ -6,11 +6,27 @@ import { oneLayerCrateFixture } from "../tests/one-layer-crate-fixture";
 import { orderCapacityFixture } from "../tests/order-capacity-fixture";
 import { setAppLanguage } from "./language";
 import { LoadingShortfall } from "./loading-shortfall";
+import {transportSpaceName} from "./transport-space-name";
+import {TRANSPORT_PRESETS} from "../lib/packing/transport-library";
 
 afterEach(() => {
   vi.stubGlobal("document", {documentElement: {lang: ""}});
   setAppLanguage("zh");
   vi.unstubAllGlobals();
+});
+
+it("keeps a customer's literal pallet and space names even if they match a translatable term",()=>{
+  vi.stubGlobal("document",{documentElement:{lang:""}});
+  setAppLanguage("en");
+  const request=oneLayerCrateFixture();
+  Object.assign(request.palletBuild!.config,{presetId:"custom-simulated-load",name:"托盘"});
+  const plan=packLoadingWorkflow(request);
+  const html=renderToStaticMarkup(<LoadingShortfall plan={plan} products={request.products} onDetails={vi.fn()} onGuide={vi.fn()}/>);
+  expect(html).toContain("托盘 · 125 mm allows one layer of REAL-1CTN");
+  expect(html).toContain("托盘 · current rules keep loaded units at floor level");
+  expect(transportSpaceName({id:"custom-test",name:"装柜预览"})).toBe("装柜预览");
+  expect(transportSpaceName({id:TRANSPORT_PRESETS[0].id,name:"托盘"})).toBe("托盘");
+  expect(transportSpaceName(TRANSPORT_PRESETS[0])).not.toMatch(/[\u3400-\u9fff]/u);
 });
 
 it("explains the reconstructed 16-carton result with different carton and pallet restrictions", () => {

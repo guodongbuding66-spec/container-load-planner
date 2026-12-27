@@ -1,5 +1,5 @@
 "use client";
-import dynamic from "next/dynamic";
+import { deferredPanel } from "./deferred-panel";
 import {PalletLayerTemplates} from "./pallet-layer-templates";
 import {PalletBaseDetails} from "./pallet-base-details";
 import {PalletLayoutCopy} from "./pallet-layout-copy";
@@ -25,18 +25,15 @@ import { PlanViews } from "./plan-views";
 function palletMessage(value:string) {
   const validation = "归档坐标未通过当前校验：";
   if(value.startsWith(validation)){
-    const boundaryError = ": cargo must remain within one complete pallet";
-    const detail = value.slice(validation.length).split("；").map(issue=>issue.endsWith(boundaryError)
-      ? `${issue.slice(0,-boundaryError.length)} · ${tr("箱体超出单托可用空间","Carton exceeds a pallet's usable space")}`
-      : trText(issue));
+    const detail = value.slice(validation.length).split("；").map(trText);
     return `${tr("托内调整未通过校验","Pallet edit failed validation")} · ${[...new Set(detail)].join(" · ")}`;
   }
   const parts = value.split(" / ");
   if(parts.length===2&&/[\u3400-\u9fff]/u.test(parts[0])&&!/[\u3400-\u9fff]/u.test(parts[1])) return tr(parts[0],parts[1]);
   return trText(value);
 }
-const Scene=dynamic(()=>import("./container-scene").then(m=>m.ContainerScene),{
-  ssr:false,
+const Scene=deferredPanel(()=>import("./container-scene").then(m=>m.ContainerScene),{
+  sceneBoundary: true,
   loading:()=> <p role="status" className="helper-text">{tr("正在加载托盘和货物模型…","Loading the pallet and cartons…")}</p>,
 });
 function PalletUnitScene({plan,products,editor,actions,compact=false}:{plan:PackingResult;products?:ProductInput[];editor?:PlanEditor;actions?:React.ReactNode;compact?:boolean}){

@@ -1,12 +1,12 @@
-import { displayDemoField, displayExample, displayPallet } from "./display-examples";
+import { displayDemoField, displayExample, displayPallet, displayContainer, displayZone } from "./display-examples";
 import { palletBaseModel } from "./pallet-base-library";
-import { CONTAINER_PRESETS } from "./presets";
+import { TRANSPORT_PRESETS } from "./transport-library";
 import { translateDiagnostic, translateUi, type UiLanguage } from "./translate-ui";
 import type { ProductInput, StrategyGuidance } from "./types";
 import { demoProducts } from "./workspace-labels";
 
 type NamedRow = Pick<ProductInput, "id"|"sku"|"name"|"orderLine">;
-type SavedLabels = {name?:string; pallet?:number; customer?:string; destination?:string};
+type SavedLabels = {name?:string; pallet?:number; customer?:string; destination?:string; exclusion?:true; specificationNote?:string};
 
 export function localizedOrderRow<T extends NamedRow>(row:T, language:UiLanguage):T {
   if (!demoProducts.some(p => p.id === row.id && p.sku === row.sku)) return row;
@@ -39,7 +39,7 @@ export function localizedDownloadReplacer(language:UiLanguage, workspace = false
       return {...value, guidance};
     }
     if (!value || typeof value !== "object" || !("name" in value) || typeof value.name !== "string") return value;
-    const row = value as NamedRow & {presetId?:string; productId?:string};
+    const row = value as NamedRow & {presetId?:string; productId?:string; kind?:string; specificationNote?:string};
     const labels:SavedLabels = {};
     let translated: typeof row;
     if (typeof row.presetId === "string") {
@@ -54,11 +54,25 @@ export function localizedDownloadReplacer(language:UiLanguage, workspace = false
       for (const field of ["customer","destination"] as const) {
         if (row.orderLine?.[field] !== translated.orderLine?.[field]) labels[field] = translated.orderLine?.[field];
       }
-    } else if (CONTAINER_PRESETS.some(c => c.id === row.id && c.name === row.name)) {
-      translated = {...row, name:translateUi(row.name,language)};
-    } else return value;
+    } else if (typeof row.id==="string" && (row.kind==="obstacle" || row.kind==="reserved")) {
+      const name=displayZone(row,language);
+      if (name===row.name) return value;
+      translated={...row,name};
+      labels.exclusion=true;
+    } else {
+      const preset=TRANSPORT_PRESETS.find(c=>c.id===row.id);
+      if (!preset) return value;
+      translated={...row,name:displayContainer(row,language)};
+      if (preset.specificationNote && row.specificationNote===preset.specificationNote) {
+        const note=translateUi(preset.specificationNote,language);
+        if (note!==row.specificationNote) {
+          translated.specificationNote=note;
+          labels.specificationNote=note;
+        }
+      }
+    }
     if (row.name !== translated.name) labels.name = translated.name;
-    if (!labels.name && !labels.customer && !labels.destination) return value;
+    if (!labels.name && !labels.customer && !labels.destination && !labels.specificationNote) return value;
     return workspace && !row.productId ? {...translated, _cargoFitBuiltIn:labels} : translated;
   };
 }

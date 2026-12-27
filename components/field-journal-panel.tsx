@@ -1,4 +1,5 @@
 "use client";
+import { downloadName } from "../lib/packing/download-name";
 import {useWorkbenchUnits} from "./workbench-units";
 import {reportMeasures} from "../lib/packing/report-units";
 import {useEffect,useMemo,useRef,useState} from "react";
@@ -11,13 +12,9 @@ import {ToolSummary} from "./workflow-tools";
 import {describeFieldError,fieldCopy,rawFieldError,withFieldErrorCopy,type FieldNotice} from "../lib/packing/field-notice";
 import {renderFieldNotice} from "../lib/packing/ui-field-notice-render";
 import {getAppLanguage,tr,useLanguage} from "./language";
+import {fieldCsvCopy,fieldActions} from "../lib/packing/field-csv-copy";
 function download(name:string,data:string,type="application/json"){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}
 function statusText(s:FieldState|null){return s?`${s.loaded?tr("已确认装载","Loading confirmed"):tr("尚未确认装载","Loading not confirmed")} · ${s.condition==="missing"?tr("缺件","Missing unit"):s.condition==="damaged"?tr("损伤","Damaged"):tr("无异常","No exception")}`:tr("并行事件分支冲突待处理","Concurrent conflict");}
-const fieldActions={
- load:["确认已装","Confirm loaded"], unload:["撤回已装","Reverse loaded"],
- missing:["登记缺箱","Record missing"], damage:["登记损伤","Record damage"],
- clear:["清除异常","Clear exception"], resolve:["记录冲突处理","Record conflict resolution"],
-} as const satisfies Record<FieldAction,readonly [string,string]>;
 const actionLabel=(action:FieldAction)=>{const [zh,en]=fieldActions[action];return tr(zh,en);};
 type RecordCallbacks={onRecords?:(records:FieldRecords)=>void;onLockLoaded?:(records:FieldRecords)=>void;getRecords?:(plan:PackingResult)=>FieldRecords|undefined};
 export function FieldJournalPanel({plan,disabled,onRecords,onLockLoaded,getRecords}:{plan:PackingResult;disabled:boolean}&RecordCallbacks){
@@ -64,7 +61,7 @@ export function FieldJournalWorkspace({plan,disabled,onRecords,onLockLoaded,getR
    if(file.size>MAX_FIELD_BYTES)throw new FieldEventError("现场文件超过 50 MB。","Field file exceeds 50 MB.");
    const previous=parseFieldRecords(await file.text()),next=migrateFieldRecords(plan,previous,records,{reason:handoverReason,deviceId:device()}),retained=persist(next);
    if(retained.kind==="merge-rejected")return;
-   download(`field-${identity.planId}-v${identity.revision}-handover.json`,JSON.stringify(retained.records,null,2));setHandoverReason("");
+   download(downloadName(tr("现场事件工作区","Field-event workspace")+" - "+tr("交付版本","Delivery revision"),"json",identity.planId+"-v"+identity.revision),JSON.stringify(retained.records,null,2));setHandoverReason("");
    setNotice(retained.kind==="saved"
     ?fieldCopy("上一版记录已明确迁移，旧事件及照片保留。已发起完整备份下载，请确认保存或显示备份文本，再核对当前冲突。","Previous records explicitly carried over, retaining old events and photos. Backup download started; confirm it was saved or show the backup text, then review current conflicts.")
     :fieldCopy("已开始下载本页保留的完整迁移备份，但无法核实本机保存。请先确认文件已保存，再刷新或离开，并核对当前冲突。","The complete handover backup retained on this page started downloading, but local saving could not be verified. Confirm the file was saved before refreshing or leaving, and review current conflicts."));
@@ -86,12 +83,12 @@ export function FieldJournalWorkspace({plan,disabled,onRecords,onLockLoaded,getR
   onRecords?.(empty);
  };
  const copyLabel=(zh:string,en:string)=>renderFieldNotice(fieldCopy(zh,en),getAppLanguage());
- const lockLoaded=()=>{try{download(`field-${identity.planId}-v${identity.revision}-before-edit.json`,JSON.stringify(records,null,2));onLockLoaded?.(records);}catch(e){setNotice(describeFieldError(e));}};
+ const lockLoaded=()=>{try{download(downloadName(tr("下载记录并锁定已装箱位","Back up records and lock loaded positions"),"json",identity.planId+"-v"+identity.revision),JSON.stringify(records,null,2));onLockLoaded?.(records);}catch(e){setNotice(describeFieldError(e));}};
  return <section aria-label={tr("现场事件工作区","Field-event workspace")}>
  <p style={{overflowWrap:"anywhere"}}>{identity.planId} · v{identity.revision} · {identity.revisionId}</p>
  <p>{tr("已装箱","Loaded cartons")}: {totals.loadedCartons} / {totals.cartons} · {tr("已装包装","Loaded packaging")}: {totals.loadedPackaging} · {tr("缺箱","Missing cartons")}: {totals.missingCartons} · {tr("损伤箱","Damaged cartons")}: {totals.damagedCartons} · {tr("冲突单元","Conflicting units")}: {totals.conflicts} · {tr("已确认的计划重量","Confirmed planned weight")}: {u.w(totals.confirmedPlannedKg,2)} {u.weightUnit}</p>
  <p>{tr("重量仅汇总已登记箱托，不含独立柜内附件，来自计划输入，不是称重结果；时间来自设备时钟，合并按事件来源关系。扫描只选择单元，不自动确认装载。预打托确认会同时登记本托内货箱；底层铺托不连带确认货箱。","Weight totals registered cartons and packaging only, excluding separate container accessories. It comes from plan inputs, not scales. Timestamps use device clocks; merging follows event ancestry. Scanning selects a unit and never automatically confirms loading. Prebuilt pallet confirmation includes its cartons; floor-only pallets do not confirm cargo.")}</p>
- <div className="upgrade-actions"><button className="button" disabled={blocked} onClick={()=>download(`field-${identity.planId}-v${identity.revision}.json`,JSON.stringify(records,null,2))}>{tr("下载现场事件 JSON","Download field-event JSON")}</button><button className="button" disabled={blocked} onClick={()=>download("field-events.csv","\uFEFF"+fieldEventsCsv(plan,journal,fieldEventOrigins(records)),"text/csv;charset=utf-8")}>{tr("下载事件 CSV","Download event CSV")}</button><button className="button" disabled={disabled||busy||blocked} onClick={()=>importRef.current?.click()}>{tr("导入并合并事件","Import and merge events")}</button><input ref={importRef} type="file" accept=".json,application/json" hidden onChange={e=>{void importEvents(e.target.files?.[0]);e.target.value="";}}/>{onLockLoaded&&<button className="button" disabled={disabled||busy||blocked||!!totals.conflicts||totals.loadedCartons+totals.loadedPackaging===0} onClick={lockLoaded}>{tr("下载记录并锁定已装箱位","Back up records and lock loaded positions")}</button>}</div>
+ <div className="upgrade-actions"><button className="button" disabled={blocked} onClick={()=>download(downloadName(tr("现场事件工作区","Field-event workspace"),"json",identity.planId+"-v"+identity.revision),JSON.stringify(records,null,2))}>{tr("下载现场事件 JSON","Download field-event JSON")}</button><button className="button" disabled={blocked} onClick={()=>download(tr("下载事件 CSV","Download event CSV")+".csv","\uFEFF"+fieldEventsCsv(plan,journal,fieldEventOrigins(records),fieldCsvCopy(getAppLanguage())),"text/csv;charset=utf-8")}>{tr("下载事件 CSV","Download event CSV")}</button><button className="button" disabled={disabled||busy||blocked} onClick={()=>importRef.current?.click()}>{tr("导入并合并事件","Import and merge events")}</button><input ref={importRef} type="file" accept=".json,application/json" hidden onChange={e=>{void importEvents(e.target.files?.[0]);e.target.value="";}}/>{onLockLoaded&&<button className="button" disabled={disabled||busy||blocked||!!totals.conflicts||totals.loadedCartons+totals.loadedPackaging===0} onClick={lockLoaded}>{tr("下载记录并锁定已装箱位","Back up records and lock loaded positions")}</button>}</div>
  <button className="button" disabled={busy||blocked} onClick={()=>setShowBackup(v=>!v)}>{tr("显示完整现场备份文本","Show complete field backup text")}</button>
  {showBackup&&!blocked&&<label className="field">{tr("下载失败时，复制全部文本保存为 .json。包含当前事件、全部历史和照片；请同时保存对应版本的工作区备份。","If downloading fails, copy all text into a .json file. Includes current events, complete history and photos; also keep the matching workspace backup.")}<textarea aria-label={tr("完整现场记录备份文本","Complete field records backup text")} readOnly spellCheck={false} rows={8} value={backupText}/></label>}
  <p>{tr("跨设备编辑前先导入最新现场文件；本机没有记录不能代表货物未装。锁定后到主三维或手动编辑调整其余货物，发布下一版后明确迁移现场记录。","Import the latest field file before editing on another device; no local records does not mean cargo is not loaded. After locking, edit the remaining cargo in 3D or the manual editor, issue the next revision, then explicitly carry over field records.")}</p>

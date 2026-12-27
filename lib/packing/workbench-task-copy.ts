@@ -1,6 +1,7 @@
 import type {UiLanguage} from "./ui-locales";
 
 const entries={
+  panelFailed:["无法加载此功能。","無法載入此功能。","This feature could not load.","Diese Funktion konnte nicht geladen werden.","Impossible de charger cette fonctionnalité.","No se pudo cargar esta función.","Não foi possível carregar esta funcionalidade.","この機能を読み込めませんでした。","이 기능을 불러올 수 없습니다.","تعذّر تحميل هذه الميزة.","Не удалось загрузить эту функцию.","Impossibile caricare questa funzione.","Nie udało się wczytać tej funkcji.","Deze functie kon niet worden geladen."],
   loading:["正在加载…","載入中…","Loading…","Wird geladen…","Chargement…","Cargando…","Carregando…","読み込み中…","불러오는 중…","جارٍ التحميل…","Загрузка…","Caricamento…","Ładowanie…","Bezig met laden…"],
   floor:["本柜可用底面占用率","本櫃可用底面占用率","Usable floor occupied","Belegte Nutzfläche","Surface utile occupée","Suelo útil ocupado","Área útil ocupada","有効床面積の使用率","가용 바닥 점유율","نسبة إشغال الأرضية المتاحة","Занято полезной площади пола","Superficie utile occupata","Wykorzystanie dostępnej podłogi","Benutte vloeroppervlakte"],
   volume:["本柜内容积利用率","本櫃內容積利用率","Internal volume used","Genutztes Innenvolumen","Volume intérieur utilisé","Volumen interior utilizado","Volume interno utilizado","庫内容積の使用率","내부 용적 사용률","نسبة استغلال الحجم الداخلي","Заполнение внутреннего объёма","Volume interno utilizzato","Wykorzystanie objętości wewnętrznej","Benut binnenvolume"],

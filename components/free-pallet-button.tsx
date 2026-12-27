@@ -1,12 +1,12 @@
 "use client";
-import dynamic from "next/dynamic";
+import { deferredPanel } from "./deferred-panel";
 import {useState} from "react";
 import {Move3d} from "lucide-react";
 import {palletDeskCopy} from "../lib/packing/studio-pallet-copy";
 import type {PackingResult,ProductInput} from "../lib/packing/types";
 import {catalogName,useLanguage} from "./language";
 
-const EditDeck=dynamic(()=>import("./edit-result-pallet"),{ssr:false});
+const EditDeck=deferredPanel(()=>import("./edit-result-pallet").then(m => m.default));
 
 export function FreePalletButton({plan,products,id,disabled,onAdopt,only=false}:{
   plan:PackingResult;products:ProductInput[];id?:string;disabled?:boolean;only?:boolean;onAdopt:(next:PackingResult)=>void;

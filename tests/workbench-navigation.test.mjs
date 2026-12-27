@@ -1,0 +1,163 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { runInNewContext } from "node:vm";
+import { warmOnWorkbenchClick, workbenchRouteDependencies } from "../scripts/warm-workbench-navigation.mjs";
+
+const src = "/_next/static/chunks/app/app/page-dabcf123.js";
+const origin = "https://site.example";
+const target = origin + "/app?mode=1#quick";
+
+function browser(source = src, connection = {}, required = []) {
+  const preloads = [], replacements = [], timers = new Set();
+  const events = new Map();
+  class Link {}
+  class Script {}
+  const location = { origin, href: origin + "/", replace: href => replacements.push(href) };
+  const window = {
+    addEventListener(type, fn, options) {
+      if (!events.has(type)) events.set(type, []);
+      events.get(type).push({ fn, signal: options?.signal });
+    },
+  };
+  const emit = (type, data = {}) => {
+    for (const { fn, signal } of [...(events.get(type) || [])]) {
+      if (!signal?.aborted) fn(data);
+    }
+  };
+  const script = Object.assign(new Script(), {src: origin + src});
+  const document = {
+    scripts: [],
+    head: {appendChild: node => preloads.push(node)},
+    createElement: tag => tag === "link" ? new Link() : new Script(),
+  };
+  runInNewContext("(" + warmOnWorkbenchClick.toString() + ")", {
+    window, document, location, navigator: {connection}, HTMLLinkElement: Link, HTMLScriptElement: Script,
+    AbortController, setTimeout(fn, ms) {const task = {fn, ms};timers.add(task);return task;},
+    clearTimeout: task => timers.delete(task),
+  })(source, required);
+  const click = (attributes = {}, options = {}) => {
+    const link = Object.assign(new URL(target), {target:"",hasAttribute:() => false}, attributes);
+    emit("click", {defaultPrevented:true,isTrusted:true,button:0,target:{closest:() => link}, ...options});
+  };
+  const tick = (ms = 100) => {
+    for (const task of [...timers]) if (task.ms <= ms) { timers.delete(task); task.fn(); }
+  };
+  return {click, emit, script, location, preloads, replacements, document, tick};
+}
+
+test("never fetch before an actual same-tab, same-origin SPA action", () => {
+  const b = browser();
+  assert.deepEqual(b.preloads, []);
+  for (const options of [{isTrusted:false}, {button:1}, {defaultPrevented:false}, {metaKey:true},
+    {altKey:true}, {ctrlKey:true}, {shiftKey:true}]) b.click({}, options);
+  for (const attributes of [{href:"https://other.example/app"}, {href: origin + "/app-extra"},
+    {hasAttribute:()=>true}, {target:"_blank"}]) b.click(attributes);
+  assert.deepEqual(b.preloads, []);
+  b.location.href = target;
+  b.emit("error", {target:b.script});
+  assert.deepEqual(b.replacements, []);
+  for (const bad of ["//other.example/entry.js", src+"?v=other", "/_next/static/chunks/other.js"]) {
+    const invalid = browser(bad);
+    invalid.click();
+    assert.deepEqual(invalid.preloads, []);
+  }
+});
+
+test("preload one exact script once and never replay a successful transition", () => {
+  const b = browser();
+  b.click(); b.click();
+  assert.equal(b.preloads.length, 1);
+  const [link] = b.preloads;
+  assert.deepEqual([link.rel, link.as, link.href], ["preload","script",src]);
+  b.location.href = target;
+  b.emit("load", {target:b.script});
+  b.emit("error", {target:b.script});
+  assert.deepEqual(b.replacements, []);
+  const waiting = browser();
+  waiting.document.scripts.push(waiting.script);
+  waiting.click();
+  assert.equal(waiting.preloads.length, 0);
+  const saving = browser(src,{saveData:true});
+  saving.click();
+  assert.equal(saving.preloads.length, 0);
+});
+
+test("a canceled preload never reloads a working app or masks a later real error", () => {
+  for (const failed of [false, true]) {
+    const b = browser();
+    b.click();
+    const [link] = b.preloads;
+    link.href = origin + src;
+    b.emit("error", {target:link});
+    b.location.href = target;
+    b.tick();
+    assert.deepEqual(b.replacements, []);
+    b.emit(failed ? "error" : "load", {target:b.script});
+    b.tick();
+    assert.deepEqual(b.replacements, failed ? [target] : []);
+  }
+});
+
+test("retry via the exact committed document once, including its query and fragment", () => {
+  const b = browser();
+  b.click();
+  b.emit("error", {target:b.script});
+  b.tick();
+  assert.deepEqual(b.replacements, []);
+  b.location.href = target;
+  b.tick();
+  b.emit("error", {target:b.script});
+  b.click();
+  b.emit("error", {target:b.script});
+  assert.deepEqual(b.replacements, [target]);
+});
+
+test("a different click, back, refresh, timeout or route change cancels recovery", () => {
+  for (const stop of ["click","popstate","pagehide","hashchange","timeout","another URL"]) {
+    const b = browser();
+    b.click();
+    b.emit("error", {target:b.script});
+    if (stop === "timeout") b.tick(60000);
+    else if (stop === "another URL") { b.location.href = origin + "/pricing"; b.tick(); }
+    else b.emit(stop);
+    b.location.href = target;
+    b.tick();
+    b.emit("error", {target:b.script});
+    assert.deepEqual(b.replacements, [], stop);
+  }
+});
+
+test("an unrelated error never replaces the page", () => {
+  const b = browser();
+  b.click();
+  b.location.href = target;
+  b.script.src += "?other";
+  b.emit("error", {target:b.script});
+  assert.deepEqual(b.replacements, []);
+});
+
+test("only the exported workbench's own route imports can trigger recovery", () => {
+  const dep = "/_next/static/chunks/113-2ef4beef.js";
+  const optional = "/_next/static/chunks/551-123abc.js";
+  const foreign = "/_next/static/chunks/17-123def.js";
+  const tags = [src, dep, optional].map(file => '<script src="' + file + '" async=""></script>').join("");
+  const row = (imports, name) => "1b:I" + JSON.stringify([123, imports.map(file => file.replace("/_next/", "")), name]);
+  const payload = [row([dep, foreign, src], "PackingApp"), row([dep, src], "AnotherProvider"),
+    row([optional], "Editor"), ':HL["' + optional + '","script"]'].join("\n");
+  const deps = workbenchRouteDependencies(payload, src, tags);
+  assert.deepEqual(deps, [dep]);
+  for (const mainFirst of [true, false]) {
+    const b = browser(src, {}, deps);
+    const script = file => Object.assign(new b.script.constructor(), {src:origin + file});
+    b.click();
+    b.location.href = target;
+    b.emit("error", {target:script(dep), isTrusted:false});
+    b.emit("error", {target:script(optional)});
+    b.emit("error", {target:script(foreign)});
+    b.emit("load", {target:mainFirst ? b.script : script(dep)});
+    assert.deepEqual(b.replacements, []);
+    b.emit("error", {target:mainFirst ? script(dep) : b.script});
+    b.emit("error", {target:b.script});
+    assert.deepEqual(b.replacements, [target]);
+  }
+});

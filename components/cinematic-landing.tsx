@@ -1,5 +1,6 @@
 "use client";
 
+import { isWorkbenchFragment, workbenchLink } from "../lib/cloud/workbench-link";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -243,6 +244,16 @@ function SevenActVisualStage({
 }
 
 export function CinematicLanding() {
+  useEffect(() => {
+    // Links issued before the workbench moved off the landing page are still valid.
+    const forward = () => {
+      const { origin, hash } = window.location;
+      if (isWorkbenchFragment(hash)) window.location.replace(workbenchLink(origin, hash));
+    };
+    forward();
+    window.addEventListener("hashchange", forward);
+    return () => window.removeEventListener("hashchange", forward);
+  }, []);
   const language = useLanguage();
   const hero = (zh: string, en: LandingHeroKey) => landingHeroText(language, zh, en);
   const [gpuState,setGpuState]=useState<"projection"|"three"|"unavailable">("projection");

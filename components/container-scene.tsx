@@ -8,6 +8,7 @@ import {inspectReeferAirflow} from "../lib/packing/trade-compliance";
 import { cargoShapeOf } from "../lib/packing/cargo-shape";
 import { cargoShapeGeometry } from "../lib/packing/cargo-shape-geometry";
 import { Canvas, useThree } from "@react-three/fiber";
+import { scenePointerEvents } from "./scene-pointer-events";
 import { useEffect, useLayoutEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from "react";
 function subscribeDarkTheme(cb: () => void) {
   if (typeof document === "undefined") return () => {};
@@ -654,6 +655,7 @@ export function ContainerScene({
         <>
           <div className="scene-canvas">
             <Canvas
+              events={scenePointerEvents}
               frameloop={active ? "demand" : "never"}
               onCreated={({gl})=>{gl.localClippingEnabled=true;}}
               onPointerMissed={event=>{if(event.button===0&&!editor?.rectangle&&!(editor?.enabled&&editor.transformMode==="floor"))clearSelection();}}
@@ -743,6 +745,7 @@ export function ContainerScene({
                   key={ax}
                   type="button"
                   data-testid={`cad-axis-${ax}`}
+                  aria-pressed={editor.axisLock === ax}
                   onClick={() => editor.update({ axisLock: ax })}
                   style={{
                     padding: "3px 6px",

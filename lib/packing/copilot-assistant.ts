@@ -33,6 +33,9 @@ export interface CopilotAnswer {
   bulletsZh: string[];
   bulletsEn: string[];
   metrics: CopilotMetricChip[];
+  // The UI formats the measurements in the active locale without parsing
+  // translated prose or rerunning a solver when the language changes.
+  details?: CopilotMetricChip[];
   disclaimerZh: string;
   disclaimerEn: string;
 }
@@ -81,10 +84,12 @@ export const COPILOT_SUGGESTIONS: Array<{
 
 export function classifyCopilotIntent(query: string): CopilotIntent {
   const q = query.trim().toLowerCase();
+  const match=COPILOT_SUGGESTIONS.find(item=>item.promptEn.toLowerCase()===q||item.promptZh===q);
+  if(match)return match.intent;
   if (/(空隙|补货|补装|尾货|gap|void|fill|filler|remaining)/.test(q)) return "gap-fill";
   if (/(未装|没装|装不下|剩余货物|shortfall|unplaced|missing|why)/.test(q)) return "shortfall";
   if (/(尺寸|改箱|多装一层|纸箱|resize|dimension|carton size|mm)/.test(q)) return "resize-carton";
-  if (/(几个柜|高柜|划算|运费|成本|roi|container|cost|freight|save)/.test(q)) return "containers-roi";
+  if (/(几个柜|高柜|划算|运费|成本|roi|container|cost|freight|save|40hq|40gp|20gp)/.test(q)) return "containers-roi";
   if (/(轴荷|压溃|承重|卸货|阻挡|充气袋|加固|安全|axle|bct|crush|lifo|securing|safety|dunnage)/.test(q)) {
     return "safety-audit";
   }
@@ -106,8 +111,9 @@ export function askCargoFitCopilot(
   plan: PackingResult,
   products: readonly ProductInput[],
   freightPerContainer = 3500,
+  selectedIntent?: CopilotIntent,
 ): CopilotAnswer {
-  const intent = classifyCopilotIntent(query);
+  const intent = selectedIntent ?? classifyCopilotIntent(query);
   const loaded = plan.metrics.loadedCount;
   const requested = plan.metrics.requestedCount;
   const unplaced = Math.max(0, requested - loaded);
@@ -135,15 +141,20 @@ export function askCargoFitCopilot(
           : `Loaded ${loaded}/${requested} cartons (${unplaced} unplaced). Primary bottleneck: ${weightLimited ? "container payload limit" : "3D geometry, orientation, or support constraints"}.`,
       bulletsZh: [
         `剩余载重裕量：${remainingKg.toFixed(1)} kg（当前总货重 ${plan.metrics.grossWeight.toFixed(1)} / ${plan.container.maxWeight} kg）。`,
-        `柜尾实测纵向净空隙：${Math.round(securing.tailVoidLengthMm)} mm。`,
+        `柜尾计划纵向净空隙：${Math.round(securing.tailVoidLengthMm)} mm。`,
         unplacedList.length > 0 ? `未装明细（前 4 项）：${unplacedList.join("、")}。` : "无未装 SKU。",
         "建议操作：切换「高密度参考」策略，或在下方运行「多箱套装反向尺寸优化」寻找改箱增容窗口。",
       ],
       bulletsEn: [
         `Remaining payload headroom: ${remainingKg.toFixed(1)} kg (${plan.metrics.grossWeight.toFixed(1)} / ${plan.container.maxWeight} kg).`,
-        `Measured rear-door longitudinal tail void: ${Math.round(securing.tailVoidLengthMm)} mm.`,
+        `Planned rear-door longitudinal tail void: ${Math.round(securing.tailVoidLengthMm)} mm.`,
         unplacedList.length > 0 ? `Top unplaced SKUs: ${unplacedList.join(", ")}.` : "No unplaced SKUs.",
         "Next step: Compare Practical vs Maximum strategy or run Reverse Carton Dimension Optimization below.",
+      ],
+      details: [
+        {labelZh:"余货",labelEn:"Remaining",value:String(unplaced)},
+        {labelZh:"毛重",labelEn:"Gross weight",value:`${plan.metrics.grossWeight.toFixed(1)} / ${plan.container.maxWeight} kg`},
+        ...unplacedList.map(value=>({labelZh:"SKU",labelEn:"SKU",value})),
       ],
       metrics: [
         { labelZh: "已装 / 需求", labelEn: "Loaded / Req", value: `${loaded}/${requested}` },
@@ -177,6 +188,12 @@ export function askCargoFitCopilot(
         `${loaded} loaded cartons is not a capacity ceiling (${volPct}% volume, ${wtPct}% weight).`,
         `At the reference rate of $${quote.toLocaleString("en-US")}/container, only the ${confirmed} calculated container(s) correspond to $${(confirmed * quote).toLocaleString("en-US")}; this is not a full-order quote.`,
         "Annual volume, historical capacity and actual freight were not supplied. Annual savings are not calculated; enter actual data in Fleet Optimization and ROI.",
+      ],
+      details: [
+        {labelZh:"余货",labelEn:"Remaining",value:String(unplaced)},
+        {labelZh:"体积利用率",labelEn:"Vol Util",value:volPct+"%"},
+        {labelZh:"载重利用率",labelEn:"Wt Util",value:wtPct+"%"},
+        {labelZh:"每柜费用",labelEn:"Cost per container",value:`USD ${quote} × ${confirmed} = USD ${confirmed*quote}`},
       ],
       metrics: [
         { labelZh: "本批已装 / 需求", labelEn: "Loaded / Requested", value: `${loaded}/${requested}` },
@@ -217,6 +234,10 @@ export function askCargoFitCopilot(
             `Current baseline: ${opt.baselineUnits} (${opt.baselineVolumeUtilPct.toFixed(1)}% vol util).`,
             "Consider wider dimension tolerances or comparing 40HQ vs 45HQ presets.",
           ],
+      details: [
+        {labelZh:"体积利用率",labelEn:"Vol Util",value:opt.baselineVolumeUtilPct.toFixed(1)+"%"+(best?" → "+best.volumeUtilPct.toFixed(1)+"%":"")},
+        ...(best?[{labelZh:"SKU",labelEn:"SKU",value:best.targetSku+" · "+best.proposedDims.join(" × ")+" mm · "+opt.baselineUnits+" → "+best.optimizedUnits}]:[]),
+      ],
       metrics: [
         { labelZh: "试算候选数", labelEn: "Candidates Tested", value: `${opt.evaluatedCount}` },
         { labelZh: "当前装量", labelEn: "Baseline", value: `${opt.baselineUnits}` },
@@ -254,6 +275,15 @@ export function askCargoFitCopilot(
         `Axle load: ${axle.status === "overload" ? "Exceeds reference axle limit—redistribute heavy cargo longitudinally" : axle.status === "warn" ? "Lateral or axle load warning—verify heavy cargo placement" : "Within static reference axle limits"}.`,
         `Corrugated BCT (McKee theoretical): ${safeSkus} safe / ${bct.warnSkus} warning / ${bct.crushRiskSkus} crush risk (verify with lab BCT test).`,
         `Securing BOM: ${securing.airbagCount} dunnage airbags, ${securing.timberBlockingCount} timber bracing units, ${Math.round(securing.tailVoidLengthMm)} mm tail void.`,
+      ],
+      details: [
+        {labelZh:"轴荷模型",labelEn:"Axle model",value:`${Math.round(axle.frontCargoLoadKg)} / ${Math.round(axle.rearCargoLoadKg)} kg`},
+        {labelZh:"当前状态",labelEn:"Current status",value:axle.status==="overload"?"FAIL":axle.status==="warn"?"WARN":"PASS"},
+        {labelZh:"未分配卸货站次",labelEn:"Unassigned unload stops",value:String(lifo.unassignedCount)},
+        {labelZh:"正常",labelEn:"Safe",value:"BCT · "+safeSkus},
+        {labelZh:"预警",labelEn:"Caution",value:"BCT · "+bct.warnSkus},
+        {labelZh:"支撑木材",labelEn:"Blocking & chocking timber",value:String(securing.timberBlockingCount)},
+        {labelZh:"柜尾余隙",labelEn:"Tail Void",value:Math.round(securing.tailVoidLengthMm)+" mm"},
       ],
       metrics: [
         { labelZh: "后轴静载", labelEn: "Rear Axle", value: `${Math.round(axle.rearCargoLoadKg)} kg` },
@@ -294,6 +324,9 @@ export function askCargoFitCopilot(
       summaryEn: `Maximum strategy loads ${m.metrics.loadedCount} cartons (${(m.metrics.volumeUtilization * 100).toFixed(1)}%) vs Practical ${p.metrics.loadedCount} cartons (${(p.metrics.volumeUtilization * 100).toFixed(1)}%) — delta ${deltaCartons >= 0 ? `+${deltaCartons}` : deltaCartons} cartons.`,
       bulletsZh: cmp.rows.slice(0, 4).map((r) => `${r.labelZh}：现场 ${r.planAValue} vs 高密度 ${r.planBValue}（${r.deltaLabel}）`),
       bulletsEn: cmp.rows.slice(0, 4).map((r) => `${r.labelEn}: Practical ${r.planAValue} vs Maximum ${r.planBValue} (${r.deltaLabel})`),
+      details: cmp.rows.slice(0,4).map(row=>({
+        labelZh:row.labelZh,labelEn:row.labelEn,value:row.planAValue+" → "+row.planBValue,
+      })),
       metrics: [
         { labelZh: "现场易执行", labelEn: "Practical", value: `${p.metrics.loadedCount}` },
         { labelZh: "高密度参考", labelEn: "Maximum", value: `${m.metrics.loadedCount}` },
@@ -331,6 +364,9 @@ export function askCargoFitCopilot(
       bulletsEn: ["SKUs are independent alternatives, not additive. Added cargo orientation, bearing, kit ratios and pallet tare are not verified. Apply and recalculate.", ...gap.recommendations.slice(0, 3).map(
         (r) => `${r.sku} (${r.name}): up to +${r.maxAdditionalUnits} cartons (+${r.addedWeightKg} kg, +${r.utilizationGainPct}% util, limited by ${r.limitingFactor}).`,
       )],
+      details: gap.recommendations.slice(0,3).map(r=>({
+        labelZh:"SKU",labelEn:"SKU",value:`${r.sku} +${r.maxAdditionalUnits} · +${r.addedWeightKg} kg · +${r.utilizationGainPct}%`,
+      })),
       metrics: [
         { labelZh: "可用空隙块", labelEn: "Usable Voids", value: `${gap.usableZones.length}` },
         { labelZh: "剩余载重", labelEn: "Payload Left", value: `${gap.remainingPayloadKg} kg` },
@@ -399,6 +435,14 @@ export function askCargoFitCopilot(
               "Inspect exact 2D Brick/Pinwheel layouts in the Smart Pallet Designer or run order-wide pallet consolidation.",
             ]
           : ["No palletizable SKUs in the current order."],
+      details: [
+        ...palletizable.slice(0,4).map(d=>{
+          const rec=d.design.recommended!;
+          return {labelZh:"SKU",labelEn:"SKU",value:`${d.product.sku} × ${d.product.quantity} · ${rec.pallet.lengthMm} × ${rec.pallet.widthMm} mm · ${rec.cartonsPerLayer} × ${rec.layers} = ${rec.cartonsPerPallet} · × ${rec.palletsNeededForOrder} · ${rec.areaUtilizationPct}%`};
+        }),
+        ...oversized.map(d=>({labelZh:"超尺寸需定制/散装",labelEn:"Oversized Ctns",value:`${d.product.sku} × ${d.product.quantity} · ${d.product.length} × ${d.product.width} × ${d.product.height} mm`})),
+        {labelZh:"费用",labelEn:"Cost",value:`USD ${totalPalletCost}`},
+      ],
       metrics: [
         { labelZh: "最优托盘数", labelEn: "Optimal Pallets", value: `${optPallets}` },
         { labelZh: "可减托盘", labelEn: "Pallets Saved", value: `${savedPallets}` },

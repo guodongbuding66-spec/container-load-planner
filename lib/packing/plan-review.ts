@@ -20,11 +20,7 @@ export type ReviewCheck = {
   pathIssues?: PathIssue[];
   cartonUnloadOrder?: string[];
 };
-export const REVIEW_TITLES: Record<ReviewCheck["id"], [string, string]> = {
-  data: ["数据一致性", "Data consistency"], geometry: ["几何与放置约束", "Geometry and placement rules"],
-  bearing: ["承重资料与静态上压", "Bearing data and static top load"], path: ["装卸路径", "Loading and unloading access"],
-  securing: ["运输固定", "Transport securing"],
-};
+export {REVIEW_TITLES} from "./review-reason";
 export const REVIEW_STATES: Record<ReviewState, [string, string]> = {
   pass: ["通过", "Passed"], fail: ["不通过", "Failed"], unverified: ["未核验", "Unverified"],
   "not-applicable": ["不适用", "Not applicable"],

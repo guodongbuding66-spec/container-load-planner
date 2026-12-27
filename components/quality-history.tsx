@@ -1,4 +1,5 @@
 "use client";
+import { downloadName } from "../lib/packing/download-name";
 import {useEffect,useRef,useState} from "react";
 import type {QualityReport} from "../lib/packing/quality-benchmarks";
 import {compareQualityReports,mergeQualityHistory,parseQualityArchive,QUALITY_ARCHIVE_BYTES,QUALITY_HISTORY_KEY,QUALITY_HISTORY_LIMIT,qualityReportKey,serializeQualityHistory,type QualityScope} from "../lib/packing/quality-history";
@@ -59,12 +60,12 @@ export function QualityHistory({report,running}:{report:QualityReport|null;runni
   return <section aria-label={tr("基准历史与版本比较","Benchmark history and version comparison")}>
     <h3>{tr("基准历史与版本比较","Benchmark history and version comparison")}</h3>
     <p>{tr("最多保留最近保存的 8 份报告，超过后移出最早保存的一份；重要记录请下载。历史保存在当前浏览器，不会修改订单。","Keeps the last eight saved reports, removing the oldest saved entry when full. Download important records. History stays in this browser and does not change the order.")}</p>
-    {mode==="corrupt"?<><p role="status">{tr("本机基准历史无法读取；已阻止覆盖原始内容，新报告仅保留在本页。","Local benchmark history cannot be read. Its original contents are protected; new reports stay on this page only.")}</p><button className="button" onClick={()=>download("benchmark-history-unreadable.json",raw)}>{tr("下载无法读取的原始基准历史","Download unreadable original benchmark history")}</button></>:mode==="session"?<p role="status">{tr("本机存储不可用或额度不足；本页仍可比较和下载，刷新前请备份。","Local storage is unavailable or full. You can compare and download on this page; back up before refreshing.")}</p>:null}
+    {mode==="corrupt"?<><p role="status">{tr("本机基准历史无法读取；已阻止覆盖原始内容，新报告仅保留在本页。","Local benchmark history cannot be read. Its original contents are protected; new reports stay on this page only.")}</p><button className="button" onClick={()=>download(downloadName(tr("下载无法读取的原始基准历史","Download unreadable original benchmark history"),"json"),raw)}>{tr("下载无法读取的原始基准历史","Download unreadable original benchmark history")}</button></>:mode==="session"?<p role="status">{tr("本机存储不可用或额度不足；本页仍可比较和下载，刷新前请备份。","Local storage is unavailable or full. You can compare and download on this page; back up before refreshing.")}</p>:null}
     <div className="upgrade-actions">
       <button className="button" disabled={!ready||running||!report?.rows.length} onClick={()=>{try{commit([report!]);}catch(e){setMessage(e instanceof Error?e.message:String(e));}}}>{tr("保存本次基准报告","Save current benchmark report")}</button>
-      <button className="button" disabled={!report} onClick={()=>download("quality-benchmark-report.json",JSON.stringify(report,null,2))}>{tr("下载本次基准报告","Download current benchmark report")}</button>
+      <button className="button" disabled={!report} onClick={()=>download(downloadName(tr("下载本次基准报告","Download current benchmark report"),"json"),JSON.stringify(report,null,2))}>{tr("下载本次基准报告","Download current benchmark report")}</button>
       <button className="button" disabled={!ready||importing} onClick={()=>input.current?.click()}>{tr("导入历史基准报告","Import historical benchmark report")}</button>
-      <button className="button" disabled={!ready||!reports.length} onClick={()=>download("quality-benchmark-history.json",serializeQualityHistory(history.current))}>{tr("下载基准历史备份","Download benchmark history backup")}</button>
+      <button className="button" disabled={!ready||!reports.length} onClick={()=>download(downloadName(tr("下载基准历史备份","Download benchmark history backup"),"json"),serializeQualityHistory(history.current))}>{tr("下载基准历史备份","Download benchmark history backup")}</button>
       <span>{reports.length} / {QUALITY_HISTORY_LIMIT}</span>
     </div>
     <input ref={input} type="file" accept="application/json,.json" hidden onChange={async e=>{const file=e.target.files?.[0];e.target.value="";if(!file)return;const seq=++lifecycle.current.sequence;setImporting(true);try{if(file.size>QUALITY_ARCHIVE_BYTES)throw new Error("基准文件超过大小限制 / Benchmark file exceeds the size limit");const contents=await file.text();if(seq!==lifecycle.current.sequence||!lifecycle.current.mounted)return;commit(parseQualityArchive(contents));}catch(error){if(seq===lifecycle.current.sequence&&lifecycle.current.mounted)setMessage("导入未采用，现有历史保留。 "+(error instanceof Error?error.message:String(error)));}finally{if(seq===lifecycle.current.sequence&&lifecycle.current.mounted)setImporting(false);}}}/>

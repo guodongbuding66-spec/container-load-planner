@@ -3,7 +3,9 @@ import {buildPlacementCsv,parseCsvRecords} from "./csv";
 import {restorePackingSnapshot} from "./engine";
 import {DEMO_PRODUCTS,isDemoOrder} from "./demo-order";
 import {CONTAINER_PRESETS} from "./presets";
-import {displayDemoField} from "./display-examples";
+import {TRANSPORT_PRESETS} from "./transport-library";
+import {prepareUiLanguage} from "./ui-supplement";
+import {displayZone,displayDemoField} from "./display-examples";
 import {buildReadablePlacementCsv,readablePlacementLabels,localizePlacementCsv,placementHeaders} from "./readable-placement-csv";
 import {SUPPORTED_LANGUAGES} from "./ui-locales";
 import type {PackingRequest} from "./types";
@@ -92,4 +94,22 @@ it("localizes the confirmed demo after splitting and preserves real Demo custome
   expect(pair(isDemoOrder(edited))).toEqual(["Demo","Demo"]);
   if(code==="zh")expect(translated).not.toBe("Demo");
  }
+});
+
+it("localizes preset exclusions in both coordinate CSVs without rewriting their geometry or customer labels",async()=>{
+  const preset=TRANSPORT_PRESETS.find(c=>c.id==="20rf")!;
+  const [builtin,edited]=preset.exclusions!;
+  const reefer={...plan,container:{...preset,exclusions:[builtin,{...edited,name:"托盘"}]}};
+  const csv=buildPlacementCsv(reefer);
+  const zoneData=parseCsvRecords(csv)[0].indexOf("柜内区域JSON");
+  for (const {code} of SUPPORTED_LANGUAGES) {
+    await prepareUiLanguage(code);
+    const localized=displayZone(builtin,code);
+    const records=parseCsvRecords(localizePlacementCsv(csv,reefer,code)).filter(row=>row[15]==="site-exclusion");
+    expect(records.map(row=>row[2])).toEqual([localized,"托盘"]);
+    expect(JSON.parse(records[0][zoneData])).toEqual({...builtin,name:localized});
+    expect(JSON.parse(records[1][zoneData])).toEqual({...edited,name:"托盘"});
+    const readable=parseCsvRecords(buildReadablePlacementCsv(reefer,code));
+    expect(readable.filter(row=>row[1]?.startsWith("site-exclusion/")).map(row=>row[2])).toEqual([localized,"托盘"]);
+  }
 });

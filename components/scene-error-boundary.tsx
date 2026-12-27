@@ -1,7 +1,7 @@
 "use client";
 
 import { tr } from "./language";
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Component, createRef, type ErrorInfo, type ReactNode } from "react";
 
 type Props = {
   children: ReactNode;
@@ -15,6 +15,7 @@ type State = {
 
 export class SceneErrorBoundary extends Component<Props, State> {
   state: State = { failed: false };
+  private readonly retry = createRef<HTMLButtonElement>();
 
   static getDerivedStateFromError(): State {
     return { failed: true };
@@ -22,6 +23,12 @@ export class SceneErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error("3D scene render failed", error, info.componentStack);
+    // Leave scroll position untouched if the user has moved away.
+    const button = this.retry.current;
+    const scene = button?.closest(".scene-shell")?.getBoundingClientRect();
+    if (button && scene && scene.top < window.innerHeight && scene.bottom > 0) {
+      button.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
   }
 
   componentDidUpdate(previousProps: Props) {
@@ -38,7 +45,7 @@ export class SceneErrorBoundary extends Component<Props, State> {
           <div className="scene-fallback" role="alert">
             <strong>{tr("三维视图加载失败")}</strong>
             <span>{tr("装柜坐标、三视图、独立校验与导出仍可使用。可重试三维渲染。")}</span>
-            <button className="button ghost small scene-error-action" type="button" onClick={() => this.setState({ failed: false })}>{tr("重新加载三维视图")}</button>
+            <button ref={this.retry} className="button ghost small scene-error-action" type="button" onClick={() => this.setState({ failed: false })}>{tr("重新加载三维视图")}</button>
           </div>
         </div>
       );

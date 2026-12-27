@@ -1,4 +1,5 @@
 "use client";
+import { downloadName } from "../lib/packing/download-name";
 import {useMemo,useState} from "react";
 import {buildHandlingTask,handlingBasis,handlingSequenceReport,inspectHandlingSequence,parseHandlingTasks,HANDLING_CODE_TEXT,HANDLING_KIND_TEXT,HANDLING_STATE_TEXT,type HandlingTask} from "../lib/packing/handling-sequence";
 import {EQUIPMENT_COMPONENT_TEXT,EQUIPMENT_ISSUE_TEXT,type EquipmentTask,type HandlingPose} from "../lib/packing/equipment-actions";
@@ -12,7 +13,7 @@ export function HandlingSequenceEditor({plan,id,common,disabled,onSave}:{plan:Pa
  const current=sequence?{...sequence,...common}:undefined,key=current?basis+JSON.stringify(current):"",check=checked?.key===key?checked.check:null;
  const generate=()=>{try{if([outsideX,lift,approach,exit].some(v=>v===null))throw Error(tr("请明确填写四项动作尺寸，包括零行程。","Enter all four action dimensions explicitly, including zero travel."));setSequence(buildHandlingTask(plan,id,{...common,revision,direction,outsideX:outsideX!,lift:lift!,approach:approach!,exit:exit!}));setNotice("");}catch(e){setNotice(e instanceof Error?e.message:String(e));}};
  const save=()=>{try{if(!current)return;const value=parseHandlingTasks([current])![0];onSave?.(value,id);setNotice(tr("任务已保存到当前算法方案；使用工作区备份保留箱位和任务。","Task saved to this solver plan; use a workspace backup to retain placements and tasks."));}catch(e){setNotice(e instanceof Error?e.message:String(e));}};
- const download=()=>{try{if(!current)return;const report=handlingSequenceReport(plan,current),url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download=`handling-sequence-${id.replace(/[^a-zA-Z0-9_-]/g,"_")}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){setNotice(e instanceof Error?e.message:String(e));}};
+ const download=()=>{try{if(!current)return;const report=handlingSequenceReport(plan,current),url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download=downloadName(tr("连贯搬运任务","Connected handling task"),"json",id);a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){setNotice(e instanceof Error?e.message:String(e));}};
  const edit=(index:number,axis:keyof HandlingPose,value:string)=>setSequence(prev=>{if(!prev)return prev;const to={...prev.steps[index].to,[axis]:value===""?NaN:Number(value)};return {...prev,steps:prev.steps.map((s,i)=>i===index?{...s,to}:i===index+1?{...s,from:{...to}}:s)};});
  const bind=()=>{if(current)setSequence({...current,basis:handlingBasis(plan,current)});};
  const pose=(p:HandlingPose)=>[p.x,p.y,p.lift].map(n=>Number.isFinite(n)?n.toFixed(1):"—").join(" / ");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { setupDualShoulder, type Inputs, type Shape } from "./dual-shoulder-geometry";
-import { rankShoulderProjection } from "./dual-shoulder-search";
+import { createShoulderRanker, rankShoulderProjection } from "./dual-shoulder-search";
 
 const makeBox=(length:number,width:number,height:number,quantity:number)=>({length,width,height,quantity});
 const model:Inputs={
@@ -41,5 +41,15 @@ describe("derived dual-shoulder candidates",()=>{
     const a={t:0,x:0,y:0,z:0,dx:100,dy:100,dz:100};
     expect(rankShoulderProjection([a,{...a,x:100}],frame).internal).toBe(0);
     expect(rankShoulderProjection([a,{...a,x:155}],frame).internal).toBe(55);
+  });
+  it("clears the reused projection between compact, empty, split and tall layouts", () => {
+    const rank = createShoulderRanker();
+    const frame = { left: -10, right: 2380, head: -5, door: 12050 };
+    for (const count of [1, 48, 0, 2, 22, 7, 80, 1, 0]) {
+      const boxes = Array.from({ length: count }, (_, i) => ({
+        t: i % 3, x: i * 141.5, y: (i * 241) % 1400, z: 0, dx: 120, dy: 666, dz: 317,
+      })).flatMap(b => [b, { ...b, z: b.dz }]);
+      expect(rank(boxes, frame)).toEqual(rankShoulderProjection(boxes, frame));
+    }
   });
 });

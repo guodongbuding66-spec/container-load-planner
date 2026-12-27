@@ -5,7 +5,7 @@ import { DimensionControls } from "./dimension-controls";
 import { useTransportAppearance } from "./transport-appearance";
 import { formatDimension, rulerGraduations } from "../lib/packing/dimension-ruler";
 import { WorkbenchMeasureInput, useDisplayMeasures } from "./workbench-units";
-import {displayContainer} from "../lib/packing/display-examples";
+import {displayContainer,displayZone} from "../lib/packing/display-examples";
 import { tr, useLanguage } from "./language";
 import {
   EXCLUSION_SHAPES,
@@ -21,8 +21,8 @@ import {
 } from "../lib/packing/site-exclusions";
 import type { ContainerSpec } from "../lib/packing/types";
 import { useWebGLSupport } from "./use-webgl-support";
-import dynamic from "next/dynamic";
-const SiteExclusion3DViewport = dynamic(() => import("./site-exclusion-3d-viewport").then(m=>m.SiteExclusion3DViewport),{ssr:false,loading:()=> <div role="status" className="scene-loading">{tr("正在准备三维视图…")}</div>});
+import { deferredPanel } from "./deferred-panel";
+const SiteExclusion3DViewport = deferredPanel(() => import("./site-exclusion-3d-viewport").then(m=>m.SiteExclusion3DViewport),{loading:()=> <div role="status" className="scene-loading">{tr("正在准备三维视图…")}</div>});
 import { WizardGpuSlot } from "./wizard-gpu-surfaces";
 
 const axes = ["x", "y", "z", "dx", "dy", "dz"] as const;
@@ -84,7 +84,7 @@ export function SiteExclusionSettings({
   const displayLocale=useLanguage();
   const appearance = useTransportAppearance();
   const units = useDisplayMeasures();
-  const webglSupported = useWebGLSupport();
+  const [previewRequested, setPreviewRequested] = useState(false);
   const allExclusions = useMemo(() => container.exclusions ?? [], [container.exclusions]);
   // Built-in ULD limits are already explained beside the preset selector.
   // Keep the advanced editor closed until there are user regions or errors.
@@ -164,6 +164,11 @@ export function SiteExclusionSettings({
     onValidityChange("site:exclusions", !error);
     return () => onValidityChange("site:exclusions", true);
   }, [error, onValidityChange]);
+
+  // Native details hide their contents without unmounting them. Only start
+  // the GPU editor when it opens, then retain its camera on later toggles.
+  const autoOpen = hasRegions || invalid || Boolean(error);
+  const webglSupported = useWebGLSupport(previewRequested || autoOpen);
 
   const writeExclusions = (next: SiteExclusion[]) => {
     onChange({ ...container, exclusions: next.length ? next : undefined });
@@ -247,7 +252,7 @@ export function SiteExclusionSettings({
     const copy: SiteExclusion = {
       ...z,
       id,
-      name: `${z.name} (${tr("副本", "Copy")})`,
+      name: `${displayZone(z,displayLocale)} (${tr("副本", "Copy")})`,
       x: clamp(z.x + 200, 0, Math.max(0, container.length - z.dx)),
     };
     commit([...zones, copy]);
@@ -348,7 +353,10 @@ export function SiteExclusionSettings({
   const selectedZone = allExclusions.find(z => z.id === activeAccessoryId || (!activeAccessoryId && z.id === selectedId)) ?? zones[0] ?? accessories[0] ?? null;
 
   return (
-    <details className="stage-options space-advanced site-exclusion-panel" open={hasRegions || invalid || Boolean(error)} data-testid="site-exclusion-panel">
+    <details className="stage-options space-advanced site-exclusion-panel" open={autoOpen} data-testid="site-exclusion-panel"
+      onToggle={event => {
+        if (event.target === event.currentTarget && event.currentTarget.open) setPreviewRequested(true);
+      }}>
       <summary>
         {tr("柜内障碍与禁占区", "Obstacles and keep-clear regions")} {zones.length} · {tr("附件", "Accessories")} {accessories.length}
       </summary>
@@ -576,7 +584,7 @@ export function SiteExclusionSettings({
                             flex: 1,
                           }}
                         >
-                          #{idx + 1} {z.name || tr("未命名区域", "Unnamed")}
+                          #{idx + 1} {displayZone(z,displayLocale) || tr("未命名区域", "Unnamed")}
                         </button>
                         <div className="site-exclusion-entry-actions">
                           <button type="button" className="button small ghost" onClick={() => updateZone(z.id, { locked: !z.locked })}>
@@ -595,7 +603,7 @@ export function SiteExclusionSettings({
                         <input
                           type="text"
                           aria-label={tr("区域 {0} 名称", "Region {0} name", [idx + 1])}
-                          value={z.name}
+                          value={displayZone(z,displayLocale)}
                           onChange={(e) => updateZone(z.id, { name: e.target.value })}
                           style={{ height: 30, padding: "0 6px", fontSize: 12, minWidth: 0 }}
                         />
@@ -783,7 +791,7 @@ export function SiteExclusionSettings({
                       <g key={z.id} style={{ cursor: z.locked ? "not-allowed" : "grab" }} onPointerDown={(e) => startOrthoDrag(e, z, "move")}>
                         <rect data-testid="site-exclusion-footprint" x={rx} y={ry} width={rw} height={rh} fill={fill} stroke={isSel ? "#ffffff" : "#f8fafc"} strokeWidth={isSel ? 2 : 1} />
                         <text x={rx + 4} y={ry + 14} fill="#182c3a" stroke="#fff" strokeWidth={3} strokeLinejoin="round" paintOrder="stroke" fontSize="11" fontWeight={600} style={{ pointerEvents: "none" }}>
-                          {z.name}
+                          {displayZone(z,displayLocale)}
                         </text>
                         {!z.locked && (
                           <circle

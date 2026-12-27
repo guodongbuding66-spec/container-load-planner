@@ -2,21 +2,18 @@
 import { useMemo, useState } from "react";
 import { Box, Container, Plus, Search, Truck } from "lucide-react";
 import { TransportProfileNote } from "./transport-profile-note";
+import {transportSpaceName} from "./transport-space-name";
 import { previewCapacity, TRANSPORT_PRESETS, REFERENCE_SPEC_NOTE } from "../lib/packing/transport-library";
 import type { ContainerSpec } from "../lib/packing/types";
 import { validateContainerInput } from "../lib/packing/engine";
 import { FeatureDialog } from "./feature-dialog";
-import dynamic from "next/dynamic";
-const SpaceModelPreview = dynamic(() => import("./space-model-preview").then(m=>m.SpaceModelPreview),{ssr:false,loading:()=> <div role="status" className="scene-loading">{tr("正在准备三维视图…")}</div>});
+import { deferredPanel } from "./deferred-panel";
+const SpaceModelPreview = deferredPanel(() => import("./space-model-preview").then(m=>m.SpaceModelPreview),{loading:()=> <div role="status" className="scene-loading">{tr("正在准备三维视图…")}</div>});
 import {tr, trText, useLanguage} from "./language";
 import {getLanguageMeta} from "../lib/packing/translate-ui";
 import {formatEditableNumber, parseNumericDraft} from "../lib/packing/numeric-draft";
 const CATEGORIES = [ ["container", "集装箱", Container], ["truck", "货车", Truck], ["pallet", "托盘", Box], ["custom", "自定义", Plus] ] as const;
-/** User-defined names are data. Only built-in labels and the unsaved placeholder are translated. */
-export function transportSpaceName(space: Pick<ContainerSpec, "id" | "name">) {
-  if (space.id === "custom-draft") return tr("自定义柜型（未保存）");
-  return space.id.startsWith("custom-") ? space.name : tr(space.name);
-}
+export {transportSpaceName};
 export function TransportPicker({ selected, customContainers, onCustomChange, onSelect, onClose }: { selected: ContainerSpec; customContainers: ContainerSpec[]; onCustomChange: (spaces: ContainerSpec[]) => void; onSelect: (space: ContainerSpec) => void; onClose: () => void }) {
   const language = useLanguage(); const locale = getLanguageMeta(language).htmlLang; const [category, setCategory] = useState<string>(selected.id.startsWith("custom-") ? "custom" : selected.category ?? "container"); const [search, setSearch] = useState(""); const [preview, setPreview] = useState(selected); const [editing, setEditing] = useState<ContainerSpec | null>(null); const [error, setError] = useState("");
   const [form, setForm] = useState<Record<string, string>>({});

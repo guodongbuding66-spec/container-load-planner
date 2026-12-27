@@ -24,11 +24,25 @@ export function serializeSolidTemplate(name:string,model:SolidModel):string{
 }
 export function parseSolidTemplate(source:string):{name:string;model:SolidModel}{
  if(new TextEncoder().encode(source).length>5*1024*1024)throw Error('模型模板不能超过 5 MB。');
- const v=JSON.parse(source);if(v?.format!=='cargofit-solid-template'||v.version!==1||typeof v.name!=='string'||!v.name.trim()||v.name.length>120)throw Error('实体模板格式无效。');return {name:v.name,model:parseSolidModel(v.model)!};
+ let v;
+ try{v=JSON.parse(source);}catch{throw Error('实体模板格式无效。');}
+ if(v?.format!=='cargofit-solid-template'||v.version!==1||typeof v.name!=='string'||!v.name.trim()||v.name.length>120||v.model===undefined)throw Error('实体模板格式无效。');return {name:v.name,model:parseSolidModel(v.model)!};
 }
 export function validateSolidTemplates(value:unknown):SolidTemplate[]{
  if(!Array.isArray(value)||value.length>50)throw Error('最多保存 50 个实体模板。');
- return value.map(v=>{if(!v||typeof v.id!=='string'||v.id.length>120||typeof v.name!=='string'||!v.name.trim()||v.name.length>120||typeof v.updated!=='string'||v.updated.length>40)throw Error('实体模板记录无效。');return {...v,model:parseSolidModel(v.model)!};});
+ const ids=new Set<string>();
+ return value.map(v=>{if(!v||typeof v.id!=='string'||!v.id.trim()||ids.has(v.id)||v.id.length>120||v.model===undefined||typeof v.name!=='string'||!v.name.trim()||v.name.length>120||typeof v.updated!=='string'||v.updated.length>40)throw Error('实体模板记录无效。');ids.add(v.id);return {...v,model:parseSolidModel(v.model)!};});
+}
+export function readSolidTemplates(storage:Pick<Storage, 'getItem'>):SolidTemplate[]{
+ const source=storage.getItem(SOLID_TEMPLATE_KEY);
+ // A corrupt (even empty) value is not a new library. Never replace it on save.
+ return source===null?[]:validateSolidTemplates(JSON.parse(source));
+}
+export function editSolidTemplates(storage:Pick<Storage, 'getItem'|'setItem'>,edit:(rows:SolidTemplate[])=>SolidTemplate[]):SolidTemplate[]{
+ // A second tab may have changed the library after this dialog opened.
+ const next=validateSolidTemplates(edit(readSolidTemplates(storage)));
+ storage.setItem(SOLID_TEMPLATE_KEY,JSON.stringify(next));
+ return next;
 }
 export function modelDimensions(model:SolidModel){const [length,width,height]=buildSolidModel(model).size;return {length,width,height};}
 export function addModelFixture(model:SolidModel,thickness=40,weight=5):SolidModel{

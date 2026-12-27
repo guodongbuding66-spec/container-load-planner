@@ -1,5 +1,6 @@
 "use client";
 
+import { scenePointerEvents } from "./scene-pointer-events";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 function subscribeDarkTheme(cb: () => void) {
   if (typeof document === "undefined") return () => {};
@@ -101,7 +102,7 @@ export function SpaceModelPreview({ pallet, space, trial, appearanceOnly = false
     {contextLost&&<button type="button" className="button small" onClick={()=>setContextLost(false)}>{tr("重试 3D","Retry 3D")}</button>}
     <div style={air&&!wizardStepPreview?{minHeight:"clamp(280px, 45dvh, 480px)"}:undefined} className={`space-model-preview fitted-model-preview${touchActive?" touch-active":""}`}>
       <ViewportRenderer key={wizardStepPreview?undefined:fitVersion} resetKey={`${length}-${width}-${height}`} fallback={fallback} forceFallback={contextLost}>
-        <Canvas frameloop="demand" dpr={reduced?1:[1,1.5]} gl={glOptions} shadows={!!model&&!reduced}>
+        <Canvas events={scenePointerEvents} frameloop="demand" dpr={reduced?1:[1,1.5]} gl={glOptions} shadows={!!model&&!reduced}>
           {wizardStepPreview&&<PauseParkedSpacePreview/>}
           <RenderQualityProvider high={!reduced}>
           <RenderQualityContextLoss onLoss={reportContextLoss}/>

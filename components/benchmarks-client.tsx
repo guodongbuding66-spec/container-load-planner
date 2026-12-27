@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { buildBenchmarkBaseline } from "../app/benchmarks/baseline";
 import { setAppLanguage, SUPPORTED_LANGUAGES, tr, useLanguage, useInitialLocaleReady, type UiLanguage } from "./language";
-import type { BenchmarkRunRow, BenchmarkSuiteSummary } from "../lib/packing/public-benchmarks";
+import { BENCHMARK_LABELS, benchmarkTitle, localizedBenchmarkSummary, localizedPublicScenario } from "../lib/packing/benchmark-labels";
+import type { BenchmarkSuiteSummary } from "../lib/packing/public-benchmarks";
 import {
   exportCompetitorBenchmarkPacket,
 } from "../lib/packing/competitor-benchmark-harness";
@@ -12,30 +13,6 @@ import { BUILD_METADATA } from "../lib/packing/version-meta";
 import { FieldHoldoutPanel } from "./field-holdout-panel";
 import { BENCHMARK_TOP_COPY } from "./benchmark-top-copy";
 import { PUBLIC_SITE_COPY } from "./public-site-copy";
-
-function suiteLabel(suite: BenchmarkRunRow["suite"]) {
-  switch (suite) {
-    case "BR-weak": return tr("低异质性", "Low diversity");
-    case "BR-strong": return tr("高异质性", "High diversity");
-    case "extreme": return tr("极端案例", "Extreme cases");
-    case "random": return tr("随机混装", "Random mix");
-  }
-}
-
-function benchmarkTitle(row: BenchmarkRunRow) {
-  const br = /^br(\d+)-(\d+)types$/.exec(row.id);
-  if (br) return `BR${br[1]} · ${tr("箱型数", "Carton types")} ${br[2]}`;
-  const random = /#(\d+)（(\d+) SKU）/.exec(row.title);
-  if (random) return `${suiteLabel(row.suite)} #${random[1]} · ${random[2]} SKU`;
-  switch (row.id) {
-    case "ext-long-rods": return tr("长杆与填充箱", "Rods and filler cartons") + " · 4800 mm";
-    case "ext-flat-sheets": return tr("扁平大板堆叠", "Stacked flat panels") + " · 2000 × 1100 × 45 mm";
-    case "ext-heavy-payload": return tr("重货限载测试", "Payload stress test") + " · 950 kg × 40 > 28 t";
-    case "ext-kit-atomic": return tr("套件完整性", "Kit integrity") + " · 1:2:3";
-    case "ext-door-clearance": return tr("箱高超过门高", "Carton taller than doorway") + " · 2180 mm > 2100 mm";
-    default: return tr(row.title);
-  }
-}
 
 function industryLabel(industry: string) {
   switch (industry) {
@@ -46,10 +23,6 @@ function industryLabel(industry: string) {
     case "办公家具": return tr(industry, "Office furniture");
     default: return tr(industry);
   }
-}
-
-function checkStatus(passed: boolean) {
-  return passed ? tr("通过", "Passed") : tr("失败", "Failed");
 }
 
 function downloadJson(filename: string, obj: unknown) {
@@ -67,6 +40,8 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
   const language = useLanguage();
   const interactive = useInitialLocaleReady();
   const top = BENCHMARK_TOP_COPY[language];
+  const labels = BENCHMARK_LABELS[language];
+  const checkStatus = (passed: boolean) => passed ? labels.passed : labels.failed;
   const site = PUBLIC_SITE_COPY[language];
   const [stressCount, setStressCount] = useState(500);
   const [stressSummary, setStressSummary] = useState<BenchmarkSuiteSummary | null>(null);
@@ -76,7 +51,12 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
   useEffect(() => () => { stressWorker.current?.terminate(); stressWorker.current = null; }, []);
 
   const runStress = () => {
-    if (stressWorker.current) return;
+    if (stressWorker.current) {
+      stressWorker.current.terminate();
+      stressWorker.current = null;
+      setIsRunningStress(false);
+      return;
+    }
     setStressError(false);
     setStressSummary(null);
     const count = Math.min(1000, Math.max(50, Math.trunc(stressCount || 50)));
@@ -186,6 +166,7 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
                   min={50}
                   max={1000}
                   step={50}
+                  disabled={isRunningStress}
                   value={stressCount}
                   onChange={(e) => setStressCount(Number(e.target.value))}
                   style={{ width: 76, padding: "4px 6px", border: "1px solid #cbd5e1", borderRadius: 6 }}
@@ -193,16 +174,15 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
               </label>
               <button
                 type="button"
-                disabled={isRunningStress}
                 onClick={runStress}
                 style={{ padding: "7px 14px", borderRadius: 8, border: "none", background: "#0f766e", color: "#fff", fontWeight: 600, fontSize: 12, cursor: "pointer" }}
               >
-                {isRunningStress ? top.running : top.run}
+                {isRunningStress ? tr("停止计算", "Stop calculation") : top.run}
               </button>
               {stressSummary && (
                 <button
                   type="button"
-                  onClick={() => downloadJson("cargofit-500-stress-report.json", stressSummary)}
+                  onClick={() => downloadJson(`cargofit-${stressSummary.totalRuns}-stress-report.json`, localizedBenchmarkSummary(stressSummary, language))}
                   style={{ padding: "7px 12px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", fontSize: 12, cursor: "pointer" }}
                 >
                   {top.export}
@@ -233,20 +213,20 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
               <thead>
                 <tr style={{ background: "#f1f5f9", textAlign: "left" }}>
                   <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>ID</th>
-                  <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>{tr("套件", "Suite")}</th>
-                  <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>{tr("用例名称", "Case")}</th>
-                  <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>{tr("装载 / 需求", "Loaded / Req")}</th>
-                  <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>{tr("容积率", "Vol %")}</th>
+                  <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>{labels.category}</th>
+                  <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>{labels.caseName}</th>
+                  <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>{labels.loaded}</th>
+                  <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>{labels.volume}</th>
                   <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>{tr("耗时", "Time")}</th>
-                  <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>{tr("独立校验", "Independent check")}</th>
+                  <th style={{ padding: 8, borderBottom: "1px solid #cbd5e1" }}>{labels.check}</th>
                 </tr>
               </thead>
               <tbody>
                 {brAndExtremeSummary.rows.slice(0, 18).map((r) => (
                   <tr key={r.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
                     <td style={{ padding: 7, fontFamily: "ui-monospace, monospace" }}>{r.id}</td>
-                    <td style={{ padding: 7 }}>{suiteLabel(r.suite)}</td>
-                    <td style={{ padding: 7 }}>{benchmarkTitle(r)}</td>
+                    <td style={{ padding: 7 }}>{labels[r.suite]}</td>
+                    <td style={{ padding: 7 }}>{benchmarkTitle(r, language)}</td>
                     <td style={{ padding: 7 }}>{r.loadedCount} / {r.requestedCount}</td>
                     <td style={{ padding: 7, fontWeight: 700 }}>{r.volumeUtilPct.toFixed(1)}%</td>
                     <td style={{ padding: 7 }}>{r.elapsedMs} ms</td>
@@ -291,7 +271,7 @@ export function BenchmarksClient({ brAndExtremeSummary, industryRows, competitor
             </h2>
             <button
               type="button"
-              onClick={() => downloadJson("cargofit-competitor-packet.json", JSON.parse(exportCompetitorBenchmarkPacket(competitorScenario).json))}
+              onClick={() => downloadJson("cargofit-competitor-packet.json", JSON.parse(exportCompetitorBenchmarkPacket(localizedPublicScenario(competitorScenario, language, BUILD_METADATA.appVersion)).json))}
               style={{ padding: "6px 12px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", fontSize: 12, cursor: "pointer" }}
             >
               {tr("导出标准竞品对比包 (JSON)", "Export Benchmark Packet (JSON)")}

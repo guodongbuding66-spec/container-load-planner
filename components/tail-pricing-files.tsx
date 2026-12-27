@@ -1,4 +1,5 @@
 "use client";
+import { downloadName } from "../lib/packing/download-name";
 import {useLayoutEffect,useMemo,useRef,useState} from "react";
 import {MAX_TAIL_PRICING_BYTES,parseTailPricing,serializeTailPricing,type TailPricingImport} from "../lib/packing/tail-pricing-file";
 import type {TailCostQuote} from "../lib/packing/pallet-tail-costs";
@@ -21,7 +22,7 @@ export function useTailPricingFiles({request,value,draftInvalid,disabled,onApply
 export function TailPricingFiles(props:Props){
  const language=useLanguage(),{current,load,apply}=useTailPricingFiles(props),input=useRef<HTMLInputElement>(null),[exportFailed,setExportFailed]=useState(false),p=current?.preview;
  let exportable=!props.disabled&&!props.draftInvalid;try{if(exportable)serializeTailPricing(props.value,props.request);}catch{exportable=false;}
- const save=()=>{setExportFailed(false);try{if(!exportable)return;const text=serializeTailPricing(props.value,props.request),url=URL.createObjectURL(new Blob([text],{type:"application/json;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download="tail-pricing.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{setExportFailed(true);}};
+ const save=()=>{setExportFailed(false);try{if(!exportable)return;const text=serializeTailPricing(props.value,props.request),url=URL.createObjectURL(new Blob([text],{type:"application/json;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download=downloadName(tr("报价保存与复用","Save and reuse pricing"),"json");a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{setExportFailed(true);}};
  const message=current?.error?.split(" / ");
  return <section className="tail-pricing-files" aria-label={tr("报价保存与复用","Save and reuse pricing")}><h4>{tr("报价保存与复用","Save and reuse pricing")}</h4>
   <p className="helper-text">{tr("独立报价和尾数费用报告均可导入，最多 5 MB。先核对来源与适用性，再明确替换当前报价；数量、箱位和复核结果使用当前方案。柜型、包装定义、订单行身份与送货资料须相同，货量及库存变化后按当前用量重新计费。","Import pricing JSON or a tail cost report, up to 5 MB. Review source and applicability before replacing current quotes. Quantities, positions and reviews come from the current plan. Container, packaging definitions, order-row identities and delivery data must match; demand and stock changes use current quantities.")}</p>

@@ -1,5 +1,6 @@
 "use client";
 
+import { downloadName } from "../lib/packing/download-name";
 import { useRef, useState } from "react";
 import { buildFieldHoldoutReport, FIELD_HOLDOUT_SCHEMA, FIELD_HOLDOUT_TARGET, type FieldHoldoutReport } from "../lib/packing/field-holdout";
 import { BUILD_METADATA } from "../lib/packing/version-meta";
@@ -50,7 +51,7 @@ export function FieldHoldoutPanel() {
     <h2 style={{margin:"0 0 6px",fontSize:16}}>{tr("真实工厂独立实装验收","Independent factory loading validation")}</h2>
     <p style={{fontSize:12,color:"#475569",margin:"0 0 12px"}}>{tr("导入冻结预测与实装记录，按出运批次隔离校准集和验收集。目标：至少 100 个不同出运批次，WAPE ≤3%。软件不能认证文件中的现场证据，不代表全部货物的安全或准确性承诺。文件仅在本地浏览器处理。","Import frozen predictions and actual loading records. Calibration and holdout are separated by shipment. Target: at least 100 distinct shipments and WAPE ≤3%. Evidence is self-reported, not authenticated or a safety guarantee. Files stay in this browser.")}</p>
     <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
-      <button type="button" style={buttonStyle} onClick={()=>download("cargofit-field-holdout-template.json",{schema:FIELD_HOLDOUT_SCHEMA,datasetId:"",frozenEngineVersion:BUILD_METADATA.engineVersion,records:[]})}>{tr("下载空白 JSON 模板","Download empty JSON template")}</button>
+      <button type="button" style={buttonStyle} onClick={()=>download(downloadName(tr("下载空白 JSON 模板","Download empty JSON template"),"json"),{schema:FIELD_HOLDOUT_SCHEMA,datasetId:"",frozenEngineVersion:BUILD_METADATA.engineVersion,records:[]})}>{tr("下载空白 JSON 模板","Download empty JSON template")}</button>
       <style>{`.field-holdout-picker:focus-within { outline: 2px solid #0f766e; outline-offset: 3px; }`}</style>
       <label className="field-holdout-picker" style={{...buttonStyle,position:"relative",maxWidth:"100%",overflowWrap:"anywhere"}}>
         {tr("导入验收记录","Import evidence records")} (JSON)
@@ -58,7 +59,7 @@ export function FieldHoldoutPanel() {
           style={{position:"absolute",inset:0,width:"100%",height:"100%",opacity:0,cursor:busy?"wait":"pointer"}}
           onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value="";if(f)void readFile(f);}}/>
       </label>
-      {report&&<button type="button" style={buttonStyle} onClick={()=>download("cargofit-field-holdout-report.json",report)}>{tr("导出验收报告","Export validation report")}</button>}
+      {report&&<button type="button" style={buttonStyle} onClick={()=>download(downloadName(tr("真实工厂独立实装验收","Independent factory loading validation"),"json"),report)}>{tr("导出验收报告","Export validation report")}</button>}
     </div>
     <details style={{marginTop:10,fontSize:12,color:"#475569",overflowWrap:"anywhere"}}><summary>{tr("记录字段与采集要求","Record fields and collection rules")}</summary><p>{tr("每条记录包含：出运批次、柜号、数据集用途、冻结预测时间和实装记录时间、预测箱数和实装箱数、是否完成装柜及是否受容量限制、现场证据编号、产品族、包装版本、工厂。请先冻结预测，实际装柜后再登记；同批次不得跨校准集和验收集。","One record per container in a shipment: freeze predictions before loading, then record actuals. Do not reuse shipments between calibration and holdout.")}</p><code>shipmentId, containerId, split (calibration/holdout), predictionFrozenAt, actualRecordedAt (UTC ISO), predictedCartons, actualCartons, loadCompleted (boolean), capacityLimited (boolean), evidenceRef, productFamily, packagingRevision, site</code></details>
     {busy&&<p role="status">{tr("正在验证文件…","Validating file…")}</p>}

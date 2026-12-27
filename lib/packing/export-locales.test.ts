@@ -68,6 +68,7 @@ describe("human-facing release documents",()=>{
       await downloadPdfGuide(result,"es",request.products,{draftStamp:stamp});
       for(const label of [exportLabels("es").title,exportLabels("es").warning,pdfGuideLabels("es").top,pdfGuideLabels("es").side,pdfGuideLabels("es").door])expect(strings).toContain(label);
       expect(strings.some(text=>text.startsWith("Página 1"))).toBe(true);
+      expect(strings.filter(v=>v===exportLabels("es").warning)).toHaveLength(strings.filter(v=>v.startsWith("Página ")).length);
       expect(strings.join(" ")).not.toMatch(/LOADING GUIDE|Top view|Side view|Door view|DRAFT_UNVERIFIED/);
       expect(pdf?.type).toBe("application/pdf");
       expect(await pdf?.slice(0,8).text()).toBe("%PDF-1.4");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   BookmarkPlus,
@@ -14,14 +14,15 @@ import {
   ShieldCheck,
   Upload,
 } from "lucide-react";
-import { ROLE_WORKBENCH_CARDS, V21EngineeringSuites } from "./v21-engineering-suites";
-import { V3OpsEnterpriseSuites } from "./v3-ops-enterprise-suites";
+import { deferredPanel } from "./deferred-panel";
 import { EngineeringHeatmapCard } from "./engineering-heatmap-card";
-import type { RoleWorkbenchPreset } from "./v3-visual-suites";
+import { WORKBENCH_ROLES, type RoleWorkbenchPreset } from "./workbench-role";
 import {
   analyzeFactoryCalibrationV2,
   buildPlanSnapshot,
   FIELD_CALIBRATION_STORAGE_KEY,
+  fieldReading,
+  validFieldReading,
   parseCrewAuditCsv,
   PLAN_SNAPSHOTS_STORAGE_KEY,
   summarizeFieldCalibration,
@@ -61,10 +62,50 @@ import {
 import { auditOrderInputs, autoFixOrderInputs } from "../lib/packing/order-data-auditor";
 import type { ContainerSpec, PackingResult, ProductInput } from "../lib/packing/types";
 import { tr, useLanguage } from "./language";
+import {calibrationText,diagnosticText,matchedSuggestion} from "../lib/packing/copilot-copy";
+import {displayContainer} from "../lib/packing/display-examples";
 
 const orderUnitReviewKey = (p: ProductInput) => JSON.stringify([p.id, p.sku, p.length, p.width, p.height]);
 
+// Focused workbench views need neither the legacy studio nor the full
+// governance suite. Keep those optional views out of the review bundle.
+const V21EngineeringSuites = deferredPanel(
+  () => import("./v21-engineering-suites").then(m => m.V21EngineeringSuites));
+const V3OpsEnterpriseSuites = deferredPanel(
+  () => import("./v3-ops-enterprise-suites").then(m => m.V3OpsEnterpriseSuites));
+
 const ROLE_STORAGE_KEY = "cargofit.workbench.rolePreset";
+
+// The calibration and snapshot ledgers are local to this browser. Never
+// overwrite a corrupt ledger, or another tab's more recent version.
+function useRecentRows<T>(key:string,limit:number,valid:(row:T)=>boolean) {
+  const [initial]=useState(()=>{
+    try{
+      const raw=localStorage.getItem(key);
+      const rows:T[]=raw===null?[]:JSON.parse(raw);
+      if(Array.isArray(rows)&&rows.every(valid))return {rows:rows.slice(0,limit),raw};
+    }catch{}
+    return {rows:[] as T[],raw:undefined};
+  });
+  const current=useRef(initial);
+  const [rows,showRows]=useState(initial.rows);
+  const [localOnly,setLocalOnly]=useState(initial.raw===undefined);
+  function add(row:T){
+    const {rows:previous,raw}=current.current;
+    const next=[row,...previous].slice(0,limit);
+    let stored=raw;
+    try{
+      if(raw===undefined||localStorage.getItem(key)!==raw)throw Error("storage-changed");
+      const text=JSON.stringify(next);
+      localStorage.setItem(key,text);
+      stored=text;
+      setLocalOnly(false);
+    }catch{setLocalOnly(true);}
+    current.current={rows:next,raw:stored};
+    showRows(next);
+  }
+  return {rows,add,localOnly};
+}
 
 export function EngineeringAnalyticsPanel({
   plan,
@@ -104,7 +145,7 @@ export function EngineeringAnalyticsPanel({
     if (typeof window === "undefined") return "pro";
     try {
       const saved = window.localStorage.getItem(ROLE_STORAGE_KEY) as RoleWorkbenchPreset | null;
-      if (saved && ROLE_WORKBENCH_CARDS.some((c) => c.id === saved)) return saved;
+      if (saved && WORKBENCH_ROLES.includes(saved)) return saved;
     } catch {}
     return "pro";
   });
@@ -126,13 +167,19 @@ export function EngineeringAnalyticsPanel({
   const [confirmedCmRows, setConfirmedCmRows] = useState<Record<string, string>>({});
   const suspectedCmRows = products.filter(p => !p.solidModel && (!p.cargoShape || p.cargoShape === "box") && Math.max(p.length,p.width,p.height) < 80 && orderAudit.issues.some(i => i.code === "unit_mismatch_suspected" && i.productId === p.id));
   const autoFixPreview = useMemo(() => autoFixOrderInputs(products, products.filter(p => confirmedCmRows[p.id] === orderUnitReviewKey(p)).map(p => p.id)), [products, confirmedCmRows]);
-  const [autoFixNotice, setAutoFixNotice] = useState<string>("");
+  const [autoFixNotice, setAutoFixNotice] = useState<ReturnType<typeof autoFixOrderInputs>["changes"]>();
 
   // D12: Deterministic Engine-Backed CargoFit Smart Copilot
   const [copilotInput, setCopilotInput] = useState("");
   const [answer, setAnswer] = useState<{ plan: PackingResult; result: CopilotAnswer }>();
   const setCopilotAnswer = (result: CopilotAnswer) => setAnswer({ plan, result });
   const copilotAnswer = answer?.plan === plan ? answer.result : null;
+  const diagnostic = copilotAnswer && diagnosticText(copilotAnswer, plan, language);
+  const calText = calibrationText(language);
+  const submitQuery = (input:string) => {
+    const q=input.trim();
+    setCopilotAnswer(askCargoFitCopilot(q,plan,products,3500,matchedSuggestion(q,language)));
+  };
 
   // D03: Multi-Axis Reverse Packaging Optimizer (with SKU selector + one-click apply)
   const [revTargetSkuIdx, setRevTargetSkuIdx] = useState(0);
@@ -162,45 +209,18 @@ export function EngineeringAnalyticsPanel({
 
   // D23: Field Actuals Feedback & 70/30 Calibration Backtest + Local Snapshots
   const currentPerContainer = Math.max(1, plan.metrics.loadedCount);
-  const [fieldRecords, setFieldRecords] = useState<FieldFeedbackRecord[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const raw = localStorage.getItem(FIELD_CALIBRATION_STORAGE_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  });
+  const {rows:fieldRecords,add:addFieldRecord,localOnly:fieldLocalOnly} =
+    useRecentRows<FieldFeedbackRecord>(FIELD_CALIBRATION_STORAGE_KEY,50,validFieldReading);
   const [fbContainerNo, setFbContainerNo] = useState("");
-  const [fbActualCartons, setFbActualCartons] = useState(String(currentPerContainer));
+  const [fbActualCartons, setFbActualCartons] = useState(String(plan.metrics.loadedCount));
   const [fbActualWeight, setFbActualWeight] = useState("");
   const [fbNote, setFbNote] = useState("");
-
-  const [snapshots, setSnapshots] = useState<PlanSnapshotEntry[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const raw = localStorage.getItem(PLAN_SNAPSHOTS_STORAGE_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  });
+  const [feedback,setFeedback] = useState<"invalidCsv"|"invalidReading"|"recorded">();
+  const {rows:snapshots,add:addSnapshot,localOnly:snapLocalOnly} =
+    useRecentRows<PlanSnapshotEntry>(PLAN_SNAPSHOTS_STORAGE_KEY,20,s=>
+      !!s && typeof s.id==="string" && typeof s.label==="string" &&
+      typeof s.containerName==="string" && Number.isSafeInteger(s.loadedCount) && Number.isFinite(s.volumeUtilPct));
   const [snapLabel, setSnapLabel] = useState("");
-
-  const persistFieldRecords = (next: FieldFeedbackRecord[]) => {
-    setFieldRecords(next);
-    try {
-      localStorage.setItem(FIELD_CALIBRATION_STORAGE_KEY, JSON.stringify(next.slice(0, 50)));
-    } catch {}
-  };
-  const persistSnapshots = (next: PlanSnapshotEntry[]) => {
-    setSnapshots(next);
-    try {
-      localStorage.setItem(PLAN_SNAPSHOTS_STORAGE_KEY, JSON.stringify(next.slice(0, 20)));
-    } catch {}
-  };
 
   const calibrationSummary = useMemo(() => summarizeFieldCalibration(fieldRecords), [fieldRecords]);
   const calV2Report = useMemo(() => analyzeFactoryCalibrationV2(fieldRecords), [fieldRecords]);
@@ -250,7 +270,7 @@ export function EngineeringAnalyticsPanel({
                     autoFixPreview.fixedProducts,
                     tr("已应用 {0} 项预览修正，请重新计算装柜。", "Applied {0} reviewed order data fixes; recalculate to verify.", [autoFixPreview.fixCount]),
                   );
-                  setAutoFixNotice(tr(autoFixPreview.changesZh.join("；"), autoFixPreview.changesEn.join("; ")));
+                  setAutoFixNotice(autoFixPreview.changes);
                 }}
               >
                 {tr("应用预览修正 ({0} 项)", "Apply reviewed fixes ({0})", [autoFixPreview.fixCount])}
@@ -259,15 +279,15 @@ export function EngineeringAnalyticsPanel({
           </div>
           {orderAudit.issues.slice(0, 4).map((iss) => (
             <div key={iss.id} style={{ fontSize: 12, color: iss.severity === "error" ? "#b91c1c" : "#b45309", marginBottom: 3 }}>
-              • {tr(iss.messageZh, iss.messageEn)}
+              • {tr(...iss.template)}
             </div>
           ))}
           {suspectedCmRows.map(p => <label key={p.id} style={{display:"flex",alignItems:"flex-start",gap:8,marginTop:8,fontSize:13}}>
             <input type="checkbox" checked={confirmedCmRows[p.id] === orderUnitReviewKey(p)} onChange={e => setConfirmedCmRows(previous => ({...previous,[p.id]:e.target.checked ? orderUnitReviewKey(p) : ""}))}/>
             <span>{tr("{0}：我已核对原始单位为厘米（cm），同意将本行三边乘10转换为毫米。", "{0}: I checked the original unit is cm; convert this row's three dimensions ×10 to mm.", [p.sku])}</span>
           </label>)}
-          {autoFixPreview.fixCount > 0 && <div className="helper-text" style={{marginTop:8}}><strong>{tr("待应用的改动预览", "Proposed changes")}</strong><ul>{autoFixPreview.changesZh.map((text,index) => <li key={index}>{tr(text, autoFixPreview.changesEn[index])}</li>)}</ul></div>}
-          {autoFixNotice && <div style={{ fontSize: 12, color: "#15803d", fontWeight: 600, marginTop: 4 }}>✓ {autoFixNotice}</div>}
+          {autoFixPreview.fixCount > 0 && <div className="helper-text" style={{marginTop:8}}><strong>{tr("待应用的改动预览", "Proposed changes")}</strong><ul>{autoFixPreview.changes.map((change,index) => <li key={index}>{tr(...change.template)}</li>)}</ul></div>}
+          {autoFixNotice && <div style={{ fontSize: 12, color: "#15803d", fontWeight: 600, marginTop: 4 }}>✓ {autoFixNotice.map(change => tr(...change.template)).join(" · ")}</div>}
         </section>
       )}
 
@@ -293,7 +313,7 @@ export function EngineeringAnalyticsPanel({
                 onClick={() => {
                   const q = tr(s.promptZh, s.promptEn);
                   setCopilotInput(q);
-                  setCopilotAnswer(askCargoFitCopilot(q, plan, products, 3500));
+                  setCopilotAnswer(askCargoFitCopilot(q, plan, products, 3500, s.intent));
                 }}
               >
                 <span>{tr(s.promptZh, s.promptEn)}</span>
@@ -309,7 +329,7 @@ export function EngineeringAnalyticsPanel({
               onChange={(e) => setCopilotInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && copilotInput.trim()) {
-                  setCopilotAnswer(askCargoFitCopilot(copilotInput, plan, products, 3500));
+                  submitQuery(copilotInput);
                 }
               }}
               placeholder={tr("输入装柜优化需求（如：用几个高柜最划算 / 保持原订单尽量减托 / 改箱多装一层）...", "Ask about 40HQ count, pallet reduction, shortfall, carton resizing, or safety...")}
@@ -319,33 +339,35 @@ export function EngineeringAnalyticsPanel({
               type="button"
               className="button small primary"
               onClick={() => {
-                const q = copilotInput.trim() || tr("全面概览当前方案", "Overview current plan");
-                setCopilotAnswer(askCargoFitCopilot(q, plan, products, 3500));
+                submitQuery(copilotInput);
               }}
             >
               {tr("运行引擎诊断 ↑", "Run Diagnostic ↑")}
             </button>
           </div>
-          {copilotAnswer?.intent === "gap-fill" && gapMessage ? <p role="status">{gapMessage}</p> : copilotAnswer && (
-            <div style={{ padding: 12, borderRadius: 8, background: "var(--bg-subtle)", border: "1px solid var(--border-subtle)" }}>
+          {copilotAnswer?.intent === "gap-fill" && gapMessage ? <p role="status">{gapMessage}</p> : diagnostic && (
+            <div role="status" data-diagnostic-intent={copilotAnswer?.intent} style={{ padding: 12, borderRadius: 8, background: "var(--bg-subtle)", border: "1px solid var(--border-subtle)" }}>
               <p style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 600 }}>
-                {tr(copilotAnswer.summaryZh, copilotAnswer.summaryEn)}
+                {diagnostic.title}
+              </p>
+              <p style={{margin:"0 0 8px"}}>
+                {diagnostic.description}
               </p>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 120px), 1fr))", gap: 8, marginBottom: 8 }}>
-                {copilotAnswer.metrics.map((m, idx) => (
+                {diagnostic.metrics.map((m, idx) => (
                   <div key={idx} style={{ padding: "6px 8px", borderRadius: 6, background: "var(--bg-surface)", border: "1px solid var(--border-subtle)" }}>
-                    <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{tr(m.labelZh, m.labelEn)}</div>
+                    <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{m.label}</div>
                     <div style={{ fontSize: 14, fontWeight: 700 }}>{m.value}</div>
                   </div>
                 ))}
               </div>
-              <ul style={{ margin: "0 0 6px", paddingLeft: 18, fontSize: 12 }}>
-                {(tr("zh", "en") === "zh" ? copilotAnswer.bulletsZh : copilotAnswer.bulletsEn).map((b, i) => (
+              {diagnostic.bullets.length>0&&<ul style={{ margin: "0 0 6px", paddingInlineStart: 18, fontSize: 12 }}>
+                {diagnostic.bullets.map((b, i) => (
                   <li key={i} style={{ marginBottom: 3 }}>{b}</li>
                 ))}
-              </ul>
+              </ul>}
               <p style={{ margin: 0, fontSize: 11, color: "var(--text-muted)" }}>
-                {tr(copilotAnswer.disclaimerZh, copilotAnswer.disclaimerEn)} ({copilotAnswer.engineModules.join(" · ")})
+                {diagnostic.caution}
               </p>
             </div>
           )}
@@ -680,66 +702,66 @@ export function EngineeringAnalyticsPanel({
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
-                    const text = await file.text();
-                    const parsed = parseCrewAuditCsv(text);
-                    if (parsed.actualCartons > 0 || parsed.plannedCartons > 0) {
-                      const rec: FieldFeedbackRecord = {
+                    e.target.value="";
+                    try{
+                      const parsed = parseCrewAuditCsv(await file.text());
+                      addFieldRecord({
                         id: `csv-${Date.now().toString(36)}`,
                         recordedAt: new Date().toISOString(),
                         containerNo: parsed.containerNo || `CSV-${fieldRecords.length + 1}`,
                         containerName: plan.container.name,
-                        plannedCartons: parsed.plannedCartons || plan.metrics.loadedCount,
+                        plannedCartons: parsed.plannedCartons,
                         actualCartons: parsed.actualCartons,
                         plannedWeightKg: Number(plan.metrics.grossWeight.toFixed(1)),
                         actualWeighedKg: null,
                         plannedTailVoidMm: 0,
                         actualTailVoidMm: null,
                         discrepancyCount: parsed.discrepancyCount,
-                        note: `Imported /crew CSV (${parsed.discrepancyCount} discrepancies)`,
-                      };
-                      persistFieldRecords([rec, ...fieldRecords]);
-                    }
+                        note: "",
+                      });
+                      setFeedback("recorded");
+                    }catch{setFeedback("invalidCsv");}
                   }}
                 />
               </label>
             </div>
-            <div className="v1-grid-2" style={{ marginBottom: 8 }}>
+            <div className="v1-grid-2" style={{ marginBottom: 8 }} onChange={()=>setFeedback(undefined)}>
               <input placeholder={tr("柜号（如 MSCU1234567）", "Container No.")} value={fbContainerNo} onChange={(e) => setFbContainerNo(e.target.value)} />
-              <input type="number" placeholder={tr("实装箱数", "Actual Cartons")} value={fbActualCartons} onChange={(e) => setFbActualCartons(e.target.value)} />
-              <input type="number" placeholder={tr("实称毛重 kg", "Actual Gross kg")} value={fbActualWeight} onChange={(e) => setFbActualWeight(e.target.value)} />
+              <input type="number" min={0} step={1} required placeholder={tr("实装箱数", "Actual Cartons")} value={fbActualCartons} onChange={(e) => setFbActualCartons(e.target.value)} />
+              <input type="number" min={0} step="any" placeholder={tr("实称毛重 kg", "Actual Gross kg")} value={fbActualWeight} onChange={(e) => setFbActualWeight(e.target.value)} />
               <input placeholder={tr("现场备注", "Field Note")} value={fbNote} onChange={(e) => setFbNote(e.target.value)} />
             </div>
             <button
               type="button"
               className="button small primary"
               onClick={() => {
-                const actualCartons = Math.max(0, Number(fbActualCartons) || 0);
+                const reading=fieldReading(fbActualCartons,fbActualWeight);
+                if(!reading||!plan.metrics.loadedCount){setFeedback("invalidReading");return;}
                 const rec: FieldFeedbackRecord = {
                   id: `fb-${Date.now().toString(36)}`,
                   recordedAt: new Date().toISOString(),
                   containerNo: fbContainerNo.trim() || `CTN-${fieldRecords.length + 1}`,
                   containerName: plan.container.name,
                   plannedCartons: plan.metrics.loadedCount,
-                  actualCartons,
+                  ...reading,
                   plannedWeightKg: Number(plan.metrics.grossWeight.toFixed(1)),
-                  actualWeighedKg: fbActualWeight ? Number(fbActualWeight) : null,
                   plannedTailVoidMm: 0,
                   actualTailVoidMm: null,
                   discrepancyCount: 0,
                   note: fbNote.trim() || "",
                 };
-                persistFieldRecords([rec, ...fieldRecords]);
+                addFieldRecord(rec);
+                setFeedback('recorded');
                 setFbContainerNo("");
                 setFbNote("");
               }}
             >
               {tr("登记实装样本", "Log Field Actual")}
             </button>
+            {feedback && <p role={feedback==="recorded"?"status":"alert"}>{calText[feedback]}</p>}
+            {fieldLocalOnly && <p role="alert">{calText.localOnly}</p>}
             <div style={{ fontSize: 12, marginTop: 8, opacity: 0.85 }}>
-              {tr(
-                `已归档 ${calibrationSummary.sampleCount} 条实装记录 · 平均达成率 ${calibrationSummary.meanFillAchievementPct !== null ? `${calibrationSummary.meanFillAchievementPct.toFixed(1)}%` : "未评估（样本 0）"} · 70/30 独立回测 MAE ${calV2Report.holdoutMaePct !== null ? `${calV2Report.holdoutMaePct.toFixed(1)}%` : "样本不足"}`,
-                `${calibrationSummary.sampleCount} records · Mean fill ${calibrationSummary.meanFillAchievementPct !== null ? `${calibrationSummary.meanFillAchievementPct.toFixed(1)}%` : "Not evaluated (0 samples)"} · 70/30 holdout MAE ${calV2Report.holdoutMaePct !== null ? `${calV2Report.holdoutMaePct.toFixed(1)}%` : "N/A"}`,
-              )}
+              {calText.sample} {calibrationSummary.sampleCount} · {calText.rate} {calibrationSummary.meanFillAchievementPct!==null?calibrationSummary.meanFillAchievementPct.toFixed(1)+"%":calText.noData} · 70/30 MAE {calV2Report.holdoutMaePct!==null?calV2Report.holdoutMaePct.toFixed(1)+"%":calText.noData}
             </div>
           </section>
 
@@ -762,23 +784,27 @@ export function EngineeringAnalyticsPanel({
                 className="button small primary"
                 onClick={() => {
                   const snap = buildPlanSnapshot(plan, snapLabel.trim() || `${plan.container.name} #${snapshots.length + 1}`);
-                  persistSnapshots([snap, ...snapshots]);
+                  if(!snapLabel.trim())snap.autoIndex=snapshots.length+1;
+                  addSnapshot(snap);
                   setSnapLabel("");
                 }}
               >
                 {tr("保存快照", "Save Snapshot")}
               </button>
             </div>
+            {snapLocalOnly && <p role="alert">{calText.localOnly}</p>}
             {snapshots.length === 0 ? (
               <p style={{ fontSize: 12, color: "var(--text-muted)", margin: 0 }}>{tr("尚未保存本地工程快照。", "No local snapshots saved yet.")}</p>
             ) : (
               <div style={{ display: "grid", gap: 4, fontSize: 12 }}>
-                {snapshots.slice(0, 5).map((s) => (
-                  <div key={s.id} style={{ display: "flex", justifyContent: "space-between", padding: "4px 6px", borderRadius: 4, background: "var(--bg-subtle)" }}>
-                    <span><strong>{s.label}</strong> ({s.containerName})</span>
+                {snapshots.slice(0, 5).map((s) => {
+                  const source=s.containerId??(s.containerName===plan.container.name?plan.container.id:"");
+                  const name=displayContainer({...plan.container,id:source,name:s.containerName},language);
+                  return <div key={s.id} style={{ display: "flex", justifyContent: "space-between", padding: "4px 6px", borderRadius: 4, background: "var(--bg-subtle)" }}>
+                    <span><strong>{s.autoIndex?name+" #"+s.autoIndex:s.label}</strong> {!s.autoIndex&&"("+name+")"}</span>
                     <span>{s.loadedCount} {tr("箱", "ctns")} · {s.volumeUtilPct}%</span>
-                  </div>
-                ))}
+                  </div>;
+                })}
               </div>
             )}
           </section>
