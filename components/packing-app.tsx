@@ -479,7 +479,7 @@ function Field({ label, unit, children }: { label: string; unit?: string; childr
   );
 }
 
-type WorkbenchNotice = string | {taskFailure:"restoreUnavailable"|"panelFailed"} | {transferFailure:TransferFailure} | CalculationNotice | FieldCopy | {source:string;english:string;sku?:string};
+type WorkbenchNotice = string | {taskFailure:"restoreUnavailable"|"panelFailed"} | {reviewFailure:"expired"} | {transferFailure:TransferFailure} | CalculationNotice | FieldCopy | {source:string;english:string;sku?:string};
 
 export function PackingApp() {
   const language = useLanguage();
@@ -773,7 +773,8 @@ export function PackingApp() {
           setIsolatedReview(true);
           try {measuredReviewOnce.current=consumeMeasuredReview(window.sessionStorage);}
           catch {measuredReviewOnce.current=null;}
-          if(!measuredReviewOnce.current)setMessage(reviewTabText(getAppLanguage()).expired,"error");
+          // Hydration can finish before the stored language has loaded.
+          if(!measuredReviewOnce.current)setMessage({reviewFailure:"expired"},"error");
           return;
         }
         const saved = localStorage.getItem(STORAGE_KEY);
@@ -2031,7 +2032,8 @@ export function PackingApp() {
       const {inputs:restored,plan:restoredPlan,discardedMeasuredDeckCoordinates}=restoreWorkspaceForEditing(contents);
       if(measuredReview&&(!draftReadBlocked.current||!restoredPlan||restoredPlan.deliveryIdentity||
         !restoredPlan.pallets?.length||restoredPlan.pallets.some(p=>!p.measuredEnvelope))){
-        throw Error(reviewTabText(getAppLanguage()).expired);
+        setMessage({reviewFailure:"expired"},"error");
+        return;
       }
       if (revision !== inputRevisionRef.current || pendingDimensionChangesRef.current.size > 0) {
         throw new Error(tr("读取文件期间输入发生变化，请完成录入后重新选择备份。"));
@@ -2815,6 +2817,7 @@ export function PackingApp() {
   const message = notice.text;
   const noticeText = typeof message==="string"?trText(message)
     : "taskFailure" in message ? task(message.taskFailure)
+    : "reviewFailure" in message ? reviewTabText(language)[message.reviewFailure]
     : "transferFailure" in message ? transferWarning(message.transferFailure,language)
     : "source" in message
       ? translateUi(message.source,language,message.english).replace("{0}",()=>{
