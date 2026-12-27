@@ -5,16 +5,20 @@ import {parseOrderLine} from "./order-lines";
 
 export const mixCurrencies = ["USD","CNY","EUR","JPY","GBP","KRW","BRL","PLN","RUB","TWD","AED","SAR","CAD","AUD","INR"];
 export const maxDraftBytes = 4 * 1024 * 1024;
-type Edit = Partial<Pick<MixLine,"group"|"required"|"handling"|"stop">>;
+export type MixEdit = Partial<Pick<MixLine,"group"|"required"|"handling"|"stop"> & Pick<ProductInput,"maxTopLoadKg">>;
+export function validMixLimit(value:unknown, cap=1e9): value is number {
+  return typeof value==="number" && Number.isFinite(value) && value>=0 && value<=cap;
+}
 export type MixDraftState = {
   scope: Scope;
   extras: ProductInput[];
-  edits: Record<string,Edit>;
+  edits: Record<string,MixEdit>;
   vehicles: {container: ContainerSpec; enabled: boolean; price: string}[];
   limit: number;
   currency: string;
   compareAuto?: boolean;
   rearReserveMm?: number;
+  headReserveMm?: number;
 };
 const schema = "cargofit-mix-1";
 export class DifferentMixSource extends Error {}
@@ -35,7 +39,9 @@ function positive(v: unknown): v is number {
 // placements, arbitrary model geometry, pallet inventory or a previous verdict.
 function readExtra(p: unknown): ProductInput {
   object(p,["id","sku","name","length","width","height","weight","quantity","priority","rotationPolicy",
-    "stackable","maxStackLayers","mustLoad","color","orderLine"]);
+    "stackable","maxStackLayers","mustLoad","color","orderLine","maxTopLoadKg"]);
+  const {maxTopLoadKg}=p;
+  check(maxTopLoadKg===undefined || validMixLimit(maxTopLoadKg));
   const {id,sku,name,length,width,height,weight,quantity,priority,color} = p;
   check(typeof id==="string" && /^mix-[1-9]\d{0,10}$/.test(id));
   check(typeof sku==="string" && sku.trim() && sku.length<=256 && typeof name==="string" && name.length<=512);
@@ -44,7 +50,8 @@ function readExtra(p: unknown): ProductInput {
   check(p.rotationPolicy==="upright" && p.stackable===true && p.maxStackLayers===0 && p.mustLoad===false);
   const orderLine = parseOrderLine(p.orderLine);
   return {id,sku,name,length,width,height,weight,quantity,priority,color,rotationPolicy:"upright",
-    stackable:true,maxStackLayers:0,mustLoad:false,...(orderLine?{orderLine}:{})};
+    stackable:true,maxStackLayers:0,mustLoad:false,...(orderLine?{orderLine}:{}),
+    ...(maxTopLoadKg!==undefined?{maxTopLoadKg}:{})};
 }
 
 // A match identifies the inputs of the calculation, not the identity of its
@@ -65,8 +72,9 @@ async function sourceKey(request: PackingRequest, plan: PackingResult, vehicles:
 }
 
 function readState(data: unknown, request: PackingRequest, current: MixDraftState["vehicles"]): MixDraftState {
-  object(data,["schema","source","scope","extras","edits","vehicles","limit","currency","compareAuto","rearReserveMm"]);
-  const {scope,extras,edits,vehicles,limit,currency,compareAuto,rearReserveMm} = data;
+  object(data,["schema","source","scope","extras","edits","vehicles","limit","currency","compareAuto","rearReserveMm","headReserveMm"]);
+  const {scope,extras,edits,vehicles,limit,currency,compareAuto,headReserveMm,rearReserveMm} = data;
+  check(headReserveMm===undefined || validRearReserve(headReserveMm));
   check(rearReserveMm===undefined || validRearReserve(rearReserveMm));
   check(compareAuto===undefined || typeof compareAuto==="boolean");
   check(data.schema===schema && (scope==="all" || scope==="fill" || scope==="balance"));
@@ -79,10 +87,14 @@ function readState(data: unknown, request: PackingRequest, current: MixDraftStat
     ids.add(item.id);
   }
   check(edits && typeof edits==="object" && !Array.isArray(edits));
-  const clean: Record<string,Edit> = Object.create(null);
+  const clean: Record<string,MixEdit> = Object.create(null);
+  const original=new Map(request.products.map(p=>[p.id,p]));
   for (const [id,v] of Object.entries(edits)) {
     check(ids.has(id) && !["__proto__","prototype","constructor"].includes(id));
-    object(v,["group","required","handling","stop"]);
+    object(v,["group","required","handling","stop","maxTopLoadKg"]);
+    // Overrides on source lines may tighten a rating but never relax it.
+    // Added products store their own value, avoiding two conflicting sources.
+    check(v.maxTopLoadKg===undefined || original.has(id) && validMixLimit(v.maxTopLoadKg,original.get(id)?.maxTopLoadKg));
     check(v.group===undefined || typeof v.group==="string" && v.group.length<=48);
     check(v.required===undefined || typeof v.required==="boolean");
     check(v.handling===undefined || v.handling==="loose" || v.handling==="pallet" && !request.floorPallets ||
@@ -99,7 +111,7 @@ function readState(data: unknown, request: PackingRequest, current: MixDraftStat
       (price==="" || /^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(price) && Number.isFinite(Number(price))));
     byId.set(id,{enabled,price});
   }
-  return {scope,compareAuto,rearReserveMm,extras:items,edits:clean,limit,currency,vehicles:current.map(({container})=>{
+  return {scope,compareAuto,headReserveMm,rearReserveMm,extras:items,edits:clean,limit,currency,vehicles:current.map(({container})=>{
     const values = byId.get(container.id);
     check(values);
     return {container,...values};

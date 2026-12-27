@@ -1,5 +1,22 @@
 import type {UiLanguage} from "./ui-registry";
 
+export const headCopy:Record<UiLanguage,readonly [string,string,string]>={
+  zh:["柜头最小净距","从最深处的柜壁量到货物，含基础预留。0 为自动。","未找到符合柜头净距的方案。请核对两端预留、承压限制和柜数。"],
+  "zh-TW":["櫃頭最小淨距","從最深處的櫃壁量到貨物，含基本預留。0 為自動。","找不到符合櫃頭淨距的方案。請核對兩端預留、承壓限制和櫃數。"],
+  en:["Minimum front clearance","From the wall opposite the doors to the cargo, including base clearance. 0 = automatic.","No layout met the front clearance. Check both end gaps, top-load limits and container count."],
+  de:["Mindestabstand zur Stirnwand","Abstand zwischen Ladung und Stirnwand gegenüber der Tür, einschließlich Grundabstand. 0 = automatisch.","Kein Ladeplan erfüllt den Mindestabstand zur Stirnwand. Beide Endabstände, Auflastgrenzen und Containeranzahl prüfen."],
+  fr:["Distance minimale à la paroi avant","Entre la paroi opposée aux portes et la marchandise, marge de base incluse. 0 = automatique.","Aucun plan ne respecte la distance à la paroi avant. Vérifiez les deux marges, les charges admissibles et le nombre de conteneurs."],
+  es:["Distancia mínima a la pared frontal","Desde la pared opuesta a las puertas hasta la carga, incluido el margen básico. 0 = automático.","Ningún plan cumple la distancia frontal. Revise ambos márgenes, los límites de carga superior y el número de contenedores."],
+  pt:["Folga frontal mínima","Da parede oposta às portas até à carga, incluindo a folga de base. 0 = automático.","Nenhum plano respeita a folga frontal. Verifique as folgas nas duas extremidades, os limites de carga superior e a quantidade de contentores."],
+  it:["Distanza minima dalla parete anteriore","Tra il carico e la parete opposta alle porte, incluso il margine di base. 0 = automatico.","Nessun piano rispetta la distanza anteriore. Controlla i due margini, i limiti di carico sovrapposto e il numero di container."],
+  nl:["Minimale afstand tot de voorwand","Tussen de lading en de wand tegenover de deuren, inclusief de basismarge. 0 = automatisch.","Geen indeling voldoet aan de afstand tot de voorwand. Controleer beide marges, de stapelbelasting en het aantal containers."],
+  pl:["Minimalny odstęp od ściany przedniej","Od ściany naprzeciw drzwi do ładunku, z uwzględnieniem podstawowego odstępu. 0 = automatycznie.","Nie znaleziono układu z takim odstępem z przodu. Sprawdź oba odstępy, limity obciążenia od góry i liczbę kontenerów."],
+  ja:["奥壁との最小間隔","扉の反対側の壁から貨物までの距離です。基本の余白を含み、0 は自動です。","奥壁との間隔を満たす配置がありません。前後の余白、上載荷重の上限、コンテナ数を確認してください。"],
+  ko:["안쪽 벽 최소 간격","문 반대편 벽에서 화물까지의 거리로 기본 간격을 포함합니다. 0은 자동입니다.","안쪽 벽 간격을 충족하는 배치가 없습니다. 양쪽 간격, 상부 하중 한도와 컨테이너 수를 확인하세요."],
+  ru:["Минимальный зазор у передней стенки","От стенки напротив дверей до груза с учётом базового зазора. 0 — автоматически.","Не найдена схема с таким передним зазором. Проверьте оба зазора, пределы нагрузки сверху и число контейнеров."],
+  ar:["الحد الأدنى للخلوص الأمامي","من الجدار المقابل للأبواب إلى الحمولة، بما في ذلك الخلوص الأساسي. 0 يعني الضبط التلقائي.","لم يُعثر على ترتيب يحقق الخلوص الأمامي. تحقق من الخلوص عند الطرفين وحدود الحمل العلوي وعدد الحاويات."],
+};
+
 // A physical distance at the doors, including the standard wall allowance.
 // Never present an automatic target as an approved securing specification.
 type Labels = readonly [minimum:string, help:string, actual:string, extra:string, auto:string, unavailable:string];

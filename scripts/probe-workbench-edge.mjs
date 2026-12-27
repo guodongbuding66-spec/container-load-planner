@@ -24,27 +24,47 @@ async function released() {
   const release = await read("/build-manifest.json");
   return JSON.parse(release.bytes.toString()).gitCommitRef;
 }
-async function checkStartup() {
+// Keep the original three-session sample comparable. German has a separate
+// cold visit because a stalled saved dictionary can mask a healthy document.
+async function checkStartup(languages) {
   const browser = await chromium.launch({channel:process.env.QA_BROWSER_CHANNEL || undefined,
     args:["--enable-unsafe-swiftshader"]});
   try {
     const pages = [];
-    for (const lang of ["zh-TW","en","ar"]) {
+    for (const lang of languages) {
       const context = await browser.newContext({serviceWorkers:"block", locale:lang,
         viewport:{width:lang==="en"?1440:390,height:910}});
       await context.addInitScript(code=>localStorage.setItem("cargo-fit-language",code),lang);
       const page = await context.newPage();
-      const row={lang,errors:0,requests:[]};
+      const row={lang,errors:0,requests:[],resources:[],batch:languages.length};
+      const clock={start:0};
+      const active=new Map();
       page.on("pageerror",()=>++row.errors);
       page.on("request",r=>{
         const path = new URL(r.url()).pathname;
-        if (/\/(workbench-(?:main|vendor)-|locale-)|\.css$/.test(path)) row.requests.push(path);
+        if (!/\/(workbench-(?:main|vendor)-|locale-|dict-)|\.css$/.test(path) && path!=="/app")return;
+        if (path!=="/app")row.requests.push(path);
+        const asset={path,start:Date.now()-clock.start};
+        active.set(r,asset);
+        row.resources.push(asset);
+      });
+      page.on("response",r=>{
+        const asset=active.get(r.request());
+        if(asset)Object.assign(asset,{first:Date.now()-clock.start,status:r.status(),pop:pop(r.headers())});
+      });
+      page.on("requestfinished",r=>{
+        const asset=active.get(r);
+        if(asset)asset.end=Date.now()-clock.start;
+      });
+      page.on("requestfailed",r=>{
+        const asset=active.get(r);
+        if(asset)asset.failed=r.failure()?.errorText??"failed";
       });
       log.sessions.push(row);
-      pages.push({page,row});
+      pages.push({page,row,clock});
     }
-    const observed = await Promise.allSettled(pages.map(async({page,row})=>{
-      const start=Date.now();
+    const observed = await Promise.allSettled(pages.map(async({page,row,clock})=>{
+      const start=clock.start=Date.now();
       const response = await page.goto(host+"/app",{waitUntil:"commit",timeout:45000});
       assert.equal(response?.status(),200);
       row.pop=pop(response.headers());
@@ -53,6 +73,8 @@ async function checkStartup() {
       await expect(first).toBeEnabled({timeout:15000});
       await expect(page.locator("select.language-select").first()).toHaveValue(row.lang,{timeout:15000});
       row.ready=Date.now()-start;
+      assert.ok(!row.requests.some(path=>path.includes("/dict-")),"Unused dictionary loaded during startup");
+      if(row.ready>=20000)console.warn("[edge-slow]",row.lang,row.pop,row.ready);
       await first.focus();
       await page.keyboard.press("Control+k");
       await expect(page.locator("dialog.command-palette-dialog[open] [role=combobox]")).toBeFocused({timeout:6000});
@@ -73,7 +95,8 @@ try {
   }
   // Cold browsers first. Warm the remaining localized resources with at
   // most two in-flight requests, never in a customer browser.
-  await checkStartup();
+  await checkStartup(["zh-TW","en","ar"]);
+  await checkStartup(["de"]);
   const doc=await read("/app");
   const assets=edgeAssets(doc.bytes.toString(),doc.headers.link??"",!baseline);
   for(let i=0;i<assets.length;i+=2) {

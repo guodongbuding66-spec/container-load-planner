@@ -220,6 +220,65 @@ test("saved dictionary uses one webpack-compatible same-origin script, with earl
   assert.equal(failed.window.__cargoLocaleFailed, "ja");
 });
 
+test("a stalled saved language can recover once locally after the runtime starts", async () => {
+  const locale = "/_next/static/chunks/locale-de.acd1.js";
+  function pending(elapsed = 0, delay = 25000) {
+    const document = {
+      createElement: () => ({remove() {this.isConnected = false;}}),
+      head: {appendChild: node => {node.isConnected = true; scripts.push(node);}},
+      getElementById: () => gate,
+    };
+    const window = new EventTarget(), gate = new EventTarget(), scripts = [];
+    gate.hasAttribute = name => name === "data-pending";
+    const localStorage={getItem:()=>"de"};
+    let now = 200;
+    window.performance = {now:()=>now};
+    let timer,finish;
+    const ready=new Promise(resolve=>{finish=resolve;});
+    runInNewContext("("+scheduleWorkbench.toString()+")(entry, locales)", {
+      entry:src,window,document,Event,localStorage,navigator:{onLine:true},
+      locales:{de:locale},
+      setTimeout(fn,ms) {assert.equal(ms,delay); timer=fn;},
+      clearTimeout() {timer=undefined;},
+    });
+    const watch=window.__cargoWatchLocale;
+    watch("es",ready);
+    assert.equal(timer,undefined);
+    now += elapsed;
+    watch("de",ready);
+    assert.equal(scripts.length,1);
+    assert.equal(typeof timer,"function");
+    return {scripts,gate,expire:()=>timer?.(),finish:async()=>{finish();await ready;}};
+  }
+  const fast=pending();
+  for (const late of [pending(11000,14000),pending(31000,5000)]) {
+    late.expire();
+    assert.equal(late.scripts.length,2);
+    await late.finish();
+  }
+  await fast.finish();
+  fast.expire();
+  assert.equal(fast.scripts.length,1);
+  const manual=pending();
+  const retry=()=>manual.gate.dispatchEvent(new Event("cargofit-retry",{cancelable:true}));
+  assert.equal(retry(),false);
+  assert.equal(retry(),false);
+  manual.expire();
+  assert.equal(manual.scripts.length,2);
+  assert.equal(manual.scripts[1].src,locale+"?dictionary-retry=1");
+  await manual.finish();
+  assert.equal(retry(),true);
+  const hung=pending();
+  hung.expire();
+  assert.equal(hung.scripts.length,2);
+  hung.scripts[1].onerror();
+  hung.expire();
+  assert.equal(hung.scripts.length,2);
+  assert.equal(hung.gate.dispatchEvent(new Event("cargofit-retry",{cancelable:true})),false);
+  assert.equal(hung.scripts[2].src,locale+"?dictionary-retry=2");
+  await hung.finish();
+});
+
 test("edge checks reject incomplete releases, wrong locale IDs and stale hints", () => {
   const main="/_next/static/chunks/workbench-main-1234567890abcdef12345678.js";
   const css="/_next/static/css/1234.css";

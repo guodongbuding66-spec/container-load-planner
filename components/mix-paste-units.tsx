@@ -50,6 +50,7 @@ export function MixPasteUnits({t, parsed, length, weight, onUnits, suspect, acce
       <bdi>#{first.rowIndex} · {first.sku}</bdi>
       <bdi>{u.dimensions(first.lengthMm,first.widthMm,first.heightMm)}</bdi>
       <bdi>{u.weight(first.weightKg)} {u.weightUnit} × {first.quantity}</bdi>
+      {first.maxTopLoadKg!==undefined&&<bdi>{tr("通用额定上压","General top-load rating")} · {u.weight(first.maxTopLoadKg)} {u.weightUnit}</bdi>}
       <bdi>{parsed?.validCount} SKU</bdi>
     </output>}
     {suspect && <div className={css.importNotice}>

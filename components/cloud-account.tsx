@@ -7,7 +7,7 @@ import { FeatureDialog } from "./feature-dialog";
 import { tr, useLanguage } from "./language";
 import { deferredPanel } from "./deferred-panel";
 
-const CloudDialogBody = deferredPanel(() => import(/* webpackChunkName: "workbench-account" */ "./cloud-dialog-body").then(m => m.CloudDialogBody));
+const CloudDialogBody = deferredPanel(() => import(/* webpackChunkName: "workbench-account" */ "./cloud-dialog-body").then(m => m.CloudDialogBody), { localeStep: "account" });
 
 export type CloudAccountProps = { backup: string; disabled: boolean; onRestore: (backup: string) => void };
 const EMPTY_LINK = "";

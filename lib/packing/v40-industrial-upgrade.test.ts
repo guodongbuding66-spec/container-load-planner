@@ -269,6 +269,27 @@ describe("CargoFit v4.0.0 Industrial Upgrade Verification", () => {
     expect(unknownCheck.blockingReasonEn).toBeTruthy();
   });
 
+  it("uses a reference pallet only for AI comparisons without a configured pallet", () => {
+    const direct: PackingRequest = {
+      ...SAMPLE_REQUEST,
+      products: [{ ...SAMPLE_PRODUCTS[0], length: 600, width: 400, height: 300, quantity: 4 }],
+    };
+    const compare = (request: PackingRequest) => executeAiLoadCommand("40HQ 对比打托与不打托运费差异", request);
+    const result = compare(direct);
+    expect(result.comparisons.map(row => row.request.workflow)).toEqual(["direct", "palletized"]);
+    const reference = result.comparisons[1];
+    expect(reference.request.palletBuild?.config).toMatchObject({
+      presetId: "epal-2", length: 1200, width: 1000, height: 162, weight: 35,
+    });
+    expect(reference.loadedCount).toBe(4);
+    expect(direct.palletBuild).toBeUndefined();
+    const preset = reference.request.palletBuild!;
+    const custom = { ...preset, config: { ...preset.config, presetId: "custom", width: 990 } };
+    const configured = compare({ ...direct, palletBuild: custom });
+    expect(configured.comparisons[1].request.palletBuild).toEqual(custom);
+    expect(configured.steps.at(-1)?.detailEn).toContain("990 mm");
+  });
+
   it("executes AI commands through real solver+oracle, enforces anti-hallucination order parsing, and exports 11 shipment docs + interactive HTML", () => {
     const aiRun = executeAiLoadCommand(
       "按20GP和40HQ对比，并尝试箱高减20mm",

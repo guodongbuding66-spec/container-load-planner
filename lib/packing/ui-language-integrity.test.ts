@@ -32,6 +32,56 @@ const foreignScript = (language: UiLanguage, value: string) =>
 
 describe("display text and round-trip file formats", () => {
   for (const code of locales) {
+    it(code + " localizes the full set of workbench guard and handoff messages", async () => {
+      await prepareUiLanguage(code);
+      for (const message of [
+        "Select every carton type in the existing kit before grouping.",
+        "Loaded the wide-pallet demo with bounded access search",
+        "Importing order…",
+        "Pallet layout applied. Calculation will use these carton positions.",
+        "Cargo allocation or kit rule changed. Regenerate the pallet layout.",
+        "Delivery version issued and download started. Confirm the file was saved, or show the version backup text. Issue a new revision after edits.",
+        "Loaded positions locked. Edit the remaining cargo, issue the next revision, then explicitly carry over field records.",
+        "Complete the steps in order.",
+        "Start the calculation in Review.",
+        "Correct the highlighted inputs to continue.",
+        "Complete and check the pallet preview first.",
+        "Correct the floor pallet settings to continue.",
+        "Finish the current inputs or pallet preview before switching modes.",
+        "Apply or cancel the pending pallet preview first.",
+        "Current dimensions allow only one layer. Review the pallet preview below and apply it to recalculate.",
+        "On-site securing review recorded and bound to current plan fingerprint.",
+        "Site sign-off revoked; plan returned to draft status.",
+        "Invalid position",
+      ]) {
+        const localized = translateUi("提示", code, message);
+        expect(localized).not.toBe(message);
+        expect(localized).not.toBe("提示");
+        expect(foreignScript(code, localized)).toBe(false);
+      }
+    });
+
+    it(code + " states actual trial limits and independent verification in the selected language", async () => {
+      await prepareUiLanguage(code);
+      const t = (key: string) => translateLocaleFromEnglish(key, code);
+      const keys = [...await allKeys].filter(key => /^The (10-second search|30-second (?:recheck )?|4000-carton trial)\b/u.test(key));
+      expect(keys.length).toBeGreaterThanOrEqual(6);
+      for (const key of keys) {
+        const label = t(key);
+        expect(label).toContain(key.split(" ")[1].split("-")[0]);
+        expect(label).not.toMatch(/\bThe\b|너희들|اللجنة|\d+-(?:[A-Z]|[а-я])/u);
+      }
+      const retained = t("{0} The {1} plan is retained and available in 2D, 3D and exports.");
+      expect(retained).toContain("{0}");
+      expect(retained).toContain("{1}");
+      expect(retained).not.toMatch(/\bThe\b|너희들|اللجنة/u);
+      for (const key of ["Oracle Pass", "Oracle 0-Collision OK", "Live Oracle Alert:"]) {
+        expect(t(key)).toBeTruthy();
+        expect(t(key)).not.toMatch(/Oracle|Orakel|오라클|أوراكل|Оракул|Wyrocznia|Zero.Trust/iu);
+      }
+      expect(t("Read Trade OS orders")).toContain("Trade OS");
+    });
+
     it(code + " keeps example identifiers, load actions and CAD move values intact", async () => {
       await prepareUiLanguage(code);
       const translate = (key: string) => translateLocaleFromEnglish(key, code);
@@ -108,6 +158,26 @@ describe("display text and round-trip file formats", () => {
         expect(t("High-Friction Anti-Slip Rubber Mats (μ≈0.60)").match(/\d+(?:\.\d+)?/g)).toEqual(["0.60"]);
         expect(t("Original bearing data was not provided.")).toContain("耐荷重");
       }
+    });
+
+    it(code + " localizes carton and trial labels without English title-case fallbacks", async () => {
+      await prepareUiLanguage(code);
+      const t = (key: string) => translateLocaleFromEnglish(key, code) ?? "";
+      for (const key of [
+        "Loaded candidate", "Original order", "Custom base", "Loaded envelope", "Extreme (Custom)",
+        "Layer limit: {0}", "Design canvas", "Import /crew CSV", "Download 3ds Max Bridge (.ms)",
+        "Single-Wall C-Flute (Standard)", "Draft adds {0} carton(s)", "3D plan", "Flute Grade",
+        "≥90% clear to end", "≥90% clear to side",
+      ]) {
+        const value = t(key);
+        expect(value, key).not.toBe("");
+        expect(value.toLowerCase(), key).not.toBe(key.toLowerCase());
+        expect(tokens(value), key).toBe(tokens(key));
+      }
+      expect(t("Import /crew CSV")).toContain("/crew");
+      expect(t("Download 3ds Max Bridge (.ms)")).toContain("3ds Max");
+      for (const edge of ["end", "side"]) expect(t("≥90% clear to " + edge)).toContain("≥90%");
+      for (const name of ["Loaded", "Reserved"]) expect(t(name + " before")).not.toBe(t(name + " candidate"));
     });
 
     it(code + " keeps mutually exclusive actions, weights and states distinct", async () => {

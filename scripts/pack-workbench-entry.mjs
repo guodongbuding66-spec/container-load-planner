@@ -73,8 +73,7 @@ export async function packWorkbench(page, dir = "out") {
   );
 }
 
-// Serialized into /app only. A slow HTTP/2 stream is not a failed download.
-// Never race it with another copy. Retry once after an actual network error.
+// Serialized into /app only. Entry scripts retry only on a network error.
 export function scheduleWorkbench(entry, locales, vendor) {
   const pending = new Set([entry,vendor].filter(Boolean));
   function onError(event) {
@@ -113,11 +112,58 @@ export function scheduleWorkbench(entry, locales, vendor) {
       chunk.async = true;
       chunk.fetchPriority = "high";
       chunk.src = locales[language];
+      // The runtime can reuse an in-flight script, but webpack otherwise waits
+      // two minutes for an unresponsive stream. Include the time already
+      // spent waiting for this chunk while the application was loading.
+      // Either script can register the same immutable chunk. Never start a
+      // second automatic recovery, or reload a document holding a chosen file.
+      const requestedAt = window.performance?.now() ?? 0;
+      window.__cargoWatchLocale = (code,ready) => {
+        if (code !== language || !chunk.isConnected) return;
+        delete window.__cargoWatchLocale;
+        const gate = document.getElementById("cargo-workbench-locale-gate");
+        if (!gate?.hasAttribute("data-pending")) return;
+        let retry,attempt=0,settled=false;
+        const active = () => !settled && chunk.isConnected && gate.hasAttribute("data-pending");
+        // Allow an in-flight response to finish even when the entry itself
+        // took longer than the deadline. Never retry before the runtime.
+        const elapsed = Math.max(0, (window.performance?.now() ?? 0) - requestedAt);
+        const timeout = setTimeout(() => {
+          if (!attempt && navigator.onLine) recover();
+        },Math.max(5000,25000-elapsed));
+        function recover(event) {
+          if (!active()) return;
+          event?.preventDefault();
+          if (retry) return;
+          retry = document.createElement("script");
+          retry.async = true;
+          retry.fetchPriority = "high";
+          retry.src = locales[language] + "?dictionary-retry=" + ++attempt;
+          retry.onload = () => retry.remove();
+          retry.onerror = () => {
+            retry.remove();
+            retry = undefined;
+            if (active()) gate.dispatchEvent(new Event("cargofit-startup-failed"));
+          };
+          document.head.appendChild(retry);
+        }
+        function stop() {
+          settled = true;
+          clearTimeout(timeout);
+          gate.removeEventListener("cargofit-retry",recover);
+          window.removeEventListener("online",recover);
+        }
+        gate.addEventListener("cargofit-retry",recover);
+        window.addEventListener("online",recover);
+        ready.then(stop,stop);
+        gate.dispatchEvent(new Event("cargofit-language-wait"));
+      };
       chunk.onerror = () => {
+        delete window.__cargoWatchLocale;
         window.__cargoLocaleFailed = language;
         chunk.remove();
       };
-      chunk.onload = () => chunk.remove();
+      chunk.onload = () => { delete window.__cargoWatchLocale; chunk.remove(); };
       document.head.appendChild(chunk);
     }
   } catch { /* Storage may be unavailable. Normal import() still works. */ }

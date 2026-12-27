@@ -18,6 +18,41 @@ function input(...lines:MixLine[]):MixInput{
  lines,options:[{container:small,rate:90}],limit:3};
 }
 describe("step eight",()=>{
+ it("enforces a physical front gap on every load, separately from the rear",()=>{
+   const q=input(row("loose",1));
+   for(const n of [-1,NaN,Infinity,1e6+1,null]){
+     expect(()=>compareMix({...q,headReserveMm:n as number})).toThrow("invalid");
+   }
+   expect(()=>compareMix({...q,headReserveMm:1200})).toThrow("headReserve");
+   // A translation which introduces a securing failure must be rejected.
+   expect(()=>compareMix({...q,headReserveMm:400,rearReserveMm:500})).toThrow("headReserve");
+   const results=compareMix({...q,headReserveMm:31,rearReserveMm:500}).plans;
+   expect(results.length).toBeGreaterThan(0);
+   for(const plan of results)for(const l of plan.loads){
+     expect(l.screen?.door?.head).toBeGreaterThanOrEqual(31);
+     expect(l.screen?.door?.rear).toBeGreaterThanOrEqual(500);
+     expect(l.plan.validation.valid).toBe(true);
+   }
+ });
+ it("keeps measured carton limits attached to each balance and supplemental line",()=>{
+  const original=row("original",4),extra={...row("new",2,false),extra:true};
+  original.product.maxTopLoadKg=0;
+  extra.product.maxTopLoadKg=55;
+  extra.product.sku=original.product.sku;
+  const {request}=input(original);
+  const balance=orderScope(request,packLoadingWorkflow(request),"balance");
+  expect(balance[0].product).toMatchObject({quantity:2,maxTopLoadKg:0});
+  const mix=input(...balance,extra);
+  const best=compareMix(mix).plans[0];
+  for(const load of best.loads){
+    expect(load.products.find(p=>p.id==="original")?.maxTopLoadKg).toBe(0);
+    expect(load.products.find(p=>p.id==="new")?.maxTopLoadKg).toBe(55);
+  }
+  for(const malformed of [-1,NaN,Infinity]){
+    extra.product.maxTopLoadKg=malformed;
+    expect(()=>compareMix(mix)).toThrow("invalid");
+  }
+ });
  it("renders every field for the fourteen supported languages",()=>{
   expect(SUPPORTED_LANGUAGES).toHaveLength(14);
   for(const lang of SUPPORTED_LANGUAGES){

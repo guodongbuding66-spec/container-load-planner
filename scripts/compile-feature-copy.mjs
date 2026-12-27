@@ -13,7 +13,7 @@ const sources = [
   "ui-viewport-review", "measured-review-tab", "numeric-error-message",
   "transfer-notice", "carton-axis-copy", "order-quantity-limit", "quick-transfer-summary",
   "ui-volume-basis", "calculation-notice", "carton-expansion-labels",
-  "readable-placement-scope", "mix-reserve-copy", "workbench-task-copy",
+  "readable-placement-scope", "mix-reserve-copy", "workbench-task-copy", "mix-copy",
 ];
 
 // Only these pure formatters build a row from a fixed list of strings.
@@ -43,7 +43,7 @@ function literal(node) {
   throw Error("Not a literal display value");
 }
 
-export async function compileFeatureCopy(directory, languages) {
+export async function compileFeatureCopy(directory, languages, tableSources = []) {
   const extra = languages.filter(code => code !== "en" && code !== "zh");
   const tables = Object.fromEntries(extra.map(code => [code, []]));
   const files = [];
@@ -59,6 +59,7 @@ export async function compileFeatureCopy(directory, languages) {
           const factory = rowFactories.get(name);
           const calls = factory && node.properties.some(p => ts.isPropertyAssignment(p) && ts.isCallExpression(p.initializer));
           const index = tables[extra[0]].length;
+          tableSources.push("lib/packing/" + file);
           if (calls) {
             const builtins = [];
             let count;

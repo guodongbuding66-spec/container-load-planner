@@ -5,7 +5,7 @@ import {getLanguageMeta} from "../lib/packing/translate-ui";
 import {mixLabel} from "../lib/packing/mix-label";
 import {MixPasteUnits} from "./mix-paste-units";
 import {mixEndMargins,mixVehicleForReserve} from "../lib/packing/mix-reserve";
-import {endCaution,reserveCopy} from "../lib/packing/mix-reserve-copy";
+import {endCaution,headCopy,reserveCopy} from "../lib/packing/mix-reserve-copy";
 import {fromKilograms,fromMillimeters,type LengthUnit,type WeightUnit} from "../lib/packing/units";
 import {parsePool,outsideEveryVehicle} from "../lib/packing/mix-import";
 import {TRANSPORT_GAP_REVIEW_MM,TRANSPORT_WALL_VOID_REVIEW_MM} from "../lib/packing/transport-gaps";
@@ -27,11 +27,12 @@ import {transportSpaceName} from "./transport-picker";
 import {OrderReview} from "./order-review";
 import {MixBulk} from "./mix-bulk";
 import MixDraftTools from "./mix-draft-tools";
-import {mixCurrencies} from "../lib/packing/mix-draft";
+import {mixCurrencies,validMixLimit,type MixEdit as Edit} from "../lib/packing/mix-draft";
+import {mixBearingHint} from "../lib/packing/mix-bearing-copy";
+import {orderHeaders,ORDER_COLUMNS} from "../lib/packing/order-sheet-language";
 import css from "./load-mix.module.css";
 
 type Props={request:PackingRequest;plan:PackingResult;custom:ContainerSpec[];back:()=>void};
-type Edit=Partial<Pick<MixLine,"group"|"required"|"handling"|"stop">>;
 type Row=MixLine&{id:string;search:string;line:number};
 const pctBar=(ratio:number)=>Math.min(100,Math.max(0,100*ratio))+"%";
 const cbm=(n:number)=>n/1e9;
@@ -51,6 +52,11 @@ export function LoadMix({request,plan,custom,back}:Props){
   const missing=balance.reduce((n,l)=>n+l.product.quantity,0);
   const [scope,setScope]=useState<Scope>(missing?"balance":"fill");
   const [edits,setEdits]=useState<Record<string,Edit>>({});
+  const [invalidLimits,setInvalidLimits]=useState<Record<string,boolean>>({});
+  const topHeader=orderHeaders(language)[ORDER_COLUMNS.indexOf("maxTopLoadKg")];
+  const topLabel=topHeader.replace("(kg)","("+u.weightUnit+")");
+  const originals=useMemo(()=>new Map(request.products.map(p=>[p.id,p.maxTopLoadKg])),[request.products]);
+  const limitText=(n?:number)=>n===undefined?"":String(fromKilograms(n,u.weightUnit));
   const [extras,setExtras]=useState<ProductInput[]>([]);
   const [item,setItem]=useState(newItem);
   const [paste,setPaste]=useState("");
@@ -59,12 +65,16 @@ export function LoadMix({request,plan,custom,back}:Props){
   const [entry,setEntry]=useState<"one"|"many"|null>(null);
   const [entryError,setEntryError]=useState<string|null>(null);
   const [limit,setLimit]=useState(10);
+  const [headReserveMm,setHeadReserveMm]=useState(0);
+  const [headInvalid,setHeadInvalid]=useState<LengthUnit>();
+  if(headInvalid!==undefined&&headInvalid!==u.lengthUnit)setHeadInvalid(undefined);
   const [rearReserveMm,setRearReserveMm]=useState(0);
   const [invalidUnit,setInvalidUnit]=useState<LengthUnit>();
   const [reserveReset,setReserveReset]=useState(0);
   // A unit change remounts the numeric editor and drops its uncommitted text.
   if(invalidUnit!==undefined&&invalidUnit!==u.lengthUnit)setInvalidUnit(undefined);
-  const reserveInvalid=invalidUnit===u.lengthUnit;
+  const reserveInvalid=invalidUnit===u.lengthUnit||headInvalid===u.lengthUnit;
+  const [headLabel,headHint,headError]=headCopy[language];
   const [minimum,hint,actual,extra,auto,reserveError]=reserveCopy[language];
   const reserved=rearReserveMm>0;
   const lengthValue=(mm:number)=>fromMillimeters(mm,u.lengthUnit).toLocaleString(locale,{useGrouping:false,maximumFractionDigits:8});
@@ -97,8 +107,19 @@ export function LoadMix({request,plan,custom,back}:Props){
     setEdits(prev=>({...prev,[l.product.id]:{...prev[l.product.id],...edit}}));
   }
   const rows:Row[]=[...orderScope(request,plan,scope),...extras.map((product):MixLine=>({product,extra:true,required:false,stop:product.orderLine?.stop??0,handling:"loose",loose:product.quantity,group:""}))]
-    .map((l,i)=>({...l,...edits[l.product.id],id:l.product.id,line:i+1,search:[l.product.sku,l.product.name,l.product.setCode,l.product.orderLine?.customer].join(" "),
-    required:scope==="fill"&&!l.extra?true:edits[l.product.id]?.required??l.required}));
+    .map((l,i)=>{
+      const {maxTopLoadKg,...edit}=edits[l.product.id]??{};
+      const product=maxTopLoadKg===undefined?l.product:{...l.product,maxTopLoadKg};
+      return {...l,...edit,product,id:product.id,line:i+1,search:[product.sku,product.name,product.setCode,product.orderLine?.customer].join(" "),
+        required:scope==="fill"&&!l.extra?true:edit.required??l.required};
+    });
+  function setTopLoad(row:Row,maxTopLoadKg?:number){
+    if(!row.extra){patch(row,{maxTopLoadKg});return;}
+    clear();
+    setExtras(prev=>prev.map(p=>p.id===row.id?{...p,maxTopLoadKg}:p));
+  }
+  const hasLimits=rows.some(row=>row.product.maxTopLoadKg!==undefined);
+  const invalidLimit=rows.find(row=>invalidLimits[row.id]);
   const options=useMemo(()=>vehicles.filter(v=>scope==="fill"?v.container.id===request.container.id:v.enabled)
     .map(v=>({container:v.container,rate:v.price.trim()===""?null:Number(v.price)})),[vehicles,scope,request.container.id]);
   const sourceLength=sourceUnits?.length??u.lengthUnit,sourceWeight=sourceUnits?.weight??u.weightUnit;
@@ -121,7 +142,8 @@ export function LoadMix({request,plan,custom,back}:Props){
   const allowOversize=sourceKey===checkedUnits;
   const needsCheck=!!suspect&&!allowOversize;
   const priced=options.length>0&&options.every(v=>v.rate!==null);
-  const invalidRow=rows.find(r=>!Number.isInteger(r.stop)||r.stop<0||r.stop>999||
+  const invalidRow=invalidLimit??rows.find(r=>!Number.isInteger(r.stop)||r.stop<0||r.stop>999||
+    r.product.maxTopLoadKg!==undefined&&!validMixLimit(r.product.maxTopLoadKg,originals.get(r.id))||
     !Number.isInteger(r.product.quantity)||r.product.quantity<1||r.product.quantity>1e6);
   const ranked=useMemo(()=>report?.plans.slice().sort((a,b)=>mixCompare(goal,a,b))??[],[report,goal]);
   const best=ranked[choice],load=best?.loads[index];
@@ -169,7 +191,7 @@ export function LoadMix({request,plan,custom,back}:Props){
     try{
       // The first load is only debited when planning its balance. Never change the live order.
       const base=scope==="balance"&&request.workflow==="palletized"?fleetPool(request,[{plan,cost:0}]).request:request;
-      const data:MixInput={request:base,options,scope,rearReserveMm,compareAuto:alternate&&compareAuto,lines:rows.map(r=>({...r,group:r.group.trim()})),limit:scope==="fill"?1:limit};
+      const data:MixInput={request:base,options,scope,headReserveMm,rearReserveMm,compareAuto:alternate&&compareAuto,lines:rows.map(r=>({...r,group:r.group.trim()})),limit:scope==="fill"?1:limit};
       const w=new Worker(new URL("../lib/packing/consolidation.worker.ts",import.meta.url),{type:"module"});
       worker.current=w;setAttempts(0);setRunning(true);setGoal("space");
       w.onmessage=({data}:{data:{result?:MixReport;error?:MixError;attempts?:number}})=>{
@@ -193,6 +215,22 @@ export function LoadMix({request,plan,custom,back}:Props){
     {id:"dims",header:"L × W × H",value:r=>u.dimensions(r.product.length,r.product.width,r.product.height)},
     {id:"mass",header:u.weightUnit,value:r=>u.weight(r.product.weight)},
     {id:"q",header:t.demand,value:r=>r.product.quantity,numeric:true,render:r=>r.extra?<input aria-label={t.demand+" "+r.product.sku} type="number" required min={1} step={1} max={1000000} value={r.product.quantity||""} onChange={e=>{clear();const quantity=Number(e.target.value);setExtras(old=>old.map(p=>p.id===r.id?{...p,quantity}:p));}}/>:r.product.quantity},
+    {id:"bearing",header:topLabel,value:r=>limitText(r.product.maxTopLoadKg),render:r=>{
+      const cap=originals.get(r.id);
+      const value=r.extra?r.product.maxTopLoadKg:edits[r.id]?.maxTopLoadKg;
+      return <div className={css.bearing} data-testid="mix-top-load" data-invalid={!!invalidLimits[r.id]}>
+        <WorkbenchMeasureInput unit="kg" value={value??0} empty={value===undefined} onEmpty={()=>setTopLoad(r)}
+          placeholder={limitText(cap)||"—"} min={0} max={cap??1e9} canonicalPrecision={6} expandPrecisionOnFocus showError
+          ariaLabel={topLabel+" "+r.product.sku} describedBy="mix-bearing-hint" resetToken={reserveReset}
+          onValidityChange={valid=>{
+            if(!valid)clear();
+            setInvalidLimits(old=>!!old[r.id]===!valid?old:{...old,[r.id]:!valid});
+          }}
+          onValueChange={kg=>setTopLoad(r,kg)}/>
+        {cap!==undefined&&<small>{t.source} ≤ <bdi>{limitText(cap)} {u.weightUnit}</bdi></small>}
+        {invalidLimits[r.id]&&<small role="alert">{t.invalid}</small>}
+      </div>;
+    }},
     {id:"cbm",header:"m³",numeric:true,value:r=>Number(cbm(boxVolume(r.product)*r.product.quantity).toFixed(6))},
     {id:"must",header:t.required,value:r=>r.required?t.required:t.extra,render:r=><label className={css.check}><input type="checkbox" aria-label={t.required+" "+r.product.sku} checked={r.required} disabled={!r.extra&&scope==="fill"} onChange={e=>patch(r,{required:e.target.checked})}/>{r.required?t.required:t.extra}</label>},
     {id:"group",header:t.same,value:r=>r.group,render:r=><input aria-label={t.same+" "+r.product.sku} value={r.group} maxLength={48} placeholder="A / B / …" onChange={e=>patch(r,{group:e.target.value})}/>},
@@ -219,11 +257,11 @@ export function LoadMix({request,plan,custom,back}:Props){
   const gapMargin=Math.min(internalMargin,boundaryMargin);
   const limitLabel=internalMargin<=boundaryMargin?t.cargoGaps:t.wallGaps;
   const door=load?.screen?.door;
-  const margins=load&&door?mixEndMargins(door,load.plan,rearReserveMm):undefined;
+  const margins=load&&door?mixEndMargins(door,load.plan,rearReserveMm,headReserveMm):undefined;
   const afterReserve=(l:MixLoad)=>{
     const d=l.screen?.door;
     if(!d)return "—";
-    const net=mixEndMargins(d,l.plan,rearReserveMm);
+    const net=mixEndMargins(d,l.plan,rearReserveMm,headReserveMm);
     return [net.head,net.rear].map(lengthValue).join(" / ")+" "+u.lengthUnit;
   };
   // This is a display cue, independent of acceptance and release decisions.
@@ -234,7 +272,7 @@ export function LoadMix({request,plan,custom,back}:Props){
     const rows=loads.flatMap((l,i)=>{
       const d=l.screen?.door;
       if(!d)return [];
-      const m=mixEndMargins(d,l.plan,rearReserveMm);
+      const m=mixEndMargins(d,l.plan,rearReserveMm,headReserveMm);
       return [{l,i,d,slack:Math.min(m.head,m.rear)}];
     });
     if(!rows.length||rows.length!==loads.length)return null;
@@ -253,10 +291,20 @@ export function LoadMix({request,plan,custom,back}:Props){
     if(!rows.length||rows.length!==loads.length)return null;
     const peak=rows.reduce((a,b)=>a.peakKg>=b.peakKg?a:b);
     if(!peak.peakKg)return null;
+    const worst=rows.flatMap(({rated,i})=>rated&&rated.loadKg>0?[{...rated,i}]:[])
+      .sort((a,b)=>b.ratio-a.ratio)[0];
+    const measure=(kg:number)=>fromKilograms(kg,u.weightUnit).toLocaleString(locale,{maximumFractionDigits:6});
     const weight=fromKilograms(peak.peakKg,u.weightUnit).toLocaleString(locale,{maximumFractionDigits:u.weightUnit==="kg"?2:6});
     return <span className={css.peak} data-testid="mix-peak">
       {loads.length>1&&<bdi>#{peak.i+1} · </bdi>}{tr("全柜上压峰值","Peak top load")} · <bdi>{peak.peakSku}</bdi> <bdi dir="ltr">{weight} {u.weightUnit}</bdi>
-      {peak.unknown>0&&<StatusBadge tone="warning">{tr(...REVIEW_TITLES.bearing)} · {tr(...REVIEW_STATES.unverified)}</StatusBadge>}
+      {worst&&<span className={css.rated} data-testid="mix-rated-peak">
+        {loads.length>1&&<bdi>#{worst.i+1} · </bdi>}{topLabel} · <bdi>{worst.sku}</bdi>{" "}
+        <bdi dir="ltr">{measure(worst.loadKg)} / {measure(worst.limitKg)} {u.weightUnit}</bdi>{" "}
+        <StatusBadge tone={worst.ratio>1+1e-9?"danger":worst.ratio>=.95?"warning":"neutral"}>
+          {pct(worst.ratio)}
+        </StatusBadge>
+      </span>}
+      {rows.some(r=>r.unknown>0)&&<StatusBadge tone="warning">{tr(...REVIEW_TITLES.bearing)} · {tr(...REVIEW_STATES.unverified)}</StatusBadge>}
     </span>;
   }
   function inspectionValues(l:MixLoad){
@@ -278,7 +326,7 @@ export function LoadMix({request,plan,custom,back}:Props){
       table[1].push(reserveLabel);
     }
     best.loads.forEach((l,k)=>{
-      const net=l.screen?.door&&mixEndMargins(l.screen.door,l.plan,rearReserveMm);
+      const net=l.screen?.door&&mixEndMargins(l.screen.door,l.plan,rearReserveMm,headReserveMm);
       const byId=new Map<string,[number,number]>();
       for(const b of l.plan.placements){
         const qty=byId.get(b.productId)??[0,0];
@@ -297,6 +345,18 @@ export function LoadMix({request,plan,custom,back}:Props){
       if(n)table.push([t.left,"",r.product.sku,r.group.trim(),String(r.stop),t[r.handling],String(n),"","","",String(r.line),r.required?t.required:t.extra,"","",t[scope]]);
     });
     for(const row of table)while(row.length<table[0].length)row.push("");
+    if(headReserveMm>0){
+      table[0].push(headLabel);
+      for(const row of table.slice(1))row.push(row[1]===t.total||row===table[1]?distance(headReserveMm):"");
+    }
+    // Keep legacy exports identical for orders without measured ratings.
+    if(hasLimits){
+      table[0].push(topHeader);
+      for(const row of table.slice(1)){
+        const kg=rows[Number(row[10])-1]?.product.maxTopLoadKg;
+        row.push(kg===undefined?"":String(kg));
+      }
+    }
     const csv=table.map(row=>row.map(v=>'"'+(/^[\s]*[=+@-]/.test(v)?"'":"")+v.replaceAll('"','""')+'"').join(",")).join("\r\n");
     const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}));
     a.download="CargoFit-"+mixLabel[language]+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
@@ -316,6 +376,15 @@ export function LoadMix({request,plan,custom,back}:Props){
       {(["balance","fill","all"] as const).map((k,i)=><button type="button" key={k} data-testid={"mix-"+k} disabled={k==="balance"&&!missing||k==="fill"&&!plan.metrics.loadedCount} aria-pressed={scope===k} onClick={()=>{clear();setCheckedUnits(undefined);setScope(k);}}>
         <strong>{t[k]}</strong><span>{[t.separate,t.repack,t.reset][i]}</span></button>)}
     </div>
+    <div className={css.reserve} data-testid="mix-front-reserve">
+      <label><span>{headLabel}</span>
+        <WorkbenchMeasureInput unit="mm" min={0} max={1000000} value={headReserveMm} canonicalPrecision={4}
+          ariaLabel={headLabel} describedBy="mix-head-hint" showError expandPrecisionOnFocus resetToken={reserveReset}
+          onValidityChange={valid=>{setHeadInvalid(valid?undefined:u.lengthUnit);if(!valid)clear();}}
+          onValueChange={n=>{if(headReserveMm!==n){clear();setHeadReserveMm(n);}}}/>
+      </label>
+      <p id="mix-head-hint">{headHint}</p>
+    </div>
     <div className={css.reserve} data-testid="mix-rear-reserve">
       <label><span>{minimum}</span>
         <WorkbenchMeasureInput unit="mm" min={0} max={1000000} value={rearReserveMm} canonicalPrecision={4}
@@ -326,10 +395,11 @@ export function LoadMix({request,plan,custom,back}:Props){
       <p id="mix-reserve-hint">{hint}</p>
       <div><span>{t.reserve}</span> <bdi dir="ltr">{distance(request.clearance)}</bdi></div>
     </div>
-    <MixDraftTools request={request} plan={plan} state={{scope,edits,extras,vehicles,limit,currency,rearReserveMm,compareAuto:alternate&&compareAuto}} lang={language} disabled={running} disableSave={reserveInvalid} distance={distance}
+    <MixDraftTools request={request} plan={plan} state={{scope,edits,extras,vehicles,limit,currency,headReserveMm,rearReserveMm,compareAuto:alternate&&compareAuto}} lang={language} disabled={running} disableSave={reserveInvalid||!!invalidLimit} distance={distance}
       onRestore={value=>{
         clear();setEntry(null);setEntryError(null);setItem(newItem());setPaste("");setSourceUnits(undefined);setCheckedUnits(undefined);
-        setEdits(value.edits);setExtras(value.extras);setVehicles(value.vehicles);
+        setEdits(value.edits);setExtras(value.extras);setVehicles(value.vehicles);setInvalidLimits({});
+        setHeadReserveMm(value.headReserveMm??0);setHeadInvalid(undefined);
         setRearReserveMm(value.rearReserveMm??0);setInvalidUnit(undefined);setReserveReset(n=>n+1);
         setLimit(value.limit);setCompareAuto(value.compareAuto??false);setCurrency(value.currency);setScope(value.scope);
       }}/>
@@ -338,6 +408,10 @@ export function LoadMix({request,plan,custom,back}:Props){
         <span className={css.actions}><button type="button" className="button" data-testid="mix-paste" onClick={()=>panel("many")}>{t.paste}</button>
           <button type="button" data-testid="mix-add" className="button primary" onClick={()=>panel("one")}><Plus size={15}/>{t.add}</button></span></span>}>
         <p>{t.instructions}</p>
+        <div id="mix-bearing-hint" className={css.importPreview}>
+          <strong>{topLabel} · {rows.filter(r=>r.product.maxTopLoadKg!==undefined).length} / {rows.length} SKU</strong>
+          <span>{mixBearingHint[language]}</span>
+        </div>
         <MixBulk key={scope+"-"+rows.length} lang={language} rows={rows} floor={!!request.floorPallets} disabled={running} onApply={(ids,handling)=>{
           clear();
           setEdits(prev=>{
@@ -352,6 +426,9 @@ export function LoadMix({request,plan,custom,back}:Props){
             {(["length","width","height","weight"] as const).map((k,i)=><label key={k}>{["L","W","H",tr("毛重","Gross weight")][i]}
               <WorkbenchMeasureInput unit={k==="weight"?"kg":"mm"} min={0} ariaLabel={"SKU "+["L","W","H",u.weightUnit][i]} value={item[k]} onValueChange={n=>setItem({...item,[k]:n})}/></label>)}
             <label>{t.demand}<input type="number" min={1} max={1000000} step={1} required value={item.quantity||""} onChange={e=>setItem({...item,quantity:Number(e.target.value)})}/></label>
+            <label>{topLabel}<WorkbenchMeasureInput unit="kg" value={item.maxTopLoadKg??0} empty={item.maxTopLoadKg===undefined}
+              onEmpty={()=>setItem({...item,maxTopLoadKg:undefined})} min={0} max={1e9} placeholder="—" showError canonicalPrecision={6}
+              ariaLabel={topLabel} describedBy="mix-bearing-hint" onValueChange={maxTopLoadKg=>setItem({...item,maxTopLoadKg})}/></label>
           </>:<>
             <label className={css.paste}>{t.paste} · SKU / L / W / H / {tr("毛重","Gross weight")} / {t.demand}
               <textarea rows={3} value={paste} onChange={e=>{
@@ -399,10 +476,11 @@ export function LoadMix({request,plan,custom,back}:Props){
     </div>
     <div className={css.run}>
       <span>{t.required} <b>{m3(amount)}</b> · {t.extra} {m3(volume(rows)-amount)}</span>
+      {!reserveInvalid&&headReserveMm>0&&<span>{headLabel} · <strong>{distance(headReserveMm)}</strong></span>}
       {!reserveInvalid&&<span>{minimum} · <strong>{reserveLabel}</strong></span>}
-      {error&&<strong role="alert">{!options.length?t.select:error==="rearReserve"?reserveError:t[error]} {invalidRow&&<bdi>#{invalidRow.line} · {invalidRow.product.sku}</bdi>}</strong>}
+      {(error||invalidLimit)&&<strong role="alert">{invalidLimit?topLabel+" · "+t.invalid:!options.length?t.select:error==="headReserve"?headError:error==="rearReserve"?reserveError:t[error??"invalid"]} {invalidRow&&<bdi>#{invalidRow.line} · {invalidRow.product.sku}</bdi>}</strong>}
       {running?<><span role="status">{t.loading} · {attempts}</span><button className="button" type="button" onClick={clear}>{t.cancel}</button></>:
-        <button type="button" data-testid="mix-run" className="button primary" disabled={!!entry||!rows.length||reserveInvalid} onClick={start}><Play size={15}/>{t.start}</button>}
+        <button type="button" data-testid="mix-run" className="button primary" disabled={!!entry||!rows.length||reserveInvalid||!!invalidLimit} onClick={start}><Play size={15}/>{t.start}</button>}
     </div>
     {report&&best&&load&&<div ref={output} className={css.output} data-testid="mix-results">
       <div className={css.heading}><h3>{t.explore} · {t.trying} {report.attempts}</h3>
@@ -450,6 +528,7 @@ export function LoadMix({request,plan,custom,back}:Props){
       <div className={css.inspection} data-testid="mix-inspection">
         {door&&margins&&<div className={css.rearResult} data-testid="mix-rear-result">
           <span>{actual} <bdi dir="ltr">{distance(door.rear)}</bdi></span>
+          {headReserveMm>0&&<span>{headLabel} · <bdi>{distance(Math.max(headReserveMm,load.plan.clearance))}</bdi></span>}
           <span>{minimum} · <bdi>{reserved?distance(margins.minimum):auto}</bdi></span>
           {reserved&&<span data-alert={near(margins.rear)}>{extra} <bdi dir="ltr">{distance(margins.rear)}</bdi></span>}
           {peakSummary([load])}
@@ -481,6 +560,7 @@ export function LoadMix({request,plan,custom,back}:Props){
           return <div key={r.id} data-loaded={!!n}>
             <span><span className={css.line}>#{r.line}</span> <bdi>{r.product.sku}</bdi> · {r.required?t.required:t.extra} · {t.stop} {r.stop||"—"}</span>
             <strong>#{index+1} × {n} · {t.total} {r.product.quantity-best.left[i]} / {r.product.quantity}</strong>
+            {hasLimits&&<span>{topLabel} · <bdi>{r.product.maxTopLoadKg===undefined?tr(...REVIEW_STATES.unverified):limitText(r.product.maxTopLoadKg)}</bdi></span>}
             {!!n&&<><span>{t.shareCount} <strong>{pct(n/load.plan.metrics.loadedCount)}</strong></span>
               <span className={css.track}><i style={{width:pctBar(n/load.plan.metrics.loadedCount)}}/></span></>}
             {best.left[i]>0&&<span data-alert={r.required}>{t.left} {best.left[i]} · {m3(best.left[i]*boxVolume(r.product))}</span>}</div>;
