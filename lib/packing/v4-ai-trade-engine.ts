@@ -1,3 +1,5 @@
+import { DEFAULT_PALLET_BUILD } from "./loading-workflow";
+import { palletBaseModel } from "./pallet-base-library";
 import { packLoadingWorkflow } from "./pack-loading";
 import { verifyPackingOracle } from "./public-benchmarks";
 import { CONTAINER_PRESETS } from "./presets";
@@ -39,6 +41,23 @@ export interface AiExecutablePlanResult {
   recommendedIndex: number;
   oracleSummaryZh: string;
   oracleSummaryEn: string;
+}
+
+// Comparison-only reference pallet for a direct order with no pallet settings.
+// Keep dimensions and tare from the same catalogue entry as the model.
+function referencePalletBuild() {
+  const model = palletBaseModel("epal-2");
+  if (!model || model.tare === undefined) throw new Error("Missing EPAL 2 reference pallet");
+  const [length, width, height] = model.size;
+  return {
+    ...DEFAULT_PALLET_BUILD,
+    config: {
+      ...DEFAULT_PALLET_BUILD.config,
+      presetId: model.id,
+      name: "EPAL 2",
+      length, width, height, weight: model.tare,
+    },
+  };
 }
 
 export function executeAiLoadCommand(
@@ -131,16 +150,19 @@ export function executeAiLoadCommand(
   });
 
   if (comparePallet) {
+    const palletBuild = baseRequest.palletBuild ?? referencePalletBuild();
+    const { length, width } = palletBuild.config;
     steps.push({
       labelZh: "并行对比打托 vs 散装运费",
       labelEn: "Compare palletized vs floor-load freight",
-      detailZh: "以标准 1200×1000mm 托盘运行物理求解器并对比单箱运费",
-      detailEn: "Run 1200x1000mm palletized solve and compare unit freight",
+      detailZh: `以 ${length}×${width} mm 托盘试算并对比单箱运费`,
+      detailEn: `Compare freight per carton with ${length} × ${width} mm pallets`,
     });
     const palletReq: PackingRequest = {
       ...baseRequest,
       container: targetContainer,
       workflow: "palletized",
+      palletBuild,
       strategy: "practical",
       products: updatedProducts,
     };

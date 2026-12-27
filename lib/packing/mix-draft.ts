@@ -18,6 +18,7 @@ export type MixDraftState = {
   currency: string;
   compareAuto?: boolean;
   rearReserveMm?: number;
+  headReserveMm?: number;
 };
 const schema = "cargofit-mix-1";
 export class DifferentMixSource extends Error {}
@@ -71,8 +72,9 @@ async function sourceKey(request: PackingRequest, plan: PackingResult, vehicles:
 }
 
 function readState(data: unknown, request: PackingRequest, current: MixDraftState["vehicles"]): MixDraftState {
-  object(data,["schema","source","scope","extras","edits","vehicles","limit","currency","compareAuto","rearReserveMm"]);
-  const {scope,extras,edits,vehicles,limit,currency,compareAuto,rearReserveMm} = data;
+  object(data,["schema","source","scope","extras","edits","vehicles","limit","currency","compareAuto","rearReserveMm","headReserveMm"]);
+  const {scope,extras,edits,vehicles,limit,currency,compareAuto,headReserveMm,rearReserveMm} = data;
+  check(headReserveMm===undefined || validRearReserve(headReserveMm));
   check(rearReserveMm===undefined || validRearReserve(rearReserveMm));
   check(compareAuto===undefined || typeof compareAuto==="boolean");
   check(data.schema===schema && (scope==="all" || scope==="fill" || scope==="balance"));
@@ -109,7 +111,7 @@ function readState(data: unknown, request: PackingRequest, current: MixDraftStat
       (price==="" || /^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(price) && Number.isFinite(Number(price))));
     byId.set(id,{enabled,price});
   }
-  return {scope,compareAuto,rearReserveMm,extras:items,edits:clean,limit,currency,vehicles:current.map(({container})=>{
+  return {scope,compareAuto,headReserveMm,rearReserveMm,extras:items,edits:clean,limit,currency,vehicles:current.map(({container})=>{
     const values = byId.get(container.id);
     check(values);
     return {container,...values};

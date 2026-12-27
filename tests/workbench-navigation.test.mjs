@@ -222,7 +222,7 @@ test("saved dictionary uses one webpack-compatible same-origin script, with earl
 
 test("a stalled saved language can recover once locally after the runtime starts", async () => {
   const locale = "/_next/static/chunks/locale-de.acd1.js";
-  function pending() {
+  function pending(elapsed = 0, delay = 25000) {
     const document = {
       createElement: () => ({remove() {this.isConnected = false;}}),
       head: {appendChild: node => {node.isConnected = true; scripts.push(node);}},
@@ -231,23 +231,31 @@ test("a stalled saved language can recover once locally after the runtime starts
     const window = new EventTarget(), gate = new EventTarget(), scripts = [];
     gate.hasAttribute = name => name === "data-pending";
     const localStorage={getItem:()=>"de"};
+    let now = 200;
+    window.performance = {now:()=>now};
     let timer,finish;
     const ready=new Promise(resolve=>{finish=resolve;});
     runInNewContext("("+scheduleWorkbench.toString()+")(entry, locales)", {
       entry:src,window,document,Event,localStorage,navigator:{onLine:true},
       locales:{de:locale},
-      setTimeout(fn,ms) {assert.equal(ms,25000); timer=fn;},
+      setTimeout(fn,ms) {assert.equal(ms,delay); timer=fn;},
       clearTimeout() {timer=undefined;},
     });
     const watch=window.__cargoWatchLocale;
     watch("es",ready);
     assert.equal(timer,undefined);
+    now += elapsed;
     watch("de",ready);
     assert.equal(scripts.length,1);
     assert.equal(typeof timer,"function");
     return {scripts,gate,expire:()=>timer?.(),finish:async()=>{finish();await ready;}};
   }
   const fast=pending();
+  for (const late of [pending(11000,14000),pending(31000,5000)]) {
+    late.expire();
+    assert.equal(late.scripts.length,2);
+    await late.finish();
+  }
   await fast.finish();
   fast.expire();
   assert.equal(fast.scripts.length,1);

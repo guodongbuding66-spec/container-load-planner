@@ -266,9 +266,8 @@ function solveWalls(request:PackingRequest,cartons:PlacedBox[],allow:()=>boolean
       if(!exchanged&&!plan&&room.rear){
         exchanged=true;
         const head=Math.max(MIX_END_TARGET_MM+1,Math.min(...placements.map(b=>b.x)))+reserve;
-        for(const alternative of lighterWalls({container:c,clearance:reserve,placements},head,allow,request)){
-          yield alternative;
-        }
+        for(const fillLast of [false,true])
+          yield* lighterWalls({container:c,clearance:reserve,placements},head,allow,request,fillLast);
       }
     }
   }
@@ -453,7 +452,7 @@ const floor=(b:PlacedBox)=>b.z===0;
 // Re-form two equal rows with the long columns on the outside. Their
 // shoulders can occupy the shallow slots beside two transverse runs.
 // Keep each carton intact; never scale a footprint to close a seam.
-function* lighterWalls(base:Pick<PackingResult,"placements"|"clearance"|"container">,minimumHead:number,allow:()=>boolean,request:PackingRequest){
+function* lighterWalls(base:Pick<PackingResult,"placements"|"clearance"|"container">,minimumHead:number,allow:()=>boolean,request:PackingRequest,fillLast=false){
   const bands:Band[]=[];
   for(const b of [...base.placements].sort((a,b)=>a.x-b.x)){
     let band=bands.at(-1);
@@ -577,7 +576,7 @@ function* lighterWalls(base:Pick<PackingResult,"placements"|"clearance"|"contain
               deck:next.slice(firstDeck,firstRear),tail:next.slice(firstTail),
               cross:repeats,side:lateral,upper:lifted,x,rearX,inset:offset,copies,
               levels,headLayers:n,upperLayers:d,ceiling:high,
-            },allow);
+            },allow,fillLast);
             const shortlist=[];
             for(const placements of trials){
               if(placements.length!==base.placements.length||!allow())break;
@@ -599,6 +598,7 @@ function* lighterWalls(base:Pick<PackingResult,"placements"|"clearance"|"contain
               if(seen.size===4)break;
             }
           }
+          if(fillLast)continue;
           const cheap=rank(next.map(({x,y,z,dx,dy,dz})=>({x,y,z,dx,dy,dz,t:0})),frame);
           if(cheap.internal>=TRANSPORT_GAP_REVIEW_MM||cheap.side>=TRANSPORT_WALL_VOID_REVIEW_MM)continue;
           if(++expanded>6)return;
@@ -623,7 +623,19 @@ function reducePressure(request:PackingRequest,base:PackingResult,balanced:Packi
   let peak=compact?.support?.peakKg??Infinity,ratio=compact?.support?.rated?.ratio??Infinity;
   let best=balanced;
   const options=new Map<number,{plan:PackingResult;peak:number;ratio:number}>();
-  for(const placements of lighterWalls(base,head,allow,request)){
+  // Keep existing headroom when possible. Only if measured load limits
+  // preclude a two-end solution, try a mixed cap within the same door
+  // envelope and search margin used for a fresh offer.
+  let mixedCap=false;
+  function* trials(){
+    yield* lighterWalls(base,head,allow,request);
+    if(best===base&&request.products.some(p=>p.quantity&&(p.maxTopLoadKg!==undefined||p.topLoadByVerticalAxis))){
+      mixedCap=true;
+      yield* lighterWalls(base,head,allow,request,true);
+    }
+  }
+  const minTop=Math.max(50,base.clearance);
+  for(const placements of trials()){
     if(!allow())return base;
     if(placements.length!==base.placements.length)continue;
     try{
@@ -647,7 +659,7 @@ function reducePressure(request:PackingRequest,base:PackingResult,balanced:Packi
          !review.checks.some(c=>c.id===old.id&&c.state==="pass")))continue;
       const {door:next,gaps:after,support}=mixScreen(result,review,request.products);
       if(!next||!after?.walls||!support||next.head<head||next.rear<Math.max(door.rear,minimum+base.clearance)||
-         next.left<door.left||next.right<door.right||next.top<door.top||
+         next.left<door.left||next.right<door.right||next.top<(mixedCap&&support.rated?minTop:door.top)||
          after.cumulative>gaps.cumulative||after.walls.sideMm>gaps.walls.sideMm||
          gapMargin(after)<gapMargin(gaps)||Math.abs(result.metrics.centerOfGravity.longitudinalRatio-.5)>.05)continue;
       const candidate={...result,warnings:base.warnings};

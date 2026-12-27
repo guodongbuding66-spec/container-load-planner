@@ -113,10 +113,11 @@ export function scheduleWorkbench(entry, locales, vendor) {
       chunk.fetchPriority = "high";
       chunk.src = locales[language];
       // The runtime can reuse an in-flight script, but webpack otherwise waits
-      // two minutes for an unresponsive stream. Start the timeout only after
-      // both entry scripts are executing and the saved language is requested.
+      // two minutes for an unresponsive stream. Include the time already
+      // spent waiting for this chunk while the application was loading.
       // Either script can register the same immutable chunk. Never start a
       // second automatic recovery, or reload a document holding a chosen file.
+      const requestedAt = window.performance?.now() ?? 0;
       window.__cargoWatchLocale = (code,ready) => {
         if (code !== language || !chunk.isConnected) return;
         delete window.__cargoWatchLocale;
@@ -124,9 +125,12 @@ export function scheduleWorkbench(entry, locales, vendor) {
         if (!gate?.hasAttribute("data-pending")) return;
         let retry,attempt=0,settled=false;
         const active = () => !settled && chunk.isConnected && gate.hasAttribute("data-pending");
+        // Allow an in-flight response to finish even when the entry itself
+        // took longer than the deadline. Never retry before the runtime.
+        const elapsed = Math.max(0, (window.performance?.now() ?? 0) - requestedAt);
         const timeout = setTimeout(() => {
           if (!attempt && navigator.onLine) recover();
-        },25000);
+        },Math.max(5000,25000-elapsed));
         function recover(event) {
           if (!active()) return;
           event?.preventDefault();

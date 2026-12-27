@@ -358,7 +358,7 @@ it("balances floor loads across 343 cartons and preserves the alternative end cl
   }
 },60000);
 
-it.each([463,464,498,500])("checks all transferred loads against a %i kg carton rating",rating=>{
+it.each([450,463,463.999,464,498,500])("checks all transferred loads against a %s kg carton rating",rating=>{
   const request=order([49,49,49,48,48,60,40]);
   request.container={...request.container,rearDoorClearanceMm:640};
   for(const product of request.products)product.maxTopLoadKg=rating;
@@ -366,12 +366,17 @@ it.each([463,464,498,500])("checks all transferred loads against a %i kg carton 
   expect(lower.placements).toHaveLength(343);
   const candidate=improveMixLoad(request,lower,()=>true,true);
   expect(Math.max(...bearingLoads(candidate.placements,request.products).values())).toBeLessThanOrEqual(rating);
-  if(rating===463)expect(candidate).toBe(lower);
-  else{
-    expect(candidate).not.toBe(lower);
-    expect(mixScreen(candidate,reviewPlan(candidate,request.products)).door?.head).toBeGreaterThanOrEqual(31);
-    expect(trace(candidate)).toEqual(trace(lower));
-  }
+  const review=reviewPlan(candidate,request.products);
+  const screen=mixScreen(candidate,review,request.products);
+  expect(review.failed).toBe(0);
+  expect(candidate.validation.valid&&auditAccess(candidate).valid).toBe(true);
+  expect(screen.door).toMatchObject({head:31,rear:681,top:rating<464?77:97});
+  expect(screen.support?.peakKg).toBeCloseTo(rating<464?438.057461406518:464,6);
+  expect(screen.support?.rated?.ratio).toBeLessThanOrEqual(1);
+  expect(screen.gaps?.cumulative).toBeLessThanOrEqual(110);
+  expect(screen.gaps?.walls?.sideMm).toBeLessThanOrEqual(270);
+  expect(screen.gaps?.walls?.endMm).toBeLessThanOrEqual(270);
+  expect(trace(candidate)).toEqual(trace(lower));
   let calls=0;
   expect(improveMixLoad(request,lower,()=>++calls<5,true)).toBe(lower);
 },15000);

@@ -160,6 +160,26 @@ describe("display text and round-trip file formats", () => {
       }
     });
 
+    it(code + " localizes carton and trial labels without English title-case fallbacks", async () => {
+      await prepareUiLanguage(code);
+      const t = (key: string) => translateLocaleFromEnglish(key, code) ?? "";
+      for (const key of [
+        "Loaded candidate", "Original order", "Custom base", "Loaded envelope", "Extreme (Custom)",
+        "Layer limit: {0}", "Design canvas", "Import /crew CSV", "Download 3ds Max Bridge (.ms)",
+        "Single-Wall C-Flute (Standard)", "Draft adds {0} carton(s)", "3D plan", "Flute Grade",
+        "≥90% clear to end", "≥90% clear to side",
+      ]) {
+        const value = t(key);
+        expect(value, key).not.toBe("");
+        expect(value.toLowerCase(), key).not.toBe(key.toLowerCase());
+        expect(tokens(value), key).toBe(tokens(key));
+      }
+      expect(t("Import /crew CSV")).toContain("/crew");
+      expect(t("Download 3ds Max Bridge (.ms)")).toContain("3ds Max");
+      for (const edge of ["end", "side"]) expect(t("≥90% clear to " + edge)).toContain("≥90%");
+      for (const name of ["Loaded", "Reserved"]) expect(t(name + " before")).not.toBe(t(name + " candidate"));
+    });
+
     it(code + " keeps mutually exclusive actions, weights and states distinct", async () => {
       await prepareUiLanguage(code);
       const t = (name: string) => translateLocaleFromEnglish(name, code);

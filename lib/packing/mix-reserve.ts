@@ -25,9 +25,10 @@ export function mixEndMargins(
   door:{head:number;rear:number},
   plan:{clearance:number;container:Pick<ContainerSpec,"rearDoorClearanceMm">},
   requestedMm:number,
+  headMinimumMm=0,
 ){
   const minimum=Math.max(requestedMm,plan.clearance+(plan.container.rearDoorClearanceMm??0));
-  const head=door.head-plan.clearance;
+  const head=door.head-Math.max(plan.clearance,headMinimumMm);
   const rear=door.rear-minimum;
-  return {minimum,head,rear:Math.abs(rear)<1e-7?0:rear};
+  return {minimum,head:Math.abs(head)<1e-7?0:head,rear:Math.abs(rear)<1e-7?0:rear};
 }

@@ -24,7 +24,7 @@ type CourseTrial={
  * the tail and replacing it with short courses from the transverse run.
  * These are raw coordinate proposals. The caller checks allowed turns,
  * support, weight, access, gaps and measured load limits on each one. */
-export function* transferCourses(row:CourseTrial,allow:()=>boolean){
+export function* transferCourses(row:CourseTrial,allow:()=>boolean,fillLast=false){
   const {lead,middle,deck,tail,cross,side,upper,x,rearX,inset,copies,levels,headLayers,upperLayers,ceiling}=row;
   const a=cross[0],b=side[0],u=upper[0];
   const end=tail.filter(t=>t.productId===b.productId);
@@ -59,12 +59,16 @@ export function* transferCourses(row:CourseTrial,allow:()=>boolean){
   const pool=side.concat(end);
   let trials=0;
   for(let raised=maxLayers;raised>=0;raised--){
-    const transfer=raised*places;
-    if(raised&&transfer%copies)continue;
+    // If the final course is one short, a shallower carton from the side
+    // can complete it on the same footprint. Keep it on the outside so
+    // it leaves no concealed void between two deeper cartons.
+    const filler=raised*places%copies;
+    if(fillLast?(filler!==1||places<2||b.dy!==a.dx||b.dx>a.dy):!!filler)continue;
+    const transfer=raised*places-filler;
     for(let front=0;front<headLayers;front++){
       const rear=levels-front-(raised?transfer/copies:0);
       const top=headLayers-front;
-      const spare=pool.length-front-top*lanes;
+      const spare=pool.length-front-top*lanes-filler;
       if(rear<1||rear*a.dz>ceiling||spare<1)continue;
       // A common tail height carries a broad cap. Otherwise keep the
       // original stagger under the narrow cap, shortened by whole layers.
@@ -103,14 +107,19 @@ export function* transferCourses(row:CourseTrial,allow:()=>boolean){
           for(const t of deck)if(!raised||t!==crown)next.push({...t,x:t.x+dx});
           if(raised){
             for(let j=0;j<places;j++)for(let i=0;i<raised;i++){
-              next.push({...cross[c++],x:shelfX+dx,y:shelfY+(breadth-places*a.dx)/2+j*a.dx,
+              const laneY=shelfY+(breadth-places*a.dx)/2+j*a.dx;
+              if(filler&&j===0&&i===raised-1){
+                sideRun(1,shelfX+dx,laneY,crown.z+i*a.dz,crown.layer+i);
+                continue;
+              }
+              next.push({...cross[c++],x:shelfX+dx,y:laneY,
                 z:crown.z+i*a.dz,dx:a.dy,dy:a.dx,orientation:a.orientation==="WLH"?"LWH":"WLH",layer:crown.layer+i});
             }
           }
           transverse(rear,rearAnchor);
           sideRun(sideCount,rearAnchor+recess,b.y);
           if(raised){
-            next.push({...cap,x:rearAnchor+recess,y:b.y+(b.dy-cap.dy)/2,z:sideCount*b.dz,layer:sideCount+1});
+            next.push({...cap,x:rearAnchor+recess,y:filler?b.y:b.y+(b.dy-cap.dy)/2,z:sideCount*b.dz,layer:sideCount+1});
             for(const f of feet)sideRun(fillHeight,lastX+dx,f.y);
             next.push({...crown,x:lastX+dx,y:feet[0].y+(donorWidth-crown.dy)/2,z:fillHeight*b.dz,layer:fillHeight+1});
           }else{
