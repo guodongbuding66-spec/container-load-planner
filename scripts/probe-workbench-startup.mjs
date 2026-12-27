@@ -29,6 +29,12 @@ try {
   assert.ok(library && pageSource.includes('fetchPriority="high" href="' + library + '"'));
   const bytes = await readFile(join(process.argv[2] || "out", library.slice(1)));
   assert.ok(library.endsWith(createHash("sha256").update(bytes).digest("hex").slice(0,24) + ".js"));
+  // Numeric filenames can also identify on-demand import helpers. Only
+  // forbid IDs registered by the actual two packed startup assets.
+  const bundledIds = new Set([code,bytes].flatMap(data => [...data.toString().matchAll(
+    /webpackChunk_N_E\|\|\[\]\)\.push\(\[\[([\d,]+)\],/g
+  )].flatMap(match => match[1].split(","))));
+  assert.ok(bundledIds.size >= 3, "Could not identify packed startup registrations");
   // The language and React tree can be mounted while the style request
   // is still outstanding. A shortcut in this interval used to disappear.
   for (const cancel of [false,true]) {
@@ -90,7 +96,10 @@ try {
       if (entry.test(url) || vendor.test(url)) entries.push(url);
       const match = locale.exec(url);
       if (match) languages.push(match[1]);
-      if (/\/chunks\/(?:main-app|webpack|\d+|app\/(?:layout|app\/page))-[a-f0-9]+\.js$/.test(url)) {
+      const pathname = new URL(url).pathname;
+      const id = pathname.match(/\/chunks\/(\d+)-[a-f0-9]+\.js$/)?.[1];
+      if ((id && bundledIds.has(id)) ||
+          /\/chunks\/(?:main-app|webpack|app\/(?:layout|app\/page))-[a-f0-9]+\.js$/.test(pathname)) {
         errors.push("Original entry fetched alongside merged workbench: " + url);
       }
     });
