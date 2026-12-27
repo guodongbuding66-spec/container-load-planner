@@ -57,6 +57,84 @@ export function* transferCourses(row:CourseTrial,allow:()=>boolean,fillLast=fals
     crown.dx<=b.dx&&crown.dy<=donorWidth&&(a.orientation==="WLH"||a.orientation==="LWH");
   const maxLayers=canTurn?Math.min(6,Math.floor((ceiling-crown.z)/a.dz)):0;
   const pool=side.concat(end);
+
+  // A deep cap on a high deck bears down on only a few columns. Try
+  // moving the complete shelf to a short, even tail instead. The head
+  // bridge takes the narrow cap and its displaced cartons can close a
+  // partial course of light cartons on the deck. A transverse run can
+  // then descend by several courses and share the broad crown.
+  const plank=shelf[0];
+  if(!fillLast&&canTurn&&plank&&b.dy===a.dx&&b.dx<=a.dy&&
+    (plank.orientation==="LWH"||plank.orientation==="WLH")&&plank.dx<=donorWidth&&
+    shelf.every(t=>t.productId===plank.productId&&t.dx===plank.dx&&t.dy===plank.dy&&t.z===plank.z)){
+    const base=deck.filter(t=>t!==crown&&!shelf.includes(t));
+    const pairs=Math.min(shelf.length,Math.floor(b.dx/plank.dy));
+    const edge=base.filter(t=>t.z+t.dz===plank.z).sort((a,b)=>b.y-a.y)[0];
+    const maxDepth=Math.min(6,Math.floor((ceiling-plank.z)/a.dz));
+    const short=headLayers-Math.floor(cap.dz/b.dz);
+    const height=upperLayers*u.dz;
+    const turned=(t:PlacedBox):PlacedBox=>({...t,dx:t.dy,dy:t.dx,orientation:t.orientation==="WLH"?"LWH":"WLH"});
+    let budget=24;
+    if(pairs>0&&shelf.length%pairs===0&&short>0&&height+short*b.dz+cap.dz<=ceiling){
+      const strata=shelf.length/pairs;
+      for(let depth=maxDepth;depth>0;depth--)for(let fill=0;fill<places;fill++){
+        const rear=(cross.length-depth*places+fill)/copies;
+        const tailDepth=(pool.length-(lanes-1)*headLayers-short-fill-rear)/lanes;
+        if(!Number.isInteger(rear)||!Number.isInteger(tailDepth)||rear<1||tailDepth<1||
+          rear*a.dz+crown.dz>ceiling||tailDepth*b.dz+strata*plank.dz>rear*a.dz)continue;
+        // Shift a heavier outside lane until its load is shared equally
+        // between the two outer support columns. For outer overlap q,
+        // A*q = A*(width-q) + B*(columnWidth-width+q). Retain the centred
+        // proposal too, since the other columns and wall voids also matter.
+        const starts=new Set([shelfY+(breadth-places*a.dx)/2]);
+        const heavy=depth*a.weight,light=heavy-a.weight+b.weight;
+        if(edge&&fill===places-1&&fill>0&&heavy>light){
+          const q=Math.floor((a.dx*(heavy-light)+edge.dy*light)/(2*heavy-light));
+          const start=edge.y+q-places*a.dx;
+          if(start>=a.y&&start+places*a.dx<=a.y+span)starts.add(start);
+        }
+        for(const start of starts)for(const y of offsets){
+          if(y<a.y||y+donorWidth>a.y+span||budget<=0)continue;
+          if(!allow())return;
+          budget--;
+          const next=lead.slice();
+          let s=0,c=0;
+          const run=(count:number,x:number,y:number,height=0,layer=1)=>{
+            for(let i=0;i<count;i++)next.push({...pool[s++],x,y,z:height+i*b.dz,layer:layer+i});
+          };
+          for(let i=0;i<upper.length;i++){
+            const h=i%upperLayers;
+            next.push({...upper[i],x,y:a.y+Math.floor(i/upperLayers)*u.dy,z:h*u.dz,layer:h+1});
+          }
+          const low=y<firstY;
+          const capLane=low?0:lanes-1;
+          for(let j=0;j<lanes;j++)run(j===capLane?short:headLayers,x,y+j*b.dy,height,upperLayers+1);
+          next.push({...cap,x,y:y+capLane*b.dy+(low?b.dy-cap.dy:0),z:height+short*b.dz,layer:upperLayers+short+1});
+          for(const t of middle)next.push({...t,x:t.x-inset});
+          for(const t of base)next.push({...t,x:t.x-inset});
+          for(let j=0;j<places;j++){
+            const laneY=start+j*a.dx;
+            const count=depth-Number(j<fill);
+            for(let i=0;i<count;i++)next.push({...turned(cross[c++]),x:shelfX-inset,y:laneY,
+              z:plank.z+i*a.dz,layer:plank.layer+i});
+            if(j<fill)run(1,shelfX-inset,laneY,plank.z+count*a.dz,plank.layer+count);
+          }
+          const anchor=rearX-inset;
+          for(let j=0;j<copies;j++)for(let i=0;i<rear;i++)
+            next.push({...cross[c++],x:anchor+j*a.dx,z:i*a.dz,layer:i+1});
+          run(rear,anchor+recess,b.y);
+          next.push({...crown,x:anchor+recess,y:a.y+(span-crown.dy)/2,z:rear*b.dz,layer:rear+1});
+          for(const f of feet)run(tailDepth,lastX-inset,f.y);
+          for(let i=0;i<shelf.length;i++){
+            const h=i%strata;
+            next.push({...turned(shelf[i]),x:lastX-inset+Math.floor(i/strata)*plank.dy,
+              y:feet[0].y+(donorWidth-plank.dx)/2,z:tailDepth*b.dz+h*plank.dz,layer:tailDepth+h+1});
+          }
+          if(s===pool.length&&c===cross.length)yield next;
+        }
+      }
+    }
+  }
   let trials=0;
   for(let raised=maxLayers;raised>=0;raised--){
     // If the final course is one short, a shallower carton from the side

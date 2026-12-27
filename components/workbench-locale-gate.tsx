@@ -88,6 +88,7 @@ const bootstrap = `(() => {
         if (gate.hasAttribute("data-pending")) refresh.hidden = false;
       }, 8000);
     }, {once:true});
+    gate.addEventListener("cargofit-retry", event => window.__cargoRecoverScripts?.(event));
     reload.addEventListener("click", (event) => {
       event.preventDefault();
       // A failed dictionary can be retried without losing a selected file.
@@ -160,7 +161,12 @@ const bootstrap = `(() => {
     gate.stopListening = () => window.removeEventListener("keydown",pendingSearch);
     window.addEventListener("keydown",pendingSearch);
     setTimeout(() => {
-      if (gate.hasAttribute("data-pending")) gate.setAttribute("data-slow", "");
+      if (!gate.hasAttribute("data-pending")) return;
+      gate.setAttribute("data-slow", "");
+      // Offer an in-place retry for a blocked response without racing
+      // a second transfer on a healthy but low-bandwidth connection.
+      if (window.__cargoRecoverScripts || gate.waitingForStyles)
+        gate.dispatchEvent(new Event("cargofit-language-wait"));
     }, 8000);
   } catch {}
   // Static /app only. Keep the picker available while CSS downloads,
@@ -185,7 +191,7 @@ const bootstrap = `(() => {
         host.dispatchEvent(new Event("cargofit-startup-failed"));
       }
       function again(event) {
-        if (!host.isConnected) return done();
+        if (!host.isConnected || !host.hasAttribute("data-pending")) return done();
         event?.preventDefault();
         if (loading) return;
         loading = true;
@@ -208,12 +214,17 @@ const bootstrap = `(() => {
       // Keep cascade order and React's original link, even on a transient error.
       link.after(retry);
     };
-    // Retry an explicit load error only. A second request on a slow
-    // connection competes with the still-active original and the entry.
+    function manual(event) {
+      if (loaded || retry) return;
+      event.preventDefault();
+      host.retryStartupAsset(recover);
+    }
+    host?.addEventListener("cargofit-retry", manual);
     function ready() {
       if (this === link) retry?.remove();
       if (loaded) return;
       loaded = true;
+      host?.removeEventListener("cargofit-retry", manual);
       if (--remaining || !host) return;
       delete host.waitingForStyles;
       host.dispatchEvent(new Event("cargofit-styled"));

@@ -333,7 +333,15 @@ it("balances floor loads across 343 cartons and preserves the alternative end cl
   expect(next.screen?.door?.top).toBeGreaterThanOrEqual(97);
   const peak=(load:typeof next)=>Math.max(...bearingLoads(load.plan.placements,load.products).values());
   expect(peak(lower)).toBeLessThan(462);
-  expect(peak(next)).toBeLessThanOrEqual(464);
+  expect(peak(next)).toBeCloseTo(432.6848484848485,6);
+  expect(next.screen?.gaps?.single).toBeLessThanOrEqual(110);
+  expect(next.screen?.gaps?.cumulative).toBeLessThanOrEqual(120);
+  // The lower static load trades some end-wall void for more even
+  // bearing. Preserve both closer-fitting alternatives for review.
+  const tight=all.map(p=>p.loads[0]).filter(l=>(l.screen?.door?.head??0)>=31&&
+    (l.screen?.door?.top??0)>=97&&(l.screen?.gaps?.walls?.endMm??Infinity)<=40);
+  expect(tight.some(l=>peak(l)<438)).toBe(true);
+  expect(tight.some(l=>peak(l)<=464&&l.screen!.gaps!.cumulative<=110)).toBe(true);
   expect(next.screen?.door?.rear).toBeGreaterThanOrEqual(681);
   expect(peak(spare)).toBeLessThan(508);
   expect(peak(compact)).toBeLessThan(574);
@@ -358,22 +366,23 @@ it("balances floor loads across 343 cartons and preserves the alternative end cl
   }
 },60000);
 
-it.each([450,463,463.999,464,498,500])("checks all transferred loads against a %s kg carton rating",rating=>{
+it.each([432.685,450,463,463.999,464,498,500])("checks all transferred loads against a %s kg carton rating",rating=>{
   const request=order([49,49,49,48,48,60,40]);
   request.container={...request.container,rearDoorClearanceMm:640};
   for(const product of request.products)product.maxTopLoadKg=rating;
-  const lower=completeMixOffer(request,()=>true)!;
+  const lower=completeMixOffer(request,()=>true,97)!;
   expect(lower.placements).toHaveLength(343);
-  const candidate=improveMixLoad(request,lower,()=>true,true);
+  const candidate=improveMixLoad(request,lower,()=>true,true,undefined,97);
   expect(Math.max(...bearingLoads(candidate.placements,request.products).values())).toBeLessThanOrEqual(rating);
   const review=reviewPlan(candidate,request.products);
   const screen=mixScreen(candidate,review,request.products);
   expect(review.failed).toBe(0);
   expect(candidate.validation.valid&&auditAccess(candidate).valid).toBe(true);
-  expect(screen.door).toMatchObject({head:31,rear:681,top:rating<464?77:97});
-  expect(screen.support?.peakKg).toBeCloseTo(rating<464?438.057461406518:464,6);
+  expect(screen.door).toMatchObject({head:31,rear:681,top:97});
+  expect(screen.support?.peakKg).toBeCloseTo(432.6848484848485,6);
   expect(screen.support?.rated?.ratio).toBeLessThanOrEqual(1);
-  expect(screen.gaps?.cumulative).toBeLessThanOrEqual(110);
+  expect(screen.gaps?.single).toBeLessThanOrEqual(110);
+  expect(screen.gaps?.cumulative).toBeLessThanOrEqual(120);
   expect(screen.gaps?.walls?.sideMm).toBeLessThanOrEqual(270);
   expect(screen.gaps?.walls?.endMm).toBeLessThanOrEqual(270);
   expect(trace(candidate)).toEqual(trace(lower));
@@ -381,9 +390,17 @@ it.each([450,463,463.999,464,498,500])("checks all transferred loads against a %
   expect(improveMixLoad(request,lower,()=>++calls<5,true)).toBe(lower);
 },15000);
 
+it("rejects an exchange even just below its calculated load",()=>{
+  const request=order([49,49,49,48,48,60,40]);
+  request.container={...request.container,rearDoorClearanceMm:640};
+  for(const product of request.products)product.maxTopLoadKg=432.684;
+  expect(completeMixOffer(request,()=>true,97)).toBeUndefined();
+},30000);
+
 it.each([
   // A weak lane used by the initial offer cannot prevent a legal exchange.
-  {index:5,limit:340,actual:329,peak:464},
+  {index:5,limit:340,actual:282,peak:437.66666666666663},
+  {index:6,limit:470,actual:402,peak:437.66666666666663},
   // When the secondary deck has a lower rating, retain the transverse run.
   {index:4,limit:390,actual:375.819897084048,peak:483.95},
   // A valid lower peak may concentrate load on this nearly full deck.

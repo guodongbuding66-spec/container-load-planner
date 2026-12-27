@@ -5,6 +5,6 @@ self.onmessage=({data}:{data:MixInput})=>{
     self.postMessage({result});
   }catch(e){
     const code=e instanceof Error?e.message:"";
-    self.postMessage({error:["invalid","kit","none","rearReserve","headReserve"].includes(code)?code:"failed"});
+    self.postMessage({error:["invalid","kit","none","rearReserve","headReserve","topReserve"].includes(code)?code:"failed"});
   }
 };

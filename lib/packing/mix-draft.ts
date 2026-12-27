@@ -18,6 +18,7 @@ export type MixDraftState = {
   currency: string;
   compareAuto?: boolean;
   rearReserveMm?: number;
+  topReserveMm?: number;
   headReserveMm?: number;
 };
 const schema = "cargofit-mix-1";
@@ -72,8 +73,9 @@ async function sourceKey(request: PackingRequest, plan: PackingResult, vehicles:
 }
 
 function readState(data: unknown, request: PackingRequest, current: MixDraftState["vehicles"]): MixDraftState {
-  object(data,["schema","source","scope","extras","edits","vehicles","limit","currency","compareAuto","rearReserveMm","headReserveMm"]);
-  const {scope,extras,edits,vehicles,limit,currency,compareAuto,headReserveMm,rearReserveMm} = data;
+  object(data,["schema","source","scope","extras","edits","vehicles","limit","currency","compareAuto","rearReserveMm","headReserveMm","topReserveMm"]);
+  const {scope,extras,edits,vehicles,limit,currency,compareAuto,topReserveMm,headReserveMm,rearReserveMm} = data;
+  check(topReserveMm===undefined || validRearReserve(topReserveMm));
   check(headReserveMm===undefined || validRearReserve(headReserveMm));
   check(rearReserveMm===undefined || validRearReserve(rearReserveMm));
   check(compareAuto===undefined || typeof compareAuto==="boolean");
@@ -111,7 +113,7 @@ function readState(data: unknown, request: PackingRequest, current: MixDraftStat
       (price==="" || /^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(price) && Number.isFinite(Number(price))));
     byId.set(id,{enabled,price});
   }
-  return {scope,compareAuto,headReserveMm,rearReserveMm,extras:items,edits:clean,limit,currency,vehicles:current.map(({container})=>{
+  return {scope,compareAuto,topReserveMm,headReserveMm,rearReserveMm,extras:items,edits:clean,limit,currency,vehicles:current.map(({container})=>{
     const values = byId.get(container.id);
     check(values);
     return {container,...values};

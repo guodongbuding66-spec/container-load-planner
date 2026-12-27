@@ -81,6 +81,7 @@ try {
     ["zh", 1440, "stylesheet"], ["ar", 390, "script"], ["de", 1440, "locale"],
     ["en", 390, "http-error"], ["fr", 390, "dictionary-error"],
     ["es", 390, "asset-outage"], ["ko", 1440, "network-recovery"],
+    ["nl", 390, "manual-stall"], ["it", 1440, "auto-stall"],
   ];
   if (hold >= 20000) scenarios.push(["zh-TW", 390, "all"]);
   for (const [lang, width, block] of scenarios) {
@@ -106,15 +107,19 @@ try {
     page.on("worker", worker => {
       if (/\/workers\/manifest-[0-9a-f]+\.js/.test(worker.url())) workers.push(worker.url());
     });
-    await page.addInitScript(language => {
+    await page.addInitScript(({language,slow}) => {
       localStorage.setItem("cargo-fit-language", language);
+      // Even a 20s transfer should not race a second request on a slow link.
+      Object.defineProperty(navigator,"connection",{configurable:true,value:{
+        effectiveType:slow?"2g":"4g",saveData:false,
+      }});
       window.filePosts = 0;
       const post = Worker.prototype.postMessage;
       Worker.prototype.postMessage = function(message, ...args) {
         if (message?.file instanceof File) ++window.filePosts;
         return post.call(this, message, ...args);
       };
-    }, lang);
+    }, {language:lang,slow:["script","framework","stylesheet","all","locale"].includes(block)});
     let unblock;
     const blocked = new Promise(resolve => { unblock = resolve; });
     const failed = new Set();
@@ -129,7 +134,7 @@ try {
         attempts.push(url);
         if (offline) return route.fulfill({status: 503, body: "unavailable"});
       }
-      if (kind && (block === kind || block === "all")) {
+      if (kind && (block === kind || block === "all" || (block.endsWith("-stall") && kind !== "locale" && (block === "manual-stall" || kind !== "stylesheet")))) {
         held.push(url);
         await blocked;
       } else if (kind && block === "http-error" && kind !== "locale" && !failed.has(url)) {
@@ -168,6 +173,18 @@ try {
         assert.ok(await page.evaluate(() => document === window.documentBeforeRetry), "Do not lose the chosen file on reload");
         assert.equal(attempts.length, assets * 3);
         assert.equal(new Set(attempts).size, assets * 3);
+      } else if (block.endsWith("-stall")) {
+        // Keep the original streams open through handoff. Releasing them
+        // afterwards must not initialize another React root.
+        const restart = gate.locator("a");
+        await restart.waitFor({timeout: 15000});
+        assert.deepEqual(retries, []);
+        await page.evaluate(() => { window.documentBeforeRetry = document; });
+        if (block === "manual-stall") await restart.click();
+        await page.waitForFunction(() => window.filePosts > 0, undefined, {timeout: 15000});
+        assert.ok(await page.evaluate(() => document === window.documentBeforeRetry));
+        assert.equal(held.length, block === "manual-stall" ? startupStyles.size + 2 : 2);
+        assert.deepEqual(retries.sort(), held.map(url => url + "?retry=1").sort());
       } else if (offline) {
         const restart = gate.locator("a");
         await restart.waitFor({timeout: 5000});
@@ -216,7 +233,7 @@ try {
     if (block === "http-error") {
       assert.equal(failed.size, startupStyles.size + 2);
       assert.deepEqual(retries.sort(), [...failed].map(url => url + "?retry=1").sort());
-    } else if (outage) assert.equal(retries.length, startupStyles.size + 2);
+    } else if (outage || block.endsWith("-stall")) assert.equal(retries.length, block === "auto-stall" ? 2 : startupStyles.size + 2);
     else assert.deepEqual(retries, []);
     const count = ["zh", "en"].includes(lang) ? 0 : block === "dictionary-error" ? 3 : 1;
     assert.deepEqual(languages, Array(count).fill(lang));

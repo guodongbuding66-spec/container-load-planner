@@ -65,7 +65,7 @@ function looseStock(request:PackingRequest,cartons:PlacedBox[]):Stock[]|undefine
 /** Post-process one selected direct load only. Keep identities, original
  * commercial quantities and clearance. A good geometric result has no
  * authority to confirm a missing rating, delivery stop or restraint. */
-export function improveMixLoad(request:PackingRequest,plan:PackingResult,allow:()=>boolean=()=>true,compareEnds=false,alternates?:PackingResult[]):PackingResult {
+export function improveMixLoad(request:PackingRequest,plan:PackingResult,allow:()=>boolean=()=>true,compareEnds=false,alternates?:PackingResult[],topReserveMm=0):PackingResult {
   const c=plan.container;
   if(!allow()||!eligible(request)||!plan.validation.valid||plan.workflow!=="direct"||
      plan.deliveryIdentity||plan.mode!==request.mode||plan.strategy!==(request.strategy??"maximum")||
@@ -95,17 +95,17 @@ export function improveMixLoad(request:PackingRequest,plan:PackingResult,allow:(
   if(compareEnds){
     const stock=looseStock(request,plan.placements);
     if(!stock)return plan;
-    const balanced=relieveHead(request,stock,plan,allow,true);
-    return reducePressure(request,plan,balanced,allow,alternates);
+    const balanced=relieveHead(request,stock,plan,allow,true,topReserveMm);
+    return reducePressure(request,plan,balanced,allow,alternates,topReserveMm);
   }
-  const selected=solveWalls(request,plan.placements,allow,plan)??plan;
+  const selected=solveWalls(request,plan.placements,allow,plan,topReserveMm)??plan;
   return improveRatedSlots(request,selected,allow);
 }
 
 /** One unsaved automatic offer, generated from the complete set of rows.
  * No saved placements, edited positions or vehicle inventories are inputs.
  * Return nothing if the full order cannot be validated in this vehicle. */
-export function completeMixOffer(request:PackingRequest,allow:()=>boolean):PackingResult|undefined {
+export function completeMixOffer(request:PackingRequest,allow:()=>boolean,topReserveMm=0):PackingResult|undefined {
   if(!allow()||!eligible(request))return;
   const c=request.container;
   let count=0,volume=0,mass=0;
@@ -116,7 +116,7 @@ export function completeMixOffer(request:PackingRequest,allow:()=>boolean):Packi
     volume+=p.length*p.width*p.height*p.quantity;
     mass+=p.weight*p.quantity;
   }
-  const room=trialRoom(request);
+  const room=trialRoom(request,topReserveMm);
   if(!count||count>DIRECT_CARTON_REVIEW_LIMIT||mass>c.maxWeight||
      volume>(room.length-room.rear)*room.width*room.height)return;
   try{
@@ -124,18 +124,18 @@ export function completeMixOffer(request:PackingRequest,allow:()=>boolean):Packi
     if(!withinVolumeBudget(request,volume))return;
     const fresh=requestedUprightCartons(request.products,DIRECT_CARTON_REVIEW_LIMIT);
     if(!fresh||fresh.length!==count)return;
-    return solveWalls(request,fresh,allow);
+    return solveWalls(request,fresh,allow,undefined,topReserveMm);
   }catch{
     // Defer invalid/unsupported offers to the ordinary solver and its diagnostics.
     return;
   }
 }
 
-function trialRoom(request:PackingRequest){
+function trialRoom(request:PackingRequest,topReserveMm:number){
   const c=request.container,reserve=request.clearance;
   const goal=Math.max(25,reserve+15);
   return {reserve,goal,rear:c.rearDoorClearanceMm??0,length:c.length-2*reserve,width:c.doorWidth-2*goal,
-    height:Math.min(c.height,c.doorHeight)-Math.max(50,reserve),wall:c.width-2*reserve};
+    height:Math.min(c.height-Math.max(50,reserve),c.doorHeight-Math.max(50,reserve,topReserveMm)),wall:c.width-2*reserve};
 }
 
 // Keep measured, interchangeable cartons in the same slots when possible.
@@ -196,11 +196,11 @@ function improveRatedSlots(request:PackingRequest,plan:PackingResult,allow:()=>b
   }
 }
 
-function solveWalls(request:PackingRequest,cartons:PlacedBox[],allow:()=>boolean,plan?:PackingResult):PackingResult|undefined {
+function solveWalls(request:PackingRequest,cartons:PlacedBox[],allow:()=>boolean,plan?:PackingResult,topReserveMm=0):PackingResult|undefined {
   if(!allow())return;
   const stock=looseStock(request,cartons);
   if(!stock)return;
-  const c=request.container,room=trialRoom(request),{reserve,goal}=room;
+  const c=request.container,room=trialRoom(request,topReserveMm),{reserve,goal}=room;
   if(!Number.isFinite(reserve)||reserve<0||![room.length,room.height,room.width,room.wall].every(n=>Number.isFinite(n)&&n>0))return;
   const before=plan?reviewPlan(plan,request.products):undefined;
   // Keep looking past a tight first solution. Five percent of the usable
@@ -215,7 +215,7 @@ function solveWalls(request:PackingRequest,cartons:PlacedBox[],allow:()=>boolean
   if(plan&&before&&!before.failed){
     const screen=mixScreen(plan,before),door=screen.door;
     if(door&&Math.min(door.left,door.right)>=goal&&door.rear>=reserve+30){
-      if(door.head<reserve+30)return relieveHead(request,stock,plan,allow);
+      if(door.head<reserve+30)return relieveHead(request,stock,plan,allow,false,topReserveMm);
       if(settled(door))return plan;
       preferred=plan;
       preferredScreen=screen;
@@ -267,7 +267,7 @@ function solveWalls(request:PackingRequest,cartons:PlacedBox[],allow:()=>boolean
         exchanged=true;
         const head=Math.max(MIX_END_TARGET_MM+1,Math.min(...placements.map(b=>b.x)))+reserve;
         for(const fillLast of [false,true])
-          yield* lighterWalls({container:c,clearance:reserve,placements},head,allow,request,fillLast);
+          yield* lighterWalls({container:c,clearance:reserve,placements},head,allow,request,fillLast,topReserveMm);
       }
     }
   }
@@ -302,12 +302,12 @@ function solveWalls(request:PackingRequest,cartons:PlacedBox[],allow:()=>boolean
       if(!result.validation.valid||!auditAccess(result).valid||result.placements.length!==cartons.length)continue;
       const after=reviewPlan(result,request.products),screen=mixScreen(result,after);
       if(after.failed||!screen.gaps||!screen.door||Math.min(screen.door.left,screen.door.right)<goal||
-         screen.door.rear<reserve+Math.max(room.rear,30)-.0001||
+         screen.door.top<topReserveMm||screen.door.rear<reserve+Math.max(room.rear,30)-.0001||
          after.checks.some(check=>check.state!=="pass"&&before?.checks.some(
            prev=>prev.id===check.id&&prev.state==="pass")))continue;
       if(result.metrics.centerOfGravity.balanced){
         const spread=spreadEdgeColumns(request,result,after,screen,allow);
-        const chosen=screen.door.head<reserve+30?relieveHead(request,stock,spread,allow):spread;
+        const chosen=screen.door.head<reserve+30?relieveHead(request,stock,spread,allow,false,topReserveMm):spread;
         if(!allow())return plan;
         const next=chosen===result?screen:mixScreen(chosen,reviewPlan(chosen,request.products));
         const old=preferredScreen?.gaps;
@@ -386,12 +386,12 @@ function spreadEdgeColumns(request:PackingRequest,base:PackingResult,verified:Pl
 // If a residual end carton consumes the head allowance, try sharing a
 // supported level instead. Never trade headroom, access, or a passed
 // review for an apparent improvement at the end wall.
-function relieveHead(request:PackingRequest,stock:Stock[],base:PackingResult,allow:()=>boolean,compareEnds=false){
+function relieveHead(request:PackingRequest,stock:Stock[],base:PackingResult,allow:()=>boolean,compareEnds=false,topReserveMm=0){
   if(!allow())return base;
   const before=reviewPlan(base,request.products);
   const {gaps,door}=mixScreen(base,before);
   if(before.failed||!gaps?.walls||!door)return base;
-  const room=trialRoom(request);
+  const room=trialRoom(request,topReserveMm);
   let tested=0;
   function* alternatives(){
     if(!compareEnds){yield* sharedDeckWalls(stock,room,allow);return;}
@@ -444,6 +444,20 @@ function relieveHead(request:PackingRequest,stock:Stock[],base:PackingResult,all
   return base;
 }
 
+// Only already loaded cartons can carry a later one. Require a complete
+// footprint even for offers whose general support policy allows less.
+function fullySupported(placements:PlacedBox[]){
+  return !placements.some((b,i)=>{
+    if(!b.z)return false;
+    let covered=0;
+    for(let j=0;j<i;j++){
+      const a=placements[j];
+      if(Math.abs(a.z+a.dz-b.z)<.0001)covered+=contactArea(a,b);
+    }
+    return Math.abs(covered-b.dx*b.dy)>.0001;
+  });
+}
+
 type Band={start:number; end:number; boxes:PlacedBox[]};
 const floor=(b:PlacedBox)=>b.z===0;
 
@@ -452,7 +466,7 @@ const floor=(b:PlacedBox)=>b.z===0;
 // Re-form two equal rows with the long columns on the outside. Their
 // shoulders can occupy the shallow slots beside two transverse runs.
 // Keep each carton intact; never scale a footprint to close a seam.
-function* lighterWalls(base:Pick<PackingResult,"placements"|"clearance"|"container">,minimumHead:number,allow:()=>boolean,request:PackingRequest,fillLast=false){
+function* lighterWalls(base:Pick<PackingResult,"placements"|"clearance"|"container">,minimumHead:number,allow:()=>boolean,request:PackingRequest,fillLast=false,topReserveMm=0){
   const bands:Band[]=[];
   for(const b of [...base.placements].sort((a,b)=>a.x-b.x)){
     let band=bands.at(-1);
@@ -512,7 +526,7 @@ function* lighterWalls(base:Pick<PackingResult,"placements"|"clearance"|"contain
     if(shift<=0||projection<=0||projection>=recess)continue;
     const midY=Math.min(...short.boxes.map(b=>b.y));
     const coreHeight=core.length/(2*lanes);
-    const high=Math.min(base.container.height,base.container.doorHeight)-base.clearance;
+    const high=Math.min(base.container.height-base.clearance,base.container.doorHeight-Math.max(base.clearance,topReserveMm));
     const ceiling=lifted.length/columns,levels=lateral.length;
     const lead=bands.slice(0,i).flatMap(w=>w.boxes);
     const tail=bands.slice(i+5).flatMap(w=>w.boxes);
@@ -582,6 +596,7 @@ function* lighterWalls(base:Pick<PackingResult,"placements"|"clearance"|"contain
               if(placements.length!==base.placements.length||!allow())break;
               const score=rank(placements.map(({x,y,z,dx,dy,dz})=>({x,y,z,dx,dy,dz,t:0})),frame);
               if(score.internal>=TRANSPORT_GAP_REVIEW_MM||score.side>=TRANSPORT_WALL_VOID_REVIEW_MM)continue;
+              if(!fullySupported(placements))continue;
               const loads=bearingLoads(placements,request.products);
               const rating=ratedPressure(placements,request.products,loads);
               if(rating&&rating.loadKg>rating.limitKg+.00001)continue;
@@ -595,7 +610,9 @@ function* lighterWalls(base:Pick<PackingResult,"placements"|"clearance"|"contain
               if(seen.has(key))continue;
               seen.add(key);
               yield placements;
-              if(seen.size===4)break;
+              // Leave room for both shifted and centred decks as well
+              // as the shallower alternatives with a tighter end wall.
+              if(seen.size===6)break;
             }
           }
           if(fillLast)continue;
@@ -612,7 +629,7 @@ function* lighterWalls(base:Pick<PackingResult,"placements"|"clearance"|"contain
 // A lower peak can consume the *extra* rear space but never the user's
 // allowance. The complete, previously validated layout remains selectable.
 function reducePressure(request:PackingRequest,base:PackingResult,balanced:PackingResult,
-                        allow:()=>boolean,alternates?:PackingResult[]){
+                        allow:()=>boolean,alternates?:PackingResult[],topReserveMm=0){
   if(!allow())return base;
   const before=reviewPlan(base,request.products);
   const {door,gaps}=mixScreen(base,before);
@@ -622,34 +639,24 @@ function reducePressure(request:PackingRequest,base:PackingResult,balanced:Packi
   const head=Math.max(compact?.door?.head??0,base.clearance+MIX_END_TARGET_MM+1);
   let peak=compact?.support?.peakKg??Infinity,ratio=compact?.support?.rated?.ratio??Infinity;
   let best=balanced;
-  const options=new Map<number,{plan:PackingResult;peak:number;ratio:number}>();
+  const options=new Map<string,{plan:PackingResult;peak:number;ratio:number}>();
   // Keep existing headroom when possible. Only if measured load limits
   // preclude a two-end solution, try a mixed cap within the same door
   // envelope and search margin used for a fresh offer.
   let mixedCap=false;
   function* trials(){
-    yield* lighterWalls(base,head,allow,request);
+    yield* lighterWalls(base,head,allow,request,false,topReserveMm);
     if(best===base&&request.products.some(p=>p.quantity&&(p.maxTopLoadKg!==undefined||p.topLoadByVerticalAxis))){
       mixedCap=true;
-      yield* lighterWalls(base,head,allow,request,true);
+      yield* lighterWalls(base,head,allow,request,true,topReserveMm);
     }
   }
-  const minTop=Math.max(50,base.clearance);
+  const minTop=Math.max(50,base.clearance,topReserveMm);
   for(const placements of trials()){
     if(!allow())return base;
     if(placements.length!==base.placements.length)continue;
     try{
-      // Require full support even when the order permits a smaller ratio.
-      // Only already loaded cartons can carry a later one.
-      if(placements.some((b,i)=>{
-        if(!b.z)return false;
-        let covered=0;
-        for(let j=0;j<i;j++){
-          const a=placements[j];
-          if(Math.abs(a.z+a.dz-b.z)<.0001)covered+=contactArea(a,b);
-        }
-        return Math.abs(covered-b.dx*b.dy)>.0001;
-      }))continue;
+      if(!fullySupported(placements))continue;
       const result=restorePackingSnapshot(request,{workflow:"direct",strategy:base.strategy,
         accessConfig:base.accessConfig,delivery:base.delivery,placements});
       if(!result.validation.valid||!result.metrics.centerOfGravity.balanced||
@@ -659,7 +666,7 @@ function reducePressure(request:PackingRequest,base:PackingResult,balanced:Packi
          !review.checks.some(c=>c.id===old.id&&c.state==="pass")))continue;
       const {door:next,gaps:after,support}=mixScreen(result,review,request.products);
       if(!next||!after?.walls||!support||next.head<head||next.rear<Math.max(door.rear,minimum+base.clearance)||
-         next.left<door.left||next.right<door.right||next.top<(mixedCap&&support.rated?minTop:door.top)||
+         next.left<door.left||next.right<door.right||next.top<(mixedCap&&support.rated?minTop:Math.max(door.top,topReserveMm))||
          after.cumulative>gaps.cumulative||after.walls.sideMm>gaps.walls.sideMm||
          gapMargin(after)<gapMargin(gaps)||Math.abs(result.metrics.centerOfGravity.longitudinalRatio-.5)>.05)continue;
       const candidate={...result,warnings:base.warnings};
@@ -667,9 +674,12 @@ function reducePressure(request:PackingRequest,base:PackingResult,balanced:Packi
       if(fraction<ratio||fraction===ratio&&support.peakKg<peak){
         ratio=fraction;peak=support.peakKg;best=candidate;
       }
-      const previous=options.get(next.rear);
+      // Do not hide a tighter restraint envelope just because a lower
+      // pressure layout needs the same length.
+      const key=[next.rear,after.cumulative,after.walls.endMm].join("/");
+      const previous=options.get(key);
       if(!previous||fraction<previous.ratio||fraction===previous.ratio&&support.peakKg<previous.peak)
-        options.set(next.rear,{plan:candidate,peak:support.peakKg,ratio:fraction});
+        options.set(key,{plan:candidate,peak:support.peakKg,ratio:fraction});
     }catch{
       // An infeasible transfer is no reason to change the original rules.
     }

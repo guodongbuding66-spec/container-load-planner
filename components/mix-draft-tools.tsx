@@ -4,7 +4,7 @@ import {Download, FolderOpen} from "lucide-react";
 import type {PackingRequest, PackingResult} from "../lib/packing/types";
 import type {UiLanguage} from "../lib/packing/ui-registry";
 import {DifferentMixSource, maxDraftBytes, restoreMixDraft, saveMixDraft, type MixDraftState} from "../lib/packing/mix-draft";
-import {headCopy,reserveCopy} from "../lib/packing/mix-reserve-copy";
+import {headCopy,reserveCopy,topReserveCopy} from "../lib/packing/mix-reserve-copy";
 import {draftWords} from "../lib/packing/mix-draft-copy";
 import {mixLabel} from "../lib/packing/mix-label";
 import {mixWords} from "../lib/packing/mix-copy";
@@ -77,6 +77,7 @@ export default function MixDraftTools({request,plan,state,lang,disabled,disableS
       {pending&&<>
         <strong>{open}</strong>
         <p>{words[pending.scope]} · {words.extra} × {pending.extras.length} · {pending.currency}</p>
+        {!!pending.topReserveMm&&<p>{topReserveCopy[lang][0]} · {distance(pending.topReserveMm)}</p>}
         {!!pending.headReserveMm&&<p>{headCopy[lang][0]} · {distance(pending.headReserveMm)}</p> }
         <p>{reserveCopy[lang][0]} · {pending.rearReserveMm?distance(pending.rearReserveMm):reserveCopy[lang][4]}</p>
         <p>{replace}</p>

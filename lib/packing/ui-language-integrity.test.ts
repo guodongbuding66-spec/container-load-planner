@@ -32,6 +32,33 @@ const foreignScript = (language: UiLanguage, value: string) =>
 
 describe("display text and round-trip file formats", () => {
   for (const code of locales) {
+    it(code + " preserves pallet layer units, input limits and order update field names", async () => {
+      await prepareUiLanguage(code);
+      const t = (key: string) => translateLocaleFromEnglish(key, code) ?? "";
+      const layerUnits = {
+        "zh-TW": ["箱/層", "層"], de: ["Kartons/Lage", "Lagen"], fr: ["cartons/couche", "couches"],
+        es: ["cajas/capa", "capas"], pt: ["caixas/camada", "camadas"], ja: ["箱/段", "段"],
+        ko: ["상자/층", "층"], ar: ["صندوق/طبقة", "طبقات"], ru: ["кор. в ярусе", "ярусов"],
+        it: ["scatole/strato", "strati"], pl: ["kartonów/warstwę", "warstw"], nl: ["dozen/laag", "lagen"],
+      };
+      expect([t("/lyr"), t("lyrs")]).toEqual(layerUnits[code as keyof typeof layerUnits]);
+      const range = t("{0} layer limit must be an integer from 0 to 99.");
+      expect(range.replace("{0}", "").match(/\d+/gu)).toEqual(["0", "99"]);
+      const headers = t("Quantity updates require orderLineId and quantity headers and data");
+      for (const field of ["orderLineId", "quantity"]) expect(headers).toContain(field);
+      expect(t("Run 6-Solver Race")).toContain("6");
+      expect(t("First 8 shown")).toContain("8");
+      for (const label of [
+        "FEFCO 0421 (die-cut mailer)", "6-Level Packaging BOM & Reusable Tare Rollup",
+        "Account-Free Crew View (Scan on Any Phone)", "Run 6-Solver Race", "Run Real Rebalance & Compare",
+        "1200×1000 pallets: Aligned {0} vs Pinwheel {1} (selectable in pallet layout settings).",
+      ]) {
+        const value = t(label);
+        expect(value).not.toBe("");
+        expect(value).not.toMatch(/die-cut mailer|tare rollup|crew view|solver race|real rebalance|pinwheel/iu);
+      }
+    });
+
     it(code + " localizes the full set of workbench guard and handoff messages", async () => {
       await prepareUiLanguage(code);
       for (const message of [

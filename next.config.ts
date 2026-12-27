@@ -28,6 +28,7 @@ const nextConfig: NextConfig = {
           const directory = dirname(files.de);
           const names: string[] = JSON.parse(readFileSync(resolve(directory,"feature-files.json"),"utf8"));
           const targets = new Set(names.map(file => resolve("lib","packing",file)));
+          targets.add(resolve("components","packing-app.tsx"));
           // Preserve a stable module identity when two releases build the
           // same locale into different temporary directories.
           for (const code of Object.keys(files))

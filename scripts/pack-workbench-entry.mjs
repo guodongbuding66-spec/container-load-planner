@@ -43,7 +43,12 @@ export async function packWorkbench(page, dir = "out") {
   chunks.push("(()=>{const start=()=>{\n" + runtimeSource + "\n};" +
     "if(self.__cargoFrameworkReady)start();else self.addEventListener('cargo-framework',start,{once:true})})();");
   async function emit(name, parts) {
-    const source = parts.join("\n");
+    // A user can retry a stalled script without leaving the file picker.
+    // The original stream may still finish first or last. Never register
+    // its modules twice or initialize a second React tree.
+    const registered = "self.__cargoRegistered_" + name;
+    const source = "(()=>{if(" + registered + ")return;" + registered + "=true;\n" +
+      parts.join("\n") + "\n})();";
     const hash = createHash("sha256").update(source).digest("hex").slice(0, 24);
     const url = "/_next/static/chunks/workbench-" + name + "-" + hash + ".js";
     await writeFile(join(dir,url.slice(1)), source);
@@ -73,16 +78,31 @@ export async function packWorkbench(page, dir = "out") {
   );
 }
 
-// Serialized into /app only. Entry scripts retry only on a network error.
+// Serialized into /app only. At most one automatic recovery per asset.
 export function scheduleWorkbench(entry, locales, vendor) {
   const pending = new Set([entry,vendor].filter(Boolean));
-  function onError(event) {
+  const budget = 12000;
+  const canRetry = () => navigator.onLine && !navigator.connection?.saveData &&
+    !["slow-2g", "2g"].includes(navigator.connection?.effectiveType);
+  let timeout;
+  function settle(asset) {
+    pending.delete(asset);
+    if (pending.size) return;
+    window.removeEventListener("error", onScript, true);
+    window.removeEventListener("load", onScript, true);
+    if (timeout !== undefined) clearTimeout(timeout);
+    delete window.__cargoRecoverScripts;
+  }
+  function onScript(event) {
     const script = event.target;
     if (!(script instanceof HTMLScriptElement)) return;
     const asset = [...pending].find(path => script.src === location.origin + path);
     if (!asset) return;
-    pending.delete(asset);
-    if (!pending.size) window.removeEventListener("error", onError, true);
+    if (event.type === "load") settle(asset);
+    else recover(asset);
+  }
+  function recover(asset) {
+    settle(asset);
     const gate = document.getElementById("cargo-workbench-locale-gate");
     let count = 0;
     const request = (done, failed) => {
@@ -97,8 +117,21 @@ export function scheduleWorkbench(entry, locales, vendor) {
     if (gate?.retryStartupAsset) gate.retryStartupAsset(request);
     else request(null, () => gate?.setAttribute("data-slow", ""));
   }
-  window.addEventListener("error", onError, true);
-  window.addEventListener("load", () => window.removeEventListener("error", onError, true), { once: true });
+  window.addEventListener("error", onScript, true);
+  window.addEventListener("load", onScript, true);
+  // Move only still-pending scripts to the gate's single-flight recovery
+  // on explicit retry. The load of one script must not hide the other.
+  window.__cargoRecoverScripts = event => {
+    event.preventDefault();
+    for (const asset of [...pending]) recover(asset);
+  };
+  // An interrupted response may not fire an error. The first successful
+  // copy wins. The gate suppresses parallel manual/online recovery and
+  // late arrivals see the registration guard in the immutable script.
+  if (vendor) timeout = setTimeout(() => {
+    if (pending.size && canRetry())
+      for (const asset of [...pending]) recover(asset);
+  },budget);
   try {
     const language = localStorage.getItem("cargo-fit-language");
     // The saved dictionary is required on every connection, even when
@@ -129,8 +162,8 @@ export function scheduleWorkbench(entry, locales, vendor) {
         // took longer than the deadline. Never retry before the runtime.
         const elapsed = Math.max(0, (window.performance?.now() ?? 0) - requestedAt);
         const timeout = setTimeout(() => {
-          if (!attempt && navigator.onLine) recover();
-        },Math.max(5000,25000-elapsed));
+          if (!attempt && canRetry()) recover();
+        },Math.max(5000,budget-elapsed));
         function recover(event) {
           if (!active()) return;
           event?.preventDefault();

@@ -5,7 +5,7 @@ import {getLanguageMeta} from "../lib/packing/translate-ui";
 import {mixLabel} from "../lib/packing/mix-label";
 import {MixPasteUnits} from "./mix-paste-units";
 import {mixEndMargins,mixVehicleForReserve} from "../lib/packing/mix-reserve";
-import {endCaution,headCopy,reserveCopy} from "../lib/packing/mix-reserve-copy";
+import {endCaution,headCopy,reserveCopy,topReserveCopy} from "../lib/packing/mix-reserve-copy";
 import {fromKilograms,fromMillimeters,type LengthUnit,type WeightUnit} from "../lib/packing/units";
 import {parsePool,outsideEveryVehicle} from "../lib/packing/mix-import";
 import {TRANSPORT_GAP_REVIEW_MM,TRANSPORT_WALL_VOID_REVIEW_MM} from "../lib/packing/transport-gaps";
@@ -68,12 +68,16 @@ export function LoadMix({request,plan,custom,back}:Props){
   const [headReserveMm,setHeadReserveMm]=useState(0);
   const [headInvalid,setHeadInvalid]=useState<LengthUnit>();
   if(headInvalid!==undefined&&headInvalid!==u.lengthUnit)setHeadInvalid(undefined);
+  const [topReserveMm,setTopReserveMm]=useState(0);
+  const [topInvalid,setTopInvalid]=useState<LengthUnit>();
+  if(topInvalid!==undefined&&topInvalid!==u.lengthUnit)setTopInvalid(undefined);
+  const [topMinimum,topHint,topExtra,topError]=topReserveCopy[language];
   const [rearReserveMm,setRearReserveMm]=useState(0);
   const [invalidUnit,setInvalidUnit]=useState<LengthUnit>();
   const [reserveReset,setReserveReset]=useState(0);
   // A unit change remounts the numeric editor and drops its uncommitted text.
   if(invalidUnit!==undefined&&invalidUnit!==u.lengthUnit)setInvalidUnit(undefined);
-  const reserveInvalid=invalidUnit===u.lengthUnit||headInvalid===u.lengthUnit;
+  const reserveInvalid=invalidUnit===u.lengthUnit||headInvalid===u.lengthUnit||topInvalid===u.lengthUnit;
   const [headLabel,headHint,headError]=headCopy[language];
   const [minimum,hint,actual,extra,auto,reserveError]=reserveCopy[language];
   const reserved=rearReserveMm>0;
@@ -191,7 +195,7 @@ export function LoadMix({request,plan,custom,back}:Props){
     try{
       // The first load is only debited when planning its balance. Never change the live order.
       const base=scope==="balance"&&request.workflow==="palletized"?fleetPool(request,[{plan,cost:0}]).request:request;
-      const data:MixInput={request:base,options,scope,headReserveMm,rearReserveMm,compareAuto:alternate&&compareAuto,lines:rows.map(r=>({...r,group:r.group.trim()})),limit:scope==="fill"?1:limit};
+      const data:MixInput={request:base,options,scope,headReserveMm,rearReserveMm,topReserveMm,compareAuto:alternate&&compareAuto,lines:rows.map(r=>({...r,group:r.group.trim()})),limit:scope==="fill"?1:limit};
       const w=new Worker(new URL("../lib/packing/consolidation.worker.ts",import.meta.url),{type:"module"});
       worker.current=w;setAttempts(0);setRunning(true);setGoal("space");
       w.onmessage=({data}:{data:{result?:MixReport;error?:MixError;attempts?:number}})=>{
@@ -258,6 +262,8 @@ export function LoadMix({request,plan,custom,back}:Props){
   const limitLabel=internalMargin<=boundaryMargin?t.cargoGaps:t.wallGaps;
   const door=load?.screen?.door;
   const margins=load&&door?mixEndMargins(door,load.plan,rearReserveMm,headReserveMm):undefined;
+  const topTarget=Math.max(load?.plan.clearance??0,topReserveMm);
+  const topMargin=door?Math.max(0,door.top-topTarget):undefined;
   const afterReserve=(l:MixLoad)=>{
     const d=l.screen?.door;
     if(!d)return "—";
@@ -284,6 +290,16 @@ export function LoadMix({request,plan,custom,back}:Props){
       <span>{t.netEnd}</span>
       <bdi dir="ltr">{afterReserve(l)}</bdi>
       {tight&&<span>{endCaution[language]}</span>}
+    </span>;
+  }
+  // Put the actual voids next to the weight. A lower peak can leave a
+  // larger pocket at the end wall even for the same count and door gap.
+  function wallSummary(loads:MixLoad[]){
+    const gaps=loads.length===1?loads[0].screen?.gaps:undefined;
+    if(!gaps?.walls)return null;
+    const {sideMm,endMm}=gaps.walls;
+    return <span className={css.peak} data-testid="mix-wall-summary">
+      {t.wallGaps} <bdi dir="ltr">{lengthValue(sideMm)} / {distance(endMm)}</bdi>
     </span>;
   }
   function peakSummary(loads:MixLoad[]){
@@ -349,6 +365,17 @@ export function LoadMix({request,plan,custom,back}:Props){
       table[0].push(headLabel);
       for(const row of table.slice(1))row.push(row[1]===t.total||row===table[1]?distance(headReserveMm):"");
     }
+    if(topReserveMm>0){
+      table[0].push(topMinimum,topExtra);
+      for(const row of table.slice(1)){
+        const l=row[1]===t.total?best.loads[Number(row[0])-1]:undefined;
+        const d=l?.screen?.door;
+        if(l&&d){
+          const target=Math.max(topReserveMm,l.plan.clearance);
+          row.push(distance(target),distance(Math.max(0,d.top-target)));
+        }else row.push(row===table[1]?distance(topReserveMm):"","");
+      }
+    }
     // Keep legacy exports identical for orders without measured ratings.
     if(hasLimits){
       table[0].push(topHeader);
@@ -376,6 +403,7 @@ export function LoadMix({request,plan,custom,back}:Props){
       {(["balance","fill","all"] as const).map((k,i)=><button type="button" key={k} data-testid={"mix-"+k} disabled={k==="balance"&&!missing||k==="fill"&&!plan.metrics.loadedCount} aria-pressed={scope===k} onClick={()=>{clear();setCheckedUnits(undefined);setScope(k);}}>
         <strong>{t[k]}</strong><span>{[t.separate,t.repack,t.reset][i]}</span></button>)}
     </div>
+    <div className={css.reserves}>
     <div className={css.reserve} data-testid="mix-front-reserve">
       <label><span>{headLabel}</span>
         <WorkbenchMeasureInput unit="mm" min={0} max={1000000} value={headReserveMm} canonicalPrecision={4}
@@ -395,10 +423,21 @@ export function LoadMix({request,plan,custom,back}:Props){
       <p id="mix-reserve-hint">{hint}</p>
       <div><span>{t.reserve}</span> <bdi dir="ltr">{distance(request.clearance)}</bdi></div>
     </div>
-    <MixDraftTools request={request} plan={plan} state={{scope,edits,extras,vehicles,limit,currency,headReserveMm,rearReserveMm,compareAuto:alternate&&compareAuto}} lang={language} disabled={running} disableSave={reserveInvalid||!!invalidLimit} distance={distance}
+    <div className={css.reserve} data-testid="mix-top-reserve">
+      <label><span>{topMinimum}</span>
+        <WorkbenchMeasureInput unit="mm" min={0} max={1000000} value={topReserveMm} canonicalPrecision={4}
+          ariaLabel={topMinimum} describedBy="mix-top-hint" showError expandPrecisionOnFocus resetToken={reserveReset}
+          onValidityChange={valid=>{setTopInvalid(valid?undefined:u.lengthUnit);if(!valid)clear();}}
+          onValueChange={n=>{if(topReserveMm!==n){clear();setTopReserveMm(n);}}}/>
+      </label>
+      <p id="mix-top-hint">{topHint}</p>
+    </div>
+    </div>
+    <MixDraftTools request={request} plan={plan} state={{scope,edits,extras,vehicles,limit,currency,headReserveMm,rearReserveMm,topReserveMm,compareAuto:alternate&&compareAuto}} lang={language} disabled={running} disableSave={reserveInvalid||!!invalidLimit} distance={distance}
       onRestore={value=>{
         clear();setEntry(null);setEntryError(null);setItem(newItem());setPaste("");setSourceUnits(undefined);setCheckedUnits(undefined);
         setEdits(value.edits);setExtras(value.extras);setVehicles(value.vehicles);setInvalidLimits({});
+        setTopReserveMm(value.topReserveMm??0);setTopInvalid(undefined);
         setHeadReserveMm(value.headReserveMm??0);setHeadInvalid(undefined);
         setRearReserveMm(value.rearReserveMm??0);setInvalidUnit(undefined);setReserveReset(n=>n+1);
         setLimit(value.limit);setCompareAuto(value.compareAuto??false);setCurrency(value.currency);setScope(value.scope);
@@ -460,12 +499,12 @@ export function LoadMix({request,plan,custom,back}:Props){
         <div className={css.vehicles}>{vehicles.map((v,i)=>{
           if(scope==="fill"&&v.container.id!==request.container.id)return null;
           const enabled=scope==="fill"||v.enabled;
-          const container=mixVehicleForReserve(v.container,request.clearance,rearReserveMm,!!request.accessConfig?.maneuver);
+          const container=mixVehicleForReserve(v.container,request.clearance,rearReserveMm,!!request.accessConfig?.maneuver,topReserveMm);
           const capacity=container?availablePackingVolume(container,request.clearance):0;
           const update=(next:Partial<typeof v>)=>{clear();if(next.enabled!==undefined)setCheckedUnits(undefined);setVehicles(prev=>prev.map((r,j)=>j===i?{...r,...next}:r));};
           return <div key={v.container.id} data-on={enabled}>
             <label className={css.check}><input type="checkbox" checked={enabled} disabled={scope==="fill"} onChange={e=>update({enabled:e.target.checked})}/>{transportSpaceName(v.container)}</label>
-            <small>{container?<>{m3(capacity)} · {t.required} {pct(amount/capacity)}</>:<span title={reserveError}>{minimum} · —</span>}
+            <small>{container?<>{m3(capacity)} · {t.required} {pct(amount/capacity)}</>:<span title={topReserveMm?topError:reserveError}>{topReserveMm?topMinimum:minimum} · —</span>}
               {container&&container.loadingAccess!=="open"&&(container.rearDoorClearanceMm??0)>0&&<><br/>{minimum} · <bdi dir="ltr">{distance(request.clearance+(container.rearDoorClearanceMm??0))}</bdi></>}
             </small>
             <input aria-label={t.rate+" "+transportSpaceName(v.container)} type="number" min={0} step="any" disabled={!enabled} value={v.price} placeholder={currency+" —"} onChange={e=>update({price:e.target.value})}/>
@@ -478,7 +517,8 @@ export function LoadMix({request,plan,custom,back}:Props){
       <span>{t.required} <b>{m3(amount)}</b> · {t.extra} {m3(volume(rows)-amount)}</span>
       {!reserveInvalid&&headReserveMm>0&&<span>{headLabel} · <strong>{distance(headReserveMm)}</strong></span>}
       {!reserveInvalid&&<span>{minimum} · <strong>{reserveLabel}</strong></span>}
-      {(error||invalidLimit)&&<strong role="alert">{invalidLimit?topLabel+" · "+t.invalid:!options.length?t.select:error==="headReserve"?headError:error==="rearReserve"?reserveError:t[error??"invalid"]} {invalidRow&&<bdi>#{invalidRow.line} · {invalidRow.product.sku}</bdi>}</strong>}
+      {!reserveInvalid&&topReserveMm>0&&<span>{topMinimum} · <strong>{distance(topReserveMm)}</strong></span>}
+      {(error||invalidLimit)&&<strong role="alert">{invalidLimit?topLabel+" · "+t.invalid:!options.length?t.select:error==="topReserve"?topError:error==="headReserve"?headError:error==="rearReserve"?reserveError:t[error??"invalid"]} {invalidRow&&<bdi>#{invalidRow.line} · {invalidRow.product.sku}</bdi>}</strong>}
       {running?<><span role="status">{t.loading} · {attempts}</span><button className="button" type="button" onClick={clear}>{t.cancel}</button></>:
         <button type="button" data-testid="mix-run" className="button primary" disabled={!!entry||!rows.length||reserveInvalid||!!invalidLimit} onClick={start}><Play size={15}/>{t.start}</button>}
     </div>
@@ -506,6 +546,7 @@ export function LoadMix({request,plan,custom,back}:Props){
           <span><StatusBadge tone={badge(p.missing)}>{t.missing} {p.missing}</StatusBadge> <StatusBadge tone={p.issues?"danger":p.unknown?"warning":"neutral"}>{p.issues?t.blocked:p.unknown?t.unknown:t.ok}</StatusBadge></span>
           {endSummary(p.loads)}
           {peakSummary(p.loads)}
+          {wallSummary(p.loads)}
           {p.loads.some(l=>l.screen?.door&&l.screen.door.extraSide<=.0001)&&<span><StatusBadge tone="warning">{t.noMargin}</StatusBadge></span>}
           {!!p.failures&&<span><StatusBadge tone="danger">{t.review} · {t.checkFailed} {p.failures}</StatusBadge></span>}
         </button>)}
@@ -531,15 +572,18 @@ export function LoadMix({request,plan,custom,back}:Props){
           {headReserveMm>0&&<span>{headLabel} · <bdi>{distance(Math.max(headReserveMm,load.plan.clearance))}</bdi></span>}
           <span>{minimum} · <bdi>{reserved?distance(margins.minimum):auto}</bdi></span>
           {reserved&&<span data-alert={near(margins.rear)}>{extra} <bdi dir="ltr">{distance(margins.rear)}</bdi></span>}
+          {topReserveMm>0&&topMargin!==undefined&&<span data-testid="mix-top-result" data-alert={near(topMargin)}>
+            {topMinimum} · <bdi dir="ltr">{distance(topTarget)}</bdi> · {topExtra} <bdi dir="ltr">{distance(topMargin)}</bdi>
+          </span>}
           {peakSummary([load])}
         </div>}
         <dl>{inspectionValues(load).map((value,i)=>{
-          const tight=door&&(i===1&&door.extraSide<=.0001||i===2&&door.top<=load.plan.clearance+.0001||
+          const tight=door&&(i===1&&door.extraSide<=.0001||i===2&&door.top<=topTarget+.0001||
             i===7&&margins&&Math.min(margins.head,margins.rear)<=.0001);
           const state=load.screen?.securing;
           return <div key={i} data-tight={!!tight} data-near={
             i===4&&near(internalMargin)||i===5&&near(boundaryMargin)||
-            !!door&&(i===1&&near(door.extraSide)||i===2&&near(door.top-load.plan.clearance)||
+            !!door&&(i===1&&near(door.extraSide)||i===2&&near(door.top-topTarget)||
               i===7&&!!margins&&near(Math.min(margins.head,margins.rear)))}>
             <dt>{inspectionLabels[i]}</dt>
             <dd>{i===6?<StatusBadge tone={state==="fail"?"danger":state==="unverified"?"warning":"neutral"}>{value}</StatusBadge>:<bdi dir="ltr">{value}</bdi>}</dd>

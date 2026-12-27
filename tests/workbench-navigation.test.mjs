@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { checkAsset, edgeAssets, externalLanguages } from "../scripts/workbench-edge.mjs";
+import { checkAsset, edgeAssets, externalLanguages, summarizeStartup } from "../scripts/workbench-edge.mjs";
 import assert from "node:assert/strict";
 import { scheduleWorkbench, workbenchPreloadHeaders } from "../scripts/pack-workbench-entry.mjs";
 import { runInNewContext } from "node:vm";
@@ -222,7 +222,7 @@ test("saved dictionary uses one webpack-compatible same-origin script, with earl
 
 test("a stalled saved language can recover once locally after the runtime starts", async () => {
   const locale = "/_next/static/chunks/locale-de.acd1.js";
-  function pending(elapsed = 0, delay = 25000) {
+  function pending(elapsed = 0, delay = 12000, connection) {
     const document = {
       createElement: () => ({remove() {this.isConnected = false;}}),
       head: {appendChild: node => {node.isConnected = true; scripts.push(node);}},
@@ -236,7 +236,7 @@ test("a stalled saved language can recover once locally after the runtime starts
     let timer,finish;
     const ready=new Promise(resolve=>{finish=resolve;});
     runInNewContext("("+scheduleWorkbench.toString()+")(entry, locales)", {
-      entry:src,window,document,Event,localStorage,navigator:{onLine:true},
+      entry:src,window,document,Event,localStorage,navigator:{onLine:true,connection},
       locales:{de:locale},
       setTimeout(fn,ms) {assert.equal(ms,delay); timer=fn;},
       clearTimeout() {timer=undefined;},
@@ -251,7 +251,13 @@ test("a stalled saved language can recover once locally after the runtime starts
     return {scripts,gate,expire:()=>timer?.(),finish:async()=>{finish();await ready;}};
   }
   const fast=pending();
-  for (const late of [pending(11000,14000),pending(31000,5000)]) {
+  for (const connection of [{effectiveType:"2g"},{effectiveType:"slow-2g"}]) {
+    const slow = pending(0,12000,connection);
+    slow.expire();
+    assert.equal(slow.scripts.length,1);
+    await slow.finish();
+  }
+  for (const late of [pending(4000,8000),pending(31000,5000)]) {
     late.expire();
     assert.equal(late.scripts.length,2);
     await late.finish();
@@ -301,4 +307,123 @@ test("edge checks reject incomplete releases, wrong locale IDs and stale hints",
   assert.throws(()=>checkAsset(assets[3],headers,Buffer.from("<html>"+"x".repeat(700))),/HTML body/);
   headers.delete("cache-control");
   assert.throws(()=>checkAsset(assets[3],headers,bytes),/immutable/);
+});
+
+test("Pages splits live workflow views with the same values, closures and module bindings", async () => {
+  const {splitWorkbenchSteps} = await import("../scripts/compile-workbench-steps.mjs");
+  const {default:ts} = await import("typescript");
+  const {readFile} = await import("node:fs/promises");
+  const real = await readFile(new URL("../components/packing-app.tsx",import.meta.url),"utf8");
+  const {pages,entry} = splitWorkbenchSteps(real);
+  assert.deepEqual([...pages.keys()], [3,5,6,7]);
+  for (const [step,page] of pages) {
+    assert.ok(entry.includes('.tsx?step='+step+'"'));
+    assert.ok(!page.includes("function PackingApp"));
+    const capture = page.match(/const \[([^\]]*)\]=bindings;/)?.[1];
+    assert.ok(capture && entry.includes("<WorkbenchPage"+step+" bindings={["+capture+"]} />"));
+    const section = page.slice(page.indexOf("<section"),page.lastIndexOf("</section>")+10);
+    assert.ok(section.length>500 && real.includes(section) && !entry.includes(section));
+  }
+  const source = 'import {label as translate} from "./words";' +
+    'function PackingApp({workflowStep, value, report}) {' +
+    'const [item]=[value];const act=other=>report({item,other});return <main>' +
+    [3,5,6,7].map(n=>'{workflowStep==='+n+' && <section className="wizard-page">' +
+      '<button onClick={()=>act({item})}>{[1].map(item=>translate(item))}</button></section>}').join("") +
+    '</main>}';
+  const output = splitWorkbenchSteps(source);
+  const compile = code => ts.transpileModule(code, {compilerOptions:{
+    jsx:ts.JsxEmit.React, module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,
+  }}).outputText;
+  const runtime = {
+    require: () => ({label:n=>"label-"+n}), React:{createElement:(tag,props,...children)=>({tag,props,children})},
+    deferredPanel: () => ({}),
+  };
+  const controller = runInNewContext(compile(output.entry)+"\nPackingApp", {...runtime,exports:{}});
+  for (const [step,page] of output.pages) {
+    const mount = runInNewContext(compile(page)+"\nexports.default", {...runtime,exports:{}});
+    let total = 0;
+    for (const value of [3,7]) {
+      const model = controller({workflowStep:step,value,report:({item,other})=>{total+=item+other.item;}});
+      const [button] = mount(model.children.find(Boolean).props).children;
+      assert.equal(button.children[0][0],"label-1");
+      button.props.onClick();
+    }
+    assert.equal(total,20);
+  }
+  assert.throws(()=>splitWorkbenchSteps(source.replace("const [item]","let [item]")),/Mutable capture/);
+  assert.throws(()=>splitWorkbenchSteps(source.replace("act({item})","useMagic()")),/component state/);
+  assert.throws(()=>splitWorkbenchSteps(source.replace("wizard-page","other")),/Review lazy/);
+});
+
+test("an explicit stalled-entry retry requests only missing scripts once and keeps the page", () => {
+  const vendor="/vendor.js";
+  class Script extends EventTarget {}
+  for (const [done,missing] of [[src,vendor],[vendor,src]]) {
+    const window=new EventTarget(), scripts=[];
+    // Use a capture-aware registry to mimic non-bubbling script load events.
+    const events={};
+    window.addEventListener=(name,fn)=>events[name]=fn;
+    window.removeEventListener=(name)=>delete events[name];
+    const gate={retryStartupAsset:request=>request(()=>{},()=>{})};
+    const document={createElement:()=>new Script(),getElementById:()=>gate,
+      head:{appendChild:script=>scripts.push(script)}};
+    runInNewContext("("+scheduleWorkbench.toString()+")(entry, {}, vendor)", {
+      window,document,HTMLScriptElement:Script,entry:src,vendor,location:{origin},
+      setTimeout:()=>undefined,
+    });
+    const load=path=>events.load?.({type:"load",target:Object.assign(new Script(),{src:origin+path})});
+    load("/unrelated.js");
+    load(done);
+    assert.deepEqual(scripts,[]);
+    const request=new Event("cargofit-retry",{cancelable:true});
+    window.__cargoRecoverScripts(request);
+    assert.ok(request.defaultPrevented);
+    load(missing);
+    assert.deepEqual(scripts.map(s=>s.src),[missing+"?retry=1"]);
+    assert.equal(window.__cargoRecoverScripts,undefined);
+  }
+});
+
+test("edge summary separates incomplete responses and errors from time to interaction",()=>{
+  const trace=[
+    {path:"/app",start:0,first:101,end:145},
+    {path:"/main",start:104,first:290,end:452},
+    {path:"/hung",start:107,first:154},
+    {path:"/bad",start:108,status:503,end:480},
+    {path:"/aborted",start:148,failed:"abort"},
+    {path:"/optional",start:150,first:300,end:720},
+  ];
+  assert.deepEqual(summarizeStartup(trace,530),{
+    pending:["/hung"],failed:["/bad","/aborted"],last:"/main",waitMs:186,bodyMs:162,renderMs:78
+  });
+  assert.equal(summarizeStartup(trace).renderMs,null);
+  assert.equal(summarizeStartup([]).last,null);
+});
+
+test("deadline recovers only stalled assets, once, and respects slow links", () => {
+  class Script {}
+  const vendor="/vendor.js";
+  for (const state of [{onLine:false},{onLine:true,connection:{saveData:true}},
+    {onLine:true,connection:{effectiveType:"slow-2g"}},{onLine:true}]) {
+    const window={},events={},scripts=[];
+    let deadline;
+    window.addEventListener=(name,fn)=>events[name]=fn;
+    window.removeEventListener=(name)=>delete events[name];
+    const gate={retryStartupAsset:request=>request(()=>{},()=>{})};
+    const document={createElement:()=>new Script(),getElementById:()=>gate,
+      head:{appendChild:script=>scripts.push(script.src)}};
+    runInNewContext("("+scheduleWorkbench.toString()+")(entry, {}, vendor)", {
+      window,document,HTMLScriptElement:Script,entry:src,vendor,location:{origin},navigator:state,
+      setTimeout(fn,ms){assert.equal(ms,12000);deadline=fn;},
+    });
+    events.load({type:"load",target:Object.assign(new Script(),{src:origin+src})});
+    assert.deepEqual(scripts,[]);
+    deadline();
+    deadline();
+    if (!state.onLine || state.connection) {
+      assert.deepEqual(scripts,[]);
+      window.__cargoRecoverScripts({preventDefault(){}});
+    }
+    assert.deepEqual(scripts,[vendor+"?retry=1"]);
+  }
 });

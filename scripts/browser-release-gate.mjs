@@ -36,7 +36,9 @@ try{
    const extraRoutes=['/cases','/help','/pricing','/integrations','/tools','/tools/container-load-calculator','/tools/pallet-stacking-calculator','/tools/cbm-calculator','/tools/vgm-weight-calculator','/tools/truck-axle-load-calculator','/tools/packaging-size-optimizer','/tools/space-utilization-calculator','/tools/unit-freight-calculator','/tools/multi-carton-kit-calculator','/tools/shipping-mark-generator','/tools/carton-box-designer','/tools/logistics-unit-converter'];
    if(graphics==='webgl2'&&language==='zh'){
     for(const er of extraRoutes){
-     const eres=await page.goto(release.url+er,{waitUntil:'domcontentloaded',timeout:30000});
+     // A visible SSR body is not enough. Abandoning its scripts during
+     // this loop can cause Firefox to report NS_BINDING_ABORTED as a page error.
+     const eres=await page.goto(release.url+er,{waitUntil:'load',timeout:30000});
      assert.ok(eres?.ok(),`${er}: HTTP ${eres?.status()}`);
      await page.locator('body').waitFor({state:'visible'});
      row.fieldsChecked += await verifyFieldFrames(page,er);
@@ -57,7 +59,7 @@ try{
    const topbarMenu=page.locator('.mobile-topbar-toggle');
    const commandTrigger=page.getByRole('button',{name:/打开命令搜索|Open command palette/});
    for(const route of ['/','/landing','/crew','/benchmarks','/app']){
-    const res=await page.goto(release.url+route,{waitUntil:'domcontentloaded',timeout:30000});
+    const res=await page.goto(release.url+route,{waitUntil:'load',timeout:30000});
     assert.ok(res?.ok(),`${route}: HTTP ${res?.status()}`);
     await page.locator('body').waitFor({state:'visible'});
     await page.waitForFunction(lang=>document.documentElement.lang.toLowerCase().startsWith(lang),language,{timeout:35000});

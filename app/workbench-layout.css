@@ -1004,3 +1004,10 @@ html:is(:lang(ru),:lang(it),:lang(pl),:lang(nl)) .cargo-workbench .cargo-entry-g
   }
   .cargo-workbench .wizard-steps-mix button strong { overflow-wrap: anywhere; }
 }
+
+/* While the active page is loading or waiting for Retry, leave Back and
+   navigation available. Exclude the forward actions from focus and taps. */
+.cargo-workbench:is([data-workflow-step='3'],[data-workflow-step='5'],[data-workflow-step='6'])
+  span.workbench-loading ~ .stage-action-bar > :is(.stage-action-group, button.primary) {
+  display: none;
+}

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {mkdir,writeFile} from "node:fs/promises";
 import {setTimeout as sleep} from "node:timers/promises";
 import {chromium, request, expect} from "@playwright/test";
-import {workbenchHost as host, edgeAssets, checkAsset} from "./workbench-edge.mjs";
+import {workbenchHost as host, edgeAssets, checkAsset, summarizeStartup} from "./workbench-edge.mjs";
 
 const [commit, flag] = process.argv.slice(2);
 assert.match(commit, /^[a-f0-9]{40}$/);
@@ -50,7 +50,8 @@ async function checkStartup(languages) {
       });
       page.on("response",r=>{
         const asset=active.get(r.request());
-        if(asset)Object.assign(asset,{first:Date.now()-clock.start,status:r.status(),pop:pop(r.headers())});
+        if(asset)Object.assign(asset,{first:Date.now()-clock.start,status:r.status(),pop:pop(r.headers()),
+          cache:r.headers()["cf-cache-status"]??null,encoding:r.headers()["content-encoding"]??null});
       });
       page.on("requestfinished",r=>{
         const asset=active.get(r);
@@ -84,6 +85,8 @@ async function checkStartup(languages) {
       assert.equal(row.requests.length,new Set(row.requests).size);
       console.log("[edge-session]", JSON.stringify(row));
     }));
+    // Keep a compact, privacy-safe critical path even when readiness times out.
+    for(const {row} of pages)row.startup=summarizeStartup(row.resources,row.ready);
     for(const result of observed) if (result.status==="rejected") throw result.reason;
   } finally {await browser.close();}
 }
