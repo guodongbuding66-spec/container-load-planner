@@ -81,6 +81,12 @@ export async function packWorkbench(page, dir = "out") {
 // Serialized into /app only. At most one automatic recovery per asset.
 export function scheduleWorkbench(entry, locales, vendor) {
   const pending = new Set([entry,vendor].filter(Boolean));
+  // A cached script can finish before the element load event reaches this
+  // listener. The packed scripts publish these flags before any startup
+  // callbacks, so a dictionary retry cannot duplicate a registered bundle.
+  const registered = asset => asset === entry ? window.__cargoRegistered_main : window.__cargoRegistered_vendor;
+  // Element load events reach document during capture, but not window.
+  const scriptEvents = window.document ?? window;
   const budget = 12000;
   const canRetry = () => navigator.onLine && !navigator.connection?.saveData &&
     !["slow-2g", "2g"].includes(navigator.connection?.effectiveType);
@@ -88,8 +94,8 @@ export function scheduleWorkbench(entry, locales, vendor) {
   function settle(asset) {
     pending.delete(asset);
     if (pending.size) return;
-    window.removeEventListener("error", onScript, true);
-    window.removeEventListener("load", onScript, true);
+    scriptEvents.removeEventListener("error", onScript, true);
+    scriptEvents.removeEventListener("load", onScript, true);
     if (timeout !== undefined) clearTimeout(timeout);
     delete window.__cargoRecoverScripts;
   }
@@ -103,9 +109,11 @@ export function scheduleWorkbench(entry, locales, vendor) {
   }
   function recover(asset) {
     settle(asset);
+    if (registered(asset)) return;
     const gate = document.getElementById("cargo-workbench-locale-gate");
     let count = 0;
     const request = (done, failed) => {
+      if (registered(asset)) return done?.();
       const retry = document.createElement("script");
       retry.async = true;
       retry.fetchPriority = "high";
@@ -117,13 +125,15 @@ export function scheduleWorkbench(entry, locales, vendor) {
     if (gate?.retryStartupAsset) gate.retryStartupAsset(request);
     else request(null, () => gate?.setAttribute("data-slow", ""));
   }
-  window.addEventListener("error", onScript, true);
-  window.addEventListener("load", onScript, true);
+  scriptEvents.addEventListener("error", onScript, true);
+  scriptEvents.addEventListener("load", onScript, true);
   // Move only still-pending scripts to the gate's single-flight recovery
   // on explicit retry. The load of one script must not hide the other.
   window.__cargoRecoverScripts = event => {
-    event.preventDefault();
-    for (const asset of [...pending]) recover(asset);
+    for (const asset of [...pending]) {
+      if (!registered(asset)) event.preventDefault();
+      recover(asset);
+    }
   };
   // An interrupted response may not fire an error. The first successful
   // copy wins. The gate suppresses parallel manual/online recovery and

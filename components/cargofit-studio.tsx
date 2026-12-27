@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { tr } from "./language";
+import { tr, useLanguage } from "./language";
+import { displayContainer } from "../lib/packing/display-examples";
 import { verifyPackingOracle } from "../lib/packing/public-benchmarks";
 import type { PackingRequest, PackingResult, PlacedBox, ProductInput } from "../lib/packing/types";
 
@@ -24,6 +25,8 @@ interface CargoFitStudioProps {
 }
 
 export function CargoFitStudio({ result, products, comparisonResult }: CargoFitStudioProps) {
+  const language = useLanguage();
+  const containerName = displayContainer(result.container, language);
   const [prevResult, setPrevResult] = useState<PackingResult>(result);
   const [placements, setPlacements] = useState<PlacedBox[]>(() => result.placements.map((p) => ({ ...p })));
   const [history, setHistory] = useState<StudioHistoryEntry[]>(() => [
@@ -240,7 +243,7 @@ export function CargoFitStudio({ result, products, comparisonResult }: CargoFitS
   const sceneGroups = useMemo(() => {
     const map = new Map<string, PlacedBox[]>();
     for (const p of placements) {
-      const key = p.palletIds?.[0] ? `托盘 ${p.palletIds[0]}` : `第 ${p.layer} 层 · ${p.sku}`;
+      const key = p.palletIds?.[0] ? "p:"+p.palletIds[0] : "l:"+p.layer+":"+p.sku;
       const list = map.get(key) ?? [];
       list.push(p);
       map.set(key, list);
@@ -684,7 +687,7 @@ export function CargoFitStudio({ result, products, comparisonResult }: CargoFitS
           </span>
           <strong style={{ fontSize: 14, letterSpacing: "0.02em" }}>CargoFit Studio</strong>
           <span style={{ fontSize: 11, color: "#94a3b8" }}>
-            {result.container.name} · {visiblePlacements.length}/{placements.length} {tr("箱", "boxes")}
+            {containerName} · {visiblePlacements.length}/{placements.length} {tr("箱", "boxes")}
           </span>
         </div>
 
@@ -899,16 +902,18 @@ export function CargoFitStudio({ result, products, comparisonResult }: CargoFitS
                 padding: "2px 0",
               }}
             >
-              {expandedGroups.root ? "▾" : "▸"} {result.container.name}
+              {expandedGroups.root ? "▾" : "▸"} {containerName}
             </button>
             {expandedGroups.root && (
               <div style={{ marginLeft: 10, marginTop: 4, display: "flex", flexDirection: "column", gap: 4, maxHeight: 200, overflowY: "auto" }}>
-                {sceneGroups.map(([groupLabel, items]) => {
+                {sceneGroups.map(([groupKey, items]) => {
+                  const p = items[0];
+                  const groupLabel = p.palletIds?.[0] ? tr("托盘 {0}", "Pallet {0}", [p.palletIds[0]]) : `${tr("第 {0} 层", "Layer {0}", [p.layer])} · ${p.sku}`;
                   const isSelGroup = items.some((b) => selectedIds.includes(b.id));
                   const sku = items[0]?.sku ?? "";
                   return (
                     <div
-                      key={groupLabel}
+                      key={groupKey}
                       style={{
                         display: "flex",
                         alignItems: "center",
@@ -1103,7 +1108,7 @@ export function CargoFitStudio({ result, products, comparisonResult }: CargoFitS
 
           {viewportMode === "single" && (
             <div style={{ minHeight: 330 }}>
-              {renderIsoViewport(visiblePlacements, `${result.container.name} · 3D Perspective (Drag to Orbit)`)}
+              {renderIsoViewport(visiblePlacements, `${containerName} · ${tr("透视图 (拖拽旋转)", "Perspective (Drag)")}`)}
             </div>
           )}
           {viewportMode === "quad" && (

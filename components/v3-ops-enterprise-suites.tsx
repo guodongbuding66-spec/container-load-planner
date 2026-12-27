@@ -34,6 +34,18 @@ interface V3OpsEnterpriseSuitesProps {
   tr: (zh: string, en?: string) => string;
 }
 
+const transportTags: Record<string, Record<ReturnType<typeof useLanguage>, string>> = {
+  "标准干货": {"zh": "标准干货", "en": "Dry freight", "zh-TW": "標準乾貨", "de": "Trockenfracht", "fr": "Fret sec", "es": "Carga seca", "pt": "Carga seca", "ja": "一般ドライ貨物", "ko": "일반 건화물", "ar": "بضائع جافة", "ru": "Сухой груз", "it": "Carico secco", "pl": "Ładunek suchy", "nl": "Droge lading"},
+  "顶部吊装": {"zh": "顶部吊装", "en": "Lift from above", "zh-TW": "頂部吊裝", "de": "Kranbeladung von oben", "fr": "Levage par le haut", "es": "Izado desde arriba", "pt": "Içamento por cima", "ja": "上から吊り込む", "ko": "상부 인양", "ar": "الرفع من الأعلى", "ru": "Погрузка краном сверху", "it": "Sollevamento dall’alto", "pl": "Załadunek dźwigiem od góry", "nl": "Van bovenaf hijsen"},
+  "超宽超高": {"zh": "超宽超高", "en": "Overwidth and overheight", "zh-TW": "超寬超高", "de": "Überbreite und Überhöhe", "fr": "Hors gabarit en largeur et hauteur", "es": "Exceso de ancho y alto", "pt": "Excesso de largura e altura", "ja": "幅・高さ超過", "ko": "폭·높이 초과", "ar": "تجاوز العرض والارتفاع", "ru": "Превышение ширины и высоты", "it": "Larghezza e altezza fuori sagoma", "pl": "Przekroczenie szerokości i wysokości", "nl": "Te breed of te hoog"},
+  "真实障碍区": {"zh": "真实障碍区", "en": "Physical obstructions", "zh-TW": "實際障礙區", "de": "Bauliche Hindernisse", "fr": "Obstacles physiques", "es": "Obstáculos físicos", "pt": "Obstáculos físicos", "ja": "実際の障害物", "ko": "실제 장애물", "ar": "عوائق فعلية", "ru": "Физические препятствия", "it": "Ostacoli fisici", "pl": "Przeszkody fizyczne", "nl": "Fysieke obstakels"},
+  "鹅颈阶梯": {"zh": "鹅颈阶梯", "en": "Gooseneck step", "zh-TW": "鵝頸階梯", "de": "Schwanenhalsstufe", "fr": "Décrochement du col de cygne", "es": "Escalón del cuello de cisne", "pt": "Degrau do pescoço de ganso", "ja": "グースネック段差", "ko": "구즈넥 단차", "ar": "درجة العنق الإوزي", "ru": "Ступень гуська", "it": "Gradino del collo d’oca", "pl": "Stopień gęsiej szyi", "nl": "Zwanenhals met opstap"},
+  "45°切角包络": {"zh": "45°切角包络", "en": "45° bevel envelope", "zh-TW": "45° 切角外廓", "de": "Kontur mit 45°-Schräge", "fr": "Gabarit avec chanfrein à 45°", "es": "Contorno biselado a 45°", "pt": "Contorno chanfrado a 45°", "ja": "45° 面取り外形", "ko": "45° 모따기 외형", "ar": "حدود مشطوفة بزاوية 45°", "ru": "Контур со скосом 45°", "it": "Sagoma con smusso a 45°", "pl": "Obrys ze skosem 45°", "nl": "Contour met afschuining van 45°"},
+  "专业铁路模块": {"zh": "专业铁路模块", "en": "Rail freight", "zh-TW": "鐵路貨運", "de": "Schienengüterverkehr", "fr": "Fret ferroviaire", "es": "Carga ferroviaria", "pt": "Carga ferroviária", "ja": "鉄道貨物", "ko": "철도 화물", "ar": "الشحن بالسكك الحديدية", "ru": "Железнодорожные перевозки", "it": "Trasporto ferroviario", "pl": "Transport kolejowy", "nl": "Goederenvervoer per spoor"},
+  "商超周转": {"zh": "商超周转", "en": "Retail distribution", "zh-TW": "商超配送", "de": "Einzelhandelslogistik", "fr": "Distribution en magasin", "es": "Distribución minorista", "pt": "Distribuição varejista", "ja": "店舗向け配送", "ko": "소매점 배송", "ar": "التوزيع لمتاجر التجزئة", "ru": "Доставка в магазины", "it": "Distribuzione al dettaglio", "pl": "Dystrybucja detaliczna", "nl": "Winkeldistributie"},
+  "专业散杂模块": {"zh": "专业散杂模块", "en": "Breakbulk cargo", "zh-TW": "散雜貨運輸", "de": "Stückgut", "fr": "Marchandises conventionnelles", "es": "Carga fraccionada", "pt": "Carga geral solta", "ja": "在来貨物", "ko": "비컨테이너 일반 화물", "ar": "بضائع عامة غير محوّاة", "ru": "Генеральный груз", "it": "Merce varia non containerizzata", "pl": "Drobnica", "nl": "Stukgoed"},
+};
+
 const NINE_TRANSPORT_CARDS = [
   { id: "40hq", labelZh: "标准集装箱 (20/40/40HQ)", labelEn: "Standard Dry Container", tagZh: "标准干货" },
   { id: "40ot", labelZh: "开顶柜 (20OT/40OT)", labelEn: "Open Top Container", tagZh: "顶部吊装" },
@@ -253,7 +265,7 @@ export function V3OpsEnterpriseSuites({
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 4, fontWeight: 600 }}>
                     <span>{tr(card.labelZh, card.labelEn)}</span>
-                    <span style={{ fontSize: 10, color: "#1d4ed8" }}>{card.tagZh}</span>
+                    <span style={{ fontSize: 10, color: "#1d4ed8" }}>{transportTags[card.tagZh][language]}</span>
                   </div>
                   {spec && (
                     <>

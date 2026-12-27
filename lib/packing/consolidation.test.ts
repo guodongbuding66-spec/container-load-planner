@@ -154,6 +154,25 @@ describe("step eight",()=>{
   b.stop=1000;
   expect(()=>compareMix(input(a,b))).toThrow("invalid");
  });
+ it("checks the top of a prepared pallet against the original physical door",()=>{
+  const a=row("pallet");
+  Object.assign(a.product,{length:800,width:600,height:500});
+  a.handling="pallet";
+  const q=input(a);
+  q.request.palletBuild={...DEFAULT_PALLET_BUILD,maxPallets:1,primaryRule:{maxPallets:1,cartonLimit:1}};
+  const c=CONTAINER_PRESETS[0];
+  q.request.container=c;q.options[0].container=c;
+  const measured=compareMix(q).plans[0].loads[0].screen!.door!.top;
+  expect(measured).toBeLessThan(c.doorHeight-500);
+  const plans=compareMix({...q,topReserveMm:measured}).plans;
+  expect(plans.length).toBeGreaterThan(0);
+  for(const p of plans)for(const load of p.loads){
+    expect(load.plan.container.doorHeight).toBe(c.doorHeight);
+    expect(load.screen?.door?.top).toBeGreaterThanOrEqual(measured);
+    expect(load.plan.placements[0].palletIds?.length).toBe(1);
+  }
+  expect(()=>compareMix({...q,topReserveMm:measured+1})).toThrow("topReserve");
+ });
  it("debits shared pallets and combines loose and prepared items",()=>{
   const a=row("a",2),b=row("b",1);
   for(const l of [a,b])Object.assign(l.product,{length:800,width:600,height:500});

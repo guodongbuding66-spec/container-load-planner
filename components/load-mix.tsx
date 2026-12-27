@@ -310,7 +310,9 @@ export function LoadMix({request,plan,custom,back}:Props){
     const worst=rows.flatMap(({rated,i})=>rated&&rated.loadKg>0?[{...rated,i}]:[])
       .sort((a,b)=>b.ratio-a.ratio)[0];
     const measure=(kg:number)=>fromKilograms(kg,u.weightUnit).toLocaleString(locale,{maximumFractionDigits:6});
-    const weight=fromKilograms(peak.peakKg,u.weightUnit).toLocaleString(locale,{maximumFractionDigits:u.weightUnit==="kg"?2:6});
+    // Use the same precision as the rated load. Two-decimal rounding can
+    // display a lower value than the minimum capacity needed for a layout.
+    const weight=measure(peak.peakKg);
     return <span className={css.peak} data-testid="mix-peak">
       {loads.length>1&&<bdi>#{peak.i+1} · </bdi>}{tr("全柜上压峰值","Peak top load")} · <bdi>{peak.peakSku}</bdi> <bdi dir="ltr">{weight} {u.weightUnit}</bdi>
       {worst&&<span className={css.rated} data-testid="mix-rated-peak">
@@ -341,6 +343,7 @@ export function LoadMix({request,plan,custom,back}:Props){
       while(table[1].length<table[0].length-2)table[1].push("");
       table[1].push(reserveLabel);
     }
+    const totals=new Map<string[],MixLoad>();
     best.loads.forEach((l,k)=>{
       const net=l.screen?.door&&mixEndMargins(l.screen.door,l.plan,rearReserveMm,headReserveMm);
       const byId=new Map<string,[number,number]>();
@@ -355,6 +358,7 @@ export function LoadMix({request,plan,custom,back}:Props){
       });
       table.push([String(k+1),t.total,"","","","",String(l.plan.metrics.loadedCount),String(l.rate??""),currency,route,"","","",fail,t[scope],...inspectionValues(l),afterReserve(l),
         ...(reserved&&net?[distance(net.minimum),distance(net.rear)]:[])]);
+      totals.set(table[table.length-1],l);
     });
     best.left.forEach((n,i)=>{
       const r=rows[i];
@@ -363,17 +367,20 @@ export function LoadMix({request,plan,custom,back}:Props){
     for(const row of table)while(row.length<table[0].length)row.push("");
     if(headReserveMm>0){
       table[0].push(headLabel);
-      for(const row of table.slice(1))row.push(row[1]===t.total||row===table[1]?distance(headReserveMm):"");
+      for(const row of table.slice(1))row.push(totals.has(row)||row===table[1]?distance(headReserveMm):"");
     }
     if(topReserveMm>0){
-      table[0].push(topMinimum,topExtra);
+      const label=tr("全柜上压峰值","Peak top load");
+      table[0].push(topMinimum,topExtra,label+" · SKU",label+" (kg)");
       for(const row of table.slice(1)){
-        const l=row[1]===t.total?best.loads[Number(row[0])-1]:undefined;
+        const l=totals.get(row);
         const d=l?.screen?.door;
         if(l&&d){
           const target=Math.max(topReserveMm,l.plan.clearance);
-          row.push(distance(target),distance(Math.max(0,d.top-target)));
-        }else row.push(row===table[1]?distance(topReserveMm):"","");
+          const peak=l.screen?.support;
+          row.push(distance(target),distance(Math.max(0,d.top-target)),
+            peak?.peakSku??"",peak?String(peak.peakKg):"");
+        }else row.push(row===table[1]?distance(topReserveMm):"","","","");
       }
     }
     // Keep legacy exports identical for orders without measured ratings.

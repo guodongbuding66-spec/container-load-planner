@@ -41,10 +41,14 @@ async function checkStartup(languages) {
       const active=new Map();
       page.on("pageerror",()=>++row.errors);
       page.on("request",r=>{
-        const path = new URL(r.url()).pathname;
+        const {pathname:path,search} = new URL(r.url());
         if (!/\/(workbench-(?:main|vendor)-|locale-|dict-)|\.css$/.test(path) && path!=="/app")return;
-        if (path!=="/app")row.requests.push(path);
-        const asset={path,start:Date.now()-clock.start};
+        // A bounded recovery must be visible in evidence. Keep the ordinary
+        // duplicate-request check strict and never record arbitrary queries.
+        const retry=/^\?(?:dictionary-)?retry=1$/.test(search);
+        const name=retry?path+search:path;
+        if (path!=="/app")row.requests.push(name);
+        const asset={path:name,start:Date.now()-clock.start};
         active.set(r,asset);
         row.resources.push(asset);
       });
@@ -81,8 +85,14 @@ async function checkStartup(languages) {
       await expect(page.locator("dialog.command-palette-dialog[open] [role=combobox]")).toBeFocused({timeout:6000});
       await page.keyboard.press("Escape");
       assert.equal(row.errors,0);
-      assert.equal(row.requests.filter(r=>r.includes("/locale-")).length,row.lang==="en"?0:1);
+      assert.equal(row.requests.filter(r=>r.includes("/locale-")&&!r.includes("?")).length,row.lang==="en"?0:1);
       assert.equal(row.requests.length,new Set(row.requests).size);
+      row.retries=row.requests.filter(r=>r.includes("?"));
+      for (const name of row.retries) {
+        const original=name.split("?")[0];
+        assert.ok(row.requests.indexOf(original)>=0&&row.requests.indexOf(original)<row.requests.indexOf(name));
+        assert.equal(row.retries.filter(r=>r.startsWith(original+"?")).length,1);
+      }
       console.log("[edge-session]", JSON.stringify(row));
     }));
     // Keep a compact, privacy-safe critical path even when readiness times out.
