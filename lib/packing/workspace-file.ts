@@ -19,7 +19,7 @@ import type { ContainerSpec, PackingMode, PackingResult, PackingStrategy, Produc
 import { isLengthUnit, isWeightUnit, type LengthUnit, type WeightUnit } from "./units";
 import { restorePackingSnapshot } from "./engine";
 import { ArchivedMeasuredDeckContactError } from "./measured-deck-contact";
-import { MAX_CSV_ROWS } from "./csv";
+import { MAX_CSV_ROWS } from "./spreadsheet-zip";
 import {parsePreparedPalletLayout,type PreparedPalletLayout} from "./prepared-pallet-layout";
 
 // Two 20,000-carton plans exceed the former 5 MB import cap.

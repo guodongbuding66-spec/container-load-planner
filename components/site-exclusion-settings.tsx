@@ -1,6 +1,6 @@
 "use client";
-import { ULD_PREFIX, uldProfile } from "../lib/packing/uld-profile";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { SiteExclusionFrame, type SiteExclusionProps, type RegionEditorProps } from "./site-exclusion-frame";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DimensionControls } from "./dimension-controls";
 import { useTransportAppearance } from "./transport-appearance";
 import { formatDimension, rulerGraduations } from "../lib/packing/dimension-ruler";
@@ -19,7 +19,6 @@ import {
   type ExclusionShape,
   type SiteExclusion,
 } from "../lib/packing/site-exclusions";
-import type { ContainerSpec } from "../lib/packing/types";
 import { useWebGLSupport } from "./use-webgl-support";
 import { deferredPanel } from "./deferred-panel";
 const SiteExclusion3DViewport = deferredPanel(() => import("./site-exclusion-3d-viewport").then(m=>m.SiteExclusion3DViewport),{loading:()=> <div role="status" className="scene-loading">{tr("正在准备三维视图…")}</div>});
@@ -58,38 +57,26 @@ function RegionMeasure({region, axis, index, disabled, resetToken, onValue, onVa
     onValidityChange={valid=>onValidityChange(key,valid)}/>;
 }
 
-export function SiteExclusionSettings({
+export function SiteExclusionSettings(props: SiteExclusionProps) {
+  return <SiteExclusionFrame {...props} Editor={SiteExclusionBody} eager/>;
+}
+
+export function SiteExclusionBody({
+  previewRequested,
   container,
   clearance,
   only = false,
-  invalid = false,
   resetToken,
   accessoryEditor,
   activeAccessoryId,
   onSelectAccessory,
   onChange,
   onValidityChange,
-}: {
-  container: ContainerSpec;
-  clearance: number;
-  only?: boolean;
-  invalid?: boolean;
-  resetToken?: number;
-  accessoryEditor?: ReactNode;
-  activeAccessoryId?: string | null;
-  onSelectAccessory?: (id: string | null) => void;
-  onChange: (v: ContainerSpec) => void;
-  onValidityChange: (key: string, valid: boolean) => void;
-}) {
+}: RegionEditorProps) {
   const displayLocale=useLanguage();
   const appearance = useTransportAppearance();
   const units = useDisplayMeasures();
-  const [previewRequested, setPreviewRequested] = useState(false);
   const allExclusions = useMemo(() => container.exclusions ?? [], [container.exclusions]);
-  // Built-in ULD limits are already explained beside the preset selector.
-  // Keep the advanced editor closed until there are user regions or errors.
-  const hasRegions = !uldProfile(container) ? allExclusions.length>0 :
-    allExclusions.some(z=>!z.id.startsWith(ULD_PREFIX));
   const zones = useMemo(() => allExclusions.filter((z) => !z.accessory), [allExclusions]);
   const accessories = useMemo(() => allExclusions.filter((z) => !!z.accessory), [allExclusions]);
   const accessoryWeightKg = useMemo(
@@ -165,10 +152,7 @@ export function SiteExclusionSettings({
     return () => onValidityChange("site:exclusions", true);
   }, [error, onValidityChange]);
 
-  // Native details hide their contents without unmounting them. Only start
-  // the GPU editor when it opens, then retain its camera on later toggles.
-  const autoOpen = hasRegions || invalid || Boolean(error);
-  const webglSupported = useWebGLSupport(previewRequested || autoOpen);
+  const webglSupported = useWebGLSupport(previewRequested || Boolean(error));
 
   const writeExclusions = (next: SiteExclusion[]) => {
     onChange({ ...container, exclusions: next.length ? next : undefined });
@@ -353,14 +337,6 @@ export function SiteExclusionSettings({
   const selectedZone = allExclusions.find(z => z.id === activeAccessoryId || (!activeAccessoryId && z.id === selectedId)) ?? zones[0] ?? accessories[0] ?? null;
 
   return (
-    <details className="stage-options space-advanced site-exclusion-panel" open={autoOpen} data-testid="site-exclusion-panel"
-      onToggle={event => {
-        if (event.target === event.currentTarget && event.currentTarget.open) setPreviewRequested(true);
-      }}>
-      <summary>
-        {tr("柜内障碍与禁占区", "Obstacles and keep-clear regions")} {zones.length} · {tr("附件", "Accessories")} {accessories.length}
-      </summary>
-
       <div className="site-exclusion-body">
         {/* Unified Container Sync Bar + Metrics + Quick Presets (CF-175, CF-176, CF-178) */}
         <div
@@ -814,6 +790,5 @@ export function SiteExclusionSettings({
           </div>
         </div>
       </div>
-    </details>
   );
 }

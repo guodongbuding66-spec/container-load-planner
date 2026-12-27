@@ -55,7 +55,7 @@ export async function packWorkbench(page, dir = "out") {
 
 // Serialized into /app only. A slow HTTP/2 stream is not a failed download.
 // Never race it with another copy. Retry once after an actual network error.
-function scheduleWorkbench(entry, locales) {
+export function scheduleWorkbench(entry, locales) {
   function onError(event) {
     const script = event.target;
     if (!(script instanceof HTMLScriptElement) || script.src !== location.origin + entry) return;
@@ -81,12 +81,20 @@ function scheduleWorkbench(entry, locales) {
     // The saved dictionary is required on every connection, even when
     // high latency makes a fast link appear to be 2G. Respect data saver.
     if (language && Object.hasOwn(locales, language) && !navigator.connection?.saveData) {
-      const preload = document.createElement("link");
-      preload.rel = "preload";
-      preload.as = "script";
-      preload.fetchPriority = "high";
-      preload.href = locales[language];
-      document.head.appendChild(preload);
+      // Register the saved chunk in webpack's queue. With cache disabled
+      // Firefox can transfer a link preload *and* the later import in full.
+      // An in-flight script with this exact src is reused by webpack. If
+      // it finishes first, the runtime drains the queue on startup.
+      const chunk = document.createElement("script");
+      chunk.async = true;
+      chunk.fetchPriority = "high";
+      chunk.src = locales[language];
+      chunk.onerror = () => {
+        window.__cargoLocaleFailed = language;
+        chunk.remove();
+      };
+      chunk.onload = () => chunk.remove();
+      document.head.appendChild(chunk);
     }
   } catch { /* Storage may be unavailable. Normal import() still works. */ }
 }

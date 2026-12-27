@@ -6,7 +6,7 @@ import {DEFAULT_PALLET_BUILD} from "./loading-workflow";
 import {looseReservationErrors} from "./loose-cargo";
 import {packLoadingWorkflow} from "./pack-loading";
 import {alignMixDoor} from "./mix-door";
-import {completeMixOffer,improveMixLoad} from "./mix-secure";
+import {completeMixOffer,improveMixLoad,MIX_END_TARGET_MM} from "./mix-secure";
 import {mixScreen,type MixScreen} from "./mix-screen";
 import {accessReviewLimit,auditAccess,DIRECT_CARTON_REVIEW_LIMIT,type PathIssue} from "./access";
 import {EMPTY_ORDER_LINE,orderDelivery} from "./order-lines";
@@ -49,6 +49,14 @@ function sideReserve(candidate:MixPlan){
   return candidate.loads.reduce((n,l)=>Math.min(n,l.screen?.door?.extraSide??0),Infinity);
 }
 
+function endReserve(candidate:MixPlan){
+  if(candidate.loads.length!==1)return 0;
+  const {screen,plan}=candidate.loads[0];
+  const rear=plan.container.rearDoorClearanceMm;
+  if(!rear||!screen?.door)return 0;
+  return Math.min(screen.door.head-plan.clearance,screen.door.rear-plan.clearance-rear);
+}
+
 export function mixCompare(goal:MixGoal,a:MixPlan,b:MixPlan){
   // Never buy a cheaper result by dropping required cartons or ignoring a blocked route.
   // No stop data leaves *every* shipment unverified, whether it uses one
@@ -58,7 +66,7 @@ export function mixCompare(goal:MixGoal,a:MixPlan,b:MixPlan){
   const count=a.loads.length-b.loads.length, space=b.utilization-a.utilization;
   const noAddition=Number(!a.added)-Number(!b.added);
   return gate||(goal==="money"?cost||count||space:goal==="handling"?noAddition||a.moves-b.moves||count||space:count||space)
-    ||b.added-a.added||a.moves-b.moves||sideReserve(b)-sideReserve(a);
+    ||b.added-a.added||a.moves-b.moves||sideReserve(b)-sideReserve(a)||endReserve(b)-endReserve(a);
 }
 
 function prepare(input:MixInput) {
@@ -199,6 +207,16 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
     }
     if(autoLayout)plan.autoLayout=true;
     plans.push(plan);
+    // Keep the original as a separate, selectable load. A shorter wall
+    // arrangement may increase the load on its lower cartons.
+    if(rearReserveMm>0&&loads.length===1&&!plan.failures&&!plan.issues&&!plan.left.some(Boolean)&&
+       (plan.loads[0].screen?.door?.head??Infinity)<base.clearance+MIX_END_TARGET_MM&&!exhausted()){
+      const load=loads[0],work=source.get(load.plan);
+      if(work){
+        const alternate=checkedLayout(load,work,true);
+        if(alternate!==load&&!exhausted())remember([alternate],autoLayout);
+      }
+    }
   }
   // Same-group rows are indivisible, unlike a kit that can ship several complete sets.
   const completions=new Set<string>();
@@ -278,12 +296,16 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
     if(single&&!fullRefinements.has(l.plan.container.id))fullRefinements.add(l.plan.container.id);
     else if(tailRefinements>=4)return l;
     else tailRefinements++;
-    refined.set(l.plan,l);
+    const next=checkedLayout(l,work,false);
+    refined.set(l.plan,next);
+    return next;
+  }
+  function checkedLayout(l:MixLoad,work:PackingRequest,compareEnds:boolean):MixLoad{
     try{
       // All required rows are accounted for across this fleet. Do not ask
       // the validator to find cartons from other vehicles in this one.
       const products=work.products.map(p=>p.mustLoad?{...p,mustLoad:false}:p);
-      const plan=improveMixLoad({...work,products},l.plan,()=>!exhausted());
+      const plan=improveMixLoad({...work,products},l.plan,()=>!exhausted(),compareEnds);
       if(plan===l.plan||!plan.validation.valid||plan.container.id!==l.plan.container.id||
         plan.clearance!==l.plan.clearance||plan.palletization||plan.pallets?.length||
         plan.placements.length!==l.plan.placements.length)return l;
@@ -297,7 +319,7 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
       if(next.route==="blocked"||next.route==="unknown"&&l.route==="ok")return l;
       const before=reviewPlan(l.plan,products),after=reviewPlan(plan,products);
       if(after.checks.some(c=>c.state==="fail"||c.state==="unverified"&&before.checks.some(b=>b.id===c.id&&b.state==="pass")))return l;
-      refined.set(l.plan,next);
+      source.set(plan,work);
       return next;
     }catch{return l;}
   }

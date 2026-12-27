@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { workbenchPreloadHeaders } from "../scripts/pack-workbench-entry.mjs";
+import { scheduleWorkbench, workbenchPreloadHeaders } from "../scripts/pack-workbench-entry.mjs";
 import { runInNewContext } from "node:vm";
 import { warmOnWorkbenchClick, workbenchRouteDependencies } from "../scripts/warm-workbench-navigation.mjs";
 
@@ -173,4 +173,39 @@ test("Pages advertises only the immutable /app entry, preserving the security he
   assert.throws(() => workbenchPreloadHeaders(html, result), /Stale/);
   assert.throws(() => workbenchPreloadHeaders(html + html, headers), /ambiguous/);
   assert.throws(() => workbenchPreloadHeaders(html.replace(entry, "/other.js"), headers), /Missing/);
+});
+
+test("saved dictionary uses one webpack-compatible same-origin script, with early failure recovery", () => {
+  const ja = "/_next/static/chunks/locale-ja.0123.js";
+  function startup(language, saveData = false) {
+    const scripts = [];
+    const window = {addEventListener() {}};
+    const document = {
+      createElement(tag) {
+        assert.equal(tag, "script");
+        return {remove() {this.removed = true;}};
+      },
+      head: {appendChild: node => scripts.push(node)},
+    };
+    const localStorage = {getItem(key) {assert.equal(key, "cargo-fit-language");return language;}};
+    runInNewContext("("+scheduleWorkbench.toString()+")(entry, locales)", {
+      entry: src, window, document, localStorage, navigator: {connection: {saveData}}, locales: {ja},
+    });
+    return {scripts, window};
+  }
+  for (const value of [null,"zh","en","constructor","__proto__","//example.org"]) {
+    assert.equal(startup(value).scripts.length, 0);
+  }
+  assert.equal(startup("ja", true).scripts.length, 0);
+  const ok = startup("ja");
+  assert.equal(ok.scripts.length, 1);
+  const [script] = ok.scripts;
+  assert.deepEqual([script.src, script.async, script.fetchPriority], [ja, true, "high"]);
+  script.onload();
+  assert.equal(script.removed, true);
+  assert.equal(ok.window.__cargoLocaleFailed, undefined);
+  const failed = startup("ja");
+  failed.scripts[0].onerror();
+  assert.equal(failed.scripts[0].removed, true);
+  assert.equal(failed.window.__cargoLocaleFailed, "ja");
 });

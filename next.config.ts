@@ -20,13 +20,18 @@ const nextConfig: NextConfig = {
       // Use the exact dictionary compiled from this build's sources only.
       if (process.env.CARGOFIT_LANGUAGES) {
         const files: Record<string,string> = JSON.parse(process.env.CARGOFIT_LANGUAGES);
-        for (const [locale, path] of Object.entries(files)) {
-          config.resolve.alias["./ui-supplement/" + locale + ".ts$"] = path;
-        }
-        if (!dev && !isServer) {
+        if (dev || isServer) {
+          for (const [locale, path] of Object.entries(files)) {
+            config.resolve.alias["./ui-supplement/" + locale + ".ts$"] = path;
+          }
+        } else {
           const directory = dirname(files.de);
           const names: string[] = JSON.parse(readFileSync(resolve(directory,"feature-files.json"),"utf8"));
           const targets = new Set(names.map(file => resolve("lib","packing",file)));
+          // Preserve a stable module identity when two releases build the
+          // same locale into different temporary directories.
+          for (const code of Object.keys(files))
+            targets.add(resolve("lib","packing","ui-supplement",code+".ts"));
           config.module.rules.push({
             test: (path: string) => targets.has(path),
             enforce: "pre",

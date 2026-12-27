@@ -1,6 +1,22 @@
 import type {UiLanguage} from "./ui-locales";
 
 const entries={
+  restoreUnavailable:[
+    "工作区校验模块加载失败。当前输入未变，请重新选择备份文件。",
+    "工作區驗證模組載入失敗。目前的輸入未變更，請重新選擇備份檔。",
+    "Workspace validation could not load. Your inputs are unchanged. Select the backup file again.",
+    "Die Prüfung des Arbeitsbereichs konnte nicht geladen werden. Ihre Eingaben sind unverändert. Wählen Sie die Sicherungsdatei erneut aus.",
+    "Impossible de charger la vérification de l’espace de travail. Vos saisies sont intactes. Sélectionnez à nouveau la sauvegarde.",
+    "No se pudo cargar la validación del espacio de trabajo. Sus datos no han cambiado. Vuelva a seleccionar la copia de seguridad.",
+    "Não foi possível carregar a validação do espaço de trabalho. Os dados não foram alterados. Selecione novamente o arquivo de backup.",
+    "ワークスペースの検証機能を読み込めませんでした。入力内容は変更されていません。バックアップファイルをもう一度選択してください。",
+    "작업 공간 검증 기능을 불러올 수 없습니다. 입력값은 그대로입니다. 백업 파일을 다시 선택하세요.",
+    "تعذّر تحميل أداة التحقق من مساحة العمل. لم تتغيّر بياناتك. اختر ملف النسخة الاحتياطية مجددًا.",
+    "Не удалось загрузить модуль проверки рабочей области. Введённые данные сохранены без изменений. Выберите файл резервной копии ещё раз.",
+    "Impossibile caricare la verifica dell’area di lavoro. I dati inseriti sono invariati. Seleziona di nuovo il file di backup.",
+    "Nie udało się wczytać modułu weryfikacji obszaru roboczego. Wprowadzone dane nie uległy zmianie. Wybierz ponownie plik kopii zapasowej.",
+    "De controle van de werkruimte kon niet worden geladen. Uw invoer is ongewijzigd. Selecteer het back-upbestand opnieuw.",
+  ],
   panelFailed:["无法加载此功能。","無法載入此功能。","This feature could not load.","Diese Funktion konnte nicht geladen werden.","Impossible de charger cette fonctionnalité.","No se pudo cargar esta función.","Não foi possível carregar esta funcionalidade.","この機能を読み込めませんでした。","이 기능을 불러올 수 없습니다.","تعذّر تحميل هذه الميزة.","Не удалось загрузить эту функцию.","Impossibile caricare questa funzione.","Nie udało się wczytać tej funkcji.","Deze functie kon niet worden geladen."],
   loading:["正在加载…","載入中…","Loading…","Wird geladen…","Chargement…","Cargando…","Carregando…","読み込み中…","불러오는 중…","جارٍ التحميل…","Загрузка…","Caricamento…","Ładowanie…","Bezig met laden…"],
   floor:["本柜可用底面占用率","本櫃可用底面占用率","Usable floor occupied","Belegte Nutzfläche","Surface utile occupée","Suelo útil ocupado","Área útil ocupada","有効床面積の使用率","가용 바닥 점유율","نسبة إشغال الأرضية المتاحة","Занято полезной площади пола","Superficie utile occupata","Wykorzystanie dostępnej podłogi","Benutte vloeroppervlakte"],

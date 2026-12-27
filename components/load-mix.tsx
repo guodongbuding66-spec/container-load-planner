@@ -5,8 +5,8 @@ import {getLanguageMeta} from "../lib/packing/translate-ui";
 import {mixLabel} from "../lib/packing/mix-label";
 import {MixPasteUnits} from "./mix-paste-units";
 import {mixEndMargins,mixVehicleForReserve} from "../lib/packing/mix-reserve";
-import {reserveCopy} from "../lib/packing/mix-reserve-copy";
-import {fromMillimeters,type LengthUnit,type WeightUnit} from "../lib/packing/units";
+import {endCaution,reserveCopy} from "../lib/packing/mix-reserve-copy";
+import {fromKilograms,fromMillimeters,type LengthUnit,type WeightUnit} from "../lib/packing/units";
 import {parsePool,outsideEveryVehicle} from "../lib/packing/mix-import";
 import {TRANSPORT_GAP_REVIEW_MM,TRANSPORT_WALL_VOID_REVIEW_MM} from "../lib/packing/transport-gaps";
 import {REVIEW_STATES,REVIEW_TITLES} from "../lib/packing/plan-review";
@@ -67,7 +67,8 @@ export function LoadMix({request,plan,custom,back}:Props){
   const reserveInvalid=invalidUnit===u.lengthUnit;
   const [minimum,hint,actual,extra,auto,reserveError]=reserveCopy[language];
   const reserved=rearReserveMm>0;
-  const distance=(mm:number)=>fromMillimeters(mm,u.lengthUnit).toLocaleString(locale,{useGrouping:false,maximumFractionDigits:8})+" "+u.lengthUnit;
+  const lengthValue=(mm:number)=>fromMillimeters(mm,u.lengthUnit).toLocaleString(locale,{useGrouping:false,maximumFractionDigits:8});
+  const distance=(mm:number)=>lengthValue(mm)+" "+u.lengthUnit;
   const reserveLabel=reserved?distance(rearReserveMm):auto;
   const layout=request.loadingRules?.layout;
   const alternate=!!layout&&layout!=="auto";
@@ -223,13 +224,44 @@ export function LoadMix({request,plan,custom,back}:Props){
     const d=l.screen?.door;
     if(!d)return "—";
     const net=mixEndMargins(d,l.plan,rearReserveMm);
-    return [net.head,net.rear].map(u.length).join(" / ")+" "+u.lengthUnit;
+    return [net.head,net.rear].map(lengthValue).join(" / ")+" "+u.lengthUnit;
   };
   // This is a display cue, independent of acceptance and release decisions.
-  const near=(margin:number)=>margin>=0&&margin<=Math.max(10,load?.plan.clearance??0);
+  const near=(margin:number,clearance=load?.plan.clearance??0)=>margin>=0&&margin<=Math.max(10,clearance);
+  function endSummary(loads:MixLoad[]){
+    // Report a real pair from the tightest vehicle, never combine the two
+    // minima from different containers or substitute zeros for unknowns.
+    const rows=loads.flatMap((l,i)=>{
+      const d=l.screen?.door;
+      if(!d)return [];
+      const m=mixEndMargins(d,l.plan,rearReserveMm);
+      return [{l,i,d,slack:Math.min(m.head,m.rear)}];
+    });
+    if(!rows.length||rows.length!==loads.length)return null;
+    const {l,i,d,slack}=rows.reduce((a,b)=>a.slack<=b.slack?a:b);
+    const tight=near(slack,l.plan.clearance);
+    return <span className={css.endSummary} data-testid="mix-end-summary" data-alert={tight||slack<0}>
+      <span>{loads.length>1&&<bdi>#{i+1} · </bdi>}{t.endGaps}</span>
+      <bdi dir="ltr">{lengthValue(d.head)} / {distance(d.rear)}</bdi>
+      <span>{t.netEnd}</span>
+      <bdi dir="ltr">{afterReserve(l)}</bdi>
+      {tight&&<span>{endCaution[language]}</span>}
+    </span>;
+  }
+  function peakSummary(loads:MixLoad[]){
+    const rows=loads.flatMap((l,i)=>l.screen?.support?[{...l.screen.support,i}]:[]);
+    if(!rows.length||rows.length!==loads.length)return null;
+    const peak=rows.reduce((a,b)=>a.peakKg>=b.peakKg?a:b);
+    if(!peak.peakKg)return null;
+    const weight=fromKilograms(peak.peakKg,u.weightUnit).toLocaleString(locale,{maximumFractionDigits:u.weightUnit==="kg"?2:6});
+    return <span className={css.peak} data-testid="mix-peak">
+      {loads.length>1&&<bdi>#{peak.i+1} · </bdi>}{tr("全柜上压峰值","Peak top load")} · <bdi>{peak.peakSku}</bdi> <bdi dir="ltr">{weight} {u.weightUnit}</bdi>
+      {peak.unknown>0&&<StatusBadge tone="warning">{tr(...REVIEW_TITLES.bearing)} · {tr(...REVIEW_STATES.unverified)}</StatusBadge>}
+    </span>;
+  }
   function inspectionValues(l:MixLoad){
     const d=l.screen?.door,g=l.screen?.gaps;
-    const size=(...mm:number[])=>mm.map(u.length).join(" / ")+" "+u.lengthUnit;
+    const size=(...mm:number[])=>mm.map(lengthValue).join(" / ")+" "+u.lengthUnit;
     return [
       d?size(d.left,d.right):"—",d?size(d.extraSide):"—",d?size(d.top):"—",size(l.plan.clearance),
       g?size(g.single,g.cumulative):"—",g?.walls?size(g.walls.sideMm,g.walls.endMm):"—",
@@ -394,7 +426,8 @@ export function LoadMix({request,plan,custom,back}:Props){
           <span className={css.track}><i style={{width:pctBar(p.utilization)}}/></span>
           <span>{t.added} {p.added} · {t.moves} {p.moves}</span>
           <span><StatusBadge tone={badge(p.missing)}>{t.missing} {p.missing}</StatusBadge> <StatusBadge tone={p.issues?"danger":p.unknown?"warning":"neutral"}>{p.issues?t.blocked:p.unknown?t.unknown:t.ok}</StatusBadge></span>
-          {p.loads.every(l=>l.screen?.door)&&<span>{actual} · <bdi dir="ltr">{distance(Math.min(...p.loads.map(l=>l.screen!.door!.rear)))}</bdi></span>}
+          {endSummary(p.loads)}
+          {peakSummary(p.loads)}
           {p.loads.some(l=>l.screen?.door&&l.screen.door.extraSide<=.0001)&&<span><StatusBadge tone="warning">{t.noMargin}</StatusBadge></span>}
           {!!p.failures&&<span><StatusBadge tone="danger">{t.review} · {t.checkFailed} {p.failures}</StatusBadge></span>}
         </button>)}
@@ -419,6 +452,7 @@ export function LoadMix({request,plan,custom,back}:Props){
           <span>{actual} <bdi dir="ltr">{distance(door.rear)}</bdi></span>
           <span>{minimum} · <bdi>{reserved?distance(margins.minimum):auto}</bdi></span>
           {reserved&&<span data-alert={near(margins.rear)}>{extra} <bdi dir="ltr">{distance(margins.rear)}</bdi></span>}
+          {peakSummary([load])}
         </div>}
         <dl>{inspectionValues(load).map((value,i)=>{
           const tight=door&&(i===1&&door.extraSide<=.0001||i===2&&door.top<=load.plan.clearance+.0001||

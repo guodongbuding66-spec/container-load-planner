@@ -17,6 +17,15 @@ function fixture(){
 }
 
 describe("vehicle-specific consolidation review",()=>{
+  it("shows static load and missing ratings only for a complete scan",()=>{
+    const {plan,checks}=fixture();
+    const gaps=checks.transportGaps!;
+    const supportReview={peakKg:573.75,peakSku:"B",unknown:7,spanning:0,examples:[]};
+    const scan=(complete:boolean)=>mixScreen(plan,{...checks,transportGaps:{...gaps,complete,supportReview}});
+    expect(scan(true).support).toEqual({peakKg:573.75,peakSku:"B",unknown:7});
+    expect(scan(false).support).toBeUndefined();
+    expect(mixScreen(plan,{...checks,transportGaps:undefined}).support).toBeUndefined();
+  });
   it("counts clearance once, distinguishes extra width and preserves signed deficits",()=>{
     const {plan,checks,box}=fixture();
     expect(mixScreen(plan,checks).door).toEqual({left:40,right:1660,top:1300,head:210,rear:plan.container.length-1210,extraSide:30});

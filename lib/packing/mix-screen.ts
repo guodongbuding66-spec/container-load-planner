@@ -8,6 +8,8 @@ import {transportWallScreenDepths} from "./transport-gaps";
 export type MixScreen = {
   door?: {left:number; right:number; top:number; extraSide:number; head:number; rear:number};
   gaps?: {single:number; cumulative:number; walls?:{sideMm:number;endMm:number}};
+  /** Static top load from the same complete support review as the displayed layout. */
+  support?: {peakKg:number; peakSku:string; unknown:number};
   securing:ReviewState;
 };
 
@@ -48,6 +50,9 @@ export function mixScreen(plan:PackingResult,checks:PlanReview):MixScreen{
     gaps:g?.complete?{
       single:g.largestInternalMm,cumulative:g.maxCumulativeMm,
       walls:g.closedWalls?transportWallScreenDepths(g):undefined,
+    }:undefined,
+    support:g?.complete&&g.supportReview ? {
+      peakKg:g.supportReview.peakKg,peakSku:g.supportReview.peakSku,unknown:g.supportReview.unknown,
     }:undefined,
     securing:checks.checks.find(c=>c.id==="securing")?.state??"unverified",
   };
