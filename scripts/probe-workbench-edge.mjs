@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {mkdir,writeFile} from "node:fs/promises";
 import {setTimeout as sleep} from "node:timers/promises";
 import {chromium, request, expect} from "@playwright/test";
-import {workbenchHost as host, edgeAssets, checkAsset} from "./workbench-edge.mjs";
+import {workbenchHost as host, edgeAssets, checkAsset, summarizeStartup} from "./workbench-edge.mjs";
 
 const [commit, flag] = process.argv.slice(2);
 assert.match(commit, /^[a-f0-9]{40}$/);
@@ -41,16 +41,21 @@ async function checkStartup(languages) {
       const active=new Map();
       page.on("pageerror",()=>++row.errors);
       page.on("request",r=>{
-        const path = new URL(r.url()).pathname;
+        const {pathname:path,search} = new URL(r.url());
         if (!/\/(workbench-(?:main|vendor)-|locale-|dict-)|\.css$/.test(path) && path!=="/app")return;
-        if (path!=="/app")row.requests.push(path);
-        const asset={path,start:Date.now()-clock.start};
+        // A bounded recovery must be visible in evidence. Keep the ordinary
+        // duplicate-request check strict and never record arbitrary queries.
+        const retry=/^\?(?:dictionary-)?retry=1$/.test(search);
+        const name=retry?path+search:path;
+        if (path!=="/app")row.requests.push(name);
+        const asset={path:name,start:Date.now()-clock.start};
         active.set(r,asset);
         row.resources.push(asset);
       });
       page.on("response",r=>{
         const asset=active.get(r.request());
-        if(asset)Object.assign(asset,{first:Date.now()-clock.start,status:r.status(),pop:pop(r.headers())});
+        if(asset)Object.assign(asset,{first:Date.now()-clock.start,status:r.status(),pop:pop(r.headers()),
+          cache:r.headers()["cf-cache-status"]??null,encoding:r.headers()["content-encoding"]??null});
       });
       page.on("requestfinished",r=>{
         const asset=active.get(r);
@@ -80,10 +85,18 @@ async function checkStartup(languages) {
       await expect(page.locator("dialog.command-palette-dialog[open] [role=combobox]")).toBeFocused({timeout:6000});
       await page.keyboard.press("Escape");
       assert.equal(row.errors,0);
-      assert.equal(row.requests.filter(r=>r.includes("/locale-")).length,row.lang==="en"?0:1);
+      assert.equal(row.requests.filter(r=>r.includes("/locale-")&&!r.includes("?")).length,row.lang==="en"?0:1);
       assert.equal(row.requests.length,new Set(row.requests).size);
+      row.retries=row.requests.filter(r=>r.includes("?"));
+      for (const name of row.retries) {
+        const original=name.split("?")[0];
+        assert.ok(row.requests.indexOf(original)>=0&&row.requests.indexOf(original)<row.requests.indexOf(name));
+        assert.equal(row.retries.filter(r=>r.startsWith(original+"?")).length,1);
+      }
       console.log("[edge-session]", JSON.stringify(row));
     }));
+    // Keep a compact, privacy-safe critical path even when readiness times out.
+    for(const {row} of pages)row.startup=summarizeStartup(row.resources,row.ready);
     for(const result of observed) if (result.status==="rejected") throw result.reason;
   } finally {await browser.close();}
 }

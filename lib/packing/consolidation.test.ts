@@ -1,4 +1,5 @@
 import {mixVehicleForReserve} from "./mix-reserve";
+import {topReserveCopy} from "./mix-reserve-copy";
 import {mixWords} from "./mix-copy";
 import {SUPPORTED_LANGUAGES} from "./ui-registry";
 import {describe,expect,it} from "vitest";
@@ -18,6 +19,44 @@ function input(...lines:MixLine[]):MixInput{
  lines,options:[{container:small,rate:90}],limit:3};
 }
 describe("step eight",()=>{
+ it("rejects invalid or unmeasurable overhead clearance instead of silently substituting zero",()=>{
+   const q=input(row("fixed"));
+   for(const v of [NaN,Infinity,-1,1e6+1,null,"97"]){
+     expect(()=>compareMix({...q,topReserveMm:v as number})).toThrow("invalid");
+   }
+   for(const c of [{...small,loadingAccess:"open" as const},{...small,doorHeight:NaN},{...small,doorHeight:97}]){
+     expect(()=>compareMix({...q,options:[{container:c,rate:null}],topReserveMm:97})).toThrow("topReserve");
+   }
+   for(const language of SUPPORTED_LANGUAGES){
+     expect(topReserveCopy[language.code].every(x=>x.trim().length>0)).toBe(true);
+   }
+ });
+ it("repacks shorter courses into a second vehicle and reports the original physical door",()=>{
+   const cargo=row("low",4);
+   cargo.product.height=480;
+   const q=input(cargo);
+   expect(compareMix(q).plans.some(p=>p.loads.length===1&&!p.missing)).toBe(true);
+   const solutions=compareMix({...q,topReserveMm:97}).plans;
+   expect(solutions.some(p=>p.loads.length===2&&!p.missing)).toBe(true);
+   for(const p of solutions)for(const l of p.loads){
+     expect(l.screen?.door?.top).toBeGreaterThanOrEqual(97);
+     expect(l.plan.container.doorHeight).toBe(1000);
+     expect(l.plan.container.height).toBe(1000);
+     expect(l.plan.validation.valid).toBe(true);
+   }
+ });
+ it("enforces all three minima and accepts equality with the overhead reserve, including base clearance",()=>{
+   const cargo=row("fixed");
+   Object.assign(cargo.product,{height:903,width:950});
+   const q=input(cargo);q.request.clearance=10;
+   const req={...q,headReserveMm:31,rearReserveMm:650,topReserveMm:97};
+   for(const p of compareMix(req).plans)for(const l of p.loads){
+     expect(l.screen?.door?.top).toBe(97);
+     expect(l.screen?.door?.head).toBeGreaterThanOrEqual(31);
+     expect(l.screen?.door?.rear).toBeGreaterThanOrEqual(650);
+   }
+   expect(()=>compareMix({...req,topReserveMm:97.0001})).toThrow("topReserve");
+ });
  it("enforces a physical front gap on every load, separately from the rear",()=>{
    const q=input(row("loose",1));
    for(const n of [-1,NaN,Infinity,1e6+1,null]){
@@ -114,6 +153,25 @@ describe("step eight",()=>{
   expect(()=>compareMix(input(a,b))).toThrow("kit");
   b.stop=1000;
   expect(()=>compareMix(input(a,b))).toThrow("invalid");
+ });
+ it("checks the top of a prepared pallet against the original physical door",()=>{
+  const a=row("pallet");
+  Object.assign(a.product,{length:800,width:600,height:500});
+  a.handling="pallet";
+  const q=input(a);
+  q.request.palletBuild={...DEFAULT_PALLET_BUILD,maxPallets:1,primaryRule:{maxPallets:1,cartonLimit:1}};
+  const c=CONTAINER_PRESETS[0];
+  q.request.container=c;q.options[0].container=c;
+  const measured=compareMix(q).plans[0].loads[0].screen!.door!.top;
+  expect(measured).toBeLessThan(c.doorHeight-500);
+  const plans=compareMix({...q,topReserveMm:measured}).plans;
+  expect(plans.length).toBeGreaterThan(0);
+  for(const p of plans)for(const load of p.loads){
+    expect(load.plan.container.doorHeight).toBe(c.doorHeight);
+    expect(load.screen?.door?.top).toBeGreaterThanOrEqual(measured);
+    expect(load.plan.placements[0].palletIds?.length).toBe(1);
+  }
+  expect(()=>compareMix({...q,topReserveMm:measured+1})).toThrow("topReserve");
  });
  it("debits shared pallets and combines loose and prepared items",()=>{
   const a=row("a",2),b=row("b",1);

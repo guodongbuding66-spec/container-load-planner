@@ -9,8 +9,10 @@ export function validRearReserve(value:unknown):value is number {
 /** The entered distance includes the ordinary rear wall clearance. The
  * engine's equipment allowance, in contrast, is additional to that gap.
  * Return no equipment if a requested rear-door measurement is unavailable. */
-export function mixVehicleForReserve(container:ContainerSpec,clearance:number,rearReserveMm:number,maneuver:boolean):ContainerSpec|undefined {
-  if(!validRearReserve(rearReserveMm))return;
+export function mixVehicleForReserve(container:ContainerSpec,clearance:number,rearReserveMm:number,maneuver:boolean,topReserveMm=0):ContainerSpec|undefined {
+  if(!validRearReserve(rearReserveMm)||!validRearReserve(topReserveMm))return;
+  if(topReserveMm>0&&(container.loadingAccess==="open"||maneuver||uldProfile(container)||
+      !Number.isFinite(container.doorHeight)||container.doorHeight<=Math.max(topReserveMm,clearance)))return;
   if(!rearReserveMm)return container;
   if(container.loadingAccess==="open"||maneuver||uldProfile(container))return;
   const extra=rearReserveMm-clearance;

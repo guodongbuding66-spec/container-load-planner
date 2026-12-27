@@ -50,17 +50,21 @@ describe("mix draft",()=>{
   });
   it("round-trips the physical door allowance and accepts older drafts",async()=>{
     const old=await save();
+    expect((await read(old)).topReserveMm).toBeUndefined();
     expect((await read(old)).rearReserveMm).toBeUndefined();
     for(const rearReserveMm of [0,.0001,602.125,1e6]){
-      const text=await saveMixDraft(request,plan,{...state,rearReserveMm,headReserveMm:rearReserveMm});
+      const text=await saveMixDraft(request,plan,{...state,rearReserveMm,headReserveMm:rearReserveMm,topReserveMm:rearReserveMm});
       expect((await read(text)).rearReserveMm).toBe(rearReserveMm);
+      expect((await read(text)).topReserveMm).toBe(rearReserveMm);
       expect((await read(text)).headReserveMm).toBe(rearReserveMm);
     }
     for(const rearReserveMm of [-1,1e6+1,Infinity,NaN]){
+      await expect(saveMixDraft(request,plan,{...state,topReserveMm:rearReserveMm})).rejects.toThrow();
       await expect(saveMixDraft(request,plan,{...state,rearReserveMm})).rejects.toThrow();
       await expect(saveMixDraft(request,plan,{...state,headReserveMm:rearReserveMm})).rejects.toThrow();
     }
     for(const bad of [null,false,-.1,"600",1000001,{},[]]){
+      await expect(read(JSON.stringify({...JSON.parse(old),topReserveMm:bad}))).rejects.toThrow();
       await expect(read(JSON.stringify({...JSON.parse(old),rearReserveMm:bad}))).rejects.toThrow();
     }
   });

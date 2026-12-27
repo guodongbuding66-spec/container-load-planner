@@ -30,7 +30,13 @@ export async function verifyAutomaticQuantities(page, capture) {
     .filter({ visible: true });
   const openCarton = async sku => {
     const card = page.locator(".mobile-cargo-card > summary").filter({ hasText: sku });
-    if (await card.isVisible() && !await quantity(sku).isVisible()) await card.click();
+    // A new stage can be selected before its deferred cargo rows mount.
+    // Wait for the actual responsive control before deciding whether to
+    // expand the mobile summary. Still require the real input and its value.
+    const field = quantity(sku);
+    await card.filter({ visible: true }).or(field).first().waitFor();
+    if (!await field.isVisible()) await card.click();
+    await field.waitFor();
   };
 
   await page.reload({ waitUntil: "domcontentloaded" });

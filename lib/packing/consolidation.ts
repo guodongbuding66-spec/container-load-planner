@@ -19,12 +19,12 @@ export type Scope="balance"|"fill"|"all";
 export type Handling="inherit"|"loose"|"pallet";
 export type MixLine={product:ProductInput; extra:boolean; required:boolean; group:string; handling:Handling; stop:number; loose:number};
 export type Vehicle={container:ContainerSpec; rate:number|null};
-export type MixInput={compareAuto?:boolean; rearReserveMm?:number; headReserveMm?:number; request:PackingRequest; scope:Scope; lines:MixLine[]; options:Vehicle[]; limit:number};
+export type MixInput={compareAuto?:boolean; rearReserveMm?:number; headReserveMm?:number; topReserveMm?:number; request:PackingRequest; scope:Scope; lines:MixLine[]; options:Vehicle[]; limit:number};
 export type MixLoad={screen?:MixScreen; plan:PackingResult; products:ProductInput[]; route:"ok"|"blocked"|"unknown"; routeReason?:PathIssue["reason"]|"limit"; failedChecks?:ReviewCheck["id"][]; moves:number; rate:number|null};
 export type MixPlan={autoLayout?:boolean; loads:MixLoad[]; left:number[]; missing:number; added:number; utilization:number; freight:number|null; moves:number; issues:number; unknown:number; failures:number};
 export type MixReport={plans:MixPlan[]; attempts:number; limited:boolean; rejected:number};
 export type MixGoal="space"|"money"|"handling";
-export type MixError="invalid"|"kit"|"none"|"rearReserve"|"headReserve"|"failed";
+export type MixError="invalid"|"kit"|"none"|"rearReserve"|"headReserve"|"topReserve"|"failed";
 
 export const boxVolume=(p:ProductInput)=>p.length*p.width*p.height;
 export function orderScope(request:PackingRequest,plan:PackingResult,scope:Scope){
@@ -94,8 +94,8 @@ export function mixCompare(goal:MixGoal,a:MixPlan,b:MixPlan){
 }
 
 function prepare(input:MixInput) {
-  const {request,lines,options,limit,rearReserveMm=0}=input;
-  if(!validRearReserve(rearReserveMm)||!validRearReserve(input.headReserveMm===undefined?0:input.headReserveMm))throw Error("invalid");
+  const {request,lines,options,limit,rearReserveMm=0,headReserveMm=0,topReserveMm=0}=input;
+  if(!validRearReserve(rearReserveMm)||!validRearReserve(headReserveMm)||!validRearReserve(topReserveMm))throw Error("invalid");
   if(input.scope==="fill"&&(options.length!==1||options[0].container.id!==request.container.id||lines.some(l=>!l.extra&&!l.required)))throw Error("invalid");
   const ids=new Set(lines.map(l=>l.product.id));
   if(request.mode!=="mixed"||!lines.length||ids.size!==lines.length||!options.length||new Set(options.map(v=>v.container.id)).size!==options.length||!Number.isInteger(limit)||limit<1||limit>40||
@@ -178,12 +178,12 @@ function summarize(lines:MixLine[],loads:MixLoad[]):MixPlan{
 
 export function compareMix(input:MixInput,progress?:(done:number)=>void):MixReport{
   const {base,groups,kits}=prepare(input);
-  const {lines,scope,rearReserveMm=0,headReserveMm=0}=input;
+  const {lines,scope,rearReserveMm=0,headReserveMm=0,topReserveMm=0}=input;
   const options=input.options.flatMap(v=>{
-    const container=mixVehicleForReserve(v.container,base.clearance,rearReserveMm,!!base.accessConfig?.maneuver);
+    const container=mixVehicleForReserve(v.container,base.clearance,rearReserveMm,!!base.accessConfig?.maneuver,topReserveMm);
     return container?[{...v,container}]:[];
   });
-  if(!options.length)throw Error("rearReserve");
+  if(!options.length)throw Error(topReserveMm>0?"topReserve":"rearReserve");
   const limit=scope==="fill"?1:input.limit;
   const required=lines.map(l=>l.required);
   const obligations=new Set(lines.filter(l=>l.required).map(l=>l.product.id));
@@ -246,6 +246,10 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
     });
     // Recheck the physical result including pallet overhang. A missing
     // measurement cannot satisfy an explicit minimum, even on a mixed fleet.
+    if(topReserveMm>0&&plan.loads.some(({screen,plan:p})=>!screen?.door||
+       !(screen.door.top+1e-7>=Math.max(topReserveMm,p.clearance)))){
+      rejected++;return;
+    }
     if(rearReserveMm>0&&plan.loads.some(({screen,plan:p})=>!screen?.door||
       screen.door.rear+1e-7<Math.max(rearReserveMm,p.clearance+(p.container.rearDoorClearanceMm??0)))){
       rejected++;return;
@@ -267,6 +271,20 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
         for(const option of choices)if(!exhausted())remember([option],autoLayout);
       }
     }
+  }
+  // The generic solver only knows the standard clearance. Restrict its
+  // search envelope, then restore and validate against the real equipment.
+  // Leave fixed site geometry intact and apply the final screen in all cases.
+  function packWithinDoor(work:PackingRequest, allow:()=>boolean):PackingResult {
+    const c=work.container;
+    if(topReserveMm<=work.clearance||c.exclusions?.length)
+      return alignMixDoor(work,packLoadingWorkflow(work),allow);
+    const limit=c.doorHeight-(topReserveMm-work.clearance);
+    const search={...work,container:{...c,height:Math.min(c.height,limit),doorHeight:limit}};
+    const trial=alignMixDoor(search,packLoadingWorkflow(search),allow);
+    if(!trial.validation.valid||!trial.placements.length)throw Error("topReserve");
+    const restored=restorePackingSnapshot(work,trial);
+    return {...restored,warnings:trial.warnings};
   }
   // Same-group rows are indivisible, unlike a kit that can ship several complete sets.
   const completions=new Set<string>();
@@ -295,15 +313,15 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
         // layout. A failed quick probe is not evidence of infeasibility.
         let checks=0;
         const capChecks=kind==="reserve-pickup"?2200:900;
-        full=completeMixOffer(work,()=>++checks<=capChecks&&!exhausted());
+        full=completeMixOffer(work,()=>++checks<=capChecks&&!exhausted(),topReserveMm);
         if(!full)return;
       }else if(solids&&(kind==="auto-layout"||kind==="normal")&&!cap&&
          work.workflow==="direct"&&(!work.loadingRules||work.loadingRules.layout==="auto")&&
          !completions.has(option.container.id)){
         completions.add(option.container.id);
-        full=completeMixOffer(work,()=>!exhausted());
+        full=completeMixOffer(work,()=>!exhausted(),topReserveMm);
       }
-      const plan=full??alignMixDoor(work,packLoadingWorkflow(work),()=>{
+      const plan=full??packWithinDoor(work,()=>{
         if(exhausted())return false;
         attempts++;progress?.(attempts);return true;
       });
@@ -356,7 +374,7 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
       // the validator to find cartons from other vehicles in this one.
       const products=work.products.map(p=>p.mustLoad?{...p,mustLoad:false}:p);
       const alternatives:PackingResult[]=[];
-      const plan=improveMixLoad({...work,products},l.plan,()=>!exhausted(),compareEnds,alternatives);
+      const plan=improveMixLoad({...work,products},l.plan,()=>!exhausted(),compareEnds,alternatives,topReserveMm);
       const selected=validateLayout(l,work,products,plan);
       if(choices)for(const candidate of alternatives){
         if(exhausted())break;
@@ -643,6 +661,6 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
       for(const v of options)run([v],"solo",i);
     }
   }
-  if(!plans.length)throw Error(headReserveMm>0?"headReserve":rearReserveMm>0?"rearReserve":"none");
+  if(!plans.length)throw Error(topReserveMm>0?"topReserve":headReserveMm>0?"headReserve":rearReserveMm>0?"rearReserve":"none");
   return {plans,attempts,limited,rejected};
 }

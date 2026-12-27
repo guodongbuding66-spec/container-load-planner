@@ -1,5 +1,23 @@
 import type {UiLanguage} from "./ui-registry";
 
+// A total physical gap, measured from the top of the highest load unit.
+export const topReserveCopy:Record<UiLanguage,readonly [minimum:string,help:string,extra:string,error:string]>={
+  zh:["门顶最小净距","从最高装载单元顶部量到门框下沿，含基础预留。0 为自动。","门顶额外余量","未找到满足全部条件的方案。请核对门洞高度、三处净距和堆叠限制。"],
+  "zh-TW":["門頂最小淨距","從最高裝載單元頂部量至門框下緣，含基本預留。0 為自動。","門頂額外餘量","找不到符合所有條件的方案。請核對門洞高度、三處淨距及堆疊限制。"],
+  en:["Minimum overhead door clearance","From the highest load unit to the underside of the door frame, including the base clearance. 0 = automatic.","Spare overhead clearance","No plan found that meets all constraints. Check the door height, all three clearances and stacking limits."],
+  de:["Mindestabstand zum Türsturz","Von der höchsten Ladeeinheit bis zur Unterkante des Türsturzes, einschließlich Grundabstand. 0 = automatisch.","Abstandsreserve zum Türsturz","Kein passender Plan gefunden. Bitte Türhöhe, alle drei Abstände und Stapelgrenzen prüfen."],
+  fr:["Jeu minimal sous le linteau","Du haut de la plus haute unité de charge au dessous du linteau, marge de base incluse. 0 = automatique.","Jeu supplémentaire sous le linteau","Aucun plan ne satisfait toutes les contraintes. Vérifiez la hauteur de porte, les trois dégagements et les limites de gerbage."],
+  es:["Holgura mínima bajo el dintel","Desde la unidad de carga más alta hasta la parte inferior del dintel, incluido el margen básico. 0 = automático.","Holgura adicional bajo el dintel","No se encontró un plan que cumpla todos los requisitos. Revise la altura de la puerta, las tres holguras y los límites de apilado."],
+  pt:["Folga mínima sob a verga da porta","Do topo da unidade de carga mais alta até à face inferior da verga, incluindo a folga de base. 0 = automático.","Folga adicional sob a verga","Nenhum plano cumpre todos os requisitos. Verifique a altura da porta, as três folgas e os limites de empilhamento."],
+  it:["Distanza minima sotto l’architrave","Dalla sommità dell’unità di carico più alta al bordo inferiore dell’architrave, margine di base incluso. 0 = automatico.","Margine residuo sotto l’architrave","Nessun piano soddisfa tutti i vincoli. Verifica l’altezza della porta, le tre distanze e i limiti di impilamento."],
+  nl:["Minimale ruimte onder de deurbalk","Van de hoogste laadeenheid tot de onderkant van de deurbalk, inclusief de basismarge. 0 = automatisch.","Extra ruimte onder de deurbalk","Geen passend plan gevonden. Controleer de deurhoogte, alle drie de afstanden en de stapellimieten."],
+  pl:["Minimalny prześwit pod nadprożem","Od góry najwyższej jednostki ładunkowej do dolnej krawędzi nadproża, z uwzględnieniem odstępu podstawowego. 0 = automatycznie.","Dodatkowy prześwit pod nadprożem","Nie znaleziono planu spełniającego wszystkie warunki. Sprawdź wysokość otworu drzwiowego, trzy odstępy i limity piętrzenia."],
+  ja:["扉上枠との最小間隔","最も高い荷姿の上端から扉上枠の下端までの距離です。基本の余白を含み、0 は自動です。","扉上枠までの追加余裕","すべての条件を満たす配置が見つかりません。扉の開口高さ、3 か所の間隔、積み重ね制限を確認してください。"],
+  ko:["문 상단 최소 여유 간격","가장 높이 쌓인 화물의 윗면에서 상단 문틀의 아래쪽까지 거리로 기본 간격을 포함합니다. 0은 자동입니다.","문 상단 추가 여유 간격","모든 조건을 만족하는 배치를 찾지 못했습니다. 출입구 높이, 세 곳의 간격과 적재 제한을 확인하세요."],
+  ru:["Минимальный зазор под дверной перемычкой","От самой высокой точки груза до нижней кромки перемычки с учётом базового зазора. 0 — автоматически.","Запас под дверной перемычкой","Подходящий план не найден. Проверьте высоту дверного проёма, все три зазора и ограничения по штабелированию."],
+  ar:["الحد الأدنى للخلوص العلوي عند الباب","من أعلى وحدة تحميل إلى الحافة السفلية لإطار الباب العلوي، بما في ذلك الخلوص الأساسي. 0 يعني الضبط التلقائي.","الخلوص العلوي الإضافي عند الباب","لم يُعثر على خطة تستوفي جميع الشروط. تحقّق من ارتفاع فتحة الباب والخلوص في المواضع الثلاثة وحدود التكديس."],
+};
+
 export const headCopy:Record<UiLanguage,readonly [string,string,string]>={
   zh:["柜头最小净距","从最深处的柜壁量到货物，含基础预留。0 为自动。","未找到符合柜头净距的方案。请核对两端预留、承压限制和柜数。"],
   "zh-TW":["櫃頭最小淨距","從最深處的櫃壁量到貨物，含基本預留。0 為自動。","找不到符合櫃頭淨距的方案。請核對兩端預留、承壓限制和櫃數。"],

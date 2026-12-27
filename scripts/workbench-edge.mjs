@@ -38,3 +38,19 @@ export function checkAsset(asset, headers, bytes) {
   if (asset.digest) assert.equal(hash.slice(0,24),asset.digest,"Wrong workbench bytes");
   return hash;
 }
+
+// Only include request paths already selected by the startup probe. A hung
+// response has no end timestamp and must not masquerade as a fast transfer.
+export function summarizeStartup(resources,ready) {
+  const pending=[],failed=[];
+  let last;
+  for (const r of resources) {
+    if(r.failed || r.status>=400)failed.push(r.path);
+    else if(!Number.isFinite(r.end))pending.push(r.path);
+    else if((ready==null||r.end<=ready)&&(!last||r.end>last.end))last=r;
+  }
+  return {pending,failed,last:last?.path??null,
+    waitMs:last?.first!=null?last.first-last.start:null,
+    bodyMs:last?.first!=null?last.end-last.first:null,
+    renderMs:last&&ready!=null?ready-last.end:null};
+}

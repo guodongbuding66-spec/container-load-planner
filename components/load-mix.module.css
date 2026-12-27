@@ -133,7 +133,11 @@
 .resultGuide select{min-width:0;max-width:100%;min-height:36px;padding-inline:8px;background:var(--surface);color:inherit;border:1px solid #91a6b6;border-radius:6px;font:inherit;font-size:13px}
 
 .reserve,.rearResult{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;min-width:0;padding:10px 12px;background:color-mix(in srgb,var(--teal) 6%,var(--surface));border-inline-start:3px solid var(--teal);font-size:13px;overflow-wrap:anywhere}
-.reserve{border-radius:8px}
+.reserves{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.reserve{border-radius:8px;align-content:start}
+.reserve label{width:100%;justify-content:space-between}
+.reserve label>span:first-child{flex:1 1 120px}
+@media(max-width:1000px){.reserves{grid-template-columns:1fr}.reserve label{width:auto}}
 .reserve label{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;min-width:0;max-width:100%;font-weight:650}
 .reserve :global(.unit-input){width:156px;max-width:100%;min-width:0}
 .reserve :global(.unit-input) input{min-width:0;width:100%;min-height:36px}

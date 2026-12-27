@@ -56,6 +56,8 @@ const temp=mkdtempSync(join(tmpdir(),"cargofit-locales-"));
 let build;
 try {
   if (existsSync("lib/packing/ui-supplement.ts")) {
+    const {compileWorkbenchSteps} = await import("./compile-workbench-steps.mjs");
+    await compileWorkbenchSteps(temp);
     const {compileBrowserLocales} = await import("./compile-browser-locales.mjs");
     sharedEnv.CARGOFIT_LANGUAGES = JSON.stringify(await compileBrowserLocales(temp));
     sharedEnv.NEXT_PUBLIC_PACKED_LOCALES = "1";
