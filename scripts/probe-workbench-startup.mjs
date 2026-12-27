@@ -229,6 +229,31 @@ try {
   assert.deepEqual(errors, []);
   await context.close();
   console.log("PASS manifest lazy load and retry");
+
+  // An encoder download is mandatory even for an invalid workspace. Never
+  // show the chunk URL, silently ignore validation or require a page reload.
+  const restore = await browser.newPage();
+  await restore.addInitScript(() => localStorage.setItem("cargo-fit-language", "zh"));
+  let downloads = 0;
+  await restore.route("**/mark-encoders*.js", route =>
+    ++downloads <= 2 ? route.abort() : route.continue());
+  await restore.goto(site.url + "/app");
+  await restore.getByTestId("free-placement").first().waitFor();
+  const workspace = restore.locator('input[accept=".json,application/json"]').first();
+  const backup = { name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{") };
+  assert.equal(downloads, 0);
+  await workspace.setInputFiles(backup);
+  const notice = restore.locator(".status-strip");
+  await notice.filter({hasText:/工作区校验模块加载失败/}).first().waitFor();
+  assert.equal(downloads, 2);
+  assert.doesNotMatch(await notice.innerText(), /chunk|_next|https?:/i);
+  await restore.locator("select.language-select").first().selectOption("en");
+  await notice.filter({hasText:/Workspace validation could not load/}).first().waitFor();
+  await workspace.setInputFiles(backup);
+  await notice.filter({hasText:/workspace backup JSON/i}).first().waitFor();
+  assert.equal(downloads, 3);
+  await restore.close();
+  console.log("PASS workspace module retry and localized failure");
 } finally {
   await browser.close();
   await site.close();

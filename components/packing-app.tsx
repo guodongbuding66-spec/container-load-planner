@@ -476,7 +476,7 @@ function Field({ label, unit, children }: { label: string; unit?: string; childr
   );
 }
 
-type WorkbenchNotice = string | {transferFailure:TransferFailure} | CalculationNotice | FieldCopy | {source:string;english:string;sku?:string};
+type WorkbenchNotice = string | {taskFailure:"restoreUnavailable"|"panelFailed"} | {transferFailure:TransferFailure} | CalculationNotice | FieldCopy | {source:string;english:string;sku?:string};
 
 export function PackingApp() {
   const language = useLanguage();
@@ -2008,7 +2008,18 @@ export function PackingApp() {
     setWorkspaceConfirmation(null);
     try {
       if (file.size > MAX_WORKSPACE_BYTES) throw new Error(tt`工作区备份不能超过 ${MAX_WORKSPACE_BYTES / 1024 / 1024} MB。`);
-      const [contents] = await Promise.all([file.text(),prepareBarcodeEncoder()]);
+      // The encoder validates saved marks. Retry a rejected download once
+      // without reading the file twice or applying an unvalidated workspace.
+      const validation = prepareBarcodeEncoder().then(()=>true,async()=>{
+        await new Promise<void>(resolve=>window.setTimeout(resolve,350));
+        if(attempt!==restoreAttempt.current)return false;
+        return prepareBarcodeEncoder().then(()=>true,()=>false);
+      });
+      const [contents,ready] = await Promise.all([file.text(),validation]);
+      if(!ready){
+        if(attempt===restoreAttempt.current)setMessage({taskFailure:"restoreUnavailable"},"error");
+        return;
+      }
       if (attempt !== restoreAttempt.current) return;
       const {inputs:restored,plan:restoredPlan,discardedMeasuredDeckCoordinates}=restoreWorkspaceForEditing(contents);
       if(measuredReview&&(!draftReadBlocked.current||!restoredPlan||restoredPlan.deliveryIdentity||
@@ -2126,7 +2137,7 @@ export function PackingApp() {
     try {
       const csv = await make();
       if (getAppLanguage() !== language) {
-        setMessage(taskCopy(getAppLanguage())("panelFailed"), "error");
+        setMessage({taskFailure:"panelFailed"}, "error");
         return;
       }
       if (revision !== inputRevisionRef.current || (coordinates &&
@@ -2136,7 +2147,7 @@ export function PackingApp() {
       }
       downloadFile(fileName, "\uFEFF" + csv, "text/csv;charset=utf-8");
     } catch {
-      setMessage(taskCopy(getAppLanguage())("panelFailed"), "error");
+      setMessage({taskFailure:"panelFailed"}, "error");
     }
   };
 
@@ -2789,6 +2800,7 @@ export function PackingApp() {
   const noticeStatus = notice.status ?? status;
   const message = notice.text;
   const noticeText = typeof message==="string"?trText(message)
+    : "taskFailure" in message ? task(message.taskFailure)
     : "transferFailure" in message ? transferWarning(message.transferFailure,language)
     : "source" in message
       ? translateUi(message.source,language,message.english).replace("{0}",()=>{
