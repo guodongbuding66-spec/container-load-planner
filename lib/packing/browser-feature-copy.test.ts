@@ -20,6 +20,21 @@ describe("static browser language packs",()=>{
     }
   });
 
+  it("formats selected display rows lazily and refreshes on reinstallation",()=>{
+    const labels=featureCopy(3,{en:{title:"Title"}},(title:string)=>({title}));
+    expect(()=>labels.fr).toThrow("Unprepared");
+    installFeatureCopy("fr",[0,0,0,["Titre"]]);
+    installFeatureCopy("it",[0,0,0,["Titolo"]]);
+    const first=labels.fr;
+    expect(first.title).toBe("Titre");
+    expect(labels.it.title).toBe("Titolo");
+    expect(labels.fr).toBe(first);
+    installFeatureCopy("fr",[0,0,0,["Nouveau"]]);
+    expect(labels.fr.title).toBe("Nouveau");
+    installFeatureCopy("it",[0,0,0,[42]]);
+    expect(()=>labels.it).toThrow("Invalid");
+  });
+
   it("reconstructs exact shared keys with no fallback for missing values",()=>{
     const keys=sharedEnglishKeys({a:"Title",b:"A",c:"Title",d:"Title ",e:"title"});
     expect(keys).toEqual(["A","Title","Title ","title"]);

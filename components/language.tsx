@@ -88,7 +88,11 @@ function activate(language: Language, persist: boolean) {
       notify();
     });
   };
-  load(true);
+  // The saved locale may already have failed before the runtime was
+  // available. In that case this import is the single automatic retry.
+  const early = typeof window !== "undefined" &&
+    (window as Window & {__cargoLocaleFailed?: string}).__cargoLocaleFailed === language;
+  load(!early);
 }
 
 function initialize() {

@@ -29,6 +29,7 @@ import { packLoadingWorkflow } from "./pack-loading";
 import { CONTAINER_PRESETS } from "./presets";
 import { SUPPORTED_LANGUAGES, translateLocaleFromEnglish } from "./ui-locales";
 import { BUILD_METADATA } from "./version-meta";
+import { prepareUiLanguage } from "./ui-supplement";
 import type { PackingRequest, ProductInput } from "./types";
 
 const container40Hq =
@@ -209,6 +210,58 @@ describe("CargoFit v4.1.0 Deep Upgrade Verification (All 10 Source Gaps)", () =>
     expect(rebalance.beforeHeatmaps.floorLoad.cells.length).toBe(20);
     expect(rebalance.afterHeatmaps.floorLoad.cells.length).toBe(20);
     expect(rebalance.rebalancedResult.metrics.loadedCount).toBeGreaterThan(0);
+  });
+
+  it("keeps rounded zone loads, strap estimates, protection and material costs consistent", () => {
+    const base = packLoadingWorkflow(baseRequest);
+    for (const [weight, rating] of [[43, 2000], [6000, 2000], [12000, 200], [20000, 1500]]) {
+      const result = { ...base, placements: [{ ...base.placements[0], weight }] };
+      const { ctuReport, materials, lashingZones, securingSequence, totalMaterialCostUsd } =
+        generateFullCargoSecuringPlan(result, { strapLcDan: rating });
+      const straps = lashingZones.reduce((sum, zone) => sum + zone.strapCount, 0);
+      expect(straps).toBe(Math.max(3, Math.ceil(ctuReport.requiredLashingCapacityDan / (rating * 0.75))));
+      expect(ctuReport.recommendedStrapsCount).toBe(straps);
+      expect(ctuReport.cornerProtectorsCount).toBe(straps * 2);
+      expect(materials.find((m) => m.id === "corner-protectors")?.qty).toBe(straps * 2);
+      const belts = materials.find((m) => m.id === "lashing-straps");
+      expect(belts?.qty).toBe(straps);
+      expect(belts?.specEn).toContain("LC " + rating);
+      if (rating !== 2000) expect(belts?.nameEn).not.toContain("2000");
+      expect(materials.find((m) => m.id === "timber-chocking")?.nameZh).toContain("热处理");
+      expect(totalMaterialCostUsd).toBeCloseTo(materials.reduce((s, m) => s + m.qty * m.unitCostUsd, 0), 4);
+      expect(lashingZones.reduce((sum, z) => sum + z.allocatedResidualDan, 0))
+        .toBeCloseTo(ctuReport.requiredLashingCapacityDan, 6);
+      expect(securingSequence[3].detailTemplate.values).toEqual([straps, straps * 2, ctuReport.requiredLashingCapacityDan]);
+      expect(ctuReport.dataCompletenessWarningsEn.length).toBeGreaterThan(0);
+    }
+    for (const strapLcDan of [0, -10, NaN, Infinity, Number.MIN_VALUE]) {
+      expect(() => generateFullCargoSecuringPlan(base, { strapLcDan })).toThrow(RangeError);
+    }
+  });
+
+  it("localizes the five securing steps without dropping quantities or changing technical identifiers", async () => {
+    const plan = generateFullCargoSecuringPlan(packLoadingWorkflow(baseRequest));
+    const labels = [
+      "Estimated residual force by zone", "Straight top removal", "Straight rear-door removal",
+      "Candidate-wide bearing review", "Geometry only; restraint and bearing unverified",
+      ...plan.lashingZones.flatMap((z) => [z.zoneLabelEn, z.lashingTypeEn]),
+      ...plan.securingSequence.flatMap((s) => [s.titleEn, s.detailTemplate.en]),
+      ...plan.materials.map((m) => m.nameEn), plan.disclaimerEn,
+    ];
+    const slots = (text: string) => text.match(/\{\d+\}/g)?.sort() ?? [];
+    for (const { code } of SUPPORTED_LANGUAGES) {
+      if (code === "zh" || code === "en") continue;
+      await prepareUiLanguage(code);
+      for (const key of labels) {
+        const value = translateLocaleFromEnglish(key, code);
+        expect(value, code + " " + key).toBeTruthy();
+        expect(value).not.toBe(key);
+        expect(slots(value!)).toEqual(slots(key));
+        if (key.includes("ISPM-15")) expect(value).toMatch(/ISPM-15.*HT/);
+        if (key.includes("LC 2000")) expect(value).toContain("LC 2000 daN");
+        if (key.includes("bearing")) expect(value).not.toMatch(/rodamientos|palier|軸受|подшипник|Lagerprüfung/i);
+      }
+    }
   });
 
   it("Gap 8 & Gap 9: supports 14 languages including Arabic RTL and generates real plan-driven exports for all 11 shipment documents", () => {

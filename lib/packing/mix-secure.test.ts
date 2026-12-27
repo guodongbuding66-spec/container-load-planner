@@ -287,6 +287,59 @@ describe("reclaim end clearance without increasing the peak",()=>{
   },15000);
 });
 
+it("offers balanced end margins without discarding the lower-pressure 343-carton load",()=>{
+  const request=order([49,49,49,48,48,60,40]);
+  const input:MixInput={
+    request,scope:"balance",limit:1,rearReserveMm:650,options:[{container:request.container,rate:1900}],
+    lines:request.products.map((product,i)=>({
+      product,required:i<5,extra:i>=5,group:"",handling:"loose",loose:product.quantity,stop:0,
+    })),
+  };
+  const unchanged=JSON.stringify(input);
+  const {plans}=compareMix(input);
+  expect(JSON.stringify(input)).toBe(unchanged);
+  const all=plans.filter(p=>!p.left.some(Boolean)&&!p.failures&&!p.issues);
+  const best=[...plans].sort((a,b)=>mixCompare("space",a,b))[0];
+  const next=best.loads[0];
+  const lower=all.find(p=>(p.loads[0].screen?.door?.head??Infinity)<30)!.loads[0];
+  expect(best.added).toBe(100);
+  expect(next.screen?.door?.head).toBeGreaterThanOrEqual(30);
+  expect(next.screen?.door?.rear).toBeGreaterThanOrEqual(670);
+  expect(next.screen?.door?.top).toBeGreaterThanOrEqual(97);
+  expect(trace(next.plan)).toEqual(trace(lower.plan));
+  expect(Math.max(...bearingLoads(lower.plan.placements,lower.products).values())).toBeLessThan(462);
+  expect(Math.max(...bearingLoads(next.plan.placements,next.products).values())).toBeLessThan(574);
+  for(const load of [lower,next]){
+    const work={...request,container:load.plan.container,products:load.products};
+    const restored=restorePackingSnapshot(work,load.plan);
+    expect(restored.placements).toHaveLength(343);
+    expect(restored.validation.valid&&auditAccess(restored).valid).toBe(true);
+    expect(restored.metrics.centerOfGravity.balanced).toBe(true);
+    const checks=reviewPlan(restored,work.products);
+    expect(checks.failed).toBe(0);
+    expect(checks.checks.filter(c=>c.state==="unverified").map(c=>c.id)).toEqual(["bearing","path","securing"]);
+    const screen=mixScreen(restored,checks);
+    expect(screen.gaps!.single).toBeLessThan(TRANSPORT_GAP_REVIEW_MM);
+    expect(screen.gaps!.cumulative).toBeLessThanOrEqual(TRANSPORT_GAP_REVIEW_MM-10);
+    expect(screen.gaps!.walls!.sideMm).toBeLessThanOrEqual(TRANSPORT_WALL_VOID_REVIEW_MM-15);
+    expect(screen.door!.rear).toBeGreaterThanOrEqual(650);
+    expect(screen.door!.head).toBe(request.clearance+Math.min(...restored.placements.map(b=>b.x)));
+    expect(screen.door!.rear).toBe(request.container.length-request.clearance-Math.max(...restored.placements.map(b=>b.x+b.dx)));
+  }
+},60000);
+
+it("rejects a tighter pitch when the increased top load would exceed a rating",()=>{
+  const request=order([49,49,49,48,48,60,40]);
+  request.container={...request.container,rearDoorClearanceMm:640};
+  for(const product of request.products)product.maxTopLoadKg=500;
+  const lower=completeMixOffer(request,()=>true)!;
+  expect(lower.placements).toHaveLength(343);
+  expect(Math.max(...bearingLoads(lower.placements,request.products).values())).toBeLessThan(500);
+  expect(improveMixLoad(request,lower,()=>true,true)).toBe(lower);
+  let calls=0;
+  expect(improveMixLoad(request,lower,()=>++calls<5,true)).toBe(lower);
+},15000);
+
 it("changes only optional pickups when the door allowance no longer fits all 343 cartons",()=>{
   const request=order([49,49,49,48,48,60,40]);
   const input:MixInput={

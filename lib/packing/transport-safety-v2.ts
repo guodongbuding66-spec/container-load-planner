@@ -229,6 +229,13 @@ export interface SecuringSequenceStep {
   titleEn: string;
   detailZh: string;
   detailEn: string;
+  detailTemplate: { zh: string; en: string; values: readonly number[] };
+}
+
+// Keep resolved strings for report consumers and reusable templates for language changes.
+function securingDetail(zh: string, en: string, values: readonly number[]) {
+  const render = (template: string) => template.replace(/\{(\d+)\}/g, (_, i: string) => String(values[Number(i)]));
+  return { detailZh: render(zh), detailEn: render(en), detailTemplate: { zh, en, values } };
 }
 
 export interface FullCargoSecuringPlan {
@@ -256,18 +263,25 @@ export function generateFullCargoSecuringPlan(
   const strapLcDan = options?.strapLcDan ?? 2000;
 
   const voidReport = analyzeSecuringVoids(result);
-  const ctuReport = analyzeCtuSecuring(result, {
+  const estimate = analyzeCtuSecuring(result, {
     mode,
     frictionMu,
     strapLcDan,
     certifiedLashingDataProvided: false,
   });
 
-  const totalStraps = Math.max(2, ctuReport.recommendedStrapsCount);
+  // This plan assigns at least one strap to each of its three zones.
+  // Keep its bill of materials consistent with that allocation.
+  const totalStraps = Math.max(3, estimate.recommendedStrapsCount);
+  const ctuReport = { ...estimate, recommendedStrapsCount: totalStraps, cornerProtectorsCount: totalStraps * 2 };
   const frontStraps = Math.max(1, Math.floor(totalStraps * 0.35));
   const midStraps = Math.max(1, Math.floor(totalStraps * 0.35));
-  const rearStraps = Math.max(1, totalStraps - frontStraps - midStraps);
-  const totalResForce = Math.max(ctuReport.longitudinalResidualForceDan, ctuReport.transverseResidualForceDan);
+  const rearStraps = totalStraps - frontStraps - midStraps;
+  const totalResForce = ctuReport.requiredLashingCapacityDan;
+  // Round cumulative boundaries to tenths so the three displayed amounts add up.
+  const tenths = Math.round(totalResForce * 10);
+  const frontEnd = Math.round(tenths * frontStraps / totalStraps);
+  const midEnd = Math.round(tenths * (frontStraps + midStraps) / totalStraps);
 
   const lashingZones: LashingZoneAllocation[] = [
     {
@@ -277,7 +291,7 @@ export function generateFullCargoSecuringPlan(
       strapCount: frontStraps,
       ratedLcDan: strapLcDan,
       preTensionStfDan: 350,
-      allocatedResidualDan: Number(((totalResForce * frontStraps) / totalStraps).toFixed(1)),
+      allocatedResidualDan: frontEnd / 10,
       lashingTypeZh: "顶压绑带 + 前壁紧贴",
       lashingTypeEn: "Top-over lashing + headboard blocking",
     },
@@ -288,7 +302,7 @@ export function generateFullCargoSecuringPlan(
       strapCount: midStraps,
       ratedLcDan: strapLcDan,
       preTensionStfDan: 350,
-      allocatedResidualDan: Number(((totalResForce * midStraps) / totalStraps).toFixed(1)),
+      allocatedResidualDan: (midEnd - frontEnd) / 10,
       lashingTypeZh: "交叉绑带 + 侧隙充气袋",
       lashingTypeEn: "Cross-lashing + lateral dunnage airbags",
     },
@@ -299,17 +313,17 @@ export function generateFullCargoSecuringPlan(
       strapCount: rearStraps,
       ratedLcDan: strapLcDan,
       preTensionStfDan: 400,
-      allocatedResidualDan: Number(((totalResForce * rearStraps) / totalStraps).toFixed(1)),
+      allocatedResidualDan: (tenths - midEnd) / 10,
       lashingTypeZh: "尾门交叉止滑绑带 + 挡木/撑杆",
-      lashingTypeEn: "Tail-gate loop lashing + timber/cargo bar",
+      lashingTypeEn: "Rear cross-lashing + timber blocking / cargo bar",
     },
   ];
 
   const materials: SecuringMaterialCostItem[] = [
     {
       id: "lashing-straps",
-      nameZh: "聚酯拉紧绑带 (LC 2000 daN)",
-      nameEn: "Polyester Lashing Straps (LC 2000 daN)",
+      nameZh: strapLcDan === 2000 ? "聚酯拉紧绑带 (LC 2000 daN)" : "绑带",
+      nameEn: strapLcDan === 2000 ? "Polyester Lashing Straps (LC 2000 daN)" : "Lashing Straps",
       specZh: `50mm 宽 · 额定 LC ${strapLcDan} daN`,
       specEn: `50mm width · LC ${strapLcDan} daN`,
       qty: totalStraps,
@@ -344,7 +358,7 @@ export function generateFullCargoSecuringPlan(
     },
     {
       id: "timber-chocking",
-      nameZh: "ISPM-15 熏蒸挡木与尾门撑杆",
+      nameZh: "ISPM-15 热处理（HT）挡木与尾门撑杆",
       nameEn: "ISPM-15 HT Timber Chocks & Tail Bars",
       specZh: `尾门净隙 ${voidReport.tailVoidLengthMm} mm`,
       specEn: `Tail void ${voidReport.tailVoidLengthMm} mm`,
@@ -379,36 +393,51 @@ export function generateFullCargoSecuringPlan(
       stepNo: 1,
       titleZh: "铺设底板防滑垫",
       titleEn: "Lay Floor Anti-Slip Mats",
-      detailZh: `清扫柜底并按重货落位铺设约 ${ctuReport.antiSlipMatAreaM2} m² 橡胶防滑垫，提升底面摩擦系数。`,
-      detailEn: `Sweep container floor and lay ~${ctuReport.antiSlipMatAreaM2} m² rubber mats under heavy footprints.`,
+      ...securingDetail(
+        "清扫柜底，在重货下铺约 {0} m² 橡胶防滑垫。",
+        "Clean the floor and lay about {0} m² of rubber mats under heavy cargo.",
+        [ctuReport.antiSlipMatAreaM2],
+      ),
     },
     {
       stepNo: 2,
       titleZh: "紧贴前壁装柜并加垫层隔板",
       titleEn: "Load Flush Against Headboard & Insert Tier Sheets",
-      detailZh: `前段紧贴前壁不留纵隙，跨箱堆叠处加铺 ${ctuReport.dividerBoardsCount} 块层间垫板。`,
-      detailEn: `Block tightly against front wall and place ${ctuReport.dividerBoardsCount} divider boards across mixed stacks.`,
+      ...securingDetail(
+        "前段紧贴前壁，跨箱堆叠处加铺 {0} 块层间垫板。",
+        "Load against the front wall and place {0} divider boards between mixed layers.",
+        [ctuReport.dividerBoardsCount],
+      ),
     },
     {
       stepNo: 3,
       titleZh: "置入侧向充气袋与挡木",
       titleEn: "Insert Lateral Airbags & Timber Blocking",
-      detailZh: `按 1.2m 区段扫描结果置入 ${voidReport.airbagCount} 个充气袋及 ${voidReport.timberBlockingCount} 套侧向挡木，消除横向游隙。`,
-      detailEn: `Install ${voidReport.airbagCount} dunnage airbags and ${voidReport.timberBlockingCount} lateral blocks per 1.2m bay scan.`,
+      ...securingDetail(
+        "根据每 1.2 m 的区段扫描结果，估算需 {0} 个充气袋和 {1} 套侧向挡木。",
+        "The scan of 1.2 m bays suggests {0} dunnage bags and {1} sets of lateral timber blocks.",
+        [voidReport.airbagCount, voidReport.timberBlockingCount],
+      ),
     },
     {
       stepNo: 4,
       titleZh: "分区拉紧绑带并装护角",
       titleEn: "Tension Zoned Lashing Straps with Edge Guards",
-      detailZh: `在前/中/尾三区共布设 ${totalStraps} 条绑带（配 ${ctuReport.cornerProtectorsCount} 个护角），按分配残余力 ${totalResForce} daN 均匀收紧。`,
-      detailEn: `Tension ${totalStraps} straps with ${ctuReport.cornerProtectorsCount} protectors across 3 zones for ${totalResForce} daN residual force.`,
+      ...securingDetail(
+        "三区合计 {0} 条绑带、{1} 个护角。估算残余力 {2} daN，预紧力需现场核验。",
+        "Three zones combined · {0} straps and {1} edge protectors. Estimated residual force {2} daN. Verify pretension on site.",
+        [totalStraps, ctuReport.cornerProtectorsCount, totalResForce],
+      ),
     },
     {
       stepNo: 5,
       titleZh: "尾门防倾倒封堵与拍照留档",
       titleEn: "Tail-Gate Restraint & Final Photo Audit",
-      detailZh: `针对尾门 ${voidReport.tailVoidLengthMm} mm 空隙加装尾门挡杆/交叉绑带，核验封条号并拍照存档。`,
-      detailEn: `Secure ${voidReport.tailVoidLengthMm} mm tail void with cargo bars/cross straps, verify seal, and capture proof photos.`,
+      ...securingDetail(
+        "门端空隙 {0} mm。复核挡杆或交叉绑带，核对封条号并拍照存档。",
+        "Door-end gap {0} mm. Check the cargo bars or cross-lashing, verify the seal number and take photos.",
+        [voidReport.tailVoidLengthMm],
+      ),
     },
   ];
 

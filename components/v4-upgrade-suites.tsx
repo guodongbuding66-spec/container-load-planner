@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { tr } from "./language";
+import { tr, useLanguage } from "./language";
 import { CargoFitStudio } from "./cargofit-studio";
 import type { RoleWorkbenchPreset } from "./v3-visual-suites";
 import type { PackingRequest, PackingResult, ProductInput } from "../lib/packing/types";
@@ -76,6 +76,7 @@ function downloadBlobFile(filename: string, content: string, mime: string) {
 }
 
 export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuitesProps) {
+  useLanguage();
   const baseRequest: PackingRequest = useMemo(() => {
     const needsPallet = result.workflow === "palletized" || result.workflow === "pallet-only";
     return {
@@ -1032,10 +1033,10 @@ export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuite
                   onChange={(e) => setSecuringMode(e.target.value as CtuTransportMode)}
                   style={{ fontSize: 11, padding: "3px 6px", borderRadius: 5, border: "1px solid var(--border, #cbd5e1)" }}
                 >
-                  <option value="sea-area-c">{tr("远洋海运 CTU Area C", "Ocean CTU Area C")}</option>
-                  <option value="sea-area-b">{tr("近海海运 CTU Area B", "Coastal CTU Area B")}</option>
-                  <option value="road">{tr("公路运输 CTU Road", "Road CTU")}</option>
-                  <option value="rail">{tr("铁路运输 CTU Rail", "Rail CTU")}</option>
+                  <option value="sea-area-c">{tr("远洋海运（CTU C 海区）", "Ocean CTU Area C")}</option>
+                  <option value="sea-area-b">{tr("近海海运（CTU B 海区）", "Coastal CTU Area B")}</option>
+                  <option value="road">{tr("公路运输（CTU）", "Road CTU")}</option>
+                  <option value="rail">{tr("铁路运输（CTU）", "Rail CTU")}</option>
                 </select>
                 <strong style={{ fontSize: 12, color: "#16a34a" }}>
                   {tr("固缚耗材总计", "Total Securing Cost")}: ${securingPlan.totalMaterialCostUsd}
@@ -1045,7 +1046,7 @@ export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuite
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 10, fontSize: 11 }}>
               <div style={{ background: "#fff", padding: 10, borderRadius: 8, border: "1px solid var(--border, #e2e8f0)" }}>
-                <strong>{tr("分区绑带拉力分配", "Zoned Lashing Tension Allocation")}</strong>
+                <strong>{tr("各区估算残余力", "Estimated residual force by zone")}</strong>
                 {securingPlan.lashingZones.map((z) => (
                   <div key={z.zoneId} style={{ marginTop: 4, paddingBottom: 4, borderBottom: "1px solid #f1f5f9" }}>
                     <strong>{tr(z.zoneLabelZh, z.zoneLabelEn)}</strong>: {z.strapCount} {tr("条", "straps")} · {z.allocatedResidualDan} daN ({tr(z.lashingTypeZh, z.lashingTypeEn)})
@@ -1065,7 +1066,7 @@ export function V4UpgradeSuites({ result, products, rolePreset }: V4UpgradeSuite
                 <strong>{tr("现场 5 步固定顺序", "5-Step Field Securing Sequence")}</strong>
                 {securingPlan.securingSequence.map((st) => (
                   <div key={st.stepNo} style={{ marginTop: 3, color: "var(--muted, #475569)" }}>
-                    {st.stepNo}. <strong>{tr(st.titleZh, st.titleEn)}</strong> — {tr(st.detailZh, st.detailEn)}
+                    {st.stepNo}. <strong>{tr(st.titleZh, st.titleEn)}</strong> — {tr(st.detailTemplate.zh, st.detailTemplate.en, st.detailTemplate.values)}
                   </div>
                 ))}
               </div>

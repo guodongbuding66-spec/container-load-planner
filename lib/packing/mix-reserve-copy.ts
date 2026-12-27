@@ -19,3 +19,13 @@ export const reserveCopy:Record<UiLanguage,Labels>={
   pl:["Minimalny odstęp przy drzwiach na mocowanie","Podaj całkowitą odległość ładunku od zamkniętych drzwi z uwzględnieniem podstawowego zapasu. Wartość 0 włącza optymalizację automatyczną. Nadal obowiązują surowsze ograniczenia.","Rzeczywisty odstęp przy drzwiach","Zapas ponad wymagane minimum","Automatycznie","Nie znaleziono układu z potwierdzonym odstępem przy drzwiach. Sprawdź rodzaj pojazdu, ilości obowiązkowe i zapas lub dodaj kolejny transport."],
   nl:["Minimale ruimte bij de deuren voor ladingzekering","Vul de totale afstand tussen de lading en de gesloten deuren in, inclusief de basisreserve. Kies 0 voor automatische optimalisatie. Strengere eisen blijven gelden.","Werkelijke afstand tot de deuren","Ruimte boven het minimum","Automatisch","Geen indeling met aantoonbaar voldoende ruimte bij de deuren gevonden. Controleer het voertuig, de verplichte aantallen en de reserve of plan een extra lading."],
 };
+
+export const endCaution:Record<UiLanguage,string>={
+  zh:"端部余量偏小，需复核", "zh-TW":"端部餘量偏小，需複核",
+  en:"Check the small end margin", de:"Geringen Restabstand am Ende prüfen",
+  fr:"Vérifier la faible marge en bout", es:"Revise el escaso margen en el extremo",
+  pt:"Verifique a pequena margem na extremidade", ja:"端部の余裕が小さいため要確認",
+  ko:"끝부분의 여유 공간이 작아 확인이 필요합니다", ar:"تحقّق من ضيق الهامش عند الطرف",
+  ru:"Проверьте малый запас у торца", it:"Verificare il margine ridotto all’estremità",
+  pl:"Sprawdź mały zapas na końcu", nl:"Controleer de kleine marge aan het uiteinde",
+};

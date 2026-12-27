@@ -18,7 +18,6 @@ import { computePlanFingerprint } from "../lib/packing/release-policy";
 import { canIssueMeasuredRepack, measuredRepackDraft } from "../lib/packing/measured-release";
 import { consumeMeasuredReview, MEASURED_REVIEW_HASH, openMeasuredReview, reviewTabText } from "../lib/packing/measured-review-tab";
 import { PUBLIC_WORKBENCH_CASES } from "../lib/packing/industry-cases";
-import { CenterOfGravityMap } from "./center-of-gravity-map";
 import { wrapOrderedNumerals } from "./ordered-numerals";
 import { CommandPalette, type CommandItem } from "./command-palette";
 import { isCommandShortcut } from "../lib/packing/command-search";
@@ -28,11 +27,9 @@ import {ExcelDataGrid} from "./ui/excel-data-grid";
 import {cargoEntryColumns,cargoEntryExportColumns,cargoEntryRows} from "./cargo-entry-columns";
 import {WorkspaceDraftNotice} from "./workspace-draft-notice";
 import {DEMO_PRODUCTS,DEMO_ACCESS,demoPalletBuild,isDemoOrder} from "../lib/packing/demo-order";
-import {CargoSpaceWarnings} from "./cargo-space-warnings";
 import {ROAD_WEIGHT_PRESETS,recommendedPayloadLimitKg,type RoadWeightPreset} from "../lib/packing/trade-compliance";
 import {issueDeliveryIdentity} from "../lib/packing/delivery-identity";
 import {FieldEventError,type FieldCopy} from "../lib/packing/field-notice";
-import {renderFieldNotice} from "../lib/packing/ui-field-notice-render";
 import {oneLayerPalletCeilings} from "../lib/packing/pallet-height";
 import {withPalletRecipe} from "../lib/packing/pallet-recipe";
 import {palletSpecifications} from "../lib/packing/pallet-specifications";
@@ -40,7 +37,6 @@ import type {EngineeringDocument} from "../lib/packing/engineering-checks";
 import type {WeighingRecords} from "../lib/packing/weighing";
 import type {OperationRecords} from "../lib/packing/operations";
 import {guardFieldRevision,lockLoadedFieldPositions,readRevisionFieldRecords,readVersionFieldRecords,rememberFieldRecords,requireKnownFieldHandover,type FieldRecords} from "../lib/packing/field-records";
-import {ContainerAccessorySettings} from "./container-accessory-settings";
 
 import {
   Box,
@@ -92,9 +88,10 @@ import {
   resultDisplayQuantity,
   selectStrategyResult,
 } from "../lib/packing/calculation-state";
-import { buildReadablePlacementCsv, localizePlacementCsv, readablePlacementLabels } from "../lib/packing/readable-placement-csv";
-import { buildPlacementCsv, buildOrderRowsCsv, buildOrderTemplateCsv, parseOrderQuantityCsv, MAX_CSV_BYTES, MAX_CSV_ROWS, parseProductsCsv } from "../lib/packing/csv";
-import { orderSheetLabels, type SheetExample } from "../lib/packing/order-sheet-language";
+import { readablePlacementLabels } from "../lib/packing/readable-placement-labels";
+import { MAX_CSV_BYTES, MAX_CSV_ROWS } from "../lib/packing/spreadsheet-zip";
+import { orderSheetLabels } from "../lib/packing/order-sheet-labels";
+import type { SheetExample } from "../lib/packing/order-sheet-language";
 import {
   calculateReverseCounts,
   combineStrategyResults,
@@ -154,37 +151,27 @@ import { WorkflowTools, type WorkflowToolGroup } from "./workflow-tools";
 import type { GuideTarget } from "../lib/help/topics";
 import {supportsRowTrial} from "../lib/packing/row-trial";
 import type {FleetSnapshot} from "../lib/packing/fleet-tail";
-import { RemainingCapacity } from "./remaining-capacity";
 import { WizardGpuSlot, WizardGpuSurfaces } from "./wizard-gpu-surfaces";
 import { WizardSpacePreview } from "./wizard-space-preview";
 import { usePlanEditor } from "./use-plan-editor";
 import {parseSiteExclusions} from "../lib/packing/site-exclusions";
-import {SiteExclusionSettings} from "./site-exclusion-settings";
+import { SiteExclusionFrame } from "./site-exclusion-frame";
 import {parseVehicleEngineering} from "../lib/packing/vehicle-engineering";
-import { CargoLoadingAllocation } from "./cargo-loading-allocation";
 import { cartonAxisCopy } from "../lib/packing/carton-axis-copy";
-import { CartonExpansion } from "./carton-expansion";
 import { emptyDimensionAllowance as defaultAllowance } from "../lib/packing/dimension-allowance";
 import { canExpandCarton, hasCartonRates, expansionFor, cartonBackupRows, cartonsForCalculation, editableCartons, isCartonExpansionPercent, nominalForCartonTarget, withNominalCartonSizes } from "../lib/packing/carton-expansion";
 import { cartonExpansionLabels } from "../lib/packing/carton-expansion-labels";
 import { WorkbenchUnits } from "./workbench-units";
-import {FreePalletButton} from "./free-pallet-button";
 import {captureRevisedDecks} from "../lib/packing/revised-pallet-layout";
 import {parsePreparedPalletLayout,type PreparedPalletLayout} from "../lib/packing/prepared-pallet-layout";
 import { DEFAULT_PALLET_BUILD, parseLoadingWorkflow, parsePalletBuild } from "../lib/packing/loading-workflow";
 import type { LoadingWorkflow, PalletBuildOptions } from "../lib/packing/types";
 import {parsePalletLayerTemplates,type PalletLayerTemplate} from "../lib/packing/pallet-layer";
-import { PlanReviewPanel, ResultAuditPanel, SecuringReviewSignoffPanel } from "./result-audit-panel";
 import {usePlanReview,useWorkbenchReleasePolicy} from "./use-plan-review";
 import type { PlanReviewEvidence } from "../lib/packing/plan-review";
-import { TransportGapReview } from "./transport-gap-review";
 import { resolveReviewFocus, sharedSupports, type ReviewPick } from "../lib/packing/review-focus";
-import { ReviewFocusStrip } from "./review-focus-strip";
-import {AutomaticPalletSummary} from "./automatic-pallet-summary";
-import {ResultOverview,ViewportEngineeringReview} from "./result-overview";
 import {viewportGeometryText} from "../lib/packing/ui-viewport-review";
 import {hasBlockingInternalCargoGap, hasBlockingWallVoid, transportWallScreenDepths} from "../lib/packing/transport-gaps";
-import {SkuResultSummary} from "./sku-result-summary";
 import { withSetCode } from "../lib/packing/set-utils";
 import { automaticGroups, placedQuantities, resolveKitQuantities, resolvePlacedQuantities } from "../lib/packing/automatic-quantities";
 import { assertPlanAdoption } from "../lib/packing/optimization-source";
@@ -203,8 +190,6 @@ import { manifestCopy } from "../lib/packing/manifest-copy";
 import { FeatureDialog } from "./feature-dialog";
 import { WorkspaceFileMenu } from "./workspace-file-menu";
 
-import { ZeroLoadNotice } from "./cargo-fit-notice";
-import { LoadingShortfall } from "./loading-shortfall";
 import { TransportPicker, transportSpaceName } from "./transport-picker";
 import { LearningHub } from "./learning-hub";
 import { CloudAccount } from "./cloud-account";
@@ -223,6 +208,28 @@ import {catalogName,tr, useLanguage, useInitialLocaleReady, getAppLanguage, tt, 
 
 import { deferredPanel } from "./deferred-panel";
 
+const CenterOfGravityMap = deferredPanel(() => import(/* webpackChunkName: "workbench-review" */ "./center-of-gravity-map").then(m => m.CenterOfGravityMap));
+const RemainingCapacity = deferredPanel(() => import(/* webpackChunkName: "workbench-review" */ "./remaining-capacity").then(m => m.RemainingCapacity));
+const PlanReviewPanel = deferredPanel(() => import(/* webpackChunkName: "workbench-review" */ "./result-audit-panel").then(m => m.PlanReviewPanel));
+const ResultAuditPanel = deferredPanel(() => import(/* webpackChunkName: "workbench-review" */ "./result-audit-panel").then(m => m.ResultAuditPanel));
+const SecuringReviewSignoffPanel = deferredPanel(() => import(/* webpackChunkName: "workbench-review" */ "./result-audit-panel").then(m => m.SecuringReviewSignoffPanel));
+const TransportGapReview = deferredPanel(() => import(/* webpackChunkName: "workbench-review" */ "./transport-gap-review").then(m => m.TransportGapReview));
+const ReviewFocusStrip = deferredPanel(() => import(/* webpackChunkName: "workbench-review" */ "./review-focus-strip").then(m => m.ReviewFocusStrip));
+const AutomaticPalletSummary = deferredPanel(() => import(/* webpackChunkName: "workbench-review" */ "./automatic-pallet-summary").then(m => m.AutomaticPalletSummary));
+const ResultOverview = deferredPanel(() => import(/* webpackChunkName: "workbench-review" */ "./result-overview").then(m => m.ResultOverview));
+const ViewportEngineeringReview = deferredPanel(() => import(/* webpackChunkName: "workbench-review" */ "./result-overview").then(m => m.ViewportEngineeringReview));
+const SkuResultSummary = deferredPanel(() => import(/* webpackChunkName: "workbench-review" */ "./sku-result-summary").then(m => m.SkuResultSummary));
+const ZeroLoadNotice = deferredPanel(() => import(/* webpackChunkName: "workbench-review" */ "./cargo-fit-notice").then(m => m.ZeroLoadNotice));
+const LoadingShortfall = deferredPanel(() => import(/* webpackChunkName: "workbench-review" */ "./loading-shortfall").then(m => m.LoadingShortfall));
+const CargoLoadingAllocation = deferredPanel(() => import(/* webpackChunkName: "workbench-cargo" */ "./cargo-loading-allocation").then(m => m.CargoLoadingAllocation));
+const CartonExpansion = deferredPanel(() => import(/* webpackChunkName: "workbench-cargo" */ "./carton-expansion").then(m => m.CartonExpansion));
+const CargoSpaceWarnings = deferredPanel(() => import(/* webpackChunkName: "workbench-cargo" */ "./cargo-space-warnings").then(m => m.CargoSpaceWarnings));
+const SiteExclusionBody = deferredPanel(() => import(/* webpackChunkName: "workbench-regions" */ "./site-exclusion-settings").then(m => m.SiteExclusionBody));
+const ContainerAccessorySettings = deferredPanel(() => import(/* webpackChunkName: "workbench-regions" */ "./container-accessory-settings").then(m => m.ContainerAccessorySettings));
+const FreePalletButton = deferredPanel(() => import(/* webpackChunkName: "workbench-pallet" */ "./free-pallet-button").then(m => m.FreePalletButton));
+const FieldNoticeText = deferredPanel(() => import(/* webpackChunkName: "workbench-field-notice" */ "./field-notice-text").then(m => m.FieldNoticeText));
+const loadCsvTools = () => import(/* webpackChunkName: "workbench-csv" */ "../lib/packing/csv");
+const loadCoordinateCsv = () => import(/* webpackChunkName: "workbench-csv" */ "../lib/packing/readable-placement-csv");
 const CrewShareButton = deferredPanel(() => import(/* webpackChunkName: "workbench-export" */ "./crew-share-panel").then(m => m.CrewShareButton));
 const ContainerAccessoryManifest = deferredPanel(() => import(/* webpackChunkName: "workbench-export" */ "./container-accessory-manifest").then(m => m.ContainerAccessoryManifest));
 const PalletOrderConsolidationButton = deferredPanel(() => import(/* webpackChunkName: "workbench-export" */ "./pallet-order-consolidation").then(m => m.PalletOrderConsolidationButton));
@@ -2110,29 +2117,55 @@ export function PackingApp() {
     );
   };
 
+  // A slow first download may overlap an edit, strategy switch, or a new
+  // engineering review. Never issue coordinates using a stale release gate.
+  const coordinateRevision = useRef(0);
+  const downloadCsv = async (fileName: string, make: () => Promise<string>, coordinates = false) => {
+    const planRevision = coordinateRevision.current;
+    const revision = inputRevisionRef.current;
+    try {
+      const csv = await make();
+      if (getAppLanguage() !== language) {
+        setMessage(taskCopy(getAppLanguage())("panelFailed"), "error");
+        return;
+      }
+      if (revision !== inputRevisionRef.current || (coordinates &&
+          (planRevision !== coordinateRevision.current || pendingDimensionChangesRef.current.size > 0))) {
+        setMessage(tr("输入已修改，重新计算后可导出。", "Recalculate after editing to export the plan."), "error");
+        return;
+      }
+      downloadFile(fileName, "\uFEFF" + csv, "text/csv;charset=utf-8");
+    } catch {
+      setMessage(taskCopy(getAppLanguage())("panelFailed"), "error");
+    }
+  };
+
   const exportCsv = () => {
     if (!canExport || !result) return;
-    downloadFile(
+    return downloadCsv(
       humanExportFilename(language,"coordinates",result.container.id+" - "+tr("数据","Data"),releasePolicy.draftStamp),
-      `\uFEFF${localizePlacementCsv(buildPlacementCsv(result, releasePolicy.draftStamp), result, language, demoOrder)}`,
-      "text/csv;charset=utf-8",
+      async () => {
+        const [{buildPlacementCsv}, {localizePlacementCsv}] = await Promise.all([loadCsvTools(), loadCoordinateCsv()]);
+        return localizePlacementCsv(buildPlacementCsv(result, releasePolicy.draftStamp), result, language, demoOrder);
+      },
+      true,
     );
   };
 
   const exportReadableCsv = () => {
     if (!canExport || !result) return;
-    downloadFile(
+    return downloadCsv(
       humanExportFilename(language,"coordinates",result.container.id,releasePolicy.draftStamp),
-      `\uFEFF${buildReadablePlacementCsv(result, language, releasePolicy.draftStamp,demoOrder)}`,
-      "text/csv;charset=utf-8",
+      async () => (await loadCoordinateCsv()).buildReadablePlacementCsv(result, language, releasePolicy.draftStamp,demoOrder),
+      true,
     );
   };
   const [readableCsvLabel, fixedCsvLabel] = readablePlacementLabels(language);
 
-  const downloadTemplate = () => {
-    const csv = buildOrderTemplateCsv(language, sheetExample, lengthUnit, weightUnit);
-    downloadFile(`CargoFit-${sheetLabels[sheetExample]}.csv`, "\uFEFF" + csv, "text/csv;charset=utf-8");
-  };
+  const downloadTemplate = () => downloadCsv("CargoFit-" + sheetLabels[sheetExample] + ".csv",
+    async () => (await loadCsvTools()).buildOrderTemplateCsv(language, sheetExample, lengthUnit, weightUnit));
+  const downloadOrderCsv = (rows: ProductInput[]) => downloadCsv("CargoFit-" + sheetLabels.order + ".csv",
+    async () => (await loadCsvTools()).buildOrderRowsCsv(rows.map(p=>localizedOrderRow(p,language)), language));
 
   const importCsv = async (file: File) => {
     if (orderImportActive.current) return;
@@ -2146,8 +2179,8 @@ export function PackingApp() {
     const importRevision = inputRevisionRef.current,importActionRevision=orderImportRevisionRef.current;
     try {
       const excel=file.name.toLowerCase().endsWith(".xlsx");
-      const parsed=orderImportMode==="quantity"?undefined:excel?await importSpreadsheet(file,COLORS):parseProductsCsv(await file.text(),COLORS);
-      const updates=orderImportMode!=="quantity"?undefined:excel?await (await import("../lib/packing/spreadsheet")).parseSpreadsheetQuantities(await file.arrayBuffer()):parseOrderQuantityCsv(await file.text());
+      const parsed=orderImportMode==="quantity"?undefined:excel?await importSpreadsheet(file,COLORS):(await loadCsvTools()).parseProductsCsv(await file.text(),COLORS);
+      const updates=orderImportMode!=="quantity"?undefined:excel?await (await import("../lib/packing/spreadsheet")).parseSpreadsheetQuantities(await file.arrayBuffer()):(await loadCsvTools()).parseOrderQuantityCsv(await file.text());
       if (importRevision !== inputRevisionRef.current || importActionRevision!==orderImportRevisionRef.current || pendingDimensionChangesRef.current.size > 0) throw new Error(tr("导入期间输入发生变化，请完成录入后重新导入。"));
       const inherited=inheritOrderDelivery(products,result?.delivery);
       const next=updates?updateOrderQuantities(inherited,updates):importOrderRows(inherited,parsed!,orderImportMode as "replace"|"append");
@@ -2737,6 +2770,9 @@ export function PackingApp() {
   };
   const releasePolicy = useWorkbenchReleasePolicy(result, resultAudit, planReview ?? null, dirty, hasPendingDimensionChanges, importingOrder);
   const canExport = releasePolicy.canExportDraft && !reviewPending && !reviewUnavailable;
+  useEffect(() => {
+    coordinateRevision.current++;
+  }, [result, canExport, releasePolicy.draftStamp]);
   const activeReview=reviewPending||reviewUnavailable||dirty||hasPendingDimensionChanges||importingOrder ? undefined : planReview ?? undefined;
   const canFormalRelease = releasePolicy.canFormalRelease;
   const printDraftStamp = result && releasePolicy.canExportDraft && !canFormalRelease && releasePolicy.tier === "draft-only"
@@ -2759,7 +2795,7 @@ export function PackingApp() {
           const sku=message.sku?.trim()||tr("未命名产品");
           return language==="ar"?`\u2068${sku}\u2069`:sku;
         })
-      : "kind" in message ? renderFieldNotice(message,language) : renderCalculationNotice(message,language);
+      : "kind" in message ? <FieldNoticeText message={message}/> : renderCalculationNotice(message,language);
   const workStatus = <section className="status-strip" data-status={noticeStatus} aria-live="polite">
     <div className={`status-dot status-${noticeStatus}`} />
     <span>{noticeText}</span>
@@ -3143,7 +3179,7 @@ export function PackingApp() {
               <WizardGpuSlot id="space"><WizardSpacePreview space={container} started={spacePreviewStarted}/></WizardGpuSlot>
             </div>
           </div>
-          {(workflow!=="pallet-only"||!!container.exclusions?.length)&&<SiteExclusionSettings
+          {(workflow!=="pallet-only"||!!container.exclusions?.length)&&<SiteExclusionFrame Editor={SiteExclusionBody}
             container={container} clearance={clearance} only={workflow==="pallet-only"} invalid={invalidNumericFields.size>0}
             resetToken={numericResetVersion} activeAccessoryId={selectedAccessoryId} onSelectAccessory={setSelectedAccessoryId}
             onValidityChange={setNumericFieldValidity} onChange={next=>{setContainer(next);markDirty();}}
@@ -3195,7 +3231,7 @@ export function PackingApp() {
                   </label>
                   <button className="button ghost small" disabled={!hydrated} onClick={() => void downloadExcelTemplate()}><FileSpreadsheet size={15}/>{sheetLabels.download.replace("%", "Excel")}</button>
                   <button className="button ghost small" onClick={downloadTemplate}><Download size={15} />{sheetLabels.download.replace("%", "CSV")}</button>
-                  <button className="button ghost small" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={()=>downloadFile(`CargoFit-${sheetLabels.order}.csv`,"\uFEFF"+buildOrderRowsCsv(inheritOrderDelivery(products,result?.delivery).map(p=>localizedOrderRow(p,language)),language),"text/csv;charset=utf-8")}>{tr("导出订单行 CSV","Export order-row CSV")}</button>
+                  <button className="button ghost small" disabled={hasPendingDimensionChanges||invalidNumericFields.size>0} onClick={()=>downloadOrderCsv(inheritOrderDelivery(products,result?.delivery))}>{tr("导出订单行 CSV","Export order-row CSV")}</button>
                 </div>
               </details>
               <details className="product-examples-menu" name="order-menus"><summary className="button small"><Sparkles size={14}/>{tr("示例与真实记录")}</summary><div className="product-examples-panel">
@@ -3639,7 +3675,7 @@ export function PackingApp() {
             <div className="fill-order-heading">
               <strong>{tr("自动补装结果", "Auto-fill result")}</strong>
               <button type="button" className="button small" disabled={status==="working" || upgradesDisabled || !result.validation.valid || !result.metrics.loadedCount || result.summaries.some(s => s.unloaded > 0)}
-                onClick={() => downloadFile(`CargoFit-${sheetLabels.order}.csv`, "\uFEFF" + buildOrderRowsCsv((expandedOrder ? withNominalCartonSizes(activeProducts,products) : activeProducts).map(p=>localizedOrderRow(p,language)), language), "text/csv;charset=utf-8")}>
+                onClick={() => downloadOrderCsv(expandedOrder ? withNominalCartonSizes(activeProducts,products) : activeProducts)}>
                 <Download size={15} aria-hidden="true"/>{tr("导出补装后订单", "Export filled order")}
               </button>
             </div>

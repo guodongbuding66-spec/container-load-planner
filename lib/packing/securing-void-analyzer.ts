@@ -264,7 +264,10 @@ export function analyzeCtuSecuring(
 ): CtuSecuringReport {
   const coeff = CTU_ACCELERATION_TABLE[input.mode];
   const mu = Math.max(0.1, Math.min(0.8, Number.isFinite(input.frictionMu) ? input.frictionMu : 0.35));
-  const strapLc = Math.max(250, input.strapLcDan ?? 2000);
+  const strapLc = input.strapLcDan ?? 2000;
+  if (!Number.isFinite(strapLc) || strapLc <= 0) {
+    throw new RangeError("strapLcDan must be a finite positive rating");
+  }
   const g = 9.81; // N/kg -> /10 for daN
   const boxes = result.placements;
   const totalCargoMassKg = Number(boxes.reduce((s, b) => s + Math.max(0, b.weight), 0).toFixed(1));
@@ -294,6 +297,9 @@ export function analyzeCtuSecuring(
   const effectiveStrapDan = strapLc * 0.75;
   const recommendedStrapsCount =
     requiredLashingCapacityDan > 0 ? Math.max(2, Math.ceil(requiredLashingCapacityDan / effectiveStrapDan)) : 2;
+  if (!Number.isSafeInteger(recommendedStrapsCount * 2)) {
+    throw new RangeError("Strap and protector counts exceed the supported range");
+  }
   const antiSlipMatAreaM2 = Number(((floorFootprintMm2 / 1_000_000) * 0.35).toFixed(2));
   const cornerProtectorsCount = recommendedStrapsCount * 2;
   const dividerBoardsCount = Math.max(0, Math.floor(result.container.length / 2400) - 1);

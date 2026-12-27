@@ -1,3 +1,4 @@
+export const MAX_CSV_ROWS = 10_000;
 export const MAX_CSV_BYTES = 5 * 1024 * 1024;
 
 /** Validate ZIP directory sizes before ExcelJS inflates any entry. */

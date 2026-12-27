@@ -1,9 +1,11 @@
 import {expect,it} from "vitest";
-import {reserveCopy} from "./mix-reserve-copy";
+import {endCaution,reserveCopy} from "./mix-reserve-copy";
 import {SUPPORTED_LANGUAGES} from "./ui-registry";
 
 it("labels the measured door gap, automatic mode and reserve failures in every workbench language",()=>{
   const languages=SUPPORTED_LANGUAGES.map(l=>l.code);
+  expect(Object.keys(endCaution).sort()).toEqual([...languages].sort());
+  expect(new Set(Object.values(endCaution)).size).toBe(languages.length);
   expect(Object.keys(reserveCopy).sort()).toEqual([...languages].sort());
   for(const lang of languages){
     const fields=reserveCopy[lang];
