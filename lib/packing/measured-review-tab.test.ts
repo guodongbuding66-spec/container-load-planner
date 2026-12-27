@@ -1,3 +1,4 @@
+import {readFileSync} from "node:fs";
 import {afterEach,expect,it,vi} from "vitest";
 import {consumeMeasuredReview,openMeasuredReview,reviewTabText} from "./measured-review-tab";
 import {SUPPORTED_LANGUAGES} from "./ui-registry";
@@ -68,4 +69,14 @@ it("includes separate draft instructions for each supported language",()=>{
     expect(Object.values(labels).every(label=>label.trim().length>0)).toBe(true);
     if(code!=="en")expect(labels.banner).not.toBe(reviewTabText("en").banner);
   }
+});
+
+it("keeps both expired-link paths translatable through hydration and subsequent switches",()=>{
+  const source=readFileSync(new URL("../../components/packing-app.tsx",import.meta.url),"utf8");
+  expect(source).not.toContain("reviewTabText(getAppLanguage()).expired");
+  expect(source.match(/setMessage\(\{reviewFailure:"expired"\},"error"\)/g)).toHaveLength(2);
+  expect(source).toContain('"reviewFailure" in message ? reviewTabText(language)[message.reviewFailure]');
+  const failure={reviewFailure:"expired"} as const;
+  const notices=SUPPORTED_LANGUAGES.map(({code})=>reviewTabText(code)[failure.reviewFailure]);
+  expect(new Set(notices).size).toBe(SUPPORTED_LANGUAGES.length);
 });

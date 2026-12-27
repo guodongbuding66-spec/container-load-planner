@@ -1,5 +1,5 @@
 import type { LoadingRules, PackingResult, PackingStrategy, ProductInput } from "./types";
-import { validatePacking } from "./engine";
+import { validatePacking } from "./engine-core";
 import { applyTypeSupport } from "./loading-rules";
 import { orderDelivery } from "./order-lines";
 import { reviewPlan } from "./plan-review";

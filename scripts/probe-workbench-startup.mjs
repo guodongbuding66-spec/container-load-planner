@@ -19,12 +19,65 @@ try {
     .map(([, href]) => site.url + href));
   assert.ok(startupStyles.size);
   const entry = /\/workbench-main-[a-f0-9]{24}\.js$/;
+  const vendor = /\/workbench-vendor-[a-f0-9]{24}\.js$/;
   const locale = /\/locale-([\w-]+?)\.[a-f0-9]+\.js$/;
   const path = pageSource.match(/<script src="(\/_next\/static\/chunks\/workbench-main-[a-f0-9]{24}\.js)"/)?.[1];
   assert.ok(path && pageSource.includes('fetchPriority="high" href="' + path + '"'));
   const code = await readFile(join(process.argv[2] || "out", path.slice(1)));
   assert.ok(path.endsWith(createHash("sha256").update(code).digest("hex").slice(0,24) + ".js"));
+  const library = pageSource.match(/<script src="(\/[^"]+\/workbench-vendor-[a-f0-9]{24}\.js)"/)?.[1];
+  assert.ok(library && pageSource.includes('fetchPriority="high" href="' + library + '"'));
+  const bytes = await readFile(join(process.argv[2] || "out", library.slice(1)));
+  assert.ok(library.endsWith(createHash("sha256").update(bytes).digest("hex").slice(0,24) + ".js"));
+  // Numeric filenames can also identify on-demand import helpers. Only
+  // forbid IDs registered by the actual two packed startup assets.
+  const bundledIds = new Set([code,bytes].flatMap(data => [...data.toString().matchAll(
+    /webpackChunk_N_E\|\|\[\]\)\.push\(\[\[([\d,]+)\],/g
+  )].flatMap(match => match[1].split(","))));
+  assert.ok(bundledIds.size >= 3, "Could not identify packed startup registrations");
+  // The language and React tree can be mounted while the style request
+  // is still outstanding. A shortcut in this interval used to disappear.
+  for (const cancel of [false,true]) {
+    const page = await browser.newPage({viewport:{width:1440,height:900}});
+    let release;
+    const held = new Promise(resolve => {release=resolve;});
+    const extra=[];
+    await page.addInitScript(()=>localStorage.setItem("cargo-fit-language","en"));
+    await page.route("**/*.css",async route=>{await held;await route.continue();});
+    page.on("request",r=>{
+      const path=r.url();
+      if(r.resourceType()==="script" && !entry.test(path) && !vendor.test(path) && !path.includes("polyfills-"))
+        extra.push(path);
+    });
+    try {
+      await page.goto(site.url+"/app",{waitUntil:"commit"});
+      await page.waitForFunction(()=>document.querySelector("#cargo-workbench-locale-gate")?.waitingForStyles &&
+        document.querySelector('[data-testid="quick-manifest"]:not(:disabled)'));
+      const studio=page.getByTestId("free-placement").first();
+      assert.ok(await studio.isDisabled() && !await studio.isVisible());
+      await page.keyboard.press("Control+k");
+      if(cancel) await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+      assert.deepEqual(extra,[],"Do not queue the 3D preview while the gate waits for CSS");
+      release();
+      await studio.waitFor({state:"visible"});
+      const input=page.locator("dialog.command-palette-dialog[open] [role=combobox]");
+      if (cancel) {
+        await page.waitForTimeout(200);
+        assert.equal(await input.count(),0);
+        await page.keyboard.press("Control+k");
+      }
+      await input.waitFor({timeout:5000});
+      await page.keyboard.press("Escape");
+      await input.waitFor({state:"hidden"});
+    } finally {
+      release();
+      await page.close();
+    }
+  }
+  console.log("PASS command shortcut and cancellation before stylesheet delivery");
   const scenarios = [
+    ["ja", 390, "framework"],
     ["zh", 1440, "stylesheet"], ["ar", 390, "script"], ["de", 1440, "locale"],
     ["en", 390, "http-error"], ["fr", 390, "dictionary-error"],
     ["es", 390, "asset-outage"], ["ko", 1440, "network-recovery"],
@@ -40,10 +93,13 @@ try {
       if (url.includes("mark-encoders")) errors.push("Eager barcode encoder");
       if (req.resourceType() === "stylesheet") styles.push(url);
       if (url.endsWith("?retry=1")) retries.push(url);
-      if (entry.test(url)) entries.push(url);
+      if (entry.test(url) || vendor.test(url)) entries.push(url);
       const match = locale.exec(url);
       if (match) languages.push(match[1]);
-      if (/\/chunks\/(?:main-app|webpack|\d+|app\/(?:layout|app\/page))-[a-f0-9]+\.js$/.test(url)) {
+      const pathname = new URL(url).pathname;
+      const id = pathname.match(/\/chunks\/(\d+)-[a-f0-9]+\.js$/)?.[1];
+      if ((id && bundledIds.has(id)) ||
+          /\/chunks\/(?:main-app|webpack|app\/(?:layout|app\/page))-[a-f0-9]+\.js$/.test(pathname)) {
         errors.push("Original entry fetched alongside merged workbench: " + url);
       }
     });
@@ -67,9 +123,9 @@ try {
     const attempts = [];
     await page.route("**/_next/static/**", async route => {
       const url = route.request().url();
-      const kind = entry.test(url) ? "script" : startupStyles.has(url) ? "stylesheet" : locale.test(url) ? "locale" : "";
+      const kind = entry.test(url) ? "script" : vendor.test(url) ? "framework" : startupStyles.has(url) ? "stylesheet" : locale.test(url) ? "locale" : "";
       const original = url.split("?")[0];
-      if (outage && (entry.test(original) || startupStyles.has(original))) {
+      if (outage && (entry.test(original) || vendor.test(original) || startupStyles.has(original))) {
         attempts.push(url);
         if (offline) return route.fulfill({status: 503, body: "unavailable"});
       }
@@ -99,7 +155,7 @@ try {
       if (outage) {
         const restart = gate.locator("a");
         await restart.waitFor({timeout: 5000});
-        const assets = startupStyles.size + 1;
+        const assets = startupStyles.size + 2;
         await page.waitForFunction(n => performance.getEntriesByType("resource").filter(e => e.name.endsWith("?retry=1")).length === n, assets);
         assert.equal(attempts.length, assets * 2);
         assert.equal(await page.evaluate(() => window.filePosts), 0);
@@ -154,13 +210,13 @@ try {
     await page.keyboard.press("Escape");
     await page.getByTestId("quick-manifest").waitFor();
     assert.equal(await page.locator(".language-select").inputValue(), lang);
-    assert.equal(entries.length, 1);
+    assert.deepEqual(entries.sort(), [site.url+path, site.url+library].sort());
     assert.equal(workers.length, 1, "Hand off the upload worker exactly once");
     assert.equal(new Set(styles).size, styles.length, "Duplicate stylesheet requests");
     if (block === "http-error") {
-      assert.ok(failed.size >= 2);
+      assert.equal(failed.size, startupStyles.size + 2);
       assert.deepEqual(retries.sort(), [...failed].map(url => url + "?retry=1").sort());
-    } else if (outage) assert.equal(retries.length, startupStyles.size + 1);
+    } else if (outage) assert.equal(retries.length, startupStyles.size + 2);
     else assert.deepEqual(retries, []);
     const count = ["zh", "en"].includes(lang) ? 0 : block === "dictionary-error" ? 3 : 1;
     assert.deepEqual(languages, Array(count).fill(lang));

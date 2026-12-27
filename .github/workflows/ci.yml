@@ -25,6 +25,10 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Verify actual static export in Chromium (WebGL2 and fallback)
         run: npm run test:browser-release
+      - name: Check the deployed workbench from the hosted runner
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        timeout-minutes: 11
+        run: node scripts/probe-workbench-edge.mjs "$GITHUB_SHA"
       - name: Upload browser evidence even on failure
         if: always()
         uses: actions/upload-artifact@v6

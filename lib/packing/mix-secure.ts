@@ -1,4 +1,5 @@
 import {accessReviewLimit,auditAccess,DIRECT_CARTON_REVIEW_LIMIT} from "./access";
+import {contactArea} from "./bearing";
 import {createShoulderRanker} from "./dual-shoulder-search";
 import {assertValidRequest,getPracticalOrientations,recommendedPracticalTarget,requestedUprightCartons,restorePackingSnapshot} from "./engine";
 import {availablePackingVolume} from "./site-exclusions";
@@ -63,7 +64,7 @@ function looseStock(request:PackingRequest,cartons:PlacedBox[]):Stock[]|undefine
 /** Post-process one selected direct load only. Keep identities, original
  * commercial quantities and clearance. A good geometric result has no
  * authority to confirm a missing rating, delivery stop or restraint. */
-export function improveMixLoad(request:PackingRequest,plan:PackingResult,allow:()=>boolean=()=>true,compareEnds=false):PackingResult {
+export function improveMixLoad(request:PackingRequest,plan:PackingResult,allow:()=>boolean=()=>true,compareEnds=false,alternates?:PackingResult[]):PackingResult {
   const c=plan.container;
   if(!allow()||!eligible(request)||!plan.validation.valid||plan.workflow!=="direct"||
      plan.deliveryIdentity||plan.mode!==request.mode||plan.strategy!==(request.strategy??"maximum")||
@@ -92,7 +93,9 @@ export function improveMixLoad(request:PackingRequest,plan:PackingResult,allow:(
   }
   if(compareEnds){
     const stock=looseStock(request,plan.placements);
-    return stock?relieveHead(request,stock,plan,allow,true):plan;
+    if(!stock)return plan;
+    const balanced=relieveHead(request,stock,plan,allow,true);
+    return reducePressure(request,plan,balanced,allow,alternates);
   }
   return solveWalls(request,plan.placements,allow,plan)??plan;
 }
@@ -335,4 +338,192 @@ function relieveHead(request:PackingRequest,stock:Stock[],base:PackingResult,all
     }
   }
   return base;
+}
+
+type Band={start:number; end:number; boxes:PlacedBox[]};
+const floor=(b:PlacedBox)=>b.z===0;
+
+// Split at cuts which do not intersect a carton, regardless of SKU order.
+// A mixed row of short and long columns may border a row of short ones.
+// Re-form two equal rows with the long columns on the outside. Their
+// shoulders can occupy the shallow slots beside two transverse runs.
+// Keep each carton intact; never scale a footprint to close a seam.
+function* lighterWalls(base:PackingResult,minimumHead:number,allow:()=>boolean){
+  const bands:Band[]=[];
+  for(const b of [...base.placements].sort((a,b)=>a.x-b.x)){
+    let band=bands.at(-1);
+    if(!band||b.x>=band.end){
+      band={start:b.x,end:b.x+b.dx,boxes:[]};
+      bands.push(band);
+    }
+    band.boxes.push(b);
+    band.end=Math.max(band.end,b.x+b.dx);
+  }
+  const room=base.container.length-2*base.clearance-(base.container.rearDoorClearanceMm??0);
+  const rank=createShoulderRanker();
+  const frame={left:-base.clearance,right:base.container.width-base.clearance,
+    head:-base.clearance,door:base.container.length-base.clearance};
+  let trials=0,expanded=0;
+  for(let i=0;i+4<bands.length;i++){
+    if(!allow())return;
+    const [mixed,short,deck,first,last]=bands.slice(i,i+5);
+    const middle=mixed.boxes.concat(short.boxes), span=short.end-short.start;
+    const small=short.boxes[0];
+    if(!short.boxes.every(b=>b.productId===small.productId&&b.dx===span&&b.dy===small.dy)||
+       !mixed.boxes.some(b=>b.productId===small.productId))continue;
+    const long=middle.find(b=>b.dx>span);
+    if(!long||!middle.every(b=>b.productId===long.productId?b.dx===long.dx&&b.dy===long.dy:
+       b.productId===small.productId&&b.dx===span&&b.dy===small.dy))continue;
+    const side=middle.filter(b=>b.productId===long.productId);
+    const core=middle.filter(b=>b.productId===small.productId);
+    const lanes=core.filter(floor).length/2;
+    if(side.filter(floor).length!==2||side.length%2||!Number.isInteger(lanes)||lanes<1||core.length%(2*lanes))continue;
+    const bottom=deck.boxes.filter(floor);
+    const edge=bottom.reduce((a,b)=>a.y>b.y?a:b);
+    const tops=deck.boxes.filter(b=>b.productId!==edge.productId);
+    const width=deck.end-deck.start;
+    if(!bottom.every(b=>b.productId===edge.productId&&b.dx===width&&b.x===deck.start)||!tops.length)continue;
+    const pitch=first.end-first.start;
+    const rows=first.boxes.concat(last.boxes);
+    const ridges=first.boxes.filter(floor).sort((a,b)=>a.y-b.y||a.x-b.x);
+    const lane=ridges.at(-1)!;
+    const across=ridges[0],copies=ridges.length-1;
+    const repeats=rows.filter(b=>b.productId===across.productId);
+    const lateral=rows.filter(b=>b.productId===lane.productId);
+    const lifted=rows.filter(b=>b.productId===long.productId);
+    const placementWidth=across.dy+lane.dy;
+    const columns=placementWidth/long.dy;
+    if(last.end-last.start!==pitch||copies<1||copies*across.dx!==pitch||
+       lane.dx!==long.dx||lane.dz!==across.dz||pitch<=lane.dx||
+       !Number.isInteger(columns)||columns<1||lifted.length%columns||!lifted.length||
+       repeats.length!==copies*lateral.length||repeats.length+lateral.length+lifted.length!==rows.length||
+       !repeats.every(b=>b.dx===across.dx&&b.dy===across.dy&&b.dz===lane.dz)||
+       !lateral.every(b=>b.dx===lane.dx&&b.dy===lane.dy&&b.dz===lane.dz)||
+       !lifted.every(b=>b.dx===long.dx&&b.dy===long.dy&&b.dz===long.dz))continue;
+    const roofDepth=Math.max(...tops.map(b=>b.x+b.dx))-deck.start;
+    const recess=pitch-lane.dx;
+    const extension=2*(long.dx-span);
+    const shift=Math.min(width-roofDepth,recess,extension);
+    const projection=extension-shift;
+    if(shift<=0||projection<=0||projection>=recess)continue;
+    const midY=Math.min(...short.boxes.map(b=>b.y));
+    const coreHeight=core.length/(2*lanes);
+    const high=Math.min(base.container.height,base.container.doorHeight)-base.clearance;
+    const ceiling=lifted.length/columns,levels=lateral.length;
+    const lead=bands.slice(0,i).flatMap(w=>w.boxes);
+    const tail=bands.slice(i+5).flatMap(w=>w.boxes);
+    const need=Math.max(0,...lead.map(b=>b.z+b.dz));
+    const low=Math.max(0,...tail.map(b=>b.z+b.dz));
+    const head=minimumHead-base.clearance;
+    const move=head-bands[0].start;
+    const x=mixed.start+move;
+    // Try centring the upper course over the load-bearing transverse
+    // cartons. Also keep a flush variant with more unoccupied length.
+    for(const offset of new Set([Math.floor(recess/2),recess-projection])){
+      const midX=x+offset+lane.dx+projection;
+      const deckX=midX+2*span;
+      const rearX=deckX+width;
+      const adjust=rearX+pitch-last.end;
+      if(bands.at(-1)!.end+adjust>room||offset+projection<recess)continue;
+      for(let d=ceiling;d>=0;d--){
+        if(!allow())return;
+        const min=Math.max(1,Math.ceil((need-long.dz*d)/lane.dz));
+        const max=Math.min(levels-1,Math.floor((high-long.dz*d)/lane.dz));
+        for(let n=min;n<=max;n++){
+          if(++trials>120||!allow())return;
+          const backHeight=(levels-n)*lane.dz+(ceiling-d)*long.dz;
+          if(backHeight<low||backHeight>high)continue;
+          const next=lead.map(b=>({...b,x:b.x+move}));
+          const cursor=new Map<PlacedBox[],number>();
+          const add=(list:PlacedBox[],count:number,x:number,y:number,z=0,layer=1)=>{
+            let start=cursor.get(list)??0;
+            for(let j=0;j<count;j++){
+              const b=list[start++];
+              next.push({...b,x,y,z:z+b.dz*j,layer:layer+j});
+            }
+            cursor.set(list,start);
+          };
+          const bridge=(at:number,levels:number,h:number,delta:number)=>{
+            for(let t=0;t<copies;t++)add(repeats,levels,at+t*across.dx,across.y);
+            add(lateral,levels,at+delta,across.y+across.dy);
+            for(let t=0;t<columns;t++)add(lifted,h,at+delta,across.y+t*long.dy,levels*lane.dz,levels+1);
+          };
+          bridge(x,n,d,offset);
+          for(let r=0;r<2;r++){
+            for(let t=0;t<lanes;t++)add(core,coreHeight,midX+r*span,midY+t*small.dy);
+            add(side,side.length/2,midX-projection+r*long.dx,midY+lanes*small.dy);
+          }
+          // Footprints sharing a support move together. Every piece of the
+          // crown must still be fully carried by the translated deck.
+          for(const b of deck.boxes)next.push({...b,x:b.x+deckX-deck.start+
+            (b.y===edge.y||b.productId!==edge.productId?shift:0)});
+          bridge(rearX,levels-n,ceiling-d,recess);
+          for(const b of tail)next.push({...b,x:b.x+adjust});
+          const cheap=rank(next.map(({x,y,z,dx,dy,dz})=>({x,y,z,dx,dy,dz,t:0})),frame);
+          if(cheap.internal>=TRANSPORT_GAP_REVIEW_MM||cheap.side>=TRANSPORT_WALL_VOID_REVIEW_MM)continue;
+          if(++expanded>6)return;
+          yield next;
+        }
+      }
+    }
+  }
+}
+
+// A lower peak can consume the *extra* rear space but never the user's
+// allowance. The complete, previously validated layout remains selectable.
+function reducePressure(request:PackingRequest,base:PackingResult,balanced:PackingResult,
+                        allow:()=>boolean,alternates?:PackingResult[]){
+  if(!allow())return base;
+  const before=reviewPlan(base,request.products);
+  const {door,gaps}=mixScreen(base,before);
+  const c=base.container,minimum=c.rearDoorClearanceMm;
+  if(!minimum||before.failed||!door||!gaps?.walls||door.head>=base.clearance+MIX_END_TARGET_MM)return balanced;
+  const compact=balanced===base?undefined:mixScreen(balanced,reviewPlan(balanced,request.products));
+  const head=Math.max(compact?.door?.head??0,base.clearance+MIX_END_TARGET_MM+1);
+  let peak=compact?.support?.peakKg??Infinity;
+  let best=balanced;
+  const options=new Map<number,{plan:PackingResult;peak:number}>();
+  for(const placements of lighterWalls(base,head,allow)){
+    if(!allow())return base;
+    if(placements.length!==base.placements.length)continue;
+    try{
+      // Require full support even when the order permits a smaller ratio.
+      // Only already loaded cartons can carry a later one.
+      if(placements.some((b,i)=>{
+        if(!b.z)return false;
+        let covered=0;
+        for(let j=0;j<i;j++){
+          const a=placements[j];
+          if(Math.abs(a.z+a.dz-b.z)<.0001)covered+=contactArea(a,b);
+        }
+        return Math.abs(covered-b.dx*b.dy)>.0001;
+      }))continue;
+      const result=restorePackingSnapshot(request,{workflow:"direct",strategy:base.strategy,
+        accessConfig:base.accessConfig,delivery:base.delivery,placements});
+      if(!result.validation.valid||!result.metrics.centerOfGravity.balanced||
+         result.placements.length!==placements.length||!auditAccess(result).valid)continue;
+      const review=reviewPlan(result,request.products);
+      if(review.failed||before.checks.some(old=>old.state==="pass"&&
+         !review.checks.some(c=>c.id===old.id&&c.state==="pass")))continue;
+      const {door:next,gaps:after,support}=mixScreen(result,review);
+      if(!next||!after?.walls||!support||next.head<head||next.rear<Math.max(door.rear,minimum+base.clearance)||
+         next.left<door.left||next.right<door.right||next.top<door.top||
+         after.cumulative>gaps.cumulative||after.walls.sideMm>gaps.walls.sideMm||
+         gapMargin(after)<gapMargin(gaps)||Math.abs(result.metrics.centerOfGravity.longitudinalRatio-.5)>.05)continue;
+      const candidate={...result,warnings:base.warnings};
+      if(support.peakKg<peak){
+        peak=support.peakKg;best=candidate;
+      }
+      const previous=options.get(next.rear);
+      if(!previous||previous.peak>support.peakKg)options.set(next.rear,{plan:candidate,peak:support.peakKg});
+    }catch{
+      // An infeasible transfer is no reason to change the original rules.
+    }
+  }
+  if(!allow())return base;
+  if(alternates&&best!==balanced){
+    for(const {plan} of options.values())if(plan!==best)alternates.push(plan);
+    if(balanced!==base)alternates.push(balanced);
+  }
+  return best;
 }

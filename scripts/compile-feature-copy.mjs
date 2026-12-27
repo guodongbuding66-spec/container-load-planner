@@ -13,7 +13,7 @@ const sources = [
   "ui-viewport-review", "measured-review-tab", "numeric-error-message",
   "transfer-notice", "carton-axis-copy", "order-quantity-limit", "quick-transfer-summary",
   "ui-volume-basis", "calculation-notice", "carton-expansion-labels",
-  "readable-placement-scope", "mix-reserve-copy",
+  "readable-placement-scope", "mix-reserve-copy", "workbench-task-copy",
 ];
 
 // Only these pure formatters build a row from a fixed list of strings.

@@ -1,4 +1,4 @@
-import {palletLocalBox} from "./pallet-edit";
+import {palletLocalBox} from "./pallet-frame";
 import {capturePreparedPalletLayout,parsePreparedPalletLayout} from "./prepared-pallet-layout";
 import type {PackingResult,PlacedBox,ProductInput} from "./types";
 

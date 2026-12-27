@@ -1,6 +1,6 @@
 import { palletQuarterTurns } from "./deck-support";
 import { bodyContactArea, quarterTurnOrientation } from "./cargo-body";
-import { getOrientations, rebuildPlacementLayers, restorePackingSnapshot, revisePackingResult } from "./engine";
+import { getOrientations, rebuildPlacementLayers, restorePackingSnapshot, revisePackingResult } from "./engine-core";
 import { palletAnchors } from "./floor-pallets";
 import { siteExclusionBoxes, usableCargoLength } from "./site-exclusions";
 import type { PackingResult, PlacedBox, ProductInput } from "./types";

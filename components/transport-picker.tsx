@@ -5,7 +5,7 @@ import { TransportProfileNote } from "./transport-profile-note";
 import {transportSpaceName} from "./transport-space-name";
 import { previewCapacity, TRANSPORT_PRESETS, REFERENCE_SPEC_NOTE } from "../lib/packing/transport-library";
 import type { ContainerSpec } from "../lib/packing/types";
-import { validateContainerInput } from "../lib/packing/engine";
+import { validateContainerInput } from "../lib/packing/engine-core";
 import { FeatureDialog } from "./feature-dialog";
 import { deferredPanel } from "./deferred-panel";
 const SpaceModelPreview = deferredPanel(() => import("./space-model-preview").then(m=>m.SpaceModelPreview),{loading:()=> <div role="status" className="scene-loading">{tr("正在准备三维视图…")}</div>});

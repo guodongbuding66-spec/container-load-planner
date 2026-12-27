@@ -17,7 +17,7 @@ import { parseFloorPalletConfig } from "./floor-pallets";
 import { DEFAULT_LOADING_RULES, parseLoadingRules, parseOrientations, CARGO_TYPES } from "./loading-rules";
 import type { ContainerSpec, PackingMode, PackingResult, PackingStrategy, ProductInput, LoadingRules, FloorPalletConfig } from "./types";
 import { isLengthUnit, isWeightUnit, type LengthUnit, type WeightUnit } from "./units";
-import { restorePackingSnapshot } from "./engine";
+import { restorePackingSnapshot } from "./engine-core";
 import { ArchivedMeasuredDeckContactError } from "./measured-deck-contact";
 import { MAX_CSV_ROWS } from "./spreadsheet-zip";
 import {parsePreparedPalletLayout,type PreparedPalletLayout} from "./prepared-pallet-layout";

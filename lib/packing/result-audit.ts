@@ -17,7 +17,7 @@ import { ORIENTATION_CODES } from "./loading-rules";
 import { collectSetGroups, normalizedSetCode, normalizedUnitsPerSet } from "./set-utils";
 import { placedQuantities, resolvePlacedQuantities } from "./automatic-quantities";
 import { cargoShapeOf, shapeDetails } from "./cargo-shape";
-import { getOrientations, MAX_VISIBLE_PLACEMENTS } from "./engine";
+import { getOrientations, MAX_VISIBLE_PLACEMENTS } from "./engine-core";
 import { packagingReservedVolume, parsePackaging, placedPackagingParts } from "./packaging";
 import { validatePalletizedCargo } from "./prebuilt-pallets";
 import { independentPalletVolume } from "./pallet-specifications";

@@ -31,7 +31,7 @@ import {ROAD_WEIGHT_PRESETS,recommendedPayloadLimitKg,type RoadWeightPreset} fro
 import {issueDeliveryIdentity} from "../lib/packing/delivery-identity";
 import {FieldEventError,type FieldCopy} from "../lib/packing/field-notice";
 import {oneLayerPalletCeilings} from "../lib/packing/pallet-height";
-import {withPalletRecipe} from "../lib/packing/pallet-recipe";
+import {withPalletRecipe} from "../lib/packing/pallet-recipe-edit";
 import {palletSpecifications} from "../lib/packing/pallet-specifications";
 import type {EngineeringDocument} from "../lib/packing/engineering-checks";
 import type {WeighingRecords} from "../lib/packing/weighing";
@@ -100,7 +100,7 @@ import {
   recommendedPracticalTarget,
   retainOtherStrategy,
   validateContainerInput,
-} from "../lib/packing/engine";
+} from "../lib/packing/engine-core";
 import { buildPalletPlaybackSteps, palletStepIndexForCount, summarizePackingProgress, playbackSlider } from "../lib/packing/progress";
 import { detectRuntimePolicy, type SolverSchedule } from "../lib/packing/runtime-policy";
 import {
@@ -153,7 +153,8 @@ import {supportsRowTrial} from "../lib/packing/row-trial";
 import type {FleetSnapshot} from "../lib/packing/fleet-tail";
 import { WizardGpuSlot, WizardGpuSurfaces } from "./wizard-gpu-surfaces";
 import { WizardSpacePreview } from "./wizard-space-preview";
-import { usePlanEditor } from "./use-plan-editor";
+import { usePlanDraft } from "./use-plan-draft";
+import type { EditorActions } from "./plan-editor-actions";
 import {parseSiteExclusions} from "../lib/packing/site-exclusions";
 import { SiteExclusionFrame } from "./site-exclusion-frame";
 import {parseVehicleEngineering} from "../lib/packing/vehicle-engineering";
@@ -276,6 +277,8 @@ const VehicleEngineeringReview = deferredPanel(() => import("./vehicle-engineeri
 const VehicleLimitsForm = deferredPanel(() => import("./vehicle-engineering").then(m => m.VehicleLimitsForm));
 const SmartPasteImporter = deferredPanel(() => import("./smart-paste-importer").then(m => m.SmartPasteImporter));
 const SkuLibraryDrawer = deferredPanel(() => Promise.all([import("./sku-library-drawer"),prepareBarcodeEncoder()]).then(([m]) => m.SkuLibraryDrawer));
+const loadEditorActions = () => import(/* webpackChunkName: "workbench-editor-actions" */ "./plan-editor-actions");
+const EditorActionsLoader = deferredPanel(() => loadEditorActions().then(m => m.EditorActionsLoader));
 const ContainerScene = deferredPanel(() => import("./container-scene").then((module) => module.ContainerScene), {
   sceneBoundary: true,
   loading: () => <div className="scene-loading" role="status">{tr("正在准备三维视图…")}</div>,
@@ -476,7 +479,7 @@ function Field({ label, unit, children }: { label: string; unit?: string; childr
   );
 }
 
-type WorkbenchNotice = string | {taskFailure:"restoreUnavailable"|"panelFailed"} | {transferFailure:TransferFailure} | CalculationNotice | FieldCopy | {source:string;english:string;sku?:string};
+type WorkbenchNotice = string | {taskFailure:"restoreUnavailable"|"panelFailed"} | {reviewFailure:"expired"} | {transferFailure:TransferFailure} | CalculationNotice | FieldCopy | {source:string;english:string;sku?:string};
 
 export function PackingApp() {
   const language = useLanguage();
@@ -605,6 +608,7 @@ export function PackingApp() {
   const measuredReviewOnce=useRef<string|null>(null);
   const [isolatedReview,setIsolatedReview]=useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const [workbenchReady, setWorkbenchReady] = useState(false);
   useEffect(() => {
     if (hydrated && initialLocaleReady && language === getAppLanguage() && document.documentElement.lang === numberLocale) {
       // Next can replace the prerendered title as it hydrates the workbench.
@@ -612,7 +616,10 @@ export function PackingApp() {
       return finishWorkbenchLocaleGate(file=>{
         setParsedManifest(undefined);
         setManifestFile(file);
-      },parkManifestWorker);
+      },parkManifestWorker,search=>{
+        setWorkbenchReady(true);
+        if (search) setCommandOpen(true);
+      });
     }
   }, [hydrated, initialLocaleReady, language, numberLocale]);
   // A stored language may still be fetching its dictionary. Do not make
@@ -620,10 +627,10 @@ export function PackingApp() {
   // Once mounted, keep the scene alive across later dialogs and steps.
   const [spacePreviewStarted, setSpacePreviewStarted] = useState(false);
   useEffect(() => {
-    if (spacePreviewStarted || !hydrated || !initialLocaleReady || manifestFile) return;
+    if (spacePreviewStarted || !workbenchReady || manifestFile || commandOpen || workflowStep !== 1) return;
     const frame = requestAnimationFrame(() => setSpacePreviewStarted(true));
     return () => cancelAnimationFrame(frame);
-  }, [spacePreviewStarted, hydrated, initialLocaleReady, manifestFile]);
+  }, [spacePreviewStarted, workbenchReady, manifestFile, commandOpen, workflowStep]);
   const [restoredLocalDraft,setRestoredLocalDraft] = useState(false);
   const [visibleProducts, setVisibleProducts] = useState<Set<string>>(new Set());
   const [customContainers, setCustomContainers] = useState<ContainerSpec[]>([]);
@@ -766,7 +773,8 @@ export function PackingApp() {
           setIsolatedReview(true);
           try {measuredReviewOnce.current=consumeMeasuredReview(window.sessionStorage);}
           catch {measuredReviewOnce.current=null;}
-          if(!measuredReviewOnce.current)setMessage(reviewTabText(getAppLanguage()).expired,"error");
+          // Hydration can finish before the stored language has loaded.
+          if(!measuredReviewOnce.current)setMessage({reviewFailure:"expired"},"error");
           return;
         }
         const saved = localStorage.getItem(STORAGE_KEY);
@@ -2024,7 +2032,8 @@ export function PackingApp() {
       const {inputs:restored,plan:restoredPlan,discardedMeasuredDeckCoordinates}=restoreWorkspaceForEditing(contents);
       if(measuredReview&&(!draftReadBlocked.current||!restoredPlan||restoredPlan.deliveryIdentity||
         !restoredPlan.pallets?.length||restoredPlan.pallets.some(p=>!p.measuredEnvelope))){
-        throw Error(reviewTabText(getAppLanguage()).expired);
+        setMessage({reviewFailure:"expired"},"error");
+        return;
       }
       if (revision !== inputRevisionRef.current || pendingDimensionChangesRef.current.size > 0) {
         throw new Error(tr("读取文件期间输入发生变化，请完成录入后重新选择备份。"));
@@ -2326,7 +2335,14 @@ export function PackingApp() {
   const adoptLoadedLocks=(records:FieldRecords)=>{if(!result)return;const id=result.deliveryIdentity!,prior=id.previousRevisionId?(fieldRecordsRef.current.get(`${id.planId}/${id.previousRevisionId}`)??readRevisionFieldRecords({planId:id.planId,revisionId:id.previousRevisionId},localStorage)):null;requireKnownFieldHandover(result,records,prior);const next=lockLoadedFieldPositions(result,records,activeProducts);clearActiveCalculation();setAutoCalculate(false);setResultBundle(next);setDirty(false);presentPlan(next);setStatus("done");setMessage({source:"已锁定已装箱位；可调整其余货物，登记下一版后明确迁移现场记录。",english:"Loaded positions locked. Edit the remaining cargo, issue the next revision, then explicitly carry over field records."});};
 
   const adoptSceneEdit=(next:PackingResult)=>adoptManualPlan(result ? retainOtherStrategy(result,next) : next);
-  const planEditor=usePlanEditor(result,activeProducts,upgradesDisabled||!result?.validation.valid||result.metrics.loadedCount!==result.placements.length,adoptSceneEdit);
+  const [editorActions,setEditorActions]=useState<EditorActions|null>(null);
+  const previewHasCargo = workflowStep===7 && resultPane==="view" && !!result?.placements.length;
+  useEffect(()=>{
+    if (!previewHasCargo || editorActions) return;
+    // Fetch alongside PlanViews. The mounted panel owns errors and retry.
+    void loadEditorActions().catch(()=>undefined);
+  },[previewHasCargo,editorActions]);
+  const planEditor=usePlanDraft(editorActions,result,activeProducts,upgradesDisabled||!result?.validation.valid||result.metrics.loadedCount!==result.placements.length,adoptSceneEdit);
   const gapReport=planReview?.transportGaps;
   const blockingCargoGap=hasBlockingInternalCargoGap(gapReport);
   const blockingWallVoid=hasBlockingWallVoid(gapReport);
@@ -2437,7 +2453,7 @@ export function PackingApp() {
 
   const bridges=useMemo(()=>result && gapReport?.complete && gapReport.supportReview?.spanning
     ?sharedSupports(result.placements):[],[result,gapReport]);
-  const markerDisabled=planEditor.enabled||upgradesDisabled||dirty;
+  const markerDisabled=!!planEditor?.enabled||upgradesDisabled||dirty;
   const reviewFocus=reviewPick&&reviewPick.planId===result?.id&&reviewPick.fingerprint===currentPlanFingerprint&&
       !markerDisabled&&!isPlaying&&packingProgress===result.placements.length&&
       result.placements.every(b=>visibleProducts.has(b.productId))
@@ -2801,6 +2817,7 @@ export function PackingApp() {
   const message = notice.text;
   const noticeText = typeof message==="string"?trText(message)
     : "taskFailure" in message ? task(message.taskFailure)
+    : "reviewFailure" in message ? reviewTabText(language)[message.reviewFailure]
     : "transferFailure" in message ? transferWarning(message.transferFailure,language)
     : "source" in message
       ? translateUi(message.source,language,message.english).replace("{0}",()=>{
@@ -2858,7 +2875,7 @@ export function PackingApp() {
   }
   const resultAngles=useMemo(()=>!result||dirty?[]:[...new Set([...(result.pallets??[]),...result.placements]
     .flatMap(item=>hasTilt(item)?[poseLabel(item)]:item.yawDeg?[item.yawDeg+"°"]:[]))].sort((a,b)=>a.localeCompare(b,"en",{numeric:true})),[result,dirty]);
-  const openStudio=<button type="button" data-testid="free-placement" className="button studio-entry" disabled={!hydrated||upgradesDisabled||studioOpen}
+  const openStudio=<button type="button" data-testid="free-placement" className="button studio-entry" disabled={!workbenchReady||upgradesDisabled||studioOpen}
     onClick={()=>{setIsPlaying(false);setStudioOpen(true);}}><Move3d size={17} aria-hidden="true"/>{studioTitles[language]}</button>;
   function finishStudio(doc:StudioState,plan?:PackingResult){
     const {request,nominal,expansion}=doc;
@@ -2889,7 +2906,7 @@ export function PackingApp() {
   return (
     <WorkbenchUnits.Provider value={{lengthUnit,weightUnit}}>
     <WizardGpuSurfaces>
-    <main className="app-shell compact-workspace cargo-workbench" data-workflow-step={workflowStep} data-loading-workflow={workflow} data-print-draft-stamp={printDraftStamp} aria-busy={!hydrated}>
+    <main className="app-shell compact-workspace cargo-workbench" data-workflow-step={workflowStep} data-loading-workflow={workflow} data-print-draft-stamp={printDraftStamp} aria-busy={!workbenchReady}>
       {studioOpen&&<Studio catalog={isPalletWorkflow?palletBuild:undefined} request={fleetRequest} source={workflowStep===7&&!dirty&&result?result:undefined}
         groups={workflowStep===7&&!dirty&&result&&studioGroups?.planId===result.id?studioGroups.groups:undefined}
         locked={!!result&&!dirty&&(!!result.deliveryIdentity||!!result.handlingTasks?.length||result.placements.some(i=>i.locked)||!!result.pallets?.some(i=>i.locked))}
@@ -3723,7 +3740,7 @@ export function PackingApp() {
                 secondaryCountLabel={palletPlayback.isPalletMode ? tt`${formatNumber(packingProgress)} 箱` : progressSummary?.isSetMode ? tt`${formatNumber(progressSummary.visibleCartons)} 箱` : undefined}
                 renderPrintSvg={renderPrintViews} activeView={cameraProjection==="orthographic"?cameraView:"free"} onViewSelect={selectOrthographicView}
                 viewRevision={viewRevision}
-                scene={              <SceneErrorBoundary resetKey={result.id}>
+                scene={!planEditor?<EditorActionsLoader onReady={setEditorActions}/>:<SceneErrorBoundary resetKey={result.id}>
                 <ContainerScene
                   active={resultPane === "view"}
                   result={result}
@@ -3988,7 +4005,7 @@ export function PackingApp() {
             </div>
 
             <section id="plan-review" className="result-review-details" aria-label={tr("方案复核","Plan review")}>
-                {planReview && <PlanReviewPanel report={planReview} plan={result} onLocate={planEditor.enabled?undefined:id=>{
+                {planReview && <PlanReviewPanel report={planReview} plan={result} onLocate={planEditor?.enabled?undefined:id=>{
                   if(!markerDisabled&&bridges.some(b=>b.box.id===id)){locateReview({kind:"support",id});return;}
                   setReviewPick(null);
                   setIsPlaying(false);setPackingProgress(result.placements.length);
@@ -4222,7 +4239,7 @@ export function PackingApp() {
             {result && !hasPendingDimensionChanges ? <>
             <CrateStackPreflight key={result.id} plan={result} disabled={upgradesDisabled||dirty||!!resultAudit?.hasErrors}/>
             <UnloadedReasons result={result} products={activeProducts} onFocus={id=>{setVisibleProducts(new Set(result.summaries.map(s=>s.productId)));setCameraView("top");setPackingProgress(result.placements.length);setMessage(tt`已在原因面板突出 ${activeProducts.find(p=>p.id===id)?.sku??tr("当前 SKU")}；三维保留其他货物，避免把隐藏箱位误认为空闲空间。`);}}/>
-            <ManualPlan key={result.id} editor={planEditor} result={result} products={activeProducts} disabled={upgradesDisabled||!result.validation.valid} onAdopt={adoptSceneEdit}/>
+            {!planEditor?<EditorActionsLoader onReady={setEditorActions}/>:<ManualPlan key={result.id} editor={planEditor} result={result} products={activeProducts} disabled={upgradesDisabled||!result.validation.valid} onAdopt={adoptSceneEdit}/>}
             </> : <p className="tool-empty">{tr("计算方案后，可诊断余货并手动调整箱位。")}</p>}
           </>}
           delivery={result && !hasPendingDimensionChanges ? <>
