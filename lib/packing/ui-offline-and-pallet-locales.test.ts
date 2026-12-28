@@ -87,4 +87,30 @@ describe.each(SUPPORTED_LANGUAGES)("workbench controls ($code)", ({ code }) => {
       expect(label).not.toMatch(/艦隊|Flotten|queue de flotte|coda di flotta|cauda de frota|ogonowej/u);
     }
   });
+
+  it("keeps refill, pallet, cargo and model operations distinct", async () => {
+    await prepareUiLanguage(code);
+    const labels = [
+      ["下载调位副本", "Download shifted draft"],
+      ["导出运费分摊与单品成本表 (.xlsx)", "Export Freight Split Excel"],
+      ["导出托内支承件 CSV", "Export deck support CSV"],
+      ["取消上传预览", "Discard upload preview"],
+      ["开启托内支承件", "Open deck supports"],
+      ["清除散装预留", "Clear loose reservations"],
+      ["取消补货搜索", "Cancel refill search"],
+      ["将补货结果写入草稿", "Use refill in draft"],
+      ["上一页货物", "Previous cargo page"],
+      ["下一页货物", "Next cargo page"],
+      ["重做建模", "Redo model"],
+      ["采用打托方案", "Apply pallet design"],
+      ["重新绑定当前箱规", "Rebind current carton dimensions"],
+      ["双方案同步对比", "Dual Compare"],
+    ].map(([zh, en]) => translateUi(zh, code, en));
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels[1]).toMatch(/Excel|xlsx/u);
+    expect(labels[2]).toContain("CSV");
+    if (code !== "en") for (const label of labels) {
+      expect(label).not.toMatch(/\b(shifted|draft|upload|preview|refill|rebind|redo|deck|loose|split|dual)\b/iu);
+    }
+  });
 });
