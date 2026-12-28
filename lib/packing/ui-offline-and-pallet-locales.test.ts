@@ -59,4 +59,32 @@ describe.each(SUPPORTED_LANGUAGES)("workbench controls ($code)", ({ code }) => {
       expect(translateUi("选择工作区备份文件", code, "Select workspace backup")).not.toMatch(/\bworkspace\b/i);
     }
   });
+
+  it("localizes action labels, quantity substitutions and preflight controls", async () => {
+    await prepareUiLanguage(code);
+    const labels = [
+      ["登记确认", "Record confirmation"],
+      ["登记异常", "Record exception"],
+      ["修改底层托盘", "Edit floor pallets"],
+      ["加入上层", "Add upper tier"],
+      ["重置预检", "Reset preflight"],
+      ["移出预检", "Remove from preflight"],
+      ["导出预检依据 JSON", "Export preflight evidence JSON"],
+      ["预览整单尾数分配", "Preview fleet tail allocation"],
+      ["采用整单尾数并更新工作区", "Apply fleet tails and update workspace"],
+      ["整单多柜尾数试算", "Whole-fleet tail trial"],
+      ["退出仓库全屏", "Exit warehouse fullscreen"],
+      ["退出全屏", "Exit fullscreen"],
+      ["复制免登录链接", "Copy Crew Link"],
+      ["当前柜内剩余空隙还能补装哪些 SKU？", "Which SKUs can fit into the remaining 3D voids?"],
+      ["追加导入 {0} 行", "Append {0} rows"],
+    ].map(([zh, en]) => translateUi(zh, code, en));
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels.at(-1)).toContain("{0}");
+    expect(labels[6]).toContain("JSON");
+    if (code !== "en") for (const label of labels) {
+      expect(label).not.toMatch(/\b(append|record|floor|preflight|upper|tier|fullscreen|voids|tails?|crew)\b/iu);
+      expect(label).not.toMatch(/艦隊|Flotten|queue de flotte|coda di flotta|cauda de frota|ogonowej/u);
+    }
+  });
 });
