@@ -188,6 +188,7 @@ import { WorkbenchTabs } from "./workbench-tabs";
 import { SceneErrorBoundary } from "./scene-error-boundary";
 import { ManifestLauncher, warmManifestDialog } from "./manifest-launcher";
 import { manifestCopy } from "../lib/packing/manifest-copy";
+import {workspaceKind} from "../lib/packing/workspace-kind";
 import { FeatureDialog } from "./feature-dialog";
 import { WorkspaceFileMenu } from "./workspace-file-menu";
 
@@ -239,7 +240,7 @@ const PrebuiltPalletPanel = deferredPanel(() => import(/* webpackChunkName: "wor
 const CrateStackPreflight = deferredPanel(() => import(/* webpackChunkName: "workbench-trials" */ "./crate-stack-preflight").then(m => m.CrateStackPreflight), { localeStep: "review" });
 
 // Keep the solver and editable draft available while specialised viewers load.
-const Studio = deferredPanel(()=>import("./placement-studio").then(m => m.default), { dialog: true });
+const Studio = deferredPanel(()=>import("./placement-studio").then(m => m.default), { dialog: true, localeStep: "review" });
 const studioTitles={zh:"自由摆放","zh-TW":"自由擺放",en:"Free placement",de:"Freie Platzierung",fr:"Placement libre",es:"Colocación libre",pt:"Posicionamento livre",ja:"自由配置",ko:"자유 배치",ar:"ترتيب حر",ru:"Свободное размещение",it:"Posizionamento libero",pl:"Swobodne rozmieszczanie",nl:"Vrij plaatsen"};
 const ProductCatalog = deferredPanel(() => Promise.all([import("./product-catalog"),prepareBarcodeEncoder()]).then(([m]) => m.ProductCatalog), { localeStep: "cargo" });
 const CustomerReportPanel = deferredPanel(() => import("./product-catalog").then(m => m.CustomerReportPanel), { localeStep: "cargo" });
@@ -253,13 +254,14 @@ const LoadMix = deferredPanel(() => import("./load-mix").then(m => m.LoadMix), {
 const FleetPlanner = deferredPanel(() => import("./planning-upgrades").then(m => m.FleetPlanner), { localeStep: "planning" });
 const PalletBuildSettings = deferredPanel(() => import("./pallet-build-settings").then(m => m.PalletBuildSettings), { localeStep: "cargo" });
 const PalletManifest = deferredPanel(() => import("./pallet-manifest").then(m => m.PalletManifest), { localeStep: "review" });
+const LayoutInspection = deferredPanel(() => import("./layout-inspection").then(m=>m.LayoutInspection), {localeStep:"review"});
 const PlanViews = deferredPanel(() => import("./plan-views").then(m => m.PlanViews), { localeStep: "review" });
 const CargoSettings = deferredPanel(() => Promise.all([import("./cargo-settings"),prepareBarcodeEncoder()]).then(([m]) => m.CargoSettings), { dialog: true, localeStep: "cargo" });
-const PlanViewer = deferredPanel(() => import("./plan-viewer").then(m => m.PlanViewer), { dialog: true });
+const PlanViewer = deferredPanel(() => import("./plan-viewer").then(m => m.PlanViewer), { dialog: true, localeStep: "review" });
 const FloorPalletSettings = deferredPanel(() => import("./floor-pallet-settings").then(m => m.FloorPalletSettings), { localeStep: "cargo" });
 const OrderCapacityTrial = deferredPanel(() => import("./order-capacity-trial").then(m => m.OrderCapacityTrial), { localeStep: "review" });
 const EngineeringAnalyticsPanel = deferredPanel(() => import("./engineering-analytics-panel").then(m => m.EngineeringAnalyticsPanel), { localeStep: "tools" });
-const TradeProWorkbench = deferredPanel(() => import("./trade-pro-workbench").then(m => m.TradeProWorkbench));
+const TradeProWorkbench = deferredPanel(() => import("./trade-pro-workbench").then(m => m.TradeProWorkbench), { localeStep: "review" });
 const EngineeringChecks = deferredPanel(() => import("./engineering-checks").then(m => m.EngineeringChecks), { localeStep: "tools" });
 const OperationsPanel = deferredPanel(() => import("./operations-panel").then(m => m.OperationsPanel), { localeStep: "review" });
 const WeighingPanel = deferredPanel(() => import("./weighing-panel").then(m => m.WeighingPanel), { localeStep: "review" });
@@ -280,6 +282,7 @@ const SkuLibraryDrawer = deferredPanel(() => Promise.all([import("./sku-library-
 const loadEditorActions = () => import(/* webpackChunkName: "workbench-editor-actions" */ "./plan-editor-actions");
 const EditorActionsLoader = deferredPanel(() => loadEditorActions().then(m => m.EditorActionsLoader));
 const ContainerScene = deferredPanel(() => import("./container-scene").then((module) => module.ContainerScene), {
+  localeStep: "review",
   sceneBoundary: true,
   loading: () => <div className="scene-loading" role="status">{tr("正在准备三维视图…")}</div>,
 });
@@ -594,6 +597,8 @@ export function PackingApp() {
   const resultLayoutCache = useRef<{revision:number; plans:Partial<Record<ResultLayout,PackingResult>>}>({revision:-1,plans:{}});
   const [layoutReviews,setLayoutReviews]=useState<Partial<Record<ResultLayout,LayoutStrategyChecks>>>({});
   const [layoutAdoption,setLayoutAdoption]=useState<PackingResult|null>(null);
+  const trialCopies=useRef<Partial<Record<ResultLayout,PackingResult>>>({});
+  const [inspection,setInspection]=useState<{layout:ResultLayout;plan:PackingResult}|null>(null);
   const [layoutTrial,setLayoutTrial]=useState<ResultLayout|null>(null);
   const [status, setStatus] = useState<CalcStatus>("idle");
   const [notice, setNotice] = useState<{text: WorkbenchNotice; status?: "done" | "error"}>(() => ({text: "参数已就绪"}));
@@ -935,7 +940,7 @@ export function PackingApp() {
   const markDirty = useCallback(() => {
     inputRevisionRef.current += 1;
     resultLayoutCache.current={revision:inputRevisionRef.current,plans:{}};
-    setLayoutReviews({});
+    trialCopies.current={};setInspection(null);setLayoutReviews({});
     setLayoutAdoption(null);
     setLayoutTrial(null);
     displayedPlanIdRef.current = null;
@@ -1723,7 +1728,7 @@ export function PackingApp() {
     if(!layoutPreview){
       resultLayoutCache.current={revision:inputRevisionRef.current,plans:{}};
       setLayoutAdoption(null);
-      setLayoutReviews({});
+      trialCopies.current={};setInspection(null);setLayoutReviews({});
       setLayoutTrial(null);
     }
     requestSequenceRef.current += 1;
@@ -2006,8 +2011,10 @@ export function PackingApp() {
         targetVolumePercent, targetWeightPercent, lengthUnit, weightUnit }, ENGINE_VERSION, dirty?null:result, resultBundle?.strategyPlans,
       localizedDownloadReplacer(language,true),
     );
-    downloadFile(tt`装柜工作区_${new Date().toISOString().slice(0, 10)}.json`, contents, "application/json");
-    setMessage("工作区已导出，可跨设备恢复；已完成方案的箱位会在恢复时重新校验。", "done");
+    const kind=workspaceKind[language][!dirty&&result?.validation.valid?1:0];
+    const base=tt`装柜工作区_${new Date().toISOString().slice(0, 10)}.json`;
+    downloadFile(base.replace(/\.json$/i,"_"+kind+".json"), contents, "application/json");
+    setMessage(tr("备份工作区","Back up workspace")+" · "+kind, "done");
   };
 
   const restoreWorkspace = async (file: File, measuredReview=false) => {
@@ -2331,7 +2338,7 @@ export function PackingApp() {
     clearActiveCalculation();setAutoCalculate(false);setResultBundle(next);setDirty(false);presentPlan(next);setStatus("done");
     setMessage({source:"交付版本已登记并发起下载；请确认文件已保存，或显示版本备份文本。修改后重新发布版本。",english:"Delivery version issued and download started. Confirm the file was saved, or show the version backup text. Issue a new revision after edits."});
   };
-  const adoptManualPlan=(next:PackingResult)=>{assertPlanAdoption(next,activeProducts,workflow);resultLayoutCache.current={revision:inputRevisionRef.current,plans:{}};setLayoutReviews({});const rows=adoptOrderDelivery(products,next.delivery??result?.delivery);setProducts(rows);next={...next,cargoDetails:Object.fromEntries(rows.filter(p=>next.summaries.some(s=>s.productId===p.id)).map(p=>[p.id,shapeDetails(p)])),delivery:orderDelivery(rows.filter(p=>next.summaries.some(s=>s.productId===p.id)),next.delivery??result?.delivery),accessConfig:next.accessConfig??result?.accessConfig,handlingTasks:next.handlingTasks??result?.handlingTasks};clearActiveCalculation();setAutoCalculate(false);setResultBundle(next);setDirty(false);presentPlan(next);setStatus("done");setMessage("已采用手动方案，三维、指标和导出已同步；自动重算已暂停。");};
+  const adoptManualPlan=(next:PackingResult)=>{assertPlanAdoption(next,activeProducts,workflow);resultLayoutCache.current={revision:inputRevisionRef.current,plans:{}};trialCopies.current={};setInspection(null);setLayoutReviews({});const rows=adoptOrderDelivery(products,next.delivery??result?.delivery);setProducts(rows);next={...next,cargoDetails:Object.fromEntries(rows.filter(p=>next.summaries.some(s=>s.productId===p.id)).map(p=>[p.id,shapeDetails(p)])),delivery:orderDelivery(rows.filter(p=>next.summaries.some(s=>s.productId===p.id)),next.delivery??result?.delivery),accessConfig:next.accessConfig??result?.accessConfig,handlingTasks:next.handlingTasks??result?.handlingTasks};clearActiveCalculation();setAutoCalculate(false);setResultBundle(next);setDirty(false);presentPlan(next);setStatus("done");setMessage("已采用手动方案，三维、指标和导出已同步；自动重算已暂停。");};
   const adoptLoadedLocks=(records:FieldRecords)=>{if(!result)return;const id=result.deliveryIdentity!,prior=id.previousRevisionId?(fieldRecordsRef.current.get(`${id.planId}/${id.previousRevisionId}`)??readRevisionFieldRecords({planId:id.planId,revisionId:id.previousRevisionId},localStorage)):null;requireKnownFieldHandover(result,records,prior);const next=lockLoadedFieldPositions(result,records,activeProducts);clearActiveCalculation();setAutoCalculate(false);setResultBundle(next);setDirty(false);presentPlan(next);setStatus("done");setMessage({source:"已锁定已装箱位；可调整其余货物，登记下一版后明确迁移现场记录。",english:"Loaded positions locked. Edit the remaining cargo, issue the next revision, then explicitly carry over field records."});};
 
   const adoptSceneEdit=(next:PackingResult)=>adoptManualPlan(result ? retainOtherStrategy(result,next) : next);
@@ -2364,7 +2371,7 @@ export function PackingApp() {
     if(layoutRestriction||upgradesDisabled||dirty||!resultBundle||activeRequestRef.current)return;
     const revision=inputRevisionRef.current;
     const sourceBundle=resultBundle;
-    if(resultLayoutCache.current.revision!==revision)resultLayoutCache.current={revision,plans:{}};
+    if(resultLayoutCache.current.revision!==revision){resultLayoutCache.current={revision,plans:{}};trialCopies.current={};}
     const plans=resultLayoutCache.current.plans;
     const sourceLayout=loadingRules.layout;
     const currentStrategy=strategyRef.current;
@@ -2373,6 +2380,7 @@ export function PackingApp() {
       maximum:reviewResultLayoutStrategy(resultLayoutSnapshot(bundle,"maximum")??null,layout,enteredProducts,"maximum"),
     });
     // Recheck the original before caching it; restored plans are not trusted based on a label.
+    trialCopies.current[sourceLayout]=sourceBundle;
     const sourceCheck=layoutReviews[sourceLayout]??inspect(sourceBundle,sourceLayout);
     if(sourceCheck.practical.ok||sourceCheck.maximum.ok)plans[sourceLayout]=sourceBundle;
     const reviewedLayouts={...layoutReviews,[sourceLayout]:sourceCheck};
@@ -2390,11 +2398,16 @@ export function PackingApp() {
       setMessage("布局已切换。排布筛查通过不等于允许运输，仍须核对承载与固定。");
     };
     if(target===sourceLayout)return;
+    const trialCheck=target&&reviewedLayouts[target]?.[currentStrategy];
+    if(target&&trialCheck&&!trialCheck.ok&&!trialCheck.issues.includes("incomplete")){
+      const copy=resultLayoutSnapshot(trialCopies.current[target],currentStrategy);
+      if(copy){setInspection({layout:target,plan:copy});return;}
+    }
     const existing=target ? plans[target] : undefined;
     if(target&&existing){
       const choice=chooseCachedResultLayout(existing,layoutReviews[target]??inspect(existing,target),currentStrategy);
       if(choice.action==="adopt"){adopt(choice,target);return;}
-      if(choice.action==="blocked")return;
+      // A missing read-only copy can be rebuilt by retrying this layout.
       // A legacy or interrupted run may have saved only the other strategy.
     }
     const todo=target?[target]:RESULT_LAYOUTS.map(x=>x.id).filter(layout=>layout!==sourceLayout&&
@@ -2433,6 +2446,7 @@ export function PackingApp() {
             }))checks[name]={...checks[name],ok:false,issues:["duplicate"]};
             else screenedPlans[name]=next;
           }
+          trialCopies.current[layout]=bundle??undefined;
           reviewedLayouts[layout]=checks;
           setLayoutReviews(old=>({...old,[layout]:checks}));
           const base=screenedPlans[currentStrategy]??screenedPlans.practical??screenedPlans.maximum;
@@ -2445,6 +2459,8 @@ export function PackingApp() {
             if(choice.action==="adopt"){adopt(choice,layout);return;}
           }
           setStatus(sourceBundle.validation.valid?"done":"error");
+          const copy=resultLayoutSnapshot(bundle,currentStrategy);
+          if(copy&&!checks[currentStrategy].issues.includes("incomplete"))setInspection({layout,plan:copy});
           setMessage("该布局未通过筛查，现有方案和导出坐标未改变。");
         });
     };
@@ -2889,7 +2905,7 @@ export function PackingApp() {
       palletBuild:build??DEFAULT_PALLET_BUILD,strategy:plan?.strategy??strategy};
     clearActiveCalculation();setAutoCalculate(false);clearNumericDraftErrors();
     inputRevisionRef.current+=1;resultLayoutCache.current={revision:inputRevisionRef.current,plans:{}};
-    setLayoutReviews({});setLayoutAdoption(null);setLayoutTrial(null);
+    trialCopies.current={};setInspection(null);setLayoutReviews({});setLayoutAdoption(null);setLayoutTrial(null);
     setLoadingWorkflow(workflow);setProducts(nominal);setMode(inputs.mode);setCartonExpansionPercent(expansion);
     setFloorPallets(inputs.floorPallets);setPreparedPalletLayout(inputs.preparedPalletLayout);setPalletBuild(inputs.palletBuild);
     setStrategy(inputs.strategy);strategyRef.current=inputs.strategy;
@@ -2916,6 +2932,8 @@ export function PackingApp() {
         onClose={()=>setStudioOpen(false)} onApply={finishStudio} onTable={doc=>{if(doc)finishStudio(doc);else {setStudioOpen(false);goToStep(3);}}}/>}
       <input hidden ref={manifestInput} type="file" accept=".xlsx" onChange={event=>{const file=event.target.files?.[0];if(file){setParsedManifest(undefined);setManifestFile(file);}event.target.value="";}}/>
       {manifestFile&&<ManifestLauncher file={manifestFile} parsed={parsedManifest} lengthUnit={lengthUnit} weightUnit={weightUnit} showLength={showLength} showWeight={showWeight} clearance={clearance} onClose={()=>{setManifestFile(null);setParsedManifest(undefined);}} download={downloadFile}/>}
+      {inspection&&!dirty&&<LayoutInspection layout={inspection.layout} plan={inspection.plan} products={enteredProducts}
+        onClose={()=>setInspection(null)}/>}
       {/* Keep a file selected during startup in front of pending link actions. */}
       {!manifestFile && workspaceConfirmation && <FeatureDialog
         title={workspaceConfirmation.kind==="restore" ? tr("确认恢复工作区") : workspaceConfirmation.kind==="tool" ? tr("导入计算器参数？", "Import calculator parameters?") : workspaceConfirmation.kind==="case" ? tr("载入行业案例？", "Load industry case?") : tr("载入示例？", "Load the example?")}
@@ -2955,6 +2973,7 @@ export function PackingApp() {
               backupBlocked={importingOrder || hasPendingDimensionChanges || invalidNumericFields.size > 0}
               restoreBlocked={importingOrder || hasPendingDimensionChanges}
               planBlockReason={planDownloadBlock}
+              hasCoordinates={!dirty&&!!result?.validation.valid}
               onBackUp={backupWorkspace}
               onRestore={()=>workspaceInputRef.current?.click()}
               onPrint={printPlan}
@@ -3044,7 +3063,7 @@ export function PackingApp() {
               </nav>
             </details>
         <div className="workspace-other-entry"/>
-        <LearningHub guide={guide} onGuideChange={setGuide} onCase={confirmIndustryCase} onStep={tutorialAction} integration={JSON.stringify({schema:"cargo-fit-integration-v1",units:{length:"mm",weight:"kg",volume:"mm3"},runtime:"local-web-worker",request:fleetRequest,result:result?{...result,strategyPlans:undefined}:null},null,2)}/>
+        <LearningHub guide={guide} onGuideChange={setGuide} onCase={confirmIndustryCase} onStep={tutorialAction} integration={()=>JSON.stringify({schema:"cargo-fit-integration-v1",units:{length:"mm",weight:"kg",volume:"mm3"},runtime:"local-web-worker",request:fleetRequest,result:result?{...result,strategyPlans:undefined}:null},null,2)}/>
           </div>
         </header>
 
@@ -3669,12 +3688,13 @@ export function PackingApp() {
               {RESULT_LAYOUTS.map(item=>{
                 const assessed=layoutReviews[item.id]?.[strategy],selected=loadingRules.layout===item.id;
                 return <button type="button" key={item.id} data-layout-id={item.id} className="button small" aria-pressed={selected}
-                  disabled={selected || upgradesDisabled || dirty || (assessed?.ok===false && !assessed.issues.includes("incomplete"))} onClick={()=>compareLayouts(item.id)}>
+                  disabled={selected || upgradesDisabled || dirty} onClick={()=>compareLayouts(item.id)}>
                   {tr(item.zh,item.en)}
                   {layoutTrial===item.id ? <small>{tr("试算中","Testing")}</small>:assessed&&<small>
                     {assessed.issues.includes("incomplete") ? tr("计算未完成","Trial unfinished") :
                     <>{formatNumber(assessed.count)}/{formatNumber(assessed.requested)} {tr("箱","cartons")} · {assessed.ok?(selected?tr("当前布局","Current layout"):tr("可切换","Available")):
                       [
+                        workspaceKind[language][2],
                         ...(assessed.issues.includes("quantity") ? [tr("未装齐","Shortfall")] : []),
                         ...(assessed.issues.includes("gap") ? [tr("空隙不合格","Gap hold")] : []),
                         ...(assessed.issues.includes("duplicate") ? [tr("箱位相同","Same positions")] : []),

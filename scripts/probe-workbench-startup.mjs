@@ -260,6 +260,40 @@ try {
   await guide.keyboard.press("Escape");
   await button.waitFor();
   assert.equal(guideAttempts, 2);
+
+  // The tutorial shares the public dictionary, which should not be fetched
+  // on /app. A failed import must be retryable without changing language,
+  // replacing the current document or losing a working input.
+  const localized = await browser.newPage({viewport:{width:1440,height:900}});
+  const sitePacks = [];
+  localized.on("pageerror", error => panelErrors.push(error.message));
+  await localized.addInitScript(() => localStorage.setItem("cargo-fit-language", "de"));
+  await localized.route(/\/dict-site-[\w-]+\.[a-f0-9]+\.js$/, route => {
+    sitePacks.push(new URL(route.request().url()).pathname);
+    return sitePacks.length === 1 ? route.abort() : route.continue();
+  });
+  await localized.goto(site.url + "/app");
+  await localized.waitForFunction(() => document.querySelector(".language-select")?.value === "de");
+  assert.equal(sitePacks.length, 0);
+  await localized.locator(".tutorial-entry").click();
+  await localized.locator(".workbench-loading[role=alert] button").click({timeout:10000});
+  await localized.locator(".tutorial-guide").waitFor({timeout:10000});
+  assert.equal(sitePacks.length, 2);
+  assert.equal(sitePacks[0], sitePacks[1]);
+  const tutorialText = await localized.locator(".tutorial-guide").innerText();
+  assert.doesNotMatch(tutorialText, /[\u3400-\u9fff]|Search features or tasks|Create your first load plan/);
+  await localized.keyboard.press("Escape");
+  await localized.locator(".language-select").selectOption("fr");
+  await localized.waitForFunction(() => document.documentElement.lang.split("-")[0] === "fr");
+  assert.equal(sitePacks.length, 2, "Closed tutorial must not retain site text");
+  await localized.locator(".workspace-resources summary").click();
+  await localized.getByTestId("ext-link-benchmarks").click();
+  await localized.waitForURL(/\/benchmarks\/?$/);
+  await localized.locator("main").waitFor();
+  assert.equal(sitePacks.length, 3);
+  assert.match(sitePacks[2], /\/dict-site-fr\./);
+  assert.doesNotMatch(await localized.locator("main").innerText(), /[\u3400-\u9fff]/);
+  await localized.close();
   assert.deepEqual(panelErrors, []);
   await tutorial.close();
   console.log("PASS deferred tutorial and in-place retry");

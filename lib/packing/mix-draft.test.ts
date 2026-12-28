@@ -3,6 +3,9 @@ import {CONTAINER_PRESETS,SAMPLE_PRODUCTS} from "./presets";
 import {parseSmartCargoText,smartRowsToProducts} from "./smart-import";
 import {packLoadingWorkflow} from "./pack-loading";
 import type {PackingRequest} from "./types";
+import {normalScenario,scenarioProduct} from "./mix-scenario";
+import {scenarioCopy} from "./mix-scenario-copy";
+import {workspaceKind} from "./workspace-kind";
 import {draftWords} from "./mix-draft-copy";
 import {SUPPORTED_LANGUAGES} from "./ui-registry";
 import {DifferentMixSource,restoreMixDraft,saveMixDraft,type MixDraftState} from "./mix-draft";
@@ -18,6 +21,33 @@ const state:MixDraftState={
 const save=()=>saveMixDraft(request,plan,state);
 const read=(s:string)=>restoreMixDraft(s,request,plan,state.vehicles);
 describe("mix draft",()=>{
+  it("applies loading margins to ratings only and grows current dimensions once",async()=>{
+    const scenario={reservePct:10,verticalFactor:1.2,growthPct:1.5};
+    const product={...extra,length:600,width:400,height:100,maxTopLoadKg:600,topLoadByVerticalAxis:{length:0,height:400}};
+    expect(scenarioProduct(product,normalScenario)).toBe(product);
+    const actual=scenarioProduct(product,scenario);
+    expect(actual).toMatchObject({length:609,width:406,height:101.5,maxTopLoadKg:450,
+      weight:product.weight,topLoadByVerticalAxis:{length:0,height:300}});
+    expect(product).toMatchObject({length:600,height:100,maxTopLoadKg:600,topLoadByVerticalAxis:{length:0,height:400}});
+    expect(scenarioProduct({...extra,maxTopLoadKg:undefined},scenario).maxTopLoadKg).toBeUndefined();
+    expect(scenarioProduct({...product,cargoType:"crate"},scenario).length).toBe(600);
+    const saved=await saveMixDraft(request,plan,{...state,scenario});
+    expect((await read(saved)).scenario).toEqual(scenario);
+    for(const s of [{verticalFactor:.9},{growthPct:-1},{reservePct:101},{verticalFactor:"1.2"},{other:2}]){
+      await expect(read(JSON.stringify({...JSON.parse(saved),scenario:{...scenario,...s}}))).rejects.toThrow();
+    }
+    expect((await read(await save())).scenario).toBeUndefined();
+  });
+  it("has two distinct file types and separate scenario hints in every language",()=>{
+    expect(Object.keys(scenarioCopy).sort()).toEqual(Object.keys(workspaceKind).sort());
+    expect(Object.keys(workspaceKind)).toHaveLength(14);
+    for(const key of Object.keys(scenarioCopy) as Array<keyof typeof scenarioCopy>){
+      const [draft,full]=workspaceKind[key];
+      expect(full).not.toEqual(draft);
+      expect([draft,full].join("")).not.toMatch(/[<>:"/\|?*]/);
+      expect(scenarioCopy[key].every(v=>!!v.trim())).toBe(true);
+    }
+  });
   it("preserves measured ratings separately, rejects relaxed source limits and invalid numbers",async()=>{
     const rated={...request,products:[{...request.products[0],maxTopLoadKg:400}]};
     const draft={...state,extras:[{...state.extras[0],maxTopLoadKg:0}],edits:{base:{maxTopLoadKg:350.25}}};

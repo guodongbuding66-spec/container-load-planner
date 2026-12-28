@@ -3,7 +3,26 @@ import { checkAsset, edgeAssets, externalLanguages, summarizeStartup } from "../
 import assert from "node:assert/strict";
 import { scheduleWorkbench, workbenchPreloadHeaders } from "../scripts/pack-workbench-entry.mjs";
 import { runInNewContext } from "node:vm";
-import { warmOnWorkbenchClick, workbenchRouteDependencies } from "../scripts/warm-workbench-navigation.mjs";
+import { preloadPublicLanguage, warmOnWorkbenchClick, workbenchRouteDependencies } from "../scripts/warm-workbench-navigation.mjs";
+
+test("public pages preload only the selected language and site pair", () => {
+  const packs = {de:["/locale-de.js","/dict-site-de.js"],fr:["/locale-fr.js","/dict-site-fr.js"]};
+  const run = language => {
+    const links = [];
+    runInNewContext("("+preloadPublicLanguage.toString()+")(packs)", {
+      packs,
+      localStorage:{getItem(key) {
+        assert.equal(key,"cargo-fit-language");
+        if (!language) throw Error("Storage disabled");
+        return language;
+      }},
+      document:{createElement:tag=>({tag}),head:{appendChild:link=>links.push(link)}},
+    });
+    return links.map(({tag,rel,as,href})=>[tag,rel,as,href]);
+  };
+  assert.deepEqual(run("de"),packs.de.map(href=>["link","preload","script",href]));
+  for (const language of ["en","zh","constructor","__proto__","//external",null]) assert.deepEqual(run(language),[]);
+});
 
 const src = "/_next/static/chunks/app/app/page-dabcf123.js";
 const origin = "https://site.example";
@@ -315,12 +334,19 @@ test("Pages splits live workflow views with the same values, closures and module
   const {readFile} = await import("node:fs/promises");
   const real = await readFile(new URL("../components/packing-app.tsx",import.meta.url),"utf8");
   const {pages,entry} = splitWorkbenchSteps(real);
-  assert.deepEqual([...pages.keys()], [3,5,6,7]);
+  assert.deepEqual([...pages.keys()], [3,5,6,7,"tools"]);
   for (const [step,page] of pages) {
     assert.ok(entry.includes('.tsx?step='+step+'"'));
     assert.ok(!page.includes("function PackingApp"));
     const capture = page.match(/const \[([^\]]*)\]=bindings;/)?.[1];
-    assert.ok(capture && entry.includes("<WorkbenchPage"+step+" bindings={["+capture+"]} />"));
+    const name=step==="tools"?"WorkbenchPageTools":"WorkbenchPage"+step;
+    assert.ok(capture && entry.includes("<"+name+" bindings={["+capture+"]} />"));
+    if(step==="tools"){
+      assert.ok(entry.includes('className="workspace-toolbox"')&&!entry.includes("<WorkflowTools "));
+      assert.ok(page.includes("<WorkflowTools ")&&page.includes("canIssueMeasuredRepack(next,activeProducts)"));
+      assert.ok(page.includes("measuredRepackDraft(")&&!entry.includes("measuredRepackDraft("));
+      continue;
+    }
     const section = page.slice(page.indexOf("<section"),page.lastIndexOf("</section>")+10);
     assert.ok(section.length>500 && real.includes(section) && !entry.includes(section));
   }

@@ -589,7 +589,7 @@ function* lighterWalls(base:Pick<PackingResult,"placements"|"clearance"|"contain
               lead:next.slice(0,lead.length),middle:next.slice(firstMiddle,firstDeck),
               deck:next.slice(firstDeck,firstRear),tail:next.slice(firstTail),
               cross:repeats,side:lateral,upper:lifted,x,rearX,inset:offset,copies,
-              levels,headLayers:n,upperLayers:d,ceiling:high,
+              levels,headLayers:n,upperLayers:d,ceiling:high,clearance:base.clearance,room,
             },allow,fillLast);
             const shortlist=[];
             for(const placements of trials){
@@ -606,13 +606,15 @@ function* lighterWalls(base:Pick<PackingResult,"placements"|"clearance"|"contain
             shortlist.sort((a,b)=>a.ratio-b.ratio||a.peak-b.peak);
             const seen=new Set<string>();
             for(const {placements,peak,ratio} of shortlist){
-              const key=ratio+"/"+peak;
+              // Equal static pressure can hide a different rear setback.
+              // Keep the shorter and the closer-fitting envelope distinct.
+              const key=ratio+"/"+peak+"/"+Math.max(...placements.map(t=>t.x+t.dx));
               if(seen.has(key))continue;
               seen.add(key);
               yield placements;
-              // Leave room for both shifted and centred decks as well
-              // as the shallower alternatives with a tighter end wall.
-              if(seen.size===6)break;
+              // Two extra envelopes for the equal-bearing course must
+              // not crowd out an older candidate with tighter cargo gaps.
+              if(seen.size===8)break;
             }
           }
           if(fillLast)continue;

@@ -4,10 +4,10 @@ const { basename, dirname, join } = process.getBuiltinModule("node:path");
 // Keep the module's real path so relative imports and the module cache are
 // unchanged. The build directory is unique to this static export.
 module.exports = function featureCopySource() {
-  // All four views are compiled together with the controller from this
+  // The workflow views and tools are compiled together with the controller from this
   // exact TSX file. Query-specific resources get their own async chunk.
   if (basename(this.resourcePath) === "packing-app.tsx") {
-    const step = /^\?step=([3567])$/.exec(this.resourceQuery)?.[1];
+    const step = /^\?step=([3567]|tools)$/.exec(this.resourceQuery)?.[1];
     if (this.resourceQuery && !step) throw Error("Unknown workbench stage");
     const file = step ? "workbench-step-" + step + ".tsx" : "packing-app.tsx";
     const path = join(this.getOptions().directory, file);

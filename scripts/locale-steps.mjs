@@ -77,7 +77,12 @@ export async function localeSteps(english) {
       mark(edge.path,section || modules.get(file));
     }
   }
-  for (const entry of entries) mark(entry,null);
+  // The root shell, including the language switch, is shared. All pages
+  // other than /app wait for the site dictionary in SiteLanguage. The
+  // tutorial inside /app uses the same scope as the public help pages.
+  for (const entry of entries) mark(entry,
+    entry==="app/layout.tsx" || entry.startsWith("app/app/") ||
+    !entry.endsWith("/page.tsx") ? null : "site");
   const labels = new Map();
   for (const [file,group] of modules) {
     for (const key of literals.get(file)) {
@@ -115,7 +120,7 @@ export async function emitSteps(directory,code,dictionary,tables,tableSources,sc
     await writeFile(join(directory,file),"export const packed=JSON.parse("+JSON.stringify(JSON.stringify(part))+");\n");
     loaders.push(name+':()=>import(/* webpackChunkName: "dict-'+name+'-'+code+'" */ "./'+file+'")');
   }
-  if (!["cargo","review","mix","account","planning","tools"].every(step=>chunks.has(step)))
+  if (!["cargo","review","mix","account","planning","tools","site"].every(step=>chunks.has(step)))
     throw Error("Missing step translation boundaries for "+code);
   return {initial, loaders:"export const sections={"+loaders.join(",")+"};\n"};
 }

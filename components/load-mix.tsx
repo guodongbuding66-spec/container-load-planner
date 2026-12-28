@@ -28,6 +28,9 @@ import {OrderReview} from "./order-review";
 import {MixBulk} from "./mix-bulk";
 import MixDraftTools from "./mix-draft-tools";
 import {mixCurrencies,validMixLimit,type MixEdit as Edit} from "../lib/packing/mix-draft";
+import {NumericInput} from "./numeric-input";
+import {scenarioCopy} from "../lib/packing/mix-scenario-copy";
+import {normalScenario,scenarioActive,scenarioProduct,type MixScenario} from "../lib/packing/mix-scenario";
 import {mixBearingHint} from "../lib/packing/mix-bearing-copy";
 import {orderHeaders,ORDER_COLUMNS} from "../lib/packing/order-sheet-language";
 import css from "./load-mix.module.css";
@@ -77,7 +80,11 @@ export function LoadMix({request,plan,custom,back}:Props){
   const [reserveReset,setReserveReset]=useState(0);
   // A unit change remounts the numeric editor and drops its uncommitted text.
   if(invalidUnit!==undefined&&invalidUnit!==u.lengthUnit)setInvalidUnit(undefined);
-  const reserveInvalid=invalidUnit===u.lengthUnit||headInvalid===u.lengthUnit||topInvalid===u.lengthUnit;
+  const [scenario,setScenario]=useState(normalScenario);
+  const [scenarioErrors,setScenarioErrors]=useState<Partial<Record<keyof MixScenario,boolean>>>({});
+  const simulated=scenarioActive(scenario);
+  const [scenarioName,marginName,dynamicName,bulgeName,adjustedName,scenarioHint,demandName]=scenarioCopy[language];
+  const reserveInvalid=Object.values(scenarioErrors).some(Boolean)||invalidUnit===u.lengthUnit||headInvalid===u.lengthUnit||topInvalid===u.lengthUnit;
   const [headLabel,headHint,headError]=headCopy[language];
   const [minimum,hint,actual,extra,auto,reserveError]=reserveCopy[language];
   const reserved=rearReserveMm>0;
@@ -122,6 +129,7 @@ export function LoadMix({request,plan,custom,back}:Props){
     clear();
     setExtras(prev=>prev.map(p=>p.id===row.id?{...p,maxTopLoadKg}:p));
   }
+  const evaluated=simulated?rows.map(r=>({...r,product:scenarioProduct(r.product,scenario)})):rows;
   const hasLimits=rows.some(row=>row.product.maxTopLoadKg!==undefined);
   const invalidLimit=rows.find(row=>invalidLimits[row.id]);
   const options=useMemo(()=>vehicles.filter(v=>scope==="fill"?v.container.id===request.container.id:v.enabled)
@@ -195,7 +203,7 @@ export function LoadMix({request,plan,custom,back}:Props){
     try{
       // The first load is only debited when planning its balance. Never change the live order.
       const base=scope==="balance"&&request.workflow==="palletized"?fleetPool(request,[{plan,cost:0}]).request:request;
-      const data:MixInput={request:base,options,scope,headReserveMm,rearReserveMm,topReserveMm,compareAuto:alternate&&compareAuto,lines:rows.map(r=>({...r,group:r.group.trim()})),limit:scope==="fill"?1:limit};
+      const data:MixInput={request:base,options,scope,headReserveMm,rearReserveMm,topReserveMm,compareAuto:alternate&&compareAuto,lines:evaluated.map(r=>({...r,group:r.group.trim()})),limit:scope==="fill"?1:limit};
       const w=new Worker(new URL("../lib/packing/consolidation.worker.ts",import.meta.url),{type:"module"});
       worker.current=w;setAttempts(0);setRunning(true);setGoal("space");
       w.onmessage=({data}:{data:{result?:MixReport;error?:MixError;attempts?:number}})=>{
@@ -231,6 +239,7 @@ export function LoadMix({request,plan,custom,back}:Props){
             setInvalidLimits(old=>!!old[r.id]===!valid?old:{...old,[r.id]:!valid});
           }}
           onValueChange={kg=>setTopLoad(r,kg)}/>
+        {simulated&&evaluated[r.line-1]?.product.maxTopLoadKg!==undefined&&<small>{adjustedName} · <bdi>{fmt(fromKilograms(evaluated[r.line-1].product.maxTopLoadKg!,u.weightUnit),6)} {u.weightUnit}</bdi></small>}
         {cap!==undefined&&<small>{t.source} ≤ <bdi>{limitText(cap)} {u.weightUnit}</bdi></small>}
         {invalidLimits[r.id]&&<small role="alert">{t.invalid}</small>}
       </div>;
@@ -245,7 +254,7 @@ export function LoadMix({request,plan,custom,back}:Props){
     {id:"remove",header:t.remove,value:()=>"",render:r=>r.extra?<button type="button" className="button small" aria-label={t.remove+" "+r.product.sku} onClick={()=>{clear();setExtras(old=>old.filter(v=>v.id!==r.id));setEdits(prev=>{const clean={...prev};delete clean[r.id];return clean;});}}><Trash2 size={15}/></button>:null}
   ];
   const remaining=Math.max(0,plan.metrics.effectiveVolume-plan.metrics.loadedVolume);
-  const amount=volume(rows.filter(r=>r.required));
+  const amount=volume(evaluated.filter(r=>r.required));
   const panel=(n:"one"|"many")=>{setEntry(entry===n?null:n);setEntryError(null);setCheckedUnits(undefined);};
   const pathSummary=(l:MixLoad)=>{
     const reason=l.routeReason;
@@ -315,8 +324,9 @@ export function LoadMix({request,plan,custom,back}:Props){
     const weight=measure(peak.peakKg);
     return <span className={css.peak} data-testid="mix-peak">
       {loads.length>1&&<bdi>#{peak.i+1} · </bdi>}{tr("全柜上压峰值","Peak top load")} · <bdi>{peak.peakSku}</bdi> <bdi dir="ltr">{weight} {u.weightUnit}</bdi>
+      {simulated&&<span data-testid="mix-scenario-peak">{demandName} · <bdi dir="ltr">{measure(peak.peakKg*scenario.verticalFactor)} {u.weightUnit}</bdi></span>}
       {worst&&<span className={css.rated} data-testid="mix-rated-peak">
-        {loads.length>1&&<bdi>#{worst.i+1} · </bdi>}{topLabel} · <bdi>{worst.sku}</bdi>{" "}
+        {loads.length>1&&<bdi>#{worst.i+1} · </bdi>}{simulated?adjustedName:topLabel} · <bdi>{worst.sku}</bdi>{" "}
         <bdi dir="ltr">{measure(worst.loadKg)} / {measure(worst.limitKg)} {u.weightUnit}</bdi>{" "}
         <StatusBadge tone={worst.ratio>1+1e-9?"danger":worst.ratio>=.95?"warning":"neutral"}>
           {pct(worst.ratio)}
@@ -369,7 +379,7 @@ export function LoadMix({request,plan,custom,back}:Props){
       table[0].push(headLabel);
       for(const row of table.slice(1))row.push(totals.has(row)||row===table[1]?distance(headReserveMm):"");
     }
-    if(topReserveMm>0){
+    if(topReserveMm>0||simulated){
       const label=tr("全柜上压峰值","Peak top load");
       table[0].push(topMinimum,topExtra,label+" · SKU",label+" (kg)");
       for(const row of table.slice(1)){
@@ -389,6 +399,15 @@ export function LoadMix({request,plan,custom,back}:Props){
       for(const row of table.slice(1)){
         const kg=rows[Number(row[10])-1]?.product.maxTopLoadKg;
         row.push(kg===undefined?"":String(kg));
+      }
+    }
+    if(simulated){
+      table[0].push(scenarioName,marginName+" (%)",dynamicName,bulgeName+" (%)",adjustedName+" (kg)",demandName+" (kg)");
+      for(const row of table.slice(1)){
+        const p=evaluated[Number(row[10])-1]?.product,load=totals.get(row);
+        const peak=load?.screen?.support?.peakKg;
+        row.push(row===table[1]?scenarioHint:scenarioName,String(scenario.reservePct),String(scenario.verticalFactor),String(scenario.growthPct),
+          p?.maxTopLoadKg===undefined?"":String(p.maxTopLoadKg),peak===undefined?"":String(peak*scenario.verticalFactor));
       }
     }
     const csv=table.map(row=>row.map(v=>'"'+(/^[\s]*[=+@-]/.test(v)?"'":"")+v.replaceAll('"','""')+'"').join(",")).join("\r\n");
@@ -440,10 +459,22 @@ export function LoadMix({request,plan,custom,back}:Props){
       <p id="mix-top-hint">{topHint}</p>
     </div>
     </div>
-    <MixDraftTools request={request} plan={plan} state={{scope,edits,extras,vehicles,limit,currency,headReserveMm,rearReserveMm,topReserveMm,compareAuto:alternate&&compareAuto}} lang={language} disabled={running} disableSave={reserveInvalid||!!invalidLimit} distance={distance}
+    <fieldset className={css.scenario} data-testid="mix-scenario" disabled={running}>
+      <legend>{scenarioName}</legend>
+      {([["reservePct",marginName,"%",0],["verticalFactor",dynamicName,"×",1],["growthPct",bulgeName,"%",0]] as const).map(([key,label,suffix,min])=>
+        <label key={key} data-testid={"mix-"+key}><span>{label} ({suffix})</span>
+          <NumericInput ariaLabel={label} describedBy="mix-scenario-hint" min={min} max={100} precision={4}
+            value={scenario[key]} resetToken={reserveReset} expandPrecisionOnFocus
+            onValidityChange={valid=>{setScenarioErrors(old=>old[key]===!valid?old:{...old,[key]:!valid});if(!valid)clear();}}
+            onValueChange={n=>{if(n!==scenario[key]){clear();setScenario(old=>({...old,[key]:n}));}}}/>
+        </label>)}
+      <small id="mix-scenario-hint">{scenarioHint}</small>
+    </fieldset>
+    <MixDraftTools request={request} plan={plan} state={{...(simulated?{scenario}:{}),scope,edits,extras,vehicles,limit,currency,headReserveMm,rearReserveMm,topReserveMm,compareAuto:alternate&&compareAuto}} lang={language} disabled={running} disableSave={reserveInvalid||!!invalidLimit} distance={distance}
       onRestore={value=>{
         clear();setEntry(null);setEntryError(null);setItem(newItem());setPaste("");setSourceUnits(undefined);setCheckedUnits(undefined);
         setEdits(value.edits);setExtras(value.extras);setVehicles(value.vehicles);setInvalidLimits({});
+        setScenario(value.scenario??normalScenario);setScenarioErrors({});
         setTopReserveMm(value.topReserveMm??0);setTopInvalid(undefined);
         setHeadReserveMm(value.headReserveMm??0);setHeadInvalid(undefined);
         setRearReserveMm(value.rearReserveMm??0);setInvalidUnit(undefined);setReserveReset(n=>n+1);
@@ -612,9 +643,10 @@ export function LoadMix({request,plan,custom,back}:Props){
             <span><span className={css.line}>#{r.line}</span> <bdi>{r.product.sku}</bdi> · {r.required?t.required:t.extra} · {t.stop} {r.stop||"—"}</span>
             <strong>#{index+1} × {n} · {t.total} {r.product.quantity-best.left[i]} / {r.product.quantity}</strong>
             {hasLimits&&<span>{topLabel} · <bdi>{r.product.maxTopLoadKg===undefined?tr(...REVIEW_STATES.unverified):limitText(r.product.maxTopLoadKg)}</bdi></span>}
+            {simulated&&evaluated[i].product.maxTopLoadKg!==undefined&&<span>{adjustedName} · <bdi>{fmt(fromKilograms(evaluated[i].product.maxTopLoadKg!,u.weightUnit),6)} {u.weightUnit}</bdi></span>}
             {!!n&&<><span>{t.shareCount} <strong>{pct(n/load.plan.metrics.loadedCount)}</strong></span>
               <span className={css.track}><i style={{width:pctBar(n/load.plan.metrics.loadedCount)}}/></span></>}
-            {best.left[i]>0&&<span data-alert={r.required}>{t.left} {best.left[i]} · {m3(best.left[i]*boxVolume(r.product))}</span>}</div>;
+            {best.left[i]>0&&<span data-alert={r.required}>{t.left} {best.left[i]} · {m3(best.left[i]*boxVolume(evaluated[i].product))}</span>}</div>;
         })}
       </div>
       <OrderReview key={goal+"-"+choice+"-"+index} plan={load.plan} products={load.products} index={index}

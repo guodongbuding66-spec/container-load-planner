@@ -2036,7 +2036,7 @@ function alignFreshLoadToDoor(request: PackingRequest, boxes: PlacedBox[]): Plac
   return boxes.map(b => ({...b, y: b.y + shift}));
 }
 
-export function pack(request: PackingRequest): PackingResult {
+export function pack(request: PackingRequest, wallSearch?: (r:PackingRequest)=>PlacedBox[]|undefined): PackingResult {
   const started = performance.now();
   assertValidRequest(request);
   const normalizedProducts = applyTypeSupport(request.products, request.loadingRules).map((product) => ({
@@ -2109,7 +2109,8 @@ export function pack(request: PackingRequest): PackingResult {
       certifiedGrid=normalized.strategy==='practical'||reachedLimit?seed:packMixed(bearingRequest,effective,seed.placements);
     }
   }
-  const output = certifiedGrid ?? (pallets.length||normalized.container.exclusions?.length ? packMixed(palletRequest, effective, supports) : bearingEnabled ? packMixed(bearingRequest, effective) : normalized.mode === "single"
+  const wallBoxes=wallSearch?.(normalized);
+  const output = wallBoxes ? {placements:wallBoxes,warnings:[]} : certifiedGrid ?? (pallets.length||normalized.container.exclusions?.length ? packMixed(palletRequest, effective, supports) : bearingEnabled ? packMixed(bearingRequest, effective) : normalized.mode === "single"
     ? packSingle(normalized, effective, fieldPracticalSetLimit)
     : packMixed(normalized, effective));
   // Solvers may discover the final geometry layer-by-layer. Playback, exports

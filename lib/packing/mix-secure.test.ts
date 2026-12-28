@@ -333,19 +333,26 @@ it("balances floor loads across 343 cartons and preserves the alternative end cl
   expect(next.screen?.door?.top).toBeGreaterThanOrEqual(97);
   const peak=(load:typeof next)=>Math.max(...bearingLoads(load.plan.placements,load.products).values());
   expect(peak(lower)).toBeLessThan(462);
-  expect(peak(next)).toBeCloseTo(432.6848484848485,6);
+  expect(peak(next)).toBeCloseTo(428,6);
+  const distributed=bearingLoads(next.plan.placements,next.products);
+  const deckFeet=next.plan.placements.filter(t=>t.productId===request.products[4].id&&!t.z);
+  expect(deckFeet).toHaveLength(4);
+  for(const foot of deckFeet)expect(distributed.get(foot.id)).toBeCloseTo(428,6);
   expect(next.screen?.gaps?.single).toBeLessThanOrEqual(110);
   expect(next.screen?.gaps?.cumulative).toBeLessThanOrEqual(120);
-  // The lower static load trades some end-wall void for more even
-  // bearing. Preserve both closer-fitting alternatives for review.
+  expect(next.screen?.gaps?.walls?.endMm).toBeLessThanOrEqual(40);
+  // Keep the full rear allowance and the closer-fitting option available
+  // at the same peak, plus the smaller cumulative-gap option.
   const tight=all.map(p=>p.loads[0]).filter(l=>(l.screen?.door?.head??0)>=31&&
     (l.screen?.door?.top??0)>=97&&(l.screen?.gaps?.walls?.endMm??Infinity)<=40);
-  expect(tight.some(l=>peak(l)<438)).toBe(true);
+  const flush=tight.find(l=>peak(l)<=428&&l.screen!.gaps!.walls!.endMm<=31)!;
+  expect(flush.screen?.door?.rear).toBeGreaterThanOrEqual(672);
+  expect(flush.screen?.gaps?.cumulative).toBeLessThanOrEqual(120);
   expect(tight.some(l=>peak(l)<=464&&l.screen!.gaps!.cumulative<=110)).toBe(true);
   expect(next.screen?.door?.rear).toBeGreaterThanOrEqual(681);
   expect(peak(spare)).toBeLessThan(508);
   expect(peak(compact)).toBeLessThan(574);
-  for(const load of [lower,next,spare,compact]){
+  for(const load of [lower,next,flush,spare,compact]){
     expect(trace(load.plan)).toEqual(trace(lower.plan));
     if(load!==lower)expect(load.screen?.door?.head).toBeGreaterThanOrEqual(31);
     const work={...request,container:load.plan.container,products:load.products};
@@ -366,7 +373,7 @@ it("balances floor loads across 343 cartons and preserves the alternative end cl
   }
 },60000);
 
-it.each([432.685,450,463,463.999,464,498,500])("checks all transferred loads against a %s kg carton rating",rating=>{
+it.each([428,432.685,450,463,463.999,464,498,500])("checks all transferred loads against a %s kg carton rating",rating=>{
   const request=order([49,49,49,48,48,60,40]);
   request.container={...request.container,rearDoorClearanceMm:640};
   for(const product of request.products)product.maxTopLoadKg=rating;
@@ -379,12 +386,12 @@ it.each([432.685,450,463,463.999,464,498,500])("checks all transferred loads aga
   expect(review.failed).toBe(0);
   expect(candidate.validation.valid&&auditAccess(candidate).valid).toBe(true);
   expect(screen.door).toMatchObject({head:31,rear:681,top:97});
-  expect(screen.support?.peakKg).toBeCloseTo(432.6848484848485,6);
+  expect(screen.support?.peakKg).toBeCloseTo(428,6);
   expect(screen.support?.rated?.ratio).toBeLessThanOrEqual(1);
   expect(screen.gaps?.single).toBeLessThanOrEqual(110);
   expect(screen.gaps?.cumulative).toBeLessThanOrEqual(120);
   expect(screen.gaps?.walls?.sideMm).toBeLessThanOrEqual(270);
-  expect(screen.gaps?.walls?.endMm).toBeLessThanOrEqual(270);
+  expect(screen.gaps?.walls?.endMm).toBeLessThanOrEqual(40);
   expect(trace(candidate)).toEqual(trace(lower));
   let calls=0;
   expect(improveMixLoad(request,lower,()=>++calls<5,true)).toBe(lower);
@@ -393,14 +400,14 @@ it.each([432.685,450,463,463.999,464,498,500])("checks all transferred loads aga
 it("rejects an exchange even just below its calculated load",()=>{
   const request=order([49,49,49,48,48,60,40]);
   request.container={...request.container,rearDoorClearanceMm:640};
-  for(const product of request.products)product.maxTopLoadKg=432.684;
+  for(const product of request.products)product.maxTopLoadKg=427.999;
   expect(completeMixOffer(request,()=>true,97)).toBeUndefined();
 },30000);
 
 it.each([
   // A weak lane used by the initial offer cannot prevent a legal exchange.
-  {index:5,limit:340,actual:282,peak:437.66666666666663},
-  {index:6,limit:470,actual:402,peak:437.66666666666663},
+  {index:5,limit:340,actual:282,peak:428},
+  {index:6,limit:470,actual:402,peak:428},
   // When the secondary deck has a lower rating, retain the transverse run.
   {index:4,limit:390,actual:375.819897084048,peak:483.95},
   // A valid lower peak may concentrate load on this nearly full deck.

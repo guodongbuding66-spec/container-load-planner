@@ -10,13 +10,14 @@ import { learningHubLinks } from "../lib/packing/learning-hub-links";
 import { PUBLIC_SITE_COPY } from "./public-site-copy";
 import { deferredPanel } from "./deferred-panel";
 
-const TutorialGuide = deferredPanel(() => import(/* webpackChunkName: "workbench-tutorial" */ "./tutorial-guide").then(m => m.TutorialGuide));
+const TutorialGuide = deferredPanel(() => import(/* webpackChunkName: "workbench-tutorial" */ "./tutorial-guide").then(m => m.TutorialGuide), { localeStep: "site" });
 
 type Section = "cases" | "services" | "enterprise" | null;
 export function LearningHub({ onCase, onStep, integration, guide, onGuideChange }: {
   onCase: (example: IndustryCase) => void;
   onStep: (step: GuideTarget) => string|undefined;
-  integration: string;
+  // Large plans may contain thousands of coordinates. Serialize only at download.
+  integration: () => string;
   guide: string|null;
   onGuideChange: (topic:string|null) => void;
 }) {
@@ -58,7 +59,7 @@ export function LearningHub({ onCase, onStep, integration, guide, onGuideChange 
         [tr("订单导入","Order import"), links.inputs],
         [tr("方案输出","Plan output"), links.outputs],
         [tr("独立账号与会员","Independent accounts and memberships"), tr("使用独立账号服务，运行状态见账号面板。","Uses the CargoFit account service. Check the account panel for availability.")],
-      ].map(([label, detail]) => <article key={label}><FileSpreadsheet size={22}/><h4>{label}</h4><p>{detail}</p></article>)}</div><p className="feature-note">{tr("计算引擎目前运行在本机 Worker。下面的接口样例是集成数据约定；未建立新的匿名服务器 API。企业服务端部署、认证与额度需按实际系统配置。", "The solver runs in a local Worker. The downloadable example defines integration data, not a new anonymous server API. Server deployment, authentication and quotas require system configuration.")}</p><div className="feature-toolbar"><button className="button" onClick={() => { const url = URL.createObjectURL(new Blob([integration], {type:"application/json"})); const a=document.createElement("a");a.href=url;a.download=links.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000); }}>{links.download}</button><a className="button" href={links.integration}>{tr("联系定制")}</a></div></>}
+      ].map(([label, detail]) => <article key={label}><FileSpreadsheet size={22}/><h4>{label}</h4><p>{detail}</p></article>)}</div><p className="feature-note">{tr("计算引擎目前运行在本机 Worker。下面的接口样例是集成数据约定；未建立新的匿名服务器 API。企业服务端部署、认证与额度需按实际系统配置。", "The solver runs in a local Worker. The downloadable example defines integration data, not a new anonymous server API. Server deployment, authentication and quotas require system configuration.")}</p><div className="feature-toolbar"><button className="button" onClick={() => { const url = URL.createObjectURL(new Blob([integration()], {type:"application/json"})); const a=document.createElement("a");a.href=url;a.download=links.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000); }}>{links.download}</button><a className="button" href={links.integration}>{tr("联系定制")}</a></div></>}
     </FeatureDialog>}
   </>;
 }

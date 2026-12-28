@@ -84,11 +84,37 @@ export function workbenchRouteDependencies(payload, src, workbench) {
   return [...files];
 }
 
+// Public pages need both packs, while /app only needs the base language.
+// Fetch them together so moving site text off the workbench doesn't add a
+// second network round trip for customers who use the public tools first.
+export function preloadPublicLanguage(packs) {
+  try {
+    const language = localStorage.getItem("cargo-fit-language");
+    if (!Object.hasOwn(packs,language)) return;
+    for (const href of packs[language]) {
+      const link = document.createElement("link");
+      link.rel = "preload";
+      link.as = "script";
+      link.href = href;
+      document.head.appendChild(link);
+    }
+  } catch {}
+}
+
 export async function warmWorkbenchNavigation(workbench, dir = "out") {
   const src = /<script src="(\/_next\/static\/chunks\/app\/app\/page-[a-f0-9]+\.js)"/.exec(workbench)?.[1];
   if (!src) return;
   const payload = await readFile(join(dir, "app.txt"), "utf8");
   const dependencies = workbenchRouteDependencies(payload, src, workbench);
+  const packs = Object.create(null);
+  for (const name of await readdir(join(dir,"_next/static/chunks"))) {
+    const match = /^(locale|dict-site)-([a-z]{2}(?:-[A-Z]{2})?)\.[a-f0-9]+\.js$/.exec(name);
+    if (match) (packs[match[2]] ??= []).push("/_next/static/chunks/"+name);
+  }
+  if (Object.keys(packs).length !== 12 || Object.values(packs).some(paths => paths.length !== 2))
+    throw Error("Missing public language pair");
+  const localeHint = '<script data-cargo-public-language>(' + preloadPublicLanguage.toString() +
+    ')(' + JSON.stringify(packs) + ');</script>';
   for (const file of await readdir(dir)) {
     if (!file.endsWith(".html") || file === "app.html") continue;
     const path = join(dir, file);
@@ -97,7 +123,7 @@ export async function warmWorkbenchNavigation(workbench, dir = "out") {
     const required = dependencies.filter(file => !html.includes('<script src="' + file + '"'));
     const tag = '<script data-cargo-navigation>(' + warmOnWorkbenchClick.toString() + ')(' +
       JSON.stringify(src) + ',' + JSON.stringify(required) + ');</script>';
-    const next = html.replace("</head>", () => tag + "</head>");
+    const next = html.replace("</head>", () => localeHint + tag + "</head>");
     if (next !== html) await writeFile(path, next);
   }
 }

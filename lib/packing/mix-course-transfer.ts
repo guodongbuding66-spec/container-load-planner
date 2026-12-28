@@ -16,6 +16,8 @@ type CourseTrial={
   headLayers:number;
   upperLayers:number;
   ceiling:number;
+  clearance:number;
+  room:number;
 };
 
 /** Move rows of light cartons from the last stack to the top of a loaded
@@ -69,7 +71,14 @@ export function* transferCourses(row:CourseTrial,allow:()=>boolean,fillLast=fals
     shelf.every(t=>t.productId===plank.productId&&t.dx===plank.dx&&t.dy===plank.dy&&t.z===plank.z)){
     const base=deck.filter(t=>t!==crown&&!shelf.includes(t));
     const pairs=Math.min(shelf.length,Math.floor(b.dx/plank.dy));
-    const edge=base.filter(t=>t.z+t.dz===plank.z).sort((a,b)=>b.y-a.y)[0];
+    const supports=base.filter(t=>t.z+t.dz===plank.z).sort((a,b)=>a.y-b.y);
+    const edge=supports.at(-1);
+    // N equal lanes on N+1 identical columns. Dividing the unused
+    // breadth into N+1 equal spaces leaves the same bearing overlap
+    // on each column. Only try this on an uninterrupted level surface.
+    const spacing=places>1&&supports.length===places+1&&supports.every((t,i)=>
+      t.y===supports[0].y+i*t.dy&&t.dy===supports[0].dy&&t.productId===supports[0].productId&&
+      t.x+t.dx>=shelfX+a.dy) ? Math.floor(supports[0].dy-places*a.dx/(places+1)) : 0;
     const maxDepth=Math.min(6,Math.floor((ceiling-plank.z)/a.dz));
     const short=headLayers-Math.floor(cap.dz/b.dz);
     const height=upperLayers*u.dz;
@@ -111,7 +120,9 @@ export function* transferCourses(row:CourseTrial,allow:()=>boolean,fillLast=fals
           for(let j=0;j<lanes;j++)run(j===capLane?short:headLayers,x,y+j*b.dy,height,upperLayers+1);
           next.push({...cap,x,y:y+capLane*b.dy+(low?b.dy-cap.dy:0),z:height+short*b.dz,layer:upperLayers+short+1});
           for(const t of middle)next.push({...t,x:t.x-inset});
+          const baseStart=next.length;
           for(const t of base)next.push({...t,x:t.x-inset});
+          const topStart=next.length;
           for(let j=0;j<places;j++){
             const laneY=start+j*a.dx;
             const count=depth-Number(j<fill);
@@ -119,6 +130,7 @@ export function* transferCourses(row:CourseTrial,allow:()=>boolean,fillLast=fals
               z:plank.z+i*a.dz,layer:plank.layer+i});
             if(j<fill)run(1,shelfX-inset,laneY,plank.z+count*a.dz,plank.layer+count);
           }
+          const rearStart=next.length;
           const anchor=rearX-inset;
           for(let j=0;j<copies;j++)for(let i=0;i<rear;i++)
             next.push({...cross[c++],x:anchor+j*a.dx,z:i*a.dz,layer:i+1});
@@ -130,7 +142,30 @@ export function* transferCourses(row:CourseTrial,allow:()=>boolean,fillLast=fals
             next.push({...turned(shelf[i]),x:lastX-inset+Math.floor(i/strata)*plank.dy,
               y:feet[0].y+(donorWidth-plank.dx)/2,z:tailDepth*b.dz+h*plank.dz,layer:tailDepth+h+1});
           }
-          if(s===pool.length&&c===cross.length)yield next;
+          if(s!==pool.length||c!==cross.length)continue;
+          yield next;
+          if(fill||spacing<=0||budget<=0||!allow())continue;
+          budget--;
+          const spread=next.map((t,i)=>{
+            if(i<topStart||i>=rearStart)return t;
+            const lane=Math.floor((i-topStart)/depth);
+            return {...t,y:supports[0].y+spacing+lane*(a.dx+spacing)};
+          });
+          yield spread;
+          // Close only the part of a stagger deeper than the fixed-head
+          // clearance. Keep the upper course stationary, advance its short
+          // supports and the following walls together, and never spend the
+          // requested rear reserve. Both layouts undergo the full review.
+          const head=row.clearance+Math.min(...lead.map(t=>t.x));
+          const advance=shelfX-Math.min(...supports.map(t=>t.x))-head;
+          if(advance>0&&lastX-inset+b.dx+advance<=row.room&&budget>0&&allow()){
+            budget--;
+            yield spread.map((t,i)=>{
+              if(i>=rearStart)return {...t,x:t.x+advance};
+              if(i>=baseStart&&i<topStart)return {...t,x:Math.min(shelfX-inset,t.x+advance)};
+              return t;
+            });
+          }
         }
       }
     }
