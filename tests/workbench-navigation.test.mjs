@@ -497,3 +497,30 @@ test("deadline distinguishes ongoing low-bandwidth transfers from a stalled scri
   run({effectiveType:"3g",downlink:1.45},[{...css,responseStart:1681,responseEnd:3402}],true);
   run(undefined,[],true);
 });
+
+test("unreported bandwidth defers two outstanding scripts once and rechecks each registration", () => {
+  const main="/_next/static/chunks/workbench-main-111.js";
+  const vendor="/_next/static/chunks/workbench-vendor-222.js";
+  for (const late of [null,"main","vendor","both"]) {
+    const queue=[],scripts=[];
+    const document={createElement:()=>({}),getElementById:()=>null,
+      head:{appendChild:s=>scripts.push(s.src)},addEventListener(){},removeEventListener(){}};
+    const window={document};
+    runInNewContext("("+scheduleWorkbench.toString()+")(entry, {}, vendor)", {
+      window,document,entry:main,vendor,location:{origin},navigator:{onLine:true},
+      setTimeout(fn,ms){queue.push({fn,ms});},
+    });
+    assert.equal(queue[0].ms,12000);
+    queue.shift().fn();
+    assert.deepEqual(scripts,[]);
+    assert.equal(queue[0].ms,8000);
+    if(late==="main"||late==="both")window.__cargoRegistered_main=true;
+    if(late==="vendor"||late==="both")window.__cargoRegistered_vendor=true;
+    queue.shift().fn();
+    assert.equal(queue.length,0);
+    const expected=[];
+    if(!window.__cargoRegistered_main)expected.push(main+"?retry=1");
+    if(!window.__cargoRegistered_vendor)expected.push(vendor+"?retry=1");
+    assert.deepEqual(scripts,expected);
+  }
+});

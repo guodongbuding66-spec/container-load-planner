@@ -173,7 +173,7 @@ export function scheduleWorkbench(entry, locales, vendor) {
     // connection. Give those original requests one more window to finish.
     // Individual stalls, error events and explicit retries stay immediate
     // at their existing deadlines. settle() cancels either timer.
-    if (pending.size > 1 && !navigator.connection) {
+    if (pending.size > 1 && !navigator.connection && !registered(entry) && !registered(vendor)) {
       timeout = setTimeout(retryPending, 8000);
       return;
     }
