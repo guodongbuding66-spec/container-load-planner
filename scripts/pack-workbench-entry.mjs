@@ -163,9 +163,21 @@ export function scheduleWorkbench(entry, locales, vendor) {
   // An interrupted response may not fire an error. The first successful
   // copy wins. The gate suppresses parallel manual/online recovery and
   // late arrivals see the registration guard in the immutable script.
-  if (vendor) timeout = setTimeout(() => {
+  function retryPending() {
     if (pending.size && canRetry())
       for (const asset of [...pending]) recover(asset);
+  }
+  if (vendor) timeout = setTimeout(() => {
+    // Without Network Information (notably Firefox), a fast CSS response
+    // can be the only completed sample while the two scripts share a slow
+    // connection. Give those original requests one more window to finish.
+    // Individual stalls, error events and explicit retries stay immediate
+    // at their existing deadlines. settle() cancels either timer.
+    if (pending.size > 1 && !navigator.connection) {
+      timeout = setTimeout(retryPending, 8000);
+      return;
+    }
+    retryPending();
   },budget);
   try {
     const language = localStorage.getItem("cargo-fit-language");

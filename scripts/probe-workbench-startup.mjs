@@ -82,6 +82,7 @@ try {
     ["en", 390, "http-error"], ["fr", 390, "dictionary-error"],
     ["es", 390, "asset-outage"], ["ko", 1440, "network-recovery"],
     ["nl", 390, "manual-stall"], ["it", 1440, "auto-stall"],
+    ["pl", 390, "unknown-stall"],
   ];
   if (hold >= 20000) scenarios.push(["zh-TW", 390, "all"]);
   for (const [lang, width, block] of scenarios) {
@@ -107,10 +108,10 @@ try {
     page.on("worker", worker => {
       if (/\/workers\/manifest-[0-9a-f]+\.js/.test(worker.url())) workers.push(worker.url());
     });
-    await page.addInitScript(({language,slow}) => {
+    await page.addInitScript(({language,slow,unknown}) => {
       localStorage.setItem("cargo-fit-language", language);
       // Even a 20s transfer should not race a second request on a slow link.
-      Object.defineProperty(navigator,"connection",{configurable:true,value:{
+      Object.defineProperty(navigator,"connection",{configurable:true,value:unknown ? undefined : {
         effectiveType:slow?"2g":"4g",saveData:false,
       }});
       window.filePosts = 0;
@@ -119,7 +120,7 @@ try {
         if (message?.file instanceof File) ++window.filePosts;
         return post.call(this, message, ...args);
       };
-    }, {language:lang,slow:["script","framework","stylesheet","all","locale"].includes(block)});
+    }, {language:lang,unknown:block === "unknown-stall",slow:["script","framework","stylesheet","all","locale"].includes(block)});
     let unblock;
     const blocked = new Promise(resolve => { unblock = resolve; });
     const failed = new Set();
@@ -181,6 +182,10 @@ try {
         assert.deepEqual(retries, []);
         await page.evaluate(() => { window.documentBeforeRetry = document; });
         if (block === "manual-stall") await restart.click();
+        if (block === "unknown-stall") {
+          await page.waitForFunction(() => performance.now() >= 14500);
+          assert.deepEqual(retries, [], "Do not compete with both pending scripts on an unknown link");
+        }
         await page.waitForFunction(() => window.filePosts > 0, undefined, {timeout: 15000});
         assert.ok(await page.evaluate(() => document === window.documentBeforeRetry));
         assert.equal(held.length, block === "manual-stall" ? startupStyles.size + 2 : 2);
@@ -233,7 +238,7 @@ try {
     if (block === "http-error") {
       assert.equal(failed.size, startupStyles.size + 2);
       assert.deepEqual(retries.sort(), [...failed].map(url => url + "?retry=1").sort());
-    } else if (outage || block.endsWith("-stall")) assert.equal(retries.length, block === "auto-stall" ? 2 : startupStyles.size + 2);
+    } else if (outage || block.endsWith("-stall")) assert.equal(retries.length, block.endsWith("-stall") && block !== "manual-stall" ? 2 : startupStyles.size + 2);
     else assert.deepEqual(retries, []);
     const count = ["zh", "en"].includes(lang) ? 0 : block === "dictionary-error" ? 3 : 1;
     assert.deepEqual(languages, Array(count).fill(lang));
