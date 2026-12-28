@@ -463,7 +463,7 @@ export function LoadMix({request,plan,custom,back}:Props){
       <legend>{scenarioName}</legend>
       {([["reservePct",marginName,"%",0],["verticalFactor",dynamicName,"×",1],["growthPct",bulgeName,"%",0]] as const).map(([key,label,suffix,min])=>
         <label key={key} data-testid={"mix-"+key}><span>{label} ({suffix})</span>
-          <NumericInput ariaLabel={label} describedBy="mix-scenario-hint" min={min} max={100} precision={4}
+          <NumericInput ariaLabel={label} describedBy="mix-scenario-hint" numberLocale={locale} showError min={min} max={100} precision="full"
             value={scenario[key]} resetToken={reserveReset} expandPrecisionOnFocus
             onValidityChange={valid=>{setScenarioErrors(old=>old[key]===!valid?old:{...old,[key]:!valid});if(!valid)clear();}}
             onValueChange={n=>{if(n!==scenario[key]){clear();setScenario(old=>({...old,[key]:n}));}}}/>

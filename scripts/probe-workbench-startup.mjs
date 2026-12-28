@@ -292,7 +292,14 @@ try {
   await localized.locator("main").waitFor();
   assert.equal(sitePacks.length, 3);
   assert.match(sitePacks[2], /\/dict-site-fr\./);
-  assert.doesNotMatch(await localized.locator("main").innerText(), /[\u3400-\u9fff]/);
+  // The language chooser lists each language in its own script. Keep
+  // every other select (including hidden options) in the content audit.
+  const benchmarkText = await localized.locator("main").evaluate(main => {
+    const copy = main.cloneNode(true);
+    copy.querySelectorAll("select:has(option[value='zh-TW']):has(option[value='fr'])").forEach(select => select.remove());
+    return copy.textContent;
+  });
+  assert.doesNotMatch(benchmarkText, /[\u3400-\u9fff]/);
   await localized.close();
   assert.deepEqual(panelErrors, []);
   await tutorial.close();
