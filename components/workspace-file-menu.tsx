@@ -1,9 +1,12 @@
 "use client";
 
 import { ChevronDown, Download, FileJson, Printer, Sparkles, Upload } from "lucide-react";
-import type { RefObject } from "react";
+import { useState, type RefObject } from "react";
 import {workspaceKind} from "../lib/packing/workspace-kind";
 import { tr, useLanguage } from "./language";
+
+import { deferredPanel } from "./deferred-panel";
+const Offline=deferredPanel(()=>import("./workspace-offline").then(module=>module.default));
 
 type Props = {
   menuRef: RefObject<HTMLDetailsElement | null>;
@@ -23,15 +26,20 @@ export function WorkspaceFileMenu({
   onBackUp, onRestore, onPrint, onExport, onSample,
 }: Props) {
   const language=useLanguage();
+  const [showOffline,setShowOffline]=useState(false);
   const workspaceLabel = tr("工作区文件", "Workspace files");
   const planLabel = tr("当前方案", "Current plan");
-  return <details className="workspace-file-menu" name="workspace-menus" ref={menuRef}>
+  return <details className="workspace-file-menu" name="workspace-menus" ref={menuRef}
+    onToggle={event=>{
+      if(event.currentTarget.open&&!showOffline&&document.querySelector('meta[name="cargofit-offline"]'))
+        setShowOffline(true);
+    }}>
     <summary className="button ghost topbar-laptop-action" title={tr("文件与备份", "Files & backups")}>
       <FileJson size={16} aria-hidden="true"/>{tr("文件与备份", "Files & backups")}
       <ChevronDown size={14} aria-hidden="true"/>
     </summary>
     <div className="workspace-file-panel" onClick={event => {
-      if (!(event.target instanceof Element) || !event.target.closest("button:not(:disabled)")) return;
+      if (!(event.target instanceof Element) || event.target.closest("[data-offline-panel]") || !event.target.closest("button:not(:disabled)")) return;
       const menu = menuRef.current;
       if (!menu) return;
       menu.open = false;
@@ -50,6 +58,7 @@ export function WorkspaceFileMenu({
         <button type="button" className="workspace-file-action" onClick={onExport} disabled={!!planBlockReason}><FileJson size={16} aria-hidden="true"/>{tr("导出方案 JSON", "Export plan JSON")}</button>
         {planBlockReason && <p>{planBlockReason}</p>}
       </div>
+      {showOffline&&<div data-offline-panel=""><Offline/></div>}
       <div className="workspace-file-group">
         <button type="button" className="workspace-file-action" onClick={onSample}><Sparkles size={16} aria-hidden="true"/>{tr("载入示例", "Load example")}</button>
       </div>

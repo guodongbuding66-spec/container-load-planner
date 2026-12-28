@@ -20,6 +20,48 @@ type CourseTrial={
   room:number;
 };
 
+/** Two consecutive rows sometimes each have one long, tall outside
+ * column. Pair those columns in the centre of the first row. This
+ * closes the deep lateral slit above the shorter columns, and lets
+ * the whole following deck start flush against a uniform second row.
+ * Only translate intact columns, retaining the order within each. */
+function pairTallColumns(boxes:PlacedBox[],row:CourseTrial,baseStart:number,rearStart:number){
+  const middleStart=baseStart-row.middle.length;
+  const columns=new Map<string,PlacedBox[]>();
+  for(const b of boxes.slice(middleStart,baseStart)){
+    const key=b.x+"/"+b.y;
+    if(!columns.has(key))columns.set(key,[]);
+    columns.get(key)!.push(b);
+  }
+  const ordered=[...columns.values()].sort((a,b)=>b[0].dx-a[0].dx);
+  const lanes=ordered.length/2;
+  if(lanes<4||lanes%2||lanes>10)return;
+  const long=ordered[0][0],short=ordered[2][0];
+  if(long.dx<=short.dx||long.dy>=short.dy||!ordered.every((col,i)=>{
+    const ref=i<2?long:short;
+    return col.every((b,k)=>b.productId===ref.productId&&b.dx===ref.dx&&b.dy===ref.dy&&b.z===k*ref.dz);
+  }))return;
+  if(ordered[0].length*long.dz<=ordered[2].length*short.dz)return;
+  const y0=row.cross[0].y+(row.cross[0].dy+row.side[0].dy-lanes*short.dy)/2;
+  const x0=Math.min(...boxes.slice(middleStart,baseStart).map(b=>b.x));
+  const line=x0+long.dx;
+  const next=boxes.slice(0,middleStart);
+  let cursor=2;
+  for(let n=0;n<2;n++){
+    let y=y0+(n?0:short.dy-long.dy);
+    for(let j=0;j<lanes;j++){
+      const central=!n&&(j===lanes/2-1||j===lanes/2);
+      const column=ordered[central?j-lanes/2+1:cursor++];
+      // Keep the first leading edge flat. Aligning the other edge
+      // instead would add its recess to that of the preceding cap.
+      for(const b of column)next.push({...b,x:n?line:x0,y});
+      y+=column[0].dy;
+    }
+  }
+  for(let i=baseStart;i<rearStart;i++)next.push({...boxes[i],x:line+short.dx});
+  return next.concat(boxes.slice(rearStart));
+}
+
 /** Move rows of light cartons from the last stack to the top of a loaded
  * bridge. The heavy upper course can then descend by the same height. If
  * the deck has room for turned cartons, also try moving its single cap to
@@ -151,6 +193,24 @@ export function* transferCourses(row:CourseTrial,allow:()=>boolean,fillLast=fals
             const lane=Math.floor((i-topStart)/depth);
             return {...t,y:supports[0].y+spacing+lane*(a.dx+spacing)};
           });
+          const paired=pairTallColumns(spread,row,baseStart,rearStart);
+          if(paired){
+            // A crown spanning a heavy transverse stack and a lighter
+            // side stack can transfer load towards the latter. Stay
+            // inside the existing lateral inset and the joint platform.
+            const centre=a.y+span/2;
+            const low=Math.max(0,...lead.filter(t=>t.dy>span/2).map(t=>Math.min(t.y,2*centre-t.y-t.dy)));
+            const at=rearStart+(copies+1)*rear;
+            const cap=paired[at];
+            const shift=Math.min(low-cap.y,centre+span/2-cap.y-cap.dy);
+            if(a.weight>b.weight&&shift>0&&cap.productId===crown.productId&&
+               cap.y+cap.dy>b.y&&cap.y+shift<b.y&&rear*a.weight>rear*b.weight+cap.weight){
+              const shifted=paired.slice();
+              shifted[at]={...cap,y:cap.y+shift};
+              yield shifted;
+            }
+            yield paired;
+          }
           yield spread;
           // Close only the part of a stagger deeper than the fixed-head
           // clearance. Keep the upper course stationary, advance its short

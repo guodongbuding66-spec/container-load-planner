@@ -1,27 +1,41 @@
 "use client";
 import {useEffect, useMemo, useState} from "react";
-import {reviewPlan, type PlanReview, type PlanReviewEvidence} from "../lib/packing/plan-review";
+import type {PlanReview, PlanReviewEvidence} from "../lib/packing/plan-review";
 import {evaluateReleasePolicy} from "../lib/packing/release-policy";
 import type {ResultAudit} from "../lib/packing/result-audit";
 import type {PackingResult, ProductInput} from "../lib/packing/types";
 
-/** Small plans keep immediate feedback. A large plan is never treated as reviewed
- * until its exact immutable input (including the operator evidence) completes. */
+// In the static export this is also the chunk that owns layout comparison.
+// Do not fetch engineering checks for an empty workbench. An import failure
+// stays local to the current request and a fresh calculation may retry it.
+const loadReview = () => import(/* webpackChunkName: "workbench-step-results" */ "../lib/packing/plan-review");
+
+/** A plan is never treated as reviewed until its exact immutable input
+ * (including the operator evidence) completes. */
 export function usePlanReview(plan:PackingResult|null,products:ProductInput[],audit:ResultAudit|null,evidence:PlanReviewEvidence|undefined){
   const request=useMemo(()=>plan&&audit?{plan,products,audit,evidence}:null,[plan,products,audit,evidence]);
   const background=!!request && request.plan.placements.length>=200;
-  const immediate=useMemo(()=>request&&!background?reviewPlan(request.plan,request.products,request.audit,request.evidence):null,[request,background]);
   const [completed,setCompleted]=useState<{key:typeof request;report:PlanReview|null}|null>(null);
   useEffect(()=>{
-    if(!request||!background)return;
+    if(!request)return;
     let alive=true,worker:Worker|undefined,timer:number|undefined,fallbackStarted=false;
     const close=()=>{worker?.terminate();worker=undefined;window.clearTimeout(timer);};
     const done=(report:PlanReview|null)=>{if(!alive)return;close();setCompleted({key:request,report});};
     // CSP/old browsers may not start this worker. Run exactly the same checks
     // rather than manufacturing an empty review or inheriting the last one.
-    const fallback=()=>{if(!alive||fallbackStarted)return;fallbackStarted=true;close();timer=window.setTimeout(()=>{
-      try{done(reviewPlan(request.plan,request.products,request.audit,request.evidence));}catch{done(null);}
-    },0);};
+    const local=()=>{
+      if(!alive||fallbackStarted)return;
+      fallbackStarted=true;
+      close();
+      void loadReview().then(({reviewPlan})=>{
+        if(alive)done(reviewPlan(request.plan,request.products,request.audit,request.evidence));
+      }).catch(()=>done(null));
+    };
+    if(!background){
+      local();
+      return ()=>{alive=false;};
+    }
+    const fallback=()=>{if(!alive||fallbackStarted)return;close();timer=window.setTimeout(local,0);};
     try{
       worker=new Worker(new URL("../lib/packing/plan-review.worker.ts",import.meta.url),{type:"module"});
       worker.onmessage=({data})=>{
@@ -37,8 +51,8 @@ export function usePlanReview(plan:PackingResult|null,products:ProductInput[],au
     return()=>{alive=false;close();};
   },[request,background]);
   const same=completed?.key===request;
-  return {report:background?(same?completed?.report??null:null):immediate,
-    pending:background&&!same,failed:background&&same&&!completed?.report};
+  return {report:request&&same?completed?.report??null:null,
+    pending:!!request&&!same,failed:!!request&&same&&!completed?.report};
 }
 
 /** Keep the formal release fingerprint memoized outside the large workbench render. */

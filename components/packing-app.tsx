@@ -195,7 +195,8 @@ import { WorkspaceFileMenu } from "./workspace-file-menu";
 import { TransportPicker, transportSpaceName } from "./transport-picker";
 import { LearningHub } from "./learning-hub";
 import { CloudAccount } from "./cloud-account";
-import {reviewResultLayoutStrategy, chooseCachedResultLayout, resultLayoutSnapshot, samePhysicalSlots, RESULT_LAYOUTS, type ResultLayout, type LayoutStrategyChecks, type LayoutCacheChoice} from "../lib/packing/result-layout-options";
+import {samePhysicalSlots} from "../lib/packing/result-layout-slots";
+import {reviewResultLayoutStrategy, chooseCachedResultLayout, resultLayoutSnapshot, RESULT_LAYOUTS, type ResultLayout, type LayoutStrategyChecks, type LayoutCacheChoice} from "../lib/packing/result-layout-options";
 import { DEFAULT_LOADING_RULES, parseLoadingRules } from "../lib/packing/loading-rules";
 import { TransportProfileNote } from "./transport-profile-note";
 import { previewCapacity, TRANSPORT_PRESETS } from "../lib/packing/transport-library";
@@ -2376,8 +2377,6 @@ export function PackingApp() {
       : !sameStop||layoutSnapshots.some(plan=>plan.accessConfig?.maneuver||plan.handlingTasks?.length)
         ? tr("多站或设有装卸任务的方案不能在此自动替换。","Plans with multiple stops or configured handling tasks cannot be replaced here.")
         : null;
-  const layoutsPending=RESULT_LAYOUTS.some(({id})=>id!==loadingRules.layout&&
-    (!layoutReviews[id]||layoutReviews[id]?.[strategy].issues.includes("incomplete")));
   const compareLayouts=(target?:ResultLayout)=>{
     if(layoutRestriction||upgradesDisabled||dirty||!resultBundle||activeRequestRef.current)return;
     const revision=inputRevisionRef.current;
@@ -3687,7 +3686,8 @@ export function PackingApp() {
           {result && <section className="result-layout-picker" data-testid="result-layout-picker" aria-label={tr("对比装载布局","Compare loading layouts")}>
             <div><strong>{layoutRestriction?tr("装载规则","Loading rules"):tr("对比装载布局","Compare loading layouts")}</strong>
               <small>{layoutRestriction??tr("只采用装齐并通过排布筛查的布局。不合格的试算不会替换当前方案。","Only complete layouts that pass screening are selectable. Rejected trials never replace the current plan.")}</small>
-              {!layoutRestriction && layoutsPending && <button type="button" className="button small" disabled={upgradesDisabled || dirty}
+              {!layoutRestriction && RESULT_LAYOUTS.some(({id})=>id!==loadingRules.layout&&
+                (!layoutReviews[id]||layoutReviews[id]?.[strategy].issues.includes("incomplete"))) && <button type="button" className="button small" disabled={upgradesDisabled || dirty}
                 onClick={()=>compareLayouts()}>{tr("预先试算其余布局","Prepare alternative layouts")}</button>}</div>
             {layoutRestriction?<div className="result-layout-actions">
               <button className="button small" type="button" onClick={()=>goToStep(4)}>{tr("查看布置","Review layout")}</button>
