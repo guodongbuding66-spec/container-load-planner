@@ -3527,7 +3527,7 @@ const labels: Readonly<Record<string, string>> = {
   "Maximize volume": "볼륨 최대화",
   "Maximum": "고밀도 적재",
   "Maximum (Academic)": "최대 (학술)",
-  "Maximum 100 custom vehicles. Delete unused presets first.": "최대 100 맞춤형 차량 먼저 사용되지 않는 사전 설정을 삭제합니다.",
+  "Maximum 100 custom vehicles. Delete unused presets first.": "이 기기에는 사용자 지정 차량을 최대 100개까지 저장할 수 있습니다. 먼저 사용하지 않는 설정을 삭제하세요.",
   "Maximum additional loose units": "추가 낱개 단위 상한",
   "Maximum complete sets": "최대 완전한 세트",
   "Maximum containers": "최대 컨테이너",

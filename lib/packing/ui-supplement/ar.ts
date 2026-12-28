@@ -3553,7 +3553,7 @@ const labels: Readonly<Record<string, string>> = {
   "Maximize volume": "زيادة الحجم إلى أقصى حد",
   "Maximum": "كثافة تحميل عالية",
   "Maximum (Academic)": "الحد الأقصى (السنة الأكاديمية)",
-  "Maximum 100 custom vehicles. Delete unused presets first.": "الحد الأقصى 100 مركبات خاصة. حذف المحددات المسبقة غير المستخدمة أولاً.",
+  "Maximum 100 custom vehicles. Delete unused presets first.": "يمكن حفظ ما يصل إلى 100 نوع مخصص من المركبات على هذا الجهاز. احذف أولًا الإعدادات التي لم تعد تستخدمها.",
   "Maximum additional loose units": "الحد الأقصى للوحدات الإضافية دون منصات",
   "Maximum complete sets": "الحد الأقصى للمجموعات الكاملة",
   "Maximum containers": "الحد الأقصى للحاويات",

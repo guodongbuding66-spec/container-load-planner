@@ -3553,7 +3553,7 @@ const labels: Readonly<Record<string, string>> = {
   "Maximize volume": "空間利用率最大化",
   "Maximum": "高密度參考",
   "Maximum (Academic)": "高密度（學術對照）",
-  "Maximum 100 custom vehicles. Delete unused presets first.": "本機最多儲存 100 個自定義櫃型，請先刪除不再使用的櫃型。",
+  "Maximum 100 custom vehicles. Delete unused presets first.": "本機最多可儲存 100 種自訂櫃型。請先刪除不再使用的櫃型。",
   "Maximum additional loose units": "最多新增散裝份數",
   "Maximum complete sets": "最大可裝套數",
   "Maximum containers": "最多分配櫃數",

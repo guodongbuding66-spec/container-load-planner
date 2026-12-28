@@ -1,4 +1,4 @@
-import {describe,it,expect} from "vitest";
+import {describe,it,expect,vi} from "vitest";
 import {compareMix,mixCompare,type MixInput} from "./consolidation";
 import {bearingLoads} from "./bearing";
 import {auditAccess} from "./access";
@@ -440,14 +440,33 @@ it.each([
   expect(JSON.stringify(request)).toBe(before);
 },30000);
 
-it("changes only optional pickups when the door allowance no longer fits all 343 cartons",()=>{
+function doorPickup():MixInput{
   const request=order([49,49,49,48,48,60,40]);
-  const input:MixInput={
+  return {
     request,scope:"balance",limit:1,rearReserveMm:800,options:[{container:request.container,rate:1900}],
     lines:request.products.map((product,i)=>({
       product,required:i<5,extra:i>=5,group:"",handling:"loose",loose:product.quantity,stop:0,
     })),
   };
+}
+
+it("keeps a screened incremental pickup when the reserve search runs out of time",()=>{
+  const input=doorPickup();
+  const clock=vi.spyOn(Date,"now").mockReturnValue(0);
+  try{
+    const report=compareMix(input,n=>{if(n===5)clock.mockReturnValue(45001);});
+    const best=report.plans.sort((a,b)=>mixCompare("space",a,b))[0];
+    expect(report.limited).toBe(true);
+    expect(best.missing+best.issues+best.failures).toBe(0);
+    expect(best.added).toBeGreaterThanOrEqual(75);
+    expect(best.loads[0].screen?.door?.rear).toBeGreaterThanOrEqual(800);
+    expect(best.left.slice(0,5)).toEqual([0,0,0,0,0]);
+    expect(best.loads[0].screen?.securing).toBe("unverified");
+  }finally{clock.mockRestore();}
+},60000);
+
+it("changes only optional pickups when the door allowance no longer fits all 343 cartons",()=>{
+  const input=doorPickup(),request=input.request;
   const before=JSON.stringify(input);
   const {plans}=compareMix(input);
   expect(JSON.stringify(input)).toBe(before);

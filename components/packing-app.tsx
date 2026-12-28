@@ -78,7 +78,7 @@ import {prepareBarcodeEncoder} from "../lib/packing/code-generator";
 import { parseShippingMark } from "../lib/packing/shipping-mark";
 import {adoptOrderDelivery,inheritOrderDelivery,orderDelivery,copyOrderRows,importOrderRows,updateOrderQuantities,assertOrderReferences,parseOrderLine} from "../lib/packing/order-lines";
 import { shapeDetails, shapeCanSupport } from "../lib/packing/cargo-shape";
-import { Activity, Fragment, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { Activity, Fragment, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { CameraProjection, CameraView } from "../lib/packing/camera-fit";
 import {
@@ -557,6 +557,17 @@ export function PackingApp() {
   const [studioOpen,setStudioOpen]=useState(false);
   const [studioGroups,setStudioGroups]=useState<{planId:string;groups:Record<string,string>}>();
   const [workflowStep, setWorkflowStepRaw] = useState<WorkflowStep>(1);
+  // Finish an ordinary step jump before the browser paints its new buttons.
+  // A delayed smooth scroll can move a sticky action between pointerdown and
+  // pointerup, particularly on narrow Firefox viewports.
+  const stepScrollTarget=useRef<WorkflowStep | null>(null);
+  useLayoutEffect(()=>{
+    const destination=stepScrollTarget.current;
+    stepScrollTarget.current=null;
+    if(destination===workflowStep){
+      document.getElementById("workflow-navigation")?.scrollIntoView({behavior:"instant",block:"start"});
+    }
+  },[workflowStep]);
   const [mixOpened,setMixOpened]=useState(false);
   const [maxReachedStep, setMaxReachedStep] = useState<WorkflowStep>(1);
   const setWorkflowStep = useCallback((next: WorkflowStep | ((prev: WorkflowStep) => WorkflowStep)) => {
@@ -2692,11 +2703,9 @@ export function PackingApp() {
     if(step===4)setPalletPreviewReady(false);
     if(workflowStep===3)setKitRows(null);
     if(simpleMode&&!isSimpleStep(step))setSimpleMode(false);
+    stepScrollTarget.current=anchor?null:step;
     setWorkflowStep(step);
-    window.requestAnimationFrame(()=>{
-      if(anchor) scrollTo(anchor,focusDestination);
-      else document.getElementById("workflow-navigation")?.scrollIntoView({behavior:"smooth",block:"start"});
-    });
+    if(anchor) window.requestAnimationFrame(()=>scrollTo(anchor,focusDestination));
     return true;
   };
   const toggleSimpleMode=()=>{

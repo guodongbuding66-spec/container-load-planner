@@ -3553,7 +3553,7 @@ const labels: Readonly<Record<string, string>> = {
   "Maximize volume": "Максимизация объема",
   "Maximum": "Высокая плотность",
   "Maximum (Academic)": "Максимум (академический год)",
-  "Maximum 100 custom vehicles. Delete unused presets first.": "Максимум 100 индивидуальные транспортные средства. Сначала удалите неиспользуемые предварительные настройки.",
+  "Maximum 100 custom vehicles. Delete unused presets first.": "На этом устройстве можно сохранить до 100 пользовательских типов транспорта. Сначала удалите неиспользуемые настройки.",
   "Maximum additional loose units": "Лимит дополнительных мест без поддонов",
   "Maximum complete sets": "Максимальное количество комплектов",
   "Maximum containers": "Максимальное количество контейнеров",

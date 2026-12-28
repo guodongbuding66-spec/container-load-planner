@@ -86,7 +86,7 @@ const TRANSLATIONS: Record<string, Record<LegacySixLanguage, string>> = {
     ja: "クラウド", ko: "클라우드", pt: "Conta nuvem",
   },
   "Plan tools": {
-    es: "Herramientas", de: "Plan-Tools", fr: "Outils plan",
+    es: "Herramientas", de: "Planwerkzeuge", fr: "Outils plan",
     ja: "プランツール", ko: "플랜 도구", pt: "Ferramentas",
   },
   "Other tools": {
@@ -668,7 +668,7 @@ const EXTENDED_TRANSLATIONS: Record<string, Record<ExtendedSixLanguage, string>>
   "Draft saved locally": { "zh-TW": "草稿已本機儲存", ar: "تم حفظ المسودة محلياً", ru: "Черновик сохранён", it: "Bozza salvata localmente", pl: "Szkic zapisany lokalnie", nl: "Concept lokaal opgeslagen" },
   "Files & backups": { "zh-TW": "檔案與備份", ar: "الملفات والنسخ الاحتياطي", ru: "Файлы и копии", it: "File e backup", pl: "Pliki i kopie", nl: "Bestanden en back-ups" },
   "Cloud account": { "zh-TW": "雲端帳號", ar: "الحساب السحابي", ru: "Облачный аккаунт", it: "Account cloud", pl: "Konto w chmurze", nl: "Cloud-account" },
-  "Plan tools": { "zh-TW": "方案工具", ar: "أدوات الخطة", ru: "Инструменты плана", it: "Strumenti piano", pl: "Narzędzia planu", nl: "Plan-tools" },
+  "Plan tools": { "zh-TW": "方案工具", ar: "أدوات الخطة", ru: "Инструменты плана", it: "Strumenti piano", pl: "Narzędzia planu", nl: "Planhulpmiddelen" },
   "Tutorials": { "zh-TW": "使用教學", ar: "الدروس التعليمية", ru: "Обучение", it: "Tutorial", pl: "Poradniki", nl: "Handleidingen" },
   "Calculate": { "zh-TW": "開始計算", ar: "احسب التحميل", ru: "Рассчитать", it: "Calcola", pl: "Oblicz", nl: "Berekenen" },
   "Quick calculate": { "zh-TW": "快速計算", ar: "حساب سريع", ru: "Быстрый расчёт", it: "Calcolo rapido", pl: "Szybkie obliczenie", nl: "Snel berekenen" },
