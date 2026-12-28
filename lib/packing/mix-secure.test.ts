@@ -338,9 +338,15 @@ it("balances floor loads across 343 cartons and preserves the alternative end cl
   const deckFeet=next.plan.placements.filter(t=>t.productId===request.products[4].id&&!t.z);
   expect(deckFeet).toHaveLength(4);
   for(const foot of deckFeet)expect(distributed.get(foot.id)).toBeCloseTo(428,6);
-  expect(next.screen?.gaps?.single).toBeLessThanOrEqual(110);
-  expect(next.screen?.gaps?.cumulative).toBeLessThanOrEqual(120);
-  expect(next.screen?.gaps?.walls?.endMm).toBeLessThanOrEqual(40);
+  expect(next.screen?.gaps?.single).toBeLessThanOrEqual(55);
+  expect(next.screen?.gaps?.cumulative).toBeLessThanOrEqual(110);
+  expect(next.screen?.gaps?.walls?.endMm).toBeLessThanOrEqual(31);
+  expect(next.screen?.gaps?.walls?.sideMm).toBeLessThanOrEqual(270);
+  // Include narrow exposed slits, not just broad or contiguous voids.
+  const lateral=reviewPlan(next.plan,next.products).transportGaps!;
+  expect(lateral.largestSideMm).toBeLessThanOrEqual(1560);
+  expect(lateral.wideSideAreaMm2).toBeLessThanOrEqual(110700);
+  expect(lateral.reviewSideAreaMm2).toBeLessThanOrEqual(19465500);
   // Keep the full rear allowance and the closer-fitting option available
   // at the same peak, plus the smaller cumulative-gap option.
   const tight=all.map(p=>p.loads[0]).filter(l=>(l.screen?.door?.head??0)>=31&&
@@ -407,7 +413,8 @@ it("rejects an exchange even just below its calculated load",()=>{
 it.each([
   // A weak lane used by the initial offer cannot prevent a legal exchange.
   {index:5,limit:340,actual:282,peak:428},
-  {index:6,limit:470,actual:402,peak:428},
+  {index:6,limit:470,actual:401.45454545454544,peak:428},
+  {index:6,limit:401.5,actual:401.45454545454544,peak:428},
   // When the secondary deck has a lower rating, retain the transverse run.
   {index:4,limit:390,actual:375.819897084048,peak:483.95},
   // A valid lower peak may concentrate load on this nearly full deck.

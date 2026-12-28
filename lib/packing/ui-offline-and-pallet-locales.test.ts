@@ -41,6 +41,20 @@ describe.each(SUPPORTED_LANGUAGES)("workbench controls ($code)", ({ code }) => {
       /Ohne Gebühr|無料|충전 없음|غير متفرغ|Не занимает должности|Senza alcun costo|Bez opłat|Geen kosten/u,
     );
     if (code !== "en") {
+      const crateLabels = [
+        ["木箱路径额定值", "Crate path rating"],
+        ["木箱额定层数", "Crate rated layers"],
+        ["木箱额定资料状态", "Crate rating evidence"],
+        ["木箱叠放资料状态", "Crate stacking evidence"],
+        ["木箱支承条件", "Crate support conditions"],
+        ["加入预检的木箱", "Crate to add to preflight"],
+        ["试排木箱外尺寸", "Trial crate exterior"],
+        ["出口木箱 BOM", "Wooden Crate BOM"],
+      ].map(([zh, en]) => translateUi(zh, code, en));
+      expect(new Set(crateLabels).size).toBe(crateLabels.length);
+      for (const label of crateLabels) {
+        expect(label).not.toMatch(/\b(crate|preflight|trial|rated|rating)\b/iu);
+      }
       expect(translateUi("可拖动箱位俯视图", code)).not.toMatch(/draggable/i);
       expect(translateUi("选择工作区备份文件", code, "Select workspace backup")).not.toMatch(/\bworkspace\b/i);
     }

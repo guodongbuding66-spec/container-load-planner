@@ -606,15 +606,18 @@ function* lighterWalls(base:Pick<PackingResult,"placements"|"clearance"|"contain
             shortlist.sort((a,b)=>a.ratio-b.ratio||a.peak-b.peak);
             const seen=new Set<string>();
             for(const {placements,peak,ratio} of shortlist){
-              // Equal static pressure can hide a different rear setback.
-              // Keep the shorter and the closer-fitting envelope distinct.
-              const key=ratio+"/"+peak+"/"+Math.max(...placements.map(t=>t.x+t.dx));
+              // At equal static pressure both a different rear setback
+              // and a different row footprint can change the full audit.
+              // Never let a centred trial evict its staggered fallback.
+              const footprint=placements.filter(t=>floor(t)||t.dy>placementWidth/2&&t.dx<t.dy&&t.z>0)
+                .map(t=>[t.x,t.y,t.dx,t.dy].join(",")).join(";");
+              const key=ratio+"/"+peak+"/"+Math.max(...placements.map(t=>t.x+t.dx))+"/"+footprint;
               if(seen.has(key))continue;
               seen.add(key);
               yield placements;
               // Two extra envelopes for the equal-bearing course must
               // not crowd out an older candidate with tighter cargo gaps.
-              if(seen.size===8)break;
+              if(seen.size===10)break;
             }
           }
           if(fillLast)continue;
