@@ -335,8 +335,21 @@ test("Pages splits live workflow views with the same values, closures and module
   const real = await readFile(new URL("../components/packing-app.tsx",import.meta.url),"utf8");
   const {pages,entry} = splitWorkbenchSteps(real);
   assert.deepEqual([...pages.keys()], [3,5,6,7,"tools"]);
+  for (const [step,action] of [[3,"const importCsv"],[3,"const loadSuppliedRealRecord"],
+    [5,"const applyReversePlan"],[7,"const downloadPackingListExcel"],[7,"computeCenterOfGravity(result)"]]) {
+    assert.ok(pages.get(step).includes(action)&&!entry.includes(action),action);
+  }
+  assert.ok(pages.get(7).includes("const compareLayouts=")&&!entry.includes("const compareLayouts="));
+  assert.ok(pages.get(7).includes("reviewResultLayoutStrategy(")&&!entry.includes("reviewResultLayoutStrategy("));
+  assert.ok(pages.get("tools").includes("rememberFieldRecords(")&&!entry.includes("rememberFieldRecords("));
+  assert.ok(pages.get("tools").includes("guardFieldRevision(")&&!entry.includes("guardFieldRevision("));
+  assert.ok(entry.includes("const fieldRecordsRef=useRef("));
+  assert.throws(()=>splitWorkbenchSteps(real.replace("const compareLayouts=",
+    "function leak(){return compareLayouts;}const compareLayouts=")),/action shared outside step 7/);
   for (const [step,page] of pages) {
     assert.ok(entry.includes('.tsx?step='+step+'"'));
+    const scope=({3:"cargo",5:"planning",6:"planning",7:"review",tools:"tools"})[step];
+    assert.ok(entry.includes('.tsx?step='+step+'").then(module=>module.default),{localeStep:"'+scope+'"}'));
     assert.ok(!page.includes("function PackingApp"));
     const capture = page.match(/const \[([^\]]*)\]=bindings;/)?.[1];
     const name=step==="tools"?"WorkbenchPageTools":"WorkbenchPage"+step;
@@ -498,16 +511,17 @@ test("deadline distinguishes ongoing low-bandwidth transfers from a stalled scri
   run(undefined,[],true);
 });
 
-test("unreported bandwidth defers two outstanding scripts once and rechecks each registration", () => {
+test("unknown or stale 4g bandwidth defers two outstanding scripts once and rechecks each registration", () => {
   const main="/_next/static/chunks/workbench-main-111.js";
   const vendor="/_next/static/chunks/workbench-vendor-222.js";
+  for(const connection of [undefined,{effectiveType:"4g",downlink:10}])
   for (const late of [null,"main","vendor","both"]) {
     const queue=[],scripts=[];
     const document={createElement:()=>({}),getElementById:()=>null,
       head:{appendChild:s=>scripts.push(s.src)},addEventListener(){},removeEventListener(){}};
     const window={document};
     runInNewContext("("+scheduleWorkbench.toString()+")(entry, {}, vendor)", {
-      window,document,entry:main,vendor,location:{origin},navigator:{onLine:true},
+      window,document,entry:main,vendor,location:{origin},navigator:{onLine:true,connection},
       setTimeout(fn,ms){queue.push({fn,ms});},
     });
     assert.equal(queue[0].ms,12000);

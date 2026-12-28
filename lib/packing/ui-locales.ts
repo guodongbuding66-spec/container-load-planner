@@ -567,12 +567,12 @@ const TRANSLATIONS: Record<string, Record<LegacySixLanguage, string>> = {
   // Beginner Quick-Start Strip, Live Capacity Gauge & Quick Calculate
   "Quick start": { es: "Inicio rápido", de: "Schnellstart", fr: "Démarrage rapide", ja: "クイックスタート", ko: "빠른 시작", pt: "Início rápido" },
   "40HQ Loose (Skip to Cargo)": {
-    es: "40HQ Suelto (Ir a Carga)", de: "40HQ Lose (Direkt zu Fracht)", fr: "40HQ Vrac (Aller à Charge)",
-    ja: "40HQ バラ積み（貨物入力へ）", ko: "40HQ 벌크 직적재 (화물 입력)", pt: "40HQ Solto (Ir para Carga)",
+    es: "40HQ sin palés (introducir carga)", de: "40HQ ohne Paletten (zur Ladungseingabe)", fr: "40HQ sans palettes (saisir la cargaison)",
+    ja: "40HQ バラ積み（貨物入力へ）", ko: "40HQ 팔레트 없이 적재 (화물 입력)", pt: "40HQ sem paletes (inserir carga)",
   },
   "20GP Loose (Skip to Cargo)": {
-    es: "20GP Suelto (Ir a Carga)", de: "20GP Lose (Direkt zu Fracht)", fr: "20GP Vrac (Aller à Charge)",
-    ja: "20GP バラ積み（貨物入力へ）", ko: "20GP 벌크 직적재 (화물 입력)", pt: "20GP Solto (Ir para Carga)",
+    es: "20GP sin palés (introducir carga)", de: "20GP ohne Paletten (zur Ladungseingabe)", fr: "20GP sans palettes (saisir la cargaison)",
+    ja: "20GP バラ積み（貨物入力へ）", ko: "20GP 팔레트 없이 적재 (화물 입력)", pt: "20GP sem paletes (inserir carga)",
   },
   "40HQ Palletized": {
     es: "40HQ Paletizado", de: "40HQ Palettiert", fr: "40HQ Palettisé",
@@ -612,8 +612,8 @@ const EXTENDED_TRANSLATIONS: Record<string, Record<ExtendedSixLanguage, string>>
   "Choose a container and loading method": {"zh-TW": "選擇櫃型與裝載方式", "ar": "اختر الحاوية وطريقة التحميل", "ru": "Выберите контейнер и способ загрузки", "it": "Scegli il container e il metodo di carico", "pl": "Wybierz kontener i sposób załadunku", "nl": "Kies een container en laadwijze"},
   "Select a container or vehicle and choose how to prepare the cargo.": {"zh-TW": "請選擇貨櫃或車輛，並設定貨物的裝載準備方式。", "ar": "اختر حاوية أو مركبة وحدّد طريقة تجهيز البضائع.", "ru": "Выберите контейнер или автомобиль и способ подготовки груза.", "it": "Scegli un container o un veicolo e come preparare il carico.", "pl": "Wybierz kontener lub pojazd i sposób przygotowania ładunku.", "nl": "Kies een container of voertuig en bepaal hoe je de lading voorbereidt."},
   "Quick start": {"zh-TW": "快速開始", "ar": "بدء سريع", "ru": "Быстрый старт", "it": "Avvio rapido", "pl": "Szybki start", "nl": "Snel aan de slag"},
-  "40HQ Loose (Skip to Cargo)": {"zh-TW": "40HQ 散箱直裝（跳至錄貨）", "ar": "40HQ تحميل دون منصات (الانتقال إلى إدخال البضائع)", "ru": "40HQ без поддонов (к вводу груза)", "it": "40HQ sfuso (passa all’inserimento del carico)", "pl": "40HQ bez palet (przejdź do ładunku)", "nl": "40HQ los laden (naar lading)"},
-  "20GP Loose (Skip to Cargo)": {"zh-TW": "20GP 散箱直裝（跳至錄貨）", "ar": "20GP تحميل دون منصات (الانتقال إلى إدخال البضائع)", "ru": "20GP без поддонов (к вводу груза)", "it": "20GP sfuso (passa all’inserimento del carico)", "pl": "20GP bez palet (przejdź do ładunku)", "nl": "20GP los laden (naar lading)"},
+  "40HQ Loose (Skip to Cargo)": {"zh-TW": "40HQ 散箱直裝（跳至錄貨）", "ar": "40HQ تحميل دون منصات (الانتقال إلى إدخال البضائع)", "ru": "40HQ без поддонов (к вводу груза)", "it": "40HQ senza pallet (inserisci carico)", "pl": "40HQ bez palet (przejdź do ładunku)", "nl": "40HQ zonder pallets (lading invoeren)"},
+  "20GP Loose (Skip to Cargo)": {"zh-TW": "20GP 散箱直裝（跳至錄貨）", "ar": "20GP تحميل دون منصات (الانتقال إلى إدخال البضائع)", "ru": "20GP без поддонов (к вводу груза)", "it": "20GP senza pallet (inserisci carico)", "pl": "20GP bez palet (przejdź do ładunku)", "nl": "20GP zonder pallets (lading invoeren)"},
   "40HQ Palletized": {"zh-TW": "40HQ 棧板裝載", "ar": "40HQ تحميل على منصات", "ru": "40HQ на поддонах", "it": "40HQ su pallet", "pl": "40HQ na paletach", "nl": "40HQ laden op pallets"},
   "Container or vehicle": {"zh-TW": "貨櫃或車輛", "ar": "الحاوية أو المركبة", "ru": "Контейнер или автомобиль", "it": "Container o veicolo", "pl": "Kontener lub pojazd", "nl": "Container of voertuig"},
   "Space library": {"zh-TW": "裝載空間庫", "ar": "مكتبة مساحات التحميل", "ru": "Библиотека грузовых отсеков", "it": "Libreria degli spazi di carico", "pl": "Biblioteka przestrzeni ładunkowych", "nl": "Bibliotheek laadruimtes"},

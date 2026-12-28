@@ -1,7 +1,8 @@
 import {build} from "esbuild";
 import ts from "typescript";
 import {readdir, readFile, writeFile} from "node:fs/promises";
-import {join} from "node:path";
+import {join,resolve} from "node:path";
+import {splitWorkbenchSteps} from "./compile-workbench-steps.mjs";
 
 // Only move a string behind a panel that actually waits for its dictionary.
 // If another module or route can use it earlier, keep it in the initial pack.
@@ -40,28 +41,47 @@ export async function localeSteps(english) {
   const entries=(await readdir("app",{recursive:true}))
     .filter(f=>/(^|[\\/])(page|layout|error|not-found|loading|template)\.tsx$/.test(f))
     .map(f=>"app/"+f.replaceAll("\\","/"));
+  // Analyze the exact Pages boundaries, including the generated views. Hook
+  // bodies and other callbacks retained by the controller stay eager. Treat
+  // each ?step module as TSX so its labels belong to its own guarded import.
+  const app="components/packing-app.tsx";
+  const {entry,pages}=splitWorkbenchSteps(await readFile(app,"utf8"));
+  const views=new Map([[app,entry],...[...pages].map(([id,text])=>[app+"?step="+id,text])]);
   // Trace actual browser resolution (including package.json's browser aliases)
   // and the transitive imports of each panel, not just the panel source text.
   const {metafile:{inputs}}=await build({
     entryPoints:entries, platform:"browser", bundle:true, packages:"external",
     outdir:"locale-analysis", write:false, format:"esm", metafile:true,
     loader:{".css":"empty"}, define:{"process.env.NEXT_PUBLIC_PACKED_LOCALES":'"1"'},
+    plugins:[{name:"workbench-views",setup(api) {
+      api.onLoad({filter:/[\\/]packing-app\.tsx$/},({path,suffix})=>{
+        if(path!==resolve(app)) return;
+        const contents=views.get(app+suffix);
+        if(!contents)throw Error("Unknown workbench language boundary "+suffix);
+        return {contents,loader:"tsx"};
+      });
+    }}],
   });
   // Do not retain the whole application's TypeScript trees while generating
   // the locale packs. Only keep the small edge map and the literal strings.
-  const scopes=new Map(),literals=new Map();
+  const scopes=new Map(),literals=new Map(),notices=new Set();
   for (const file of Object.keys(inputs)) {
-    if (!/\.[jt]sx?$/.test(file) || file.startsWith("lib/packing/ui-supplement/") ||
+    if ((!views.has(file) && !/\.[jt]sx?$/.test(file)) || file.startsWith("lib/packing/ui-supplement/") ||
         file==="lib/packing/ui-language.ts" || file==="lib/packing/ui-locales.ts") continue;
-    const text=await readFile(file,"utf8");
-    const tree=ts.createSourceFile(file,text,ts.ScriptTarget.Latest,true);
+    const text=views.get(file)??await readFile(file,"utf8");
+    const tree=ts.createSourceFile(views.has(file)?app:file,text,ts.ScriptTarget.Latest,true);
     if (text.includes("localeStep")) scopes.set(file,boundaries(tree));
     const keys=new Set();
-    function visit(node) {
-      if (ts.isStringLiteralLike(node) || ts.isJsxText(node)) keys.add(node.text.trim());
-      if (ts.isTemplateExpression(node)) keys.add((node.head.text+node.templateSpans
+    function visit(node,persistent=false) {
+      // The status strip lives outside the current view and survives a
+      // language switch after navigation. Keep those messages available.
+      if(views.has(file)&&ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&
+        ["setMessage","submitPacking","setWorkspaceConfirmation"].includes(node.expression.text)) persistent=true;
+      const target=persistent?notices:keys;
+      if (ts.isStringLiteralLike(node) || ts.isJsxText(node)) target.add(node.text.trim());
+      if (ts.isTemplateExpression(node)) target.add((node.head.text+node.templateSpans
         .map((s,i)=>"{"+i+"}"+s.literal.text).join("")).trim());
-      ts.forEachChild(node,visit);
+      ts.forEachChild(node,child=>visit(child,persistent));
     }
     visit(tree);
     literals.set(file,keys);
@@ -84,6 +104,10 @@ export async function localeSteps(english) {
     entry==="app/layout.tsx" || entry.startsWith("app/app/") ||
     !entry.endsWith("/page.tsx") ? null : "site");
   const labels = new Map();
+  for(const key of notices) {
+    assign(labels,key,null);
+    if(Object.hasOwn(english,key))assign(labels,english[key].trim(),null);
+  }
   for (const [file,group] of modules) {
     for (const key of literals.get(file)) {
       assign(labels,key,group);

@@ -7,3 +7,6 @@
 
 /_next/static/*
   Cache-Control: public, max-age=31556952, immutable
+
+/workbench-sw.js
+  Cache-Control: no-cache

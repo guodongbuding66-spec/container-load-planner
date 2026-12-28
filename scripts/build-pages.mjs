@@ -7,6 +7,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { packWorkbench, workbenchPreloadHeaders } from "./pack-workbench-entry.mjs";
 import { warmWorkbenchNavigation } from "./warm-workbench-navigation.mjs";
+import { packOffline } from "./pack-offline.mjs";
 
 const next = fileURLToPath(new URL("../node_modules/next/dist/bin/next", import.meta.url));
 const stampScript = fileURLToPath(new URL("./stamp-build-meta.mjs", import.meta.url));
@@ -101,6 +102,7 @@ if (existsSync("out/app.html")) {
     const headers = await readFile("out/_headers", "utf8");
     await writeFile("out/app.html", packed);
     await writeFile("out/_headers", workbenchPreloadHeaders(packed, headers));
+    await packOffline("out");
   }
 }
 

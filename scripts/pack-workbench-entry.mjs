@@ -181,12 +181,12 @@ export function scheduleWorkbench(entry, locales, vendor) {
     return false;
   }
   if (vendor) timeout = setTimeout(() => {
-    // Without Network Information (notably Firefox), a fast CSS response
-    // can be the only completed sample while the two scripts share a slow
-    // connection. Give those original requests one more window to finish.
+    // A fast stylesheet cannot rule out contention when both large scripts
+    // are still streaming. Network Information can still reflect the last
+    // navigation (or another tab). Avoid doubling concurrent downloads.
     // Also wait once when one dependency has already shown a slow body.
     // Explicit retries and errors are unaffected. settle() cancels either timer.
-    if ((pending.size > 1 && !navigator.connection && !registered(entry) && !registered(vendor)) ||
+    if ((pending.size > 1 && !registered(entry) && !registered(vendor)) ||
         slowSharedLink()) {
       timeout = setTimeout(retryPending, 8000);
       return;
