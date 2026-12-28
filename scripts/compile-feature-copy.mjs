@@ -14,6 +14,7 @@ const sources = [
   "transfer-notice", "carton-axis-copy", "order-quantity-limit", "quick-transfer-summary",
   "ui-volume-basis", "calculation-notice", "carton-expansion-labels",
   "readable-placement-scope", "mix-reserve-copy", "workbench-task-copy", "mix-copy",
+  "gap-finding-copy", "mixed-gap-copy", "workspace-kind", "mix-bearing-copy", "mix-scenario-copy",
 ];
 
 // Only these pure formatters build a row from a fixed list of strings.

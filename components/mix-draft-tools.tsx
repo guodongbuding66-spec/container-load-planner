@@ -5,6 +5,7 @@ import type {PackingRequest, PackingResult} from "../lib/packing/types";
 import type {UiLanguage} from "../lib/packing/ui-registry";
 import {DifferentMixSource, maxDraftBytes, restoreMixDraft, saveMixDraft, type MixDraftState} from "../lib/packing/mix-draft";
 import {headCopy,reserveCopy,topReserveCopy} from "../lib/packing/mix-reserve-copy";
+import {scenarioCopy} from "../lib/packing/mix-scenario-copy";
 import {draftWords} from "../lib/packing/mix-draft-copy";
 import {mixLabel} from "../lib/packing/mix-label";
 import {mixWords} from "../lib/packing/mix-copy";
@@ -80,6 +81,10 @@ export default function MixDraftTools({request,plan,state,lang,disabled,disableS
         {!!pending.topReserveMm&&<p>{topReserveCopy[lang][0]} · {distance(pending.topReserveMm)}</p>}
         {!!pending.headReserveMm&&<p>{headCopy[lang][0]} · {distance(pending.headReserveMm)}</p> }
         <p>{reserveCopy[lang][0]} · {pending.rearReserveMm?distance(pending.rearReserveMm):reserveCopy[lang][4]}</p>
+        {pending.scenario&&<p data-testid="mix-scenario-restore">{scenarioCopy[lang][0]} ·
+          {" "}{scenarioCopy[lang][1]} {pending.scenario.reservePct}% ·
+          {" "}{scenarioCopy[lang][2]} ×{pending.scenario.verticalFactor} ·
+          {" "}{scenarioCopy[lang][3]} {pending.scenario.growthPct}%</p>}
         <p>{replace}</p>
         <div className={styles.tools}>
           <button type="button" className="button" onClick={()=>modal.current?.close()}>{words.cancel}</button>

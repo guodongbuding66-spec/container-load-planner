@@ -163,9 +163,35 @@ export function scheduleWorkbench(entry, locales, vendor) {
   // An interrupted response may not fire an error. The first successful
   // copy wins. The gate suppresses parallel manual/online recovery and
   // late arrivals see the registration guard in the immutable script.
-  if (vendor) timeout = setTimeout(() => {
+  function retryPending() {
     if (pending.size && canRetry())
       for (const asset of [...pending]) recover(asset);
+  }
+  function slowSharedLink() {
+    // Consumed HTTP preloads can report zero transferSize even when the
+    // encoded body streamed for seconds. A fast stylesheet cannot rule
+    // out contention between the two much larger startup scripts.
+    for (const row of window.performance?.getEntriesByType?.("resource") ?? []) {
+      if (row.name !== location.origin + vendor && row.name !== location.origin + entry) continue;
+      const ms = row.responseEnd - row.responseStart;
+      const bytes = row.encodedBodySize || row.transferSize;
+      if (row.responseStart > 0 && (row.transferSize > 0 || row.requestStart > 0) &&
+          ms >= 3000 && bytes >= 16384 && bytes * 8 < 350 * ms) return true;
+    }
+    return false;
+  }
+  if (vendor) timeout = setTimeout(() => {
+    // Without Network Information (notably Firefox), a fast CSS response
+    // can be the only completed sample while the two scripts share a slow
+    // connection. Give those original requests one more window to finish.
+    // Also wait once when one dependency has already shown a slow body.
+    // Explicit retries and errors are unaffected. settle() cancels either timer.
+    if ((pending.size > 1 && !navigator.connection && !registered(entry) && !registered(vendor)) ||
+        slowSharedLink()) {
+      timeout = setTimeout(retryPending, 8000);
+      return;
+    }
+    retryPending();
   },budget);
   try {
     const language = localStorage.getItem("cargo-fit-language");

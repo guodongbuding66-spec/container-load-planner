@@ -26,7 +26,10 @@ export function splitWorkbenchSteps(source) {
   const inside=(node,scope)=>node.pos>=scope.pos && node.end<=scope.end;
 
   function extract(step,section) {
-    if (!ts.isJsxElement(section) || section.openingElement.tagName.getText(tree)!=="section" ||
+    if(step==="tools"){
+      if(!ts.isJsxSelfClosingElement(section)||section.tagName.getText(tree)!=="WorkflowTools"||pages.has(step))
+        throw Error("Review lazy workbench tools");
+    } else if (!ts.isJsxElement(section) || section.openingElement.tagName.getText(tree)!=="section" ||
         !section.openingElement.attributes.properties.some(a=>ts.isJsxAttribute(a)&&a.name.text==="className"&&a.initializer?.text==="wizard-page") ||
         pages.has(step)) throw Error("Review lazy workbench step "+step);
 
@@ -60,17 +63,22 @@ export function splitWorkbenchSteps(source) {
     // Both ends use exactly the same list, in the same order. Build the
     // snapshot only in the original conditional branch, on every render.
     const vars=[...captures].join(",");
-    const component="WorkbenchPage"+step;
+    const component=step==="tools"?"WorkbenchPageTools":"WorkbenchPage"+step;
     const page=imports.filter(node=>neededImports.has(node)).map(node=>node.getText(tree)).join("\n")+
       "\nexport default function "+component+"({bindings}) {\n"+
       "const ["+vars+"]=bindings;\nreturn ("+section.getText(tree)+");\n}\n";
     pages.set(step,page);
     wrappers.push('const '+component+'=deferredPanel(()=>import(/* webpackChunkName: "workbench-step-'+
-      groups.get(step)+'" */ "./packing-app.tsx?step='+step+'").then(module=>module.default));');
+      (step==="tools"?"tools":groups.get(step))+'" */ "./packing-app.tsx?step='+step+'").then(module=>module.default));');
     edits.push([section.getStart(tree),section.end,"<"+component+" bindings={["+vars+"]} />"]);
   }
 
   function find(node) {
+    // Keep the containing section, status and back button mounted, including
+    // during chunk failures. Callback bindings refresh with every order edit.
+    if (ts.isJsxSelfClosingElement(node)&&node.tagName.getText(tree)==="WorkflowTools") {
+      extract("tools",node); return;
+    }
     if (ts.isJsxExpression(node.parent)&&ts.isBinaryExpression(node)&&node.operatorToken.kind===ts.SyntaxKind.AmpersandAmpersandToken&&
         ts.isBinaryExpression(node.left)&&node.left.operatorToken.kind===ts.SyntaxKind.EqualsEqualsEqualsToken&&
         ts.isIdentifier(node.left.left)&&node.left.left.text==="workflowStep"&&ts.isNumericLiteral(node.left.right)) {
@@ -80,7 +88,7 @@ export function splitWorkbenchSteps(source) {
     ts.forEachChild(node,find);
   }
   find(app);
-  if (pages.size!==groups.size) throw Error("Review workbench workflow boundaries");
+  if ([...groups.keys()].some(step=>!pages.has(step))) throw Error("Review workbench workflow boundaries");
   for (const [start,end,view] of edits.reverse()) source=source.slice(0,start)+view+source.slice(end);
   return {entry:source+"\n"+wrappers.join("\n")+"\n",pages};
 }
@@ -88,6 +96,7 @@ export function splitWorkbenchSteps(source) {
 export async function compileWorkbenchSteps(directory) {
   const source=await readFile(join("components",file),"utf8");
   const {entry,pages}=splitWorkbenchSteps(source);
+  if(!pages.has("tools"))throw Error("Missing workbench tool boundary");
   await writeFile(join(directory,file),entry);
   for (const [step,page] of pages) await writeFile(join(directory,"workbench-step-"+step+".tsx"),page);
 }

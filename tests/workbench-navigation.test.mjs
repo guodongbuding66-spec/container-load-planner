@@ -3,7 +3,26 @@ import { checkAsset, edgeAssets, externalLanguages, summarizeStartup } from "../
 import assert from "node:assert/strict";
 import { scheduleWorkbench, workbenchPreloadHeaders } from "../scripts/pack-workbench-entry.mjs";
 import { runInNewContext } from "node:vm";
-import { warmOnWorkbenchClick, workbenchRouteDependencies } from "../scripts/warm-workbench-navigation.mjs";
+import { preloadPublicLanguage, warmOnWorkbenchClick, workbenchRouteDependencies } from "../scripts/warm-workbench-navigation.mjs";
+
+test("public pages preload only the selected language and site pair", () => {
+  const packs = {de:["/locale-de.js","/dict-site-de.js"],fr:["/locale-fr.js","/dict-site-fr.js"]};
+  const run = language => {
+    const links = [];
+    runInNewContext("("+preloadPublicLanguage.toString()+")(packs)", {
+      packs,
+      localStorage:{getItem(key) {
+        assert.equal(key,"cargo-fit-language");
+        if (!language) throw Error("Storage disabled");
+        return language;
+      }},
+      document:{createElement:tag=>({tag}),head:{appendChild:link=>links.push(link)}},
+    });
+    return links.map(({tag,rel,as,href})=>[tag,rel,as,href]);
+  };
+  assert.deepEqual(run("de"),packs.de.map(href=>["link","preload","script",href]));
+  for (const language of ["en","zh","constructor","__proto__","//external",null]) assert.deepEqual(run(language),[]);
+});
 
 const src = "/_next/static/chunks/app/app/page-dabcf123.js";
 const origin = "https://site.example";
@@ -315,12 +334,19 @@ test("Pages splits live workflow views with the same values, closures and module
   const {readFile} = await import("node:fs/promises");
   const real = await readFile(new URL("../components/packing-app.tsx",import.meta.url),"utf8");
   const {pages,entry} = splitWorkbenchSteps(real);
-  assert.deepEqual([...pages.keys()], [3,5,6,7]);
+  assert.deepEqual([...pages.keys()], [3,5,6,7,"tools"]);
   for (const [step,page] of pages) {
     assert.ok(entry.includes('.tsx?step='+step+'"'));
     assert.ok(!page.includes("function PackingApp"));
     const capture = page.match(/const \[([^\]]*)\]=bindings;/)?.[1];
-    assert.ok(capture && entry.includes("<WorkbenchPage"+step+" bindings={["+capture+"]} />"));
+    const name=step==="tools"?"WorkbenchPageTools":"WorkbenchPage"+step;
+    assert.ok(capture && entry.includes("<"+name+" bindings={["+capture+"]} />"));
+    if(step==="tools"){
+      assert.ok(entry.includes('className="workspace-toolbox"')&&!entry.includes("<WorkflowTools "));
+      assert.ok(page.includes("<WorkflowTools ")&&page.includes("canIssueMeasuredRepack(next,activeProducts)"));
+      assert.ok(page.includes("measuredRepackDraft(")&&!entry.includes("measuredRepackDraft("));
+      continue;
+    }
     const section = page.slice(page.indexOf("<section"),page.lastIndexOf("</section>")+10);
     assert.ok(section.length>500 && real.includes(section) && !entry.includes(section));
   }
@@ -470,4 +496,61 @@ test("deadline distinguishes ongoing low-bandwidth transfers from a stalled scri
   run(fast,[css,{...css,name:origin+vendor,responseEnd:2920}],true);
   run({effectiveType:"3g",downlink:1.45},[{...css,responseStart:1681,responseEnd:3402}],true);
   run(undefined,[],true);
+});
+
+test("unreported bandwidth defers two outstanding scripts once and rechecks each registration", () => {
+  const main="/_next/static/chunks/workbench-main-111.js";
+  const vendor="/_next/static/chunks/workbench-vendor-222.js";
+  for (const late of [null,"main","vendor","both"]) {
+    const queue=[],scripts=[];
+    const document={createElement:()=>({}),getElementById:()=>null,
+      head:{appendChild:s=>scripts.push(s.src)},addEventListener(){},removeEventListener(){}};
+    const window={document};
+    runInNewContext("("+scheduleWorkbench.toString()+")(entry, {}, vendor)", {
+      window,document,entry:main,vendor,location:{origin},navigator:{onLine:true},
+      setTimeout(fn,ms){queue.push({fn,ms});},
+    });
+    assert.equal(queue[0].ms,12000);
+    queue.shift().fn();
+    assert.deepEqual(scripts,[]);
+    assert.equal(queue[0].ms,8000);
+    if(late==="main"||late==="both")window.__cargoRegistered_main=true;
+    if(late==="vendor"||late==="both")window.__cargoRegistered_vendor=true;
+    queue.shift().fn();
+    assert.equal(queue.length,0);
+    const expected=[];
+    if(!window.__cargoRegistered_main)expected.push(main+"?retry=1");
+    if(!window.__cargoRegistered_vendor)expected.push(vendor+"?retry=1");
+    assert.deepEqual(scripts,expected);
+  }
+});
+
+test("a slow shared preload defers competing requests without treating a cache hit or slow TTFB as a slow body", () => {
+  const main="/_next/static/chunks/workbench-main-111.js";
+  const vendor="/_next/static/chunks/workbench-vendor-222.js";
+  const preload={name:origin+vendor,requestStart:963,responseStart:2743,responseEnd:10918,transferSize:0,encodedBodySize:126251};
+  const css={name:origin+"/_next/static/css/abc.css",transferSize:80200,responseStart:400,responseEnd:480};
+  for(const [row,wait] of [
+    [preload,true],[{...preload,transferSize:126551},true],
+    [{...preload,responseStart:10800},false],[{...preload,requestStart:0},false],
+    [{...preload,name:origin+"/elsewhere.js"},false],
+  ]) {
+    const queue=[],scripts=[];
+    const document={createElement:()=>({}),getElementById:()=>null,
+      head:{appendChild:s=>scripts.push(s.src)},addEventListener(){},removeEventListener(){}};
+    const window={document,__cargoRegistered_vendor:true,performance:{getEntriesByType:()=>[css,row]}};
+    runInNewContext("("+scheduleWorkbench.toString()+")(entry, {}, vendor)", {
+      window,document,entry:main,vendor,location:{origin},navigator:{onLine:true,connection:{downlink:10}},
+      setTimeout(fn,ms){queue.push({fn,ms});},
+    });
+    assert.equal(queue[0].ms,12000);
+    queue.shift().fn();
+    if(wait) {
+      assert.deepEqual(scripts,[]);
+      assert.equal(queue[0].ms,8000);
+      queue.shift().fn();
+    }
+    assert.equal(queue.length,0);
+    assert.deepEqual(scripts,[main+"?retry=1"]);
+  }
 });

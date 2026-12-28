@@ -1,5 +1,6 @@
 import type {ContainerSpec, PackingRequest, PackingResult, ProductInput} from "./types";
 import type {MixLine, Scope} from "./consolidation";
+import {validScenario,type MixScenario} from "./mix-scenario";
 import {validRearReserve} from "./mix-reserve";
 import {parseOrderLine} from "./order-lines";
 
@@ -11,6 +12,7 @@ export function validMixLimit(value:unknown, cap=1e9): value is number {
 }
 export type MixDraftState = {
   scope: Scope;
+  scenario?: MixScenario;
   extras: ProductInput[];
   edits: Record<string,MixEdit>;
   vehicles: {container: ContainerSpec; enabled: boolean; price: string}[];
@@ -73,8 +75,9 @@ async function sourceKey(request: PackingRequest, plan: PackingResult, vehicles:
 }
 
 function readState(data: unknown, request: PackingRequest, current: MixDraftState["vehicles"]): MixDraftState {
-  object(data,["schema","source","scope","extras","edits","vehicles","limit","currency","compareAuto","rearReserveMm","headReserveMm","topReserveMm"]);
+  object(data,["schema","source","scope","extras","edits","vehicles","limit","currency","compareAuto","rearReserveMm","headReserveMm","topReserveMm","scenario"]);
   const {scope,extras,edits,vehicles,limit,currency,compareAuto,topReserveMm,headReserveMm,rearReserveMm} = data;
+  check(data.scenario===undefined||validScenario(data.scenario));
   check(topReserveMm===undefined || validRearReserve(topReserveMm));
   check(headReserveMm===undefined || validRearReserve(headReserveMm));
   check(rearReserveMm===undefined || validRearReserve(rearReserveMm));
@@ -113,7 +116,7 @@ function readState(data: unknown, request: PackingRequest, current: MixDraftStat
       (price==="" || /^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(price) && Number.isFinite(Number(price))));
     byId.set(id,{enabled,price});
   }
-  return {scope,compareAuto,topReserveMm,headReserveMm,rearReserveMm,extras:items,edits:clean,limit,currency,vehicles:current.map(({container})=>{
+  return {scope,...(data.scenario?{scenario:data.scenario}:{}),compareAuto,topReserveMm,headReserveMm,rearReserveMm,extras:items,edits:clean,limit,currency,vehicles:current.map(({container})=>{
     const values = byId.get(container.id);
     check(values);
     return {container,...values};

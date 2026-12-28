@@ -82,6 +82,7 @@ try {
     ["en", 390, "http-error"], ["fr", 390, "dictionary-error"],
     ["es", 390, "asset-outage"], ["ko", 1440, "network-recovery"],
     ["nl", 390, "manual-stall"], ["it", 1440, "auto-stall"],
+    ["pl", 390, "unknown-stall"],
   ];
   if (hold >= 20000) scenarios.push(["zh-TW", 390, "all"]);
   for (const [lang, width, block] of scenarios) {
@@ -107,10 +108,10 @@ try {
     page.on("worker", worker => {
       if (/\/workers\/manifest-[0-9a-f]+\.js/.test(worker.url())) workers.push(worker.url());
     });
-    await page.addInitScript(({language,slow}) => {
+    await page.addInitScript(({language,slow,unknown}) => {
       localStorage.setItem("cargo-fit-language", language);
       // Even a 20s transfer should not race a second request on a slow link.
-      Object.defineProperty(navigator,"connection",{configurable:true,value:{
+      Object.defineProperty(navigator,"connection",{configurable:true,value:unknown ? undefined : {
         effectiveType:slow?"2g":"4g",saveData:false,
       }});
       window.filePosts = 0;
@@ -119,7 +120,7 @@ try {
         if (message?.file instanceof File) ++window.filePosts;
         return post.call(this, message, ...args);
       };
-    }, {language:lang,slow:["script","framework","stylesheet","all","locale"].includes(block)});
+    }, {language:lang,unknown:block === "unknown-stall",slow:["script","framework","stylesheet","all","locale"].includes(block)});
     let unblock;
     const blocked = new Promise(resolve => { unblock = resolve; });
     const failed = new Set();
@@ -181,6 +182,10 @@ try {
         assert.deepEqual(retries, []);
         await page.evaluate(() => { window.documentBeforeRetry = document; });
         if (block === "manual-stall") await restart.click();
+        if (block === "unknown-stall") {
+          await page.waitForFunction(() => performance.now() >= 14500);
+          assert.deepEqual(retries, [], "Do not compete with both pending scripts on an unknown link");
+        }
         await page.waitForFunction(() => window.filePosts > 0, undefined, {timeout: 15000});
         assert.ok(await page.evaluate(() => document === window.documentBeforeRetry));
         assert.equal(held.length, block === "manual-stall" ? startupStyles.size + 2 : 2);
@@ -233,7 +238,7 @@ try {
     if (block === "http-error") {
       assert.equal(failed.size, startupStyles.size + 2);
       assert.deepEqual(retries.sort(), [...failed].map(url => url + "?retry=1").sort());
-    } else if (outage || block.endsWith("-stall")) assert.equal(retries.length, block === "auto-stall" ? 2 : startupStyles.size + 2);
+    } else if (outage || block.endsWith("-stall")) assert.equal(retries.length, block.endsWith("-stall") && block !== "manual-stall" ? 2 : startupStyles.size + 2);
     else assert.deepEqual(retries, []);
     const count = ["zh", "en"].includes(lang) ? 0 : block === "dictionary-error" ? 3 : 1;
     assert.deepEqual(languages, Array(count).fill(lang));
@@ -260,6 +265,47 @@ try {
   await guide.keyboard.press("Escape");
   await button.waitFor();
   assert.equal(guideAttempts, 2);
+
+  // The tutorial shares the public dictionary, which should not be fetched
+  // on /app. A failed import must be retryable without changing language,
+  // replacing the current document or losing a working input.
+  const localized = await browser.newPage({viewport:{width:1440,height:900}});
+  const sitePacks = [];
+  localized.on("pageerror", error => panelErrors.push(error.message));
+  await localized.addInitScript(() => localStorage.setItem("cargo-fit-language", "de"));
+  await localized.route(/\/dict-site-[\w-]+\.[a-f0-9]+\.js$/, route => {
+    sitePacks.push(new URL(route.request().url()).pathname);
+    return sitePacks.length === 1 ? route.abort() : route.continue();
+  });
+  await localized.goto(site.url + "/app");
+  await localized.waitForFunction(() => document.querySelector(".language-select")?.value === "de");
+  assert.equal(sitePacks.length, 0);
+  await localized.locator(".tutorial-entry").click();
+  await localized.locator(".workbench-loading[role=alert] button").click({timeout:10000});
+  await localized.locator(".tutorial-guide").waitFor({timeout:10000});
+  assert.equal(sitePacks.length, 2);
+  assert.equal(sitePacks[0], sitePacks[1]);
+  const tutorialText = await localized.locator(".tutorial-guide").innerText();
+  assert.doesNotMatch(tutorialText, /[\u3400-\u9fff]|Search features or tasks|Create your first load plan/);
+  await localized.keyboard.press("Escape");
+  await localized.locator(".language-select").selectOption("fr");
+  await localized.waitForFunction(() => document.documentElement.lang.split("-")[0] === "fr");
+  assert.equal(sitePacks.length, 2, "Closed tutorial must not retain site text");
+  await localized.locator(".workspace-resources summary").click();
+  await localized.getByTestId("ext-link-benchmarks").click();
+  await localized.waitForURL(/\/benchmarks\/?$/);
+  await localized.locator("main").waitFor();
+  assert.equal(sitePacks.length, 3);
+  assert.match(sitePacks[2], /\/dict-site-fr\./);
+  // The language chooser lists each language in its own script. Keep
+  // every other select (including hidden options) in the content audit.
+  const benchmarkText = await localized.locator("main").evaluate(main => {
+    const copy = main.cloneNode(true);
+    copy.querySelectorAll("select:has(option[value='zh-TW']):has(option[value='fr'])").forEach(select => select.remove());
+    return copy.textContent;
+  });
+  assert.doesNotMatch(benchmarkText, /[\u3400-\u9fff]/);
+  await localized.close();
   assert.deepEqual(panelErrors, []);
   await tutorial.close();
   console.log("PASS deferred tutorial and in-place retry");

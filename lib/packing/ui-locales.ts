@@ -86,7 +86,7 @@ const TRANSLATIONS: Record<string, Record<LegacySixLanguage, string>> = {
     ja: "クラウド", ko: "클라우드", pt: "Conta nuvem",
   },
   "Plan tools": {
-    es: "Herramientas", de: "Plan-Tools", fr: "Outils plan",
+    es: "Herramientas", de: "Planwerkzeuge", fr: "Outils plan",
     ja: "プランツール", ko: "플랜 도구", pt: "Ferramentas",
   },
   "Other tools": {
@@ -354,7 +354,7 @@ const TRANSLATIONS: Record<string, Record<LegacySixLanguage, string>> = {
     ja: "入力確認と計算", ko: "검토 및 계산", pt: "Revisar e calcular",
   },
   "Automatic layout": { es: "Layout automático", de: "Automatisches Layout", fr: "Disposition auto", ja: "自動配置", ko: "자동 배치", pt: "Layout automático" },
-  "Depth first": { es: "Profundidad primero", de: "Tiefe zuerst", fr: "Profondeur d'abord", ja: "奥行き優先", ko: "깊이 우선", pt: "Profundidade primeiro" },
+  "Depth first": { es: "Del fondo a la puerta", de: "Von innen zur Tür", fr: "Du fond vers les portes", ja: "奥から扉側へ", ko: "안쪽부터 문 쪽으로", pt: "Do fundo até a porta" },
   "Layer by layer": { es: "Capa por capa", de: "Schicht für Schicht", fr: "Couche par couche", ja: "層ごと積載", ko: "층별 적재", pt: "Camada por camada" },
   "Clearance": { es: "Holgura", de: "Abstand", fr: "Marge", ja: "クリアランス", ko: "여유 공간", pt: "Folga" },
 
@@ -379,7 +379,7 @@ const TRANSLATIONS: Record<string, Record<LegacySixLanguage, string>> = {
   // Trade Pro Workbench (M1-M7)
   "Trade Pro Workbench (Gap-Fill · Carton Opt · Multi-Container · Compliance)": {
     es: "Mesa Pro Comercio Exterior (Relleno · Optimización · Multi-Contenedor · Cumplimiento)",
-    de: "Außenhandels-Pro-Workbench (Nachfüllen · Karton-Opt · Multi-Container · Compliance)",
+    de: "Außenhandel für Profis (Lücken füllen · Kartonmaße optimieren · Mehrere Container · Vorschriften)",
     fr: "Atelier Export Pro (Complément · Optim. Carton · Multi-Conteneurs · Conformité)",
     ja: "貿易プロ・ワークベンチ（隙間補填・外箱最適化・複数コンテナ・コンプライアンス）",
     ko: "무역 프로 워크벤치 (빈공간 채우기 · 박스 최적화 · 다중 컨테이너 · 규정 검토)",
@@ -395,8 +395,8 @@ const TRANSLATIONS: Record<string, Record<LegacySixLanguage, string>> = {
     ja: "数量を反映して再計算", ko: "수량 반영 및 재계산", pt: "Aplicar quantidades e recalcular",
   },
   "Export Standard Packing List (Excel)": {
-    es: "Exportar Packing List (Excel)", de: "Packliste exportieren (Excel)", fr: "Exporter Packing List (Excel)",
-    ja: "標準パッキングリスト出力 (Excel)", ko: "표준 패킹리스트 내보내기 (Excel)", pt: "Exportar Packing List (Excel)",
+    es: "Exportar la lista de empaque estándar (Excel)", de: "Packliste exportieren (Excel)", fr: "Exporter la liste de colisage standard (Excel)",
+    ja: "標準パッキングリスト出力 (Excel)", ko: "표준 패킹리스트 내보내기 (Excel)", pt: "Exportar a lista de volumes padrão (Excel)",
   },
   "Export Freight Split (Excel)": {
     es: "Exportar Reparto de Flete (Excel)", de: "Frachtaufteilung exportieren (Excel)", fr: "Exporter Répartition Fret (Excel)",
@@ -668,7 +668,7 @@ const EXTENDED_TRANSLATIONS: Record<string, Record<ExtendedSixLanguage, string>>
   "Draft saved locally": { "zh-TW": "草稿已本機儲存", ar: "تم حفظ المسودة محلياً", ru: "Черновик сохранён", it: "Bozza salvata localmente", pl: "Szkic zapisany lokalnie", nl: "Concept lokaal opgeslagen" },
   "Files & backups": { "zh-TW": "檔案與備份", ar: "الملفات والنسخ الاحتياطي", ru: "Файлы и копии", it: "File e backup", pl: "Pliki i kopie", nl: "Bestanden en back-ups" },
   "Cloud account": { "zh-TW": "雲端帳號", ar: "الحساب السحابي", ru: "Облачный аккаунт", it: "Account cloud", pl: "Konto w chmurze", nl: "Cloud-account" },
-  "Plan tools": { "zh-TW": "方案工具", ar: "أدوات الخطة", ru: "Инструменты плана", it: "Strumenti piano", pl: "Narzędzia planu", nl: "Plan-tools" },
+  "Plan tools": { "zh-TW": "方案工具", ar: "أدوات الخطة", ru: "Инструменты плана", it: "Strumenti piano", pl: "Narzędzia planu", nl: "Planhulpmiddelen" },
   "Tutorials": { "zh-TW": "使用教學", ar: "الدروس التعليمية", ru: "Обучение", it: "Tutorial", pl: "Poradniki", nl: "Handleidingen" },
   "Calculate": { "zh-TW": "開始計算", ar: "احسب التحميل", ru: "Рассчитать", it: "Calcola", pl: "Oblicz", nl: "Berekenen" },
   "Quick calculate": { "zh-TW": "快速計算", ar: "حساب سريع", ru: "Быстрый расчёт", it: "Calcolo rapido", pl: "Szybkie obliczenie", nl: "Snel berekenen" },

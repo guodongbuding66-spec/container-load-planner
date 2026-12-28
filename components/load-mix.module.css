@@ -165,3 +165,11 @@
 @media(max-width:1100px){
  .controls .table .bearing{min-width:0;width:100%}
 }
+
+.scenario{margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,2fr);align-items:center;gap:8px 14px;border:1px solid var(--line);border-radius:10px;padding:8px 12px 12px;min-width:0}
+.scenario legend{font-weight:700;padding-inline:4px}
+.scenario label{display:grid;gap:5px;font-size:13px;min-width:0}
+.scenario label input{width:100%;min-width:0}
+.scenario small{line-height:1.5;overflow-wrap:anywhere}
+@media(max-width:1000px){.scenario{grid-template-columns:repeat(3,minmax(0,1fr));align-items:end}.scenario small{grid-column:1/-1}}
+@media(max-width:580px){.scenario{grid-template-columns:1fr}.scenario label{grid-template-columns:minmax(0,1fr) 34%;align-items:center}}

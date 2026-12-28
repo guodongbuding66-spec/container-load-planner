@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 
+import {workbenchWalls} from "./workbench-walls";
 import { packLoadingWorkflow } from "./pack-loading";
 import type { WorkerRequest, WorkerResponse } from "./types";
 
@@ -22,7 +23,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
         singleCartonLimit: message.strategy === "maximum" && message.payload.mode === "single"
           ? undefined
           : message.payload.singleCartonLimit,
-      }),
+      },workbenchWalls),
     };
     self.postMessage(response);
   } catch (error) {

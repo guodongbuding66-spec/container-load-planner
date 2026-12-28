@@ -9,10 +9,13 @@ import { stepLanguages, type LocaleStep } from "../lib/packing/step-language";
 // Only mount after the corresponding action. A failed chunk must never
 // replace the whole workbench, or require a reload that discards an edit.
 export function deferredPanel<P extends object>(
-  load: () => Promise<ComponentType<P>>,
+  load: (() => Promise<ComponentType<P>>) | { component: ComponentType<P> },
   options: { loading?: ComponentType; sceneBoundary?: boolean; dialog?: boolean; localeStep?: LocaleStep } = {},
 ) {
-  let loaded: ComponentType<P> | undefined;
+  // A route boundary already has its server-rendered children. It only
+  // waits for untranslated labels on a client-side route change.
+  const loadComponent = typeof load === "function" ? load : () => Promise.resolve(load.component);
+  let loaded: ComponentType<P> | undefined = typeof load === "function" ? undefined : load.component;
   const Loading = options.loading;
   const step = options.localeStep;
   return function DeferredPanel(props: P) {
@@ -28,7 +31,7 @@ export function deferredPanel<P extends object>(
       if (Panel || failure) return;
       let active = true;
       if (options.dialog) opener.current = document.activeElement;
-      Promise.all([loaded ?? load(), step && stepLanguages.requireStep(language, step)]).then(([component]) => {
+      Promise.all([loaded ?? loadComponent(), step && stepLanguages.requireStep(language, step)]).then(([component]) => {
         loaded = component;
         if (active) { setFailure(null); setState({component}); }
       }, reason => { if (active) setFailure({ reason, language }); });

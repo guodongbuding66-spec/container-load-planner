@@ -1,7 +1,7 @@
 import type {UiLanguage} from "./ui-registry.ts";
 import {restoreBrowserLabels} from "./browser-feature-copy.ts";
 
-export type LocaleStep = "cargo" | "review" | "planning" | "tools" | "mix" | "account";
+export type LocaleStep = "cargo" | "review" | "planning" | "tools" | "mix" | "account" | "site";
 type StepPack = {
   keys:string[];
   values:string[];

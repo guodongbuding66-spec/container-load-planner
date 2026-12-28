@@ -1,13 +1,9 @@
 import type {UiLanguage} from "./ui-locales";
 
 export type BlockingGapKind="internal"|"wall";
-export const GAP_FINDING_SOURCE={
- internal:["货组之间的单个空隙或同一水平路径的累计空隙达到系统拦截值。当前布置只可作为草稿；须重新排布并按新方案复核，不得用原有签核放行。","A single gap between cargo groups or the total gaps along one horizontal path reach the product's blocking limit. This layout is draft-only. Repack and review the new layout; prior sign-off cannot clear this condition."],
- wall:["侧壁、固定柜头或伸入同高程货区的门端凹空达到拦截值。当前仅限草稿。整段门尾余量不能掩盖货区空隙，也不能替代实际固定或承重核验。","A side wall, fixed head, or door-facing recess inside the cargo zone at the same height reaches the blocking limit. Draft only. A clear rear suffix cannot mask cargo-zone voids or substitute for restraint and bearing checks."],
-} as const;
 const text={
- zh:[GAP_FINDING_SOURCE.internal[0],GAP_FINDING_SOURCE.wall[0]],
- en:[GAP_FINDING_SOURCE.internal[1],GAP_FINDING_SOURCE.wall[1]],
+ zh:["货组之间的单个空隙或同一水平路径的累计空隙达到系统拦截值。当前布置只可作为草稿；须重新排布并按新方案复核，不得用原有签核放行。", "侧壁、固定柜头或伸入同高程货区的门端凹空达到拦截值。当前仅限草稿。整段门尾余量不能掩盖货区空隙，也不能替代实际固定或承重核验。"],
+ en:["A single gap between cargo groups or the total gaps along one horizontal path reach the product's blocking limit. This layout is draft-only. Repack and review the new layout; prior sign-off cannot clear this condition.", "A side wall, fixed head, or door-facing recess inside the cargo zone at the same height reaches the blocking limit. Draft only. A clear rear suffix cannot mask cargo-zone voids or substitute for restraint and bearing checks."],
  "zh-TW":["貨組間的單一空隙或同一水平路徑上的累計空隙已達系統攔截值。此配置僅可存為草稿。請重新排列並複查新配置；先前簽核不能解除限制。","側壁、固定櫃頭或同高貨區內面向櫃門的凹空已達攔截值。僅限草稿。櫃門前整段淨空不能抵銷貨區內的空隙，也不能取代固定及承重查核。"],
  de:["Eine einzelne Lücke zwischen Ladegruppen oder die Summe der Lücken entlang einer waagerechten Linie erreicht die Sperrschwelle. Nur Entwurf. Ladung neu anordnen und erneut prüfen; eine frühere Freigabe genügt nicht.","Eine Lücke an Seitenwand oder fester Stirnwand bzw. ein türseitiger Einschnitt im beladenen Bereich auf gleicher Höhe erreicht die Sperrschwelle. Nur Entwurf. Freiraum hinter der Ladung gleicht solche Lücken nicht aus und ersetzt weder die Sicherungs- noch die Tragfähigkeitsprüfung."],
  fr:["Un vide entre groupes de charge, ou le cumul des vides sur une même ligne horizontale, atteint le seuil de blocage. Brouillon uniquement. Réagencer et contrôler le nouveau plan ; un accord antérieur ne suffit pas.","Un vide latéral, un vide contre la paroi avant fixe ou un renfoncement vers la porte dans la zone chargée à même hauteur atteint le seuil de blocage. Brouillon uniquement. L’espace libre entre la charge et la porte ne compense pas ces vides et ne dispense pas de contrôler l’arrimage et la portance."],
@@ -21,6 +17,10 @@ const text={
  pl:["Pojedyncza przerwa między grupami ładunku lub suma przerw wzdłuż jednej linii poziomej osiąga próg blokady. Tylko szkic. Zmień układ i sprawdź go ponownie. Wcześniejsza akceptacja nie wystarcza.","Pusta przestrzeń przy ścianie bocznej lub stałej ścianie czołowej albo wnęka zwrócona ku drzwiom w strefie ładunku na tej samej wysokości osiąga próg blokady. Tylko szkic. Wolna przestrzeń między ładunkiem a drzwiami nie równoważy tych pustek i nie zastępuje kontroli mocowania ani nośności."],
  nl:["Eén opening tussen ladinggroepen of de som van openingen op dezelfde horizontale lijn bereikt de blokkeringsgrens. Alleen concept. Deel de lading opnieuw in en controleer de nieuwe indeling; eerdere goedkeuring volstaat niet.","Een opening bij de zijwand of vaste kopwand, of een naar de deur gerichte inspringing op dezelfde hoogte in het beladen gebied, bereikt de blokkeringsgrens. Alleen concept. Vrije ruimte achter de lading compenseert deze openingen niet en vervangt de controle van ladingzekering en draagvermogen niet."],
 } as const satisfies Record<UiLanguage,readonly [string,string]>;
+export const GAP_FINDING_SOURCE={
+ internal:[text.zh[0],text.en[0]],
+ wall:[text.zh[1],text.en[1]],
+} as const;
 export function gapFindingKindFromEnglish(english:string):BlockingGapKind|undefined{
  if(english===GAP_FINDING_SOURCE.internal[1])return "internal";
  if(english===GAP_FINDING_SOURCE.wall[1])return "wall";

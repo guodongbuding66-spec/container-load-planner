@@ -2,11 +2,13 @@
 
 import { ChevronDown, Download, FileJson, Printer, Sparkles, Upload } from "lucide-react";
 import type { RefObject } from "react";
+import {workspaceKind} from "../lib/packing/workspace-kind";
 import { tr, useLanguage } from "./language";
 
 type Props = {
   menuRef: RefObject<HTMLDetailsElement | null>;
   backupBlocked: boolean;
+  hasCoordinates?: boolean;
   restoreBlocked: boolean;
   planBlockReason?: string;
   onBackUp: () => void;
@@ -17,10 +19,10 @@ type Props = {
 };
 
 export function WorkspaceFileMenu({
-  menuRef, backupBlocked, restoreBlocked, planBlockReason,
+  menuRef, backupBlocked, hasCoordinates, restoreBlocked, planBlockReason,
   onBackUp, onRestore, onPrint, onExport, onSample,
 }: Props) {
-  useLanguage();
+  const language=useLanguage();
   const workspaceLabel = tr("工作区文件", "Workspace files");
   const planLabel = tr("当前方案", "Current plan");
   return <details className="workspace-file-menu" name="workspace-menus" ref={menuRef}>
@@ -37,7 +39,8 @@ export function WorkspaceFileMenu({
     }}>
       <div className="workspace-file-group" role="group" aria-label={workspaceLabel}>
         <strong aria-hidden="true">{workspaceLabel}</strong>
-        <button type="button" className="workspace-file-action" onClick={onBackUp} disabled={backupBlocked}><Download size={16} aria-hidden="true"/>{tr("备份工作区", "Back up workspace")}</button>
+        <button type="button" className="workspace-file-action" onClick={onBackUp} aria-describedby={backupBlocked?undefined:"workspace-backup-kind"} disabled={backupBlocked}><Download size={16} aria-hidden="true"/>{tr("备份工作区", "Back up workspace")}</button>
+        {!backupBlocked&&<p id="workspace-backup-kind" data-coordinates={!!hasCoordinates}>{workspaceKind[language][hasCoordinates?1:0]}</p>}
         <button type="button" className="workspace-file-action" onClick={onRestore} disabled={restoreBlocked}><Upload size={16} aria-hidden="true"/>{tr("恢复工作区", "Restore workspace")}</button>
         {backupBlocked && <p>{tr("完成数字录入后可备份。", "Finish entering numbers to back up.")}</p>}
       </div>

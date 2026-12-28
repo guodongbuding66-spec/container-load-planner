@@ -2,13 +2,9 @@ import type {UiLanguage} from "./ui-locales";
 
 /** Shown only when actual mixed-shape clearances cannot be verified. Product
  * screening thresholds are not engineering limits and the rear suffix is distinct. */
-export const MIXED_GAP_COPY = {
+const translations = {
   zh:"异形混装的实际空隙未核验，本版仅可保存草稿。现场应测量箱间及同向累计空隙（软件筛查值 150 mm），以及侧壁、固定柜头和货区内门侧凹空（300 mm）；整段门尾余量另计。普通固定确认不能替代此项核验。",
   en:"Mixed-shape gaps are unverified; this version allows drafts only. Measure individual and cumulative gaps along each cargo line (150 mm screen), and broad side, fixed-head and door-facing recesses within the cargo area (300 mm). Exclude the clear rear suffix. A general securing sign-off is not a gap inspection.",
-} as const;
-
-const translations = {
-  ...MIXED_GAP_COPY,
   "zh-TW":"異形混裝的實際空隙尚未查核，此版本僅可儲存草稿。現場應量測箱間單一空隙及同向累計空隙（軟體篩查值 150 mm），以及側壁、固定櫃頭和貨區內朝向櫃門的大片凹空（300 mm）。整段櫃門端餘量另計。一般的固定確認不能取代此項查核。",
   de:"Die tatsächlichen Freiräume zwischen unterschiedlich geformten Ladungsteilen sind nicht geprüft. Diese Version erlaubt nur Entwürfe. Vor Ort einzelne sowie kumulierte Lücken entlang jeder Ladungsreihe messen (Software-Prüfschwelle: 150 mm). Flächige Freiräume an Seitenwänden und fester Stirnwand sowie türseitige Einbuchtungen innerhalb der Ladegruppe prüfen (300 mm). Den durchgehend freien Abschnitt hinter der letzten Ladung bis zur Tür getrennt betrachten. Eine allgemeine Bestätigung der Ladungssicherung ersetzt diese Prüfung nicht.",
   fr:"Les vides réels d’un chargement de formes mixtes n’ont pas été vérifiés. Cette version n’autorise que les brouillons. Sur place, mesurez les intervalles individuels et cumulés le long de chaque ligne de fret (seuil de contrôle du logiciel : 150 mm), ainsi que les vides étendus contre les parois latérales, la paroi avant fixe et les retraits côté porte à l’intérieur du chargement (300 mm). Comptez à part l’espace entièrement libre entre le dernier colis et la porte. Une validation générale de l’arrimage ne remplace pas ce contrôle.",
@@ -23,6 +19,7 @@ const translations = {
   nl:"De werkelijke tussenruimten bij een gemengde lading met verschillende vormen zijn niet gecontroleerd. In deze versie zijn alleen concepten mogelijk. Meet ter plaatse de afzonderlijke en opgetelde tussenruimten langs elke rij lading (controledrempel van de software: 150 mm), en meet brede openingen langs de zijwanden en het vaste kopschot en naar de deur gerichte inspringingen binnen het beladen gebied (300 mm). Reken het volledig vrije stuk tussen de laatste laadeenheid en de deur apart. Een algemene bevestiging van de ladingzekering vervangt deze controle niet.",
 } as const satisfies Record<UiLanguage,string>;
 
+export const MIXED_GAP_COPY = {zh:translations.zh,en:translations.en} as const;
 export const mixedGapText = (language:UiLanguage):string => translations[language];
 
 /** Preserve the cause independently of the current UI language; do not

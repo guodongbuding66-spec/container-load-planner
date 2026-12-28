@@ -538,10 +538,17 @@ export function compareMix(input:MixInput,progress?:(done:number)=>void):MixRepo
         const attemptsForVehicle=new Set<string>();
         const tested=plans.filter(p=>sameVehicle(p)&&ample(p)).map(p=>p.added);
         let best=Math.max(0,...tested);
-        for(const fraction of [1,.875,.75,.625,.5,.375,.25,.125]){
-          const quantity=Math.floor(bound*fraction);
-          if(!remaining||quantity<=best||exhausted())break;
-          if(quantity===stock)continue;
+        const levels=Array.from({length:8},(_,i)=>Math.floor(bound*(8-i)/8))
+          .filter(n=>n>best&&n!==stock);
+        // With a reviewed single-container baseline, try the nearest improvement
+        // before spending the remaining budget on larger speculative pickups.
+        // The ordinary descending pass still gets every larger offer.
+        if(limit===1&&options.length===1&&best>0&&levels.length>1){
+          levels.unshift(levels.pop()!);
+        }
+        for(const quantity of levels){
+          if(!remaining||exhausted())break;
+          if(quantity<=best)continue;
           for(const proportional of [false,true]){
             let slots=quantity;
             const cap=[...head];
