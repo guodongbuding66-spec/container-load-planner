@@ -524,3 +524,33 @@ test("unreported bandwidth defers two outstanding scripts once and rechecks each
     assert.deepEqual(scripts,expected);
   }
 });
+
+test("a slow shared preload defers competing requests without treating a cache hit or slow TTFB as a slow body", () => {
+  const main="/_next/static/chunks/workbench-main-111.js";
+  const vendor="/_next/static/chunks/workbench-vendor-222.js";
+  const preload={name:origin+vendor,requestStart:963,responseStart:2743,responseEnd:10918,transferSize:0,encodedBodySize:126251};
+  const css={name:origin+"/_next/static/css/abc.css",transferSize:80200,responseStart:400,responseEnd:480};
+  for(const [row,wait] of [
+    [preload,true],[{...preload,transferSize:126551},true],
+    [{...preload,responseStart:10800},false],[{...preload,requestStart:0},false],
+    [{...preload,name:origin+"/elsewhere.js"},false],
+  ]) {
+    const queue=[],scripts=[];
+    const document={createElement:()=>({}),getElementById:()=>null,
+      head:{appendChild:s=>scripts.push(s.src)},addEventListener(){},removeEventListener(){}};
+    const window={document,__cargoRegistered_vendor:true,performance:{getEntriesByType:()=>[css,row]}};
+    runInNewContext("("+scheduleWorkbench.toString()+")(entry, {}, vendor)", {
+      window,document,entry:main,vendor,location:{origin},navigator:{onLine:true,connection:{downlink:10}},
+      setTimeout(fn,ms){queue.push({fn,ms});},
+    });
+    assert.equal(queue[0].ms,12000);
+    queue.shift().fn();
+    if(wait) {
+      assert.deepEqual(scripts,[]);
+      assert.equal(queue[0].ms,8000);
+      queue.shift().fn();
+    }
+    assert.equal(queue.length,0);
+    assert.deepEqual(scripts,[main+"?retry=1"]);
+  }
+});
